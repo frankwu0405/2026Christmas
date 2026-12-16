@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Frank — staff outfits</title>
+<!-- Serve from repo root, open /outfits/ . Model: ../characters/frank/frank.glb (meshopt).
+     Outfit textures are same-mesh repaints; hats are geometry attached to the head bone. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4ede2,#10221b);--ink:light-dark(#1f2a24,#f3ece0);--card:light-dark(#fffaf2,#183128);--acc:#c8352e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Fredoka,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{padding:14px 18px 0;display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{margin:0;font-size:24px;line-height:1.05;font-weight:600}
+#info{display:block;font-size:13px;opacity:.7}
+.row{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}
+.row button{flex:1;min-height:48px;font-size:15px;padding:0 6px;white-space:nowrap}
+#stage{flex:1;position:relative;background:radial-gradient(ellipse 80% 60% at 50% 45%,#fff6ea 0%,#f6e2cf 55%,#e9cdb6 100%);border-radius:22px;margin:10px 12px 0;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;font-size:17px;pointer-events:none;color:#5a3b2c}
+#load[hidden]{display:none}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 14px calc(14px + env(safe-area-inset-bottom))}
+button{font:600 16px Fredoka,system-ui,sans-serif;min-height:52px;border-radius:14px;border:2px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><div><h1>Frank, staff edition</h1><span id="info">drag to turn · pinch to zoom</span></div></header>
+<div class="row" id="outfits" role="group" aria-label="Outfit">
+<button data-o="original" aria-pressed="true">Original</button>
+<button data-o="waiter" aria-pressed="false">Waiter</button>
+<button data-o="chef" aria-pressed="false">Chef</button>
+<button data-o="cinema" aria-pressed="false">Cinema</button>
+<button data-o="vendor" aria-pressed="false">Vendor</button>
+</div>
+<div id="stage"><div id="load">Loading Frank…</div></div>
+<nav id="clips">
+<button data-c="idle" aria-pressed="true">Idle</button>
+<button data-c="wave" aria-pressed="false">Wave</button>
+<button data-c="jump" aria-pressed="false">Jump</button>
+</nav>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+
+const params = new URLSearchParams(location.search);
+const stage = document.getElementById('stage'), load = document.getElementById('load');
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
+const VIEWS = {
+  front:{p:[0, 0.58, 2.7], t:[0, 0.52, 0]},
+  back:{p:[0, 0.58, -2.7], t:[0, 0.52, 0]},
+  side:{p:[2.7, 0.58, 0], t:[0, 0.52, 0]},
+  close:{p:[0.34, 0.74, 1.02], t:[0, 0.58, 0]},
+  face:{p:[0.22, 0.88, 0.85], t:[0, 0.78, 0]},
+};
+const view = VIEWS[params.get('view')] || VIEWS.front;
+cam.position.set(...view.p);
+const ctl = new OrbitControls(cam, renderer.domElement);
+ctl.target.set(...view.t);
+ctl.enableDamping = true; ctl.minDistance = 0.4; ctl.maxDistance = 6;
+ctl.maxPolarAngle = Math.PI * 0.55; ctl.update();
+
+scene.add(new THREE.HemisphereLight(0xfff7ee, 0xf0d2bc, 2.3));
+const sun = new THREE.DirectionalLight(0xffefdc, 1.2);
+sun.position.set(1.2, 2.6, 3); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 6;
+Object.assign(sun.shadow.camera, {left:-1.3, right:1.3, top:1.5, bottom:-0.5});
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xfff4ea, 0.7); fill.position.set(-2, 1.2, 2.2); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe6d2, 0.5); rim.position.set(-1.5, 1.5, -2); scene.add(rim);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(0.85, 64),
+  new THREE.MeshStandardMaterial({color:0xfff3e8, roughness:1}));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+
+/* ---------- hats (geometry attached to head bone) ---------- */
+const mat = (c, r=0.85) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:0});
+function shadowed(m){ m.castShadow = true; return m; }
+
+function chefHat(){
+  const g = new THREE.Group();
+  const white = mat(0xfaf7ef, 0.95);
+  const band = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.157, 0.1, 40), white));
+  band.position.y = 0.25; band.scale.z = 1.12; g.add(band);
+  const puff = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.155, 40, 28), white));
+  puff.position.y = 0.355; puff.scale.set(1.05, 0.78, 1.12); g.add(puff);
+  const puff2 = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.115, 32, 24), white));
+  puff2.position.set(0, 0.415, 0); puff2.scale.set(1, 0.72, 1.05); g.add(puff2);
+  g.rotation.x = -0.04;
+  return g;
+}
+function cinemaCap(){
+  const g = new THREE.Group();
+  const navy = mat(0x1d2a4a, 0.9), burg = mat(0x6e1423, 0.9);
+  const dome = shadowed(new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 40, 24, 0, Math.PI*2, 0, Math.PI*0.55), navy));
+  dome.position.y = 0.218; dome.scale.set(1, 0.82, 1.12); g.add(dome);
+  const band = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.163, 0.035, 40, 1, true), burg));
+  band.position.y = 0.221; band.scale.z = 1.12; g.add(band);
+  const brim = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.012, 32), navy));
+  brim.position.set(0, 0.21, 0.175); brim.scale.set(1.05, 1, 1.35); brim.rotation.x = 0.13; g.add(brim);
+  const btn = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.02, 16, 12), mat(0xc9a44a, 0.5)));
+  btn.position.y = 0.35; g.add(btn);
+  g.rotation.x = 0.03;
+  return g;
+}
+function vendorCap(){
+  const g = new THREE.Group();
+  const tweed = mat(0x8a6844, 0.98), dark = mat(0x6e5233, 0.98);
+  const dome = shadowed(new THREE.Mesh(
+    new THREE.SphereGeometry(0.158, 40, 24, 0, Math.PI*2, 0, Math.PI*0.52), tweed));
+  dome.position.y = 0.228; dome.scale.set(1.0, 0.62, 1.1); g.add(dome);
+  const band = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.153, 0.03, 40, 1, true), dark));
+  band.position.y = 0.23; band.scale.z = 1.1; g.add(band);
+  const brim = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.01, 32), dark));
+  brim.position.set(0, 0.222, 0.155); brim.scale.set(1.05, 1, 1.25); brim.rotation.x = 0.07; g.add(brim);
+  const btn = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.016, 16, 12), dark));
+  btn.position.y = 0.322; g.add(btn);
+  g.rotation.x = 0.05; g.rotation.z = 0.03;
+  return g;
+}
+const HATS = {chef:chefHat, cinema:cinemaCap, vendor:vendorCap};
+
+/* ---------- model + outfit textures ---------- */
+let frankMat = null, origTex = null, mixer = null, actions = {}, cur = null;
+const texCache = {}, hatObjs = {};
+let headBone = null, currentOutfit = 'original';
+window.__ready = false;  // for screenshot verification
+
+function setOutfit(name){
+  currentOutfit = name;
+  document.querySelectorAll('#outfits button').forEach(b =>
+    b.setAttribute('aria-pressed', b.dataset.o === name));
+  for (const [k, h] of Object.entries(hatObjs)) h.visible = (k === name);
+  if (!frankMat) return;
+  if (name === 'original'){ frankMat.map = origTex; frankMat.needsUpdate = true; window.__ready = true; return; }
+  const apply = t => { if (currentOutfit === name){ frankMat.map = t; frankMat.needsUpdate = true; window.__ready = true; } };
+  if (texCache[name]){ apply(texCache[name]); return; }
+  new THREE.TextureLoader().load(`frank_${name}.png`, t => {
+    t.flipY = false;                       // match glTF map convention
+    t.colorSpace = THREE.SRGBColorSpace;
+    if (origTex){ t.wrapS = origTex.wrapS; t.wrapT = origTex.wrapT; t.anisotropy = origTex.anisotropy; }
+    texCache[name] = t; apply(t);
+  });
+}
+
+function play(name){
+  document.querySelectorAll('#clips button').forEach(b =>
+    b.setAttribute('aria-pressed', b.dataset.c === name));
+  const next = actions[name]; if (!next) return;
+  next.reset(); next.setLoop(name === 'idle' ? THREE.LoopRepeat : THREE.LoopOnce);
+  next.clampWhenFinished = name !== 'idle';
+  if (cur && cur !== next) next.crossFadeFrom(cur, 0.25, false);
+  next.play(); cur = next;
+}
+
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+loader.load('../characters/frank/frank.glb', g => {
+  g.scene.traverse(o => {
+    if (o.isMesh){ o.castShadow = true; o.material.roughness = 1; o.material.metalness = 0;
+      if (o.material.map){ frankMat = o.material; origTex = o.material.map; } }
+    if (o.isBone && o.name === 'head') headBone = o;
+  });
+  scene.add(g.scene);
+  if (headBone){
+    for (const [k, make] of Object.entries(HATS)){
+      const h = make(); h.visible = false; headBone.add(h); hatObjs[k] = h;
+    }
+  } else console.warn('head bone not found');
+  mixer = new THREE.AnimationMixer(g.scene);
+  for (const c of g.animations) actions[c.name] = mixer.clipAction(c);
+  mixer.addEventListener('finished', () => play('idle'));
+  play(params.get('clip') || 'idle');
+  setOutfit(params.get('outfit') || 'original');
+  load.hidden = true;
+}, undefined, err => { load.textContent = 'Model could not load — serve from repo root.'; console.error(err); });
+
+window.__setOutfit = setOutfit; window.__play = play;
+document.getElementById('outfits').onclick = e => { const b = e.target.closest('button'); if (b) setOutfit(b.dataset.o); };
+document.getElementById('clips').onclick = e => { const b = e.target.closest('button'); if (b) play(b.dataset.c); };
+
+const clock = new THREE.Clock();
+const ro = new ResizeObserver(() => {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+});
+ro.observe(stage);
+renderer.setAnimationLoop(() => {
+  const d = clock.getDelta();
+  if (mixer) mixer.update(d);
+  ctl.update(); renderer.render(scene, cam);
+});
+</script>
+</body>
+</html>
