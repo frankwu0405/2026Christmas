@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Frank — staff outfits: painted vs modeled</title>
 <!-- Serve from repo root, open /outfits/ . Left: painted texture on original Frank.
-     Right: modeled-geometry outfit on neck70 transplant body (modeled/*.glb, static).
+     Right: modeled-geometry outfit on neck70 transplant body (modeled/*.glb, rigged + occupation clip).
      One camera drives both panes (synced orbit/zoom). -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
@@ -44,8 +44,10 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 <div id="stage"><div class="tag" id="tagL">Painted</div><div class="tag" id="tagR">Modeled</div><div id="divider"></div><div id="load">Loading Frank…</div></div>
 <nav id="clips">
 <button data-c="idle" aria-pressed="true">Idle</button>
+<button data-c="walk" aria-pressed="false">Walk</button>
 <button data-c="wave" aria-pressed="false">Wave</button>
 <button data-c="jump" aria-pressed="false">Jump</button>
+<button data-c="occupation" id="occBtn" aria-pressed="false">Serve</button>
 </nav>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
@@ -150,6 +152,8 @@ const HATS = {chef:chefHat, cinema:cinemaCap, vendor:vendorCap};
 let frankMat = null, origTex = null, mixer = null, actions = {}, cur = null;
 const texCache = {}, hatObjs = {};
 let headBone = null, currentOutfit = 'waiter', paintedReady = false, modeledReady = false;
+const OCC = {waiter:['serve','Serve'], chef:['stir','Stir'], cinema:['usher','Usher'], vendor:['sell','Sell']};
+let currentClip = 'idle';
 window.__ready = false;
 function checkReady(){ window.__ready = paintedReady && (currentOutfit === 'original' || modeledReady); }
 
@@ -172,18 +176,40 @@ function setOutfit(name){
       });
     }
   }
+  const occ = OCC[name], ob = document.getElementById('occBtn');
+  ob.style.display = occ ? '' : 'none';
+  if (occ) ob.textContent = occ[1];
   if (name !== 'original') loadModeled(name);
+  if (currentClip === 'occupation' && !occ) play('idle');
   checkReady();
 }
 
 function play(name){
+  currentClip = name;
   document.querySelectorAll('#clips button').forEach(b =>
     b.setAttribute('aria-pressed', b.dataset.c === name));
-  const next = actions[name]; if (!next) return;
-  next.reset(); next.setLoop(name === 'idle' ? THREE.LoopRepeat : THREE.LoopOnce);
-  next.clampWhenFinished = name !== 'idle';
-  if (cur && cur !== next) next.crossFadeFrom(cur, 0.25, false);
-  next.play(); cur = next;
+  const loop = name === 'idle' || name === 'walk' || name === 'occupation';
+  const paintedName = name === 'occupation' ? 'wave' : name;
+  const next = actions[paintedName];
+  if (next){
+    next.reset(); next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
+    next.clampWhenFinished = !loop;
+    if (cur && cur !== next) next.crossFadeFrom(cur, 0.25, false);
+    next.play(); cur = next;
+  }
+  playModeled(name, loop);
+}
+function playModeled(name, loop){
+  const entry = modeledCache[currentOutfit];
+  if (!entry || !entry.mixer) return;
+  const occ = OCC[currentOutfit];
+  const clipName = name === 'occupation' ? (occ && occ[0]) : name;
+  const next = clipName && entry.actions[clipName];
+  if (!next) return;
+  next.reset(); next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce);
+  next.clampWhenFinished = !loop;
+  if (entry.cur && entry.cur !== next) next.crossFadeFrom(entry.cur, 0.25, false);
+  next.play(); entry.cur = next;
 }
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -209,17 +235,20 @@ loader.load('../characters/frank/frank.glb', g => {
 const modeledCache = {};
 let modeledCurrent = null;
 function loadModeled(name){
-  const show = obj => {
+  const show = entry => {
     if (currentOutfit !== name) return;
     if (modeledCurrent) sceneM.remove(modeledCurrent);
-    modeledCurrent = obj; sceneM.add(obj);
+    modeledCurrent = entry.scene; sceneM.add(entry.scene);
     modeledReady = true; checkReady();
+    playModeled(currentClip, currentClip === 'idle' || currentClip === 'walk' || currentClip === 'occupation');
   };
   if (modeledCache[name]){ show(modeledCache[name]); return; }
   loader.load(`modeled/frank_${name}_3d.glb`, g => {
     g.scene.traverse(o => { if (o.isMesh){ o.castShadow = true;
       if (o.material){ o.material.roughness = Math.max(o.material.roughness ?? 0.85, 0.8); o.material.metalness = 0; } } });
-    modeledCache[name] = g.scene; show(g.scene);
+    const entry = {scene: g.scene, mixer: new THREE.AnimationMixer(g.scene), actions: {}, cur: null};
+    for (const c of g.animations) entry.actions[c.name] = entry.mixer.clipAction(c);
+    modeledCache[name] = entry; show(entry);
   }, undefined, err => console.error(err));
 }
 
@@ -236,6 +265,8 @@ new ResizeObserver(resize).observe(stage); resize();
 renderer.setAnimationLoop(() => {
   const d = clock.getDelta();
   if (mixer) mixer.update(d);
+  const me = modeledCache[currentOutfit];
+  if (me && me.mixer) me.mixer.update(d);
   ctl.update();
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setScissorTest(false); renderer.clear();
