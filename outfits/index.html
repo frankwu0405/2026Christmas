@@ -18,7 +18,7 @@ header{padding:14px 18px 0;display:flex;justify-content:space-between;align-item
 h1{margin:0;font-size:24px;line-height:1.05;font-weight:600}
 #info{display:block;font-size:13px;opacity:.7}
 .row{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}
-.row button{flex:1;min-height:48px;font-size:15px;padding:0 6px;white-space:nowrap}
+.row button{flex:1 1 21%;min-height:48px;font-size:14px;padding:0 4px;white-space:nowrap}
 #stage{flex:1;position:relative;background:radial-gradient(ellipse 80% 60% at 50% 45%,#fff6ea 0%,#f6e2cf 55%,#e9cdb6 100%);border-radius:22px;margin:10px 12px 0;touch-action:none;overflow:hidden}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 .tag{position:absolute;top:10px;padding:4px 12px;border-radius:999px;background:rgba(90,59,44,.75);color:#fff6ea;font-size:13px;font-weight:600;pointer-events:none;z-index:2}
@@ -36,10 +36,14 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 <header><div><h1>Frank, staff edition</h1><span id="info">painted vs modeled · drag to turn both · pinch to zoom</span></div></header>
 <div class="row" id="outfits" role="group" aria-label="Outfit">
 <button data-o="original" aria-pressed="false">Original</button>
-<button data-o="waiter" aria-pressed="true">Waiter</button>
-<button data-o="chef" aria-pressed="false">Chef</button>
-<button data-o="cinema" aria-pressed="false">Cinema</button>
-<button data-o="vendor" aria-pressed="false">Vendor</button>
+<button data-o="waiter" aria-pressed="true">Waiter ★New</button>
+<button data-o="chef" aria-pressed="false">Chef ★New</button>
+<button data-o="cinema" aria-pressed="false">Cinema ★Old</button>
+<button data-o="vendor" aria-pressed="false">Vendor ★Old</button>
+<button data-o="barista" aria-pressed="false">Barista ★New</button>
+<button data-o="giftclerk" aria-pressed="false">Gift clerk ★New</button>
+<button data-o="santa" aria-pressed="false">Santa ★Old</button>
+<button data-o="caroler" aria-pressed="false">Caroler ★Old</button>
 </div>
 <div id="stage"><div class="tag" id="tagL">Painted</div><div class="tag" id="tagR">Modeled</div><div id="divider"></div><div id="load">Loading Frank…</div></div>
 <nav id="clips">
@@ -152,7 +156,9 @@ const HATS = {chef:chefHat, cinema:cinemaCap, vendor:vendorCap};
 let frankMat = null, origTex = null, mixer = null, actions = {}, cur = null;
 const texCache = {}, hatObjs = {};
 let headBone = null, currentOutfit = 'waiter', paintedReady = false, modeledReady = false;
-const OCC = {waiter:['serve','Serve'], chef:['stir','Stir'], cinema:['usher','Usher'], vendor:['sell','Sell']};
+const OCC = {waiter:['serve','Serve'], chef:['stir','Stir'], cinema:['usher','Usher'], vendor:['sell','Sell'], barista:['pour','Pour'], giftclerk:['wrap','Wrap'], santa:['hoho','Ho-ho'], caroler:['sing','Sing']};
+const SINGLE = {barista:'modeled/frank_barista_3d.glb', giftclerk:'modeled/frank_giftclerk_3d.glb', santa:'modeled/frank_santa_old.glb', caroler:'modeled/frank_caroler_old.glb'};
+const REC = {waiter:'★ Recommended: New modeled (slim/structured)', chef:'★ Recommended: New modeled (slim/structured)', cinema:'★ Recommended: Old painted (loose)', vendor:'★ Recommended: Old painted (loose/baggy)', barista:'★ Recommended: New modeled (slim)', giftclerk:'★ Recommended: New modeled (slim)', santa:'★ Recommended: Old model (baggy)', caroler:'★ Recommended: Old model (baggy coat)'};
 let currentClip = 'idle';
 window.__ready = false;
 function checkReady(){ window.__ready = paintedReady && (currentOutfit === 'original' || modeledReady); }
@@ -162,10 +168,14 @@ function setOutfit(name){
   document.querySelectorAll('#outfits button').forEach(b =>
     b.setAttribute('aria-pressed', b.dataset.o === name));
   for (const [k, h] of Object.entries(hatObjs)) h.visible = (k === name);
-  document.getElementById('divider').style.display = name === 'original' ? 'none' : '';
+  const single = !!SINGLE[name];
+  document.getElementById('divider').style.display = (name === 'original' || single) ? 'none' : '';
+  document.getElementById('tagL').style.display = single ? 'none' : '';
   document.getElementById('tagR').style.display = name === 'original' ? 'none' : '';
+  document.getElementById('tagR').textContent = single ? (REC[name] || 'Staff') : 'Modeled';
+  document.getElementById('info').textContent = REC[name] || 'painted vs modeled · drag to turn both · pinch to zoom';
   if (frankMat){
-    if (name === 'original'){ frankMat.map = origTex; frankMat.needsUpdate = true; paintedReady = true; }
+    if (name === 'original' || SINGLE[name]){ frankMat.map = origTex; frankMat.needsUpdate = true; paintedReady = true; }
     else {
       const apply = t => { if (currentOutfit === name){ frankMat.map = t; frankMat.needsUpdate = true; paintedReady = true; checkReady(); } };
       if (texCache[name]) apply(texCache[name]);
@@ -243,7 +253,7 @@ function loadModeled(name){
     playModeled(currentClip, currentClip === 'idle' || currentClip === 'walk' || currentClip === 'occupation');
   };
   if (modeledCache[name]){ show(modeledCache[name]); return; }
-  loader.load(`modeled/frank_${name}_3d.glb`, g => {
+  loader.load(SINGLE[name] || `modeled/frank_${name}_3d.glb`, g => {
     g.scene.traverse(o => { if (o.isMesh){ o.castShadow = true;
       if (o.material){ o.material.roughness = Math.max(o.material.roughness ?? 0.85, 0.8); o.material.metalness = 0; } } });
     const entry = {scene: g.scene, mixer: new THREE.AnimationMixer(g.scene), actions: {}, cur: null};
@@ -271,10 +281,10 @@ renderer.setAnimationLoop(() => {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setScissorTest(false); renderer.clear();
   renderer.setScissorTest(true);
-  if (currentOutfit === 'original'){
+  if (currentOutfit === 'original' || SINGLE[currentOutfit]){
     cam.aspect = w / h; cam.updateProjectionMatrix();
     renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h);
-    renderer.render(sceneP, cam);
+    renderer.render(currentOutfit === 'original' ? sceneP : sceneM, cam);
   } else {
     const hw = Math.floor(w / 2);
     cam.aspect = hw / h; cam.updateProjectionMatrix();
