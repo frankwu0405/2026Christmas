@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Christmas characters</title>
+<!-- Run from the repo root with a local web server, e.g. `python3 -m http.server 8000`,
+     then open http://localhost:8000/preview/ . Models are meshopt-compressed (MeshoptDecoder below). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4ede2,#10221b);--ink:light-dark(#1f2a24,#f3ece0);--card:light-dark(#fffaf2,#183128);--acc:#c8352e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Fredoka,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{padding:14px 18px 0;display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{margin:0;font-size:24px;line-height:1.05;font-weight:600}
+#info{display:block;font-size:13px;opacity:.7}
+#who{display:flex;gap:6px;padding:10px 12px 0}#who button{flex:1;min-height:44px;font-size:15px;padding:0 6px}
+#face{display:flex;gap:6px;align-items:center;padding:8px 12px 0}#face span{font-size:14px;font-weight:600;white-space:nowrap;padding-right:2px}#face button{flex:1;min-height:44px;font-size:14px;padding:0 4px}
+#cam{display:flex;padding:8px 12px 0}#cam button{flex:1;min-height:44px;font-size:14px}
+#stage{flex:1;position:relative;background:radial-gradient(ellipse 80% 60% at 50% 45%,#fff6ea 0%,#f6e2cf 55%,#e9cdb6 100%);border-radius:22px;margin:10px 12px 0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;font-size:17px;pointer-events:none;color:#5a3b2c}#load[hidden]{display:none}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 14px 18px}
+button{font:600 17px Fredoka,system-ui,sans-serif;min-height:52px;border-radius:14px;border:2px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><div><h1>Christmas characters</h1><span id="info">drag to turn · pinch to zoom</span></div></header>
+<div id="who" role="group" aria-label="Who to show"><button data-w="both" aria-pressed="true">Both</button><button data-w="frank" aria-pressed="false">Frank</button><button data-w="her" aria-pressed="false">Her</button></div>
+<div id="face" role="group" aria-label="Her face"><span>Her face</span><button data-f="classic" aria-pressed="true">Classic</button><button data-f="lower" aria-pressed="false">Lower eyes</button><button data-f="big" aria-pressed="false">Bigger eyes</button></div>
+<div id="cam"><button id="zoom" aria-pressed="false">Zoom in on the faces</button></div>
+<div id="stage"><div id="load">Loading models…</div></div>
+<nav id="clips">
+<button data-c="idle" aria-pressed="true">Idle</button><button data-c="walk" aria-pressed="false">Walk</button><button data-c="wave" aria-pressed="false">Wave</button><button data-c="jump" aria-pressed="false">Jump</button>
+</nav>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+{
+const stage=document.getElementById('stage'),load=document.getElementById('load'),nav=document.getElementById('clips');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=1.0;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(32,1,0.05,50);
+const ctl=new OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;ctl.minDistance=0.5;ctl.maxDistance=6;ctl.maxPolarAngle=Math.PI*0.52;
+scene.add(new THREE.HemisphereLight(0xfff7ee,0xf0d2bc,2.3));
+const sun=new THREE.DirectionalLight(0xffefdc,1.2);sun.position.set(1.2,2.6,3);sun.shadow.radius=6;sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-1.3,right:1.3,top:1.5,bottom:-0.5});scene.add(sun);
+const fill=new THREE.DirectionalLight(0xfff4ea,0.7);fill.position.set(-2,1.2,2.2);scene.add(fill);
+const rim=new THREE.DirectionalLight(0xffe6d2,0.5);rim.position.set(-1.5,1.5,-2);scene.add(rim);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(0.9,64),new THREE.MeshStandardMaterial({color:0xfff3e8,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+// Repo paths (relative to preview/). her.glb carries the Classic face; the other two faces are texture swaps.
+const URLS={frank:'../characters/frank/frank.glb',her:'../characters/her/her.glb'};
+const FACES={lower:'../characters/her/her_face_options/her_texture_lower.png',big:'../characters/her/her_face_options/her_texture_big.png'};const faceTex={};let herMat=null;
+const chars={};let clip='idle',who='both';
+const VIEWS={
+  both:{p:[0,0.75,3.8],t:[0,0.5,0],zp:[0,0.82,1.45],zt:[0,0.76,0],x:{frank:-0.29,her:0.29},g:1.5},
+  frank:{p:[0.9,0.75,2.4],t:[0,0.5,0],zp:[0.18,0.8,0.95],zt:[0,0.76,0],x:{frank:0,her:0},g:1},
+  her:{p:[-0.9,0.75,2.4],t:[0,0.5,0],zp:[-0.18,0.8,0.95],zt:[0,0.76,0],x:{frank:0,her:0},g:1}};
+const zoomBtn=document.getElementById('zoom');let camGoal=null;
+const V3=a=>new THREE.Vector3(...a);
+function aim(instant){const v=VIEWS[who],z=zoomBtn.getAttribute('aria-pressed')==='true';
+  camGoal={p:V3(z?v.zp:v.p),t:V3(z?v.zt:v.t)};if(instant){cam.position.copy(camGoal.p);ctl.target.copy(camGoal.t);camGoal=null}}
+function play(n){
+  clip=n;nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===n));
+  for(const c of Object.values(chars)){const next=c.actions[n];if(!next)continue;
+    if(next===c.cur&&n!=='wave'&&n!=='jump')continue;
+    next.reset();if(c.cur&&c.cur!==next)next.crossFadeFrom(c.cur,0.25,false);next.play();c.cur=next}
+}
+function layout(){
+  document.querySelectorAll('#who button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===who));
+  zoomBtn.textContent=who==='both'?'Zoom in on the faces':'Zoom in on the face';
+  const v=VIEWS[who];ground.scale.set(v.g,v.g,1);
+  for(const [k,c] of Object.entries(chars)){c.root.visible=who==='both'||who===k;c.root.position.x=v.x[k];
+    c.root.rotation.y=who==='both'?(k==='frank'?0.18:-0.18):0}
+}
+const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+let pending=2;
+for(const k of ['frank','her']){
+  loader.load(URLS[k],g=>{
+    g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.material.roughness=1;o.material.metalness=0;if(k==='her'&&o.material.map){herMat=o.material;faceTex.classic=o.material.map}}});
+    const mixer=new THREE.AnimationMixer(g.scene),actions={};
+    for(const c of g.animations){const a=mixer.clipAction(c);if(c.name==='wave'||c.name==='jump'){a.setLoop(THREE.LoopOnce);a.clampWhenFinished=true}actions[c.name]=a}
+    const ch={root:g.scene,mixer,actions,cur:null};chars[k]=ch;scene.add(g.scene);
+    mixer.addEventListener('finished',()=>{const a=actions.idle;a.reset();a.crossFadeFrom(ch.cur,0.25,false);a.play();ch.cur=a;
+      if(Object.values(chars).every(c=>c.cur===c.actions.idle))nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c==='idle'))});
+    layout();const a=actions[clip==='wave'||clip==='jump'?'idle':clip];if(a){a.play();ch.cur=a}
+    if(--pending===0)load.hidden=true;
+  },x=>{if(x.total)load.textContent='Loading models…'},err=>{load.textContent='A model could not load. Run this page from a local web server at the repo root.';console.error(err)});
+}
+nav.onclick=e=>{const b=e.target.closest('button');if(b)play(b.dataset.c)};
+document.getElementById('who').onclick=e=>{const b=e.target.closest('button');if(!b)return;who=b.dataset.w;layout();aim(false)};
+const faceRow=document.getElementById('face');const texLoader=new THREE.TextureLoader();
+function setFace(f){faceRow.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===f));
+  const apply=t=>{if(herMat&&faceRow.querySelector('[aria-pressed=true]').dataset.f===f){herMat.map=t;herMat.needsUpdate=true}};
+  if(faceTex[f]){apply(faceTex[f]);return}
+  const base=faceTex.classic;
+  texLoader.load(FACES[f],t=>{t.flipY=false;t.colorSpace=THREE.SRGBColorSpace;if(base){t.wrapS=base.wrapS;t.wrapT=base.wrapT;t.anisotropy=base.anisotropy}faceTex[f]=t;apply(t)});
+}
+faceRow.onclick=e=>{const b=e.target.closest('button');if(b)setFace(b.dataset.f)};
+zoomBtn.onclick=()=>{zoomBtn.setAttribute('aria-pressed',zoomBtn.getAttribute('aria-pressed')!=='true');aim(false)};
+aim(true);
+const clock=new THREE.Clock();
+const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro.observe(stage);
+renderer.setAnimationLoop(()=>{const d=clock.getDelta();for(const c of Object.values(chars))c.mixer.update(d);
+  if(camGoal){const k=1-Math.pow(0.002,d);cam.position.lerp(camGoal.p,k);ctl.target.lerp(camGoal.t,k);if(cam.position.distanceTo(camGoal.p)<0.003)camGoal=null}ctl.update();renderer.render(scene,cam)});
+}
+</script>
+</body>
+</html>

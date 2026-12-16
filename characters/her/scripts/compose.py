@@ -18,9 +18,12 @@ lab=LAB[ii[np.arange(len(P)),np.argmin(score,1)]]
 HAIR,SKIN,JACK,TOP,JEANS,SHOE,HAND=range(7)
 DIST=np.load('out/dist.npy'); fi=ii[np.arange(len(P)),np.argmin(score,1)]
 if len(DIST)==len(HC):
-    off=(lab==JACK)&(DIST[fi]>0.014)&(z>0.43)&(z<0.70)
+    off=(lab==JACK)&(DIST[fi]>float(os.environ.get('OFFD','0.014')))&(z>0.43)&(z<0.70)&~((ax<0.10)&(z>0.60))
     print('jacket texels off the body -> hair',int(off.sum())); lab[off]=HAIR
 else: print('dist size mismatch',len(DIST),len(HC))
+if os.environ.get('HEADSPLIT','1')=='1':
+    import sys; sys.path.insert(0,'scripts'); import headsplit
+    lab,_hs=headsplit.split(P,lab,HAIR,SKIN,JACK,HAND)
 ref=np.asarray(Image.open('in/ref2.png').convert('RGB')).astype(np.float32)/255
 H,W=ref.shape[:2]
 px=876+2073*x; py=2237-2073*z
@@ -47,10 +50,11 @@ lum=front@np.array([0.299,0.587,0.114])
 SK=np.array([244,210,190])/255
 sk=np.isin(lab,[SKIN,HAND])
 col[sk]=SK*(0.80+0.20*AO[sk])[:,None]*(0.95+0.05*np.clip(-ny[sk],0,1))[:,None]
-fh=(lab==SKIN)&(z>0.846)&(ax<0.11)
-tt=np.clip((z[fh]-0.846)/0.014,0,1)[:,None]
-col[fh]=col[fh]*(1-0.6*tt)+np.array([90,54,40])/255*0.6*tt
-FP=np.asarray(Image.open('out/face_paint_soft.png')).astype(np.float32)/255
+fh=(lab==SKIN)&(z>0.836)&(ax<0.11)
+zw=0.836+0.005*np.sin(x[fh]*180)
+tt=np.clip((z[fh]-zw)/0.012,0,1)[:,None]**1.5
+col[fh]=col[fh]*(1-0.35*tt)+np.array([200,150,128])/255*0.35*tt
+FP=np.asarray(Image.open(os.environ.get('FACE','out/face_paint_soft.png'))).astype(np.float32)/255
 fs=(lab==SKIN)&(z>0.70)&(ny<-0.1)&(ax<0.12)
 fp=samp(FP,px[fs],py[fs]); a=fp[:,3:4]*np.clip((-ny[fs]-0.1)/0.25,0,1)[:,None]
 col[fs]=col[fs]*(1-a)+fp[:,:3]*a
@@ -73,12 +77,24 @@ TILE=ref[940:1090,960:1110].copy()          # clean sherpa on the chest
 lowf=ndimage.gaussian_filter(TILE,(18,18,0),mode='mirror')
 TILE=np.clip(TILE/np.maximum(lowf,1e-3)*np.median(TILE.reshape(-1,3),0),0,1)[8:-8,8:-8]
 tw=TILE.shape[1]; thh=TILE.shape[0]
-ua=np.where(np.abs(nx)>np.abs(ny),y,x)*2073; va=-z*2073
-uu=np.abs((ua%(2*tw))-tw); vv=np.abs((va%(2*thh))-thh)
-tile=samp(TILE,np.clip(tw-uu,0,tw-1.01),np.clip(thh-vv,0,thh-1.01))
+def tsamp(u,v):
+    u=u*2073; v=v*2073
+    uu=np.abs((u%(2*tw))-tw); vv=np.abs((v%(2*thh))-thh)
+    return samp(TILE,np.clip(tw-uu,0,tw-1.01),np.clip(thh-vv,0,thh-1.01))
+wx=np.abs(nx)**4; wy=np.abs(ny)**4; wz=np.abs(nz)**4; ws=wx+wy+wz+1e-6
+tile=(tsamp(y,-z)*wx[:,None]+tsamp(x,-z)*wy[:,None]+tsamp(x,y)*wz[:,None])/ws[:,None]
 JC=np.median(TILE.reshape(-1,3),0)
+tile=JC+(tile-JC)*0.6
+ua=np.where(np.abs(nx)>np.abs(ny),y,x)*2073
 bg=np.array([0.86,0.88,0.90])
 cream=((front[:,0]-front[:,2])<0.09)&(lum>0.50)&(np.abs(front-bg).sum(1)>0.07)
+# take the broad light and shadow (hair shadows, folds) out of the picture so only the zip, seams and pile show
+RL=ref@np.array([0.299,0.587,0.114])
+CM=((ref[...,0]-ref[...,2])<0.09)&(RL>0.50)&(np.abs(ref-bg).sum(-1)>0.07)
+num=ndimage.gaussian_filter(RL*CM,22); den=ndimage.gaussian_filter(CM.astype(np.float32),22)
+broad=num/np.maximum(den,1e-3)
+gain=samp(np.dstack([broad]),px,py)[:,0]
+front=np.clip(front*(np.median(lum[cream]) if cream.any() else 0.8)/np.maximum(gain,0.3)[:,None],0,1)
 f=np.clip((-ny-0.25)/0.3,0,1)*vis*cream
 f=f.astype(np.float32)*float(os.environ.get('PROJ',1))
 # ribbed cuffs and hem band, painted
@@ -96,10 +112,10 @@ e1=np.cross(D,[0,1,0]); e1/=np.linalg.norm(e1); e2=np.cross(D,e1)
 arm_ang=np.arctan2(q@e2,q@e1)
 ribc=0.86+0.14*np.abs(np.sin(arm_ang*14))
 RIB=JC*0.96
-col[jk]=tile[jk]
+col[jk]=JC if os.environ.get("FLATJ") else tile[jk]
 col[hem]=RIB*rib[hem,None]
 col[cuff]=RIB*ribc[cuff,None]
-col[jk]*=(0.97+0.03*AO[jk])[:,None]*(0.94+0.06*nz[jk].clip(-1,1))[:,None]
+pass  # no baked shading on the jacket: the bake normals flip on some patches
 col[jk]=col[jk]*(1-f[jk,None])+front[jk]*f[jk,None]
 # ---------- knit top inside the collar
 tp=lab==TOP
@@ -166,3 +182,18 @@ if os.environ.get('DEBUG'):
     img=np.zeros((R,R,3),np.float32); img[idx]=PAL[lab]; img=img[iy2,ix2]
     Image.fromarray((img*255).astype(np.uint8)).transpose(Image.FLIP_TOP_BOTTOM).save('out/labtex.png')
 print('labels',np.bincount(lab,minlength=7),'projected',int((f>0.5).sum()))
+if os.environ.get('PROBE'):
+    px0,pz0=[float(v) for v in os.environ['PROBE'].split(',')]
+    m=(np.abs(x-px0)<0.015)&(np.abs(z-pz0)<0.015)&(ny<-0.3)
+    print('n',m.sum(),'labs',np.bincount(lab[m],minlength=7),'f mean',f[m].mean(),'vis',vis[m].mean(),'cream',cream[m].mean())
+    print('col mean',col[m].mean(0),'front',front[m].mean(0),'AO',AO[m].mean(),'min col',col[m].min(0))
+if os.environ.get('FDBG'):
+    img=np.zeros((R,R,3),np.float32); img[idx]=np.stack([f,vis.astype(np.float32),cream.astype(np.float32)],1); img=img[iy2,ix2]
+    Image.fromarray((img*255).astype(np.uint8)).transpose(Image.FLIP_TOP_BOTTOM).save('out/fdbg.png')
+if os.environ.get('PROBE2'):
+    for pz0 in [0.58,0.60,0.62,0.64]:
+      for px0 in [0.07,0.09,0.11,0.13]:
+        m=(np.abs(x-px0)<0.006)&(np.abs(z-pz0)<0.006)&(lab==JACK)
+        if m.sum()==0: continue
+        yy=y[m]; fm=m.copy(); fm[m]=yy<yy.min()+0.01
+        print(px0,pz0,int(fm.sum()),'col',np.round(col[fm].mean(0),2),'tile',np.round(tile[fm].mean(0),2),'AO',round(float(AO[fm].mean()),2),'nz',round(float(nz[fm].mean()),2),'ua',np.round(ua[fm].mean(),0))

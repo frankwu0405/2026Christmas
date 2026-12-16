@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageChops
 import math, os
 E=lambda k,d: float(os.environ.get(k,d))
 EXL,EXR=E('EXL',764),E('EXR',988); ECY=E('ECY',530); ERX=E('ERX',62); ERY=E('ERY',38); IRR=E('IRR',34)
-BLY=E('BLY',620); MY=E('MY',690); MHW=E('MHW',36); MDEP=E('MDEP',10); NAME=os.environ.get('NAME','soft')
+WX=E('WX',26); WY=E('WY',15); LT0=E('LT0',6); LT1=E('LT1',11); BLY=E('BLY',620); MY=E('MY',690); MHW=E('MHW',36); MDEP=E('MDEP',10); NAME=os.environ.get('NAME','soft')
 S=4; X0,Y0,X1,Y1=600,350,1160,850
 W,H=(X1-X0)*S,(Y1-Y0)*S
 def P(x,y): return ((x-X0)*S,(y-Y0)*S)
@@ -38,10 +38,10 @@ for cx,sgn in zip(EX,(-1,1)):
     d=ImageDraw.Draw(e)
     def lw(t):
         o=(1-t) if sgn>0 else t
-        return 6+11*math.sin(math.pi*min(1,0.25+0.9*o)/1.25)
+        return LT0+LT1*math.sin(math.pi*min(1,0.25+0.9*o)/1.25)
     upper=[(q[0],q[1]-lw(i/N)) for i,q in enumerate(top)]
     oc=top[0] if sgn>0 else top[N]
-    tip=(oc[0]+sgn*26,oc[1]-15)          # winged liner, longer than his
+    tip=(oc[0]+sgn*WX,oc[1]-WY)          # winged liner, longer than his
     if sgn>0: pts=[tip]+top+list(reversed(upper))
     else: pts=top+[tip]+list(reversed(upper))
     d.polygon([P(*q) for q in pts],fill=hexc('1c0f0a'))

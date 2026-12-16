@@ -1,8 +1,26 @@
 # 2026 Christmas: character assets
 
 Private repo for the Christmas surprise. It holds the two 3D characters (Frank and her),
-their Meshy sources and reference pictures, and the Blender pipeline that rigged, painted
-and animated Frank's model.
+their Meshy sources and reference pictures, the Blender pipelines that rigged, painted and
+animated them, and a preview page that shows both.
+
+## Preview page (preview/index.html)
+
+A phone-friendly Three.js viewer: show both characters or one, switch her face option,
+zoom in on the faces, and play idle, walk, wave and jump. It loads
+`../characters/frank/frank.glb` and `../characters/her/her.glb` from this repo.
+
+It has to be served over HTTP (opening the file directly won't load the models). From the
+repo root:
+
+```
+python3 -m http.server 8000
+# then open http://localhost:8000/preview/
+```
+
+Three.js 0.170 and the meshopt decoder (`three/addons/libs/meshopt_decoder.module.js`) come
+from unpkg through the import map, so it needs internet access. Both GLBs are
+meshopt-compressed and won't load without that decoder.
 
 ## Layout
 
@@ -20,13 +38,16 @@ characters/
       frank_ref.png        front reference picture used for the paint
     v1_first_try/ ... v6_eye_spacing/   earlier rounds, kept for comparison
   her/
-    her.glb                final model (rigged, painted, animated) - use this one
+    her.glb                current model (rigged, painted, animated, Classic face) - use this one
     her.blend              Blender scene the GLB was exported from
-    her_texture.png        final texture
-    her_face_front.png     face close-ups of the final look
+    her_texture.png        current texture (Classic face)
+    her_face_front.png     face close-ups of the current look
     her_face_3q.png
     her_views.png          front, side and back views
-    her_v1_vs_v2.png       why v2 was picked over v1
+    her_v1_vs_v2.png       why Meshy v2 was picked over v1
+    her_face_options/      three face textures to choose from: her_texture_classic.png,
+                           her_texture_lower.png, her_texture_big.png, plus comparison renders
+    her_v1_first_try/      her first painted version, before the paint-bleed fix
     scripts/               Blender (bpy) pipeline for her, see below
     hires/                 high-res sculpt (her_s.blend) and paint data (labels, distances, face paint)
     source/
@@ -63,23 +84,49 @@ These came up in several rounds and are worth checking first in any new pass:
 Smaller rough spots: jagged hair edge at sideburns and nape, faint lines on the neck,
 plain jacket back with no graphics, small light spots on the inner lapels.
 
-## Her final model
+## Her model
 
 - Made from `her_v2.fbx`: its zip collar matches her picture and its wavy hair hangs clear of
   the back. v1 had a turtleneck and thin hair with holes.
 - Same setup as Frank's: meshopt-compressed (same `MeshoptDecoder` line), same 19-bone rig,
   same clips `idle`, `walk` (in place), `wave`, `jump`, mitten hands, about 1.0 unit tall.
-- Face: Soft eye style matched to Frank's (EXL=766 EXR=986 ERY=41 IRR=38 MHW=50 MDEP=11).
 - Jump: arms are lowered (about 75 degrees) so the jacket doesn't pinch at the shoulders.
-- Known leftovers: small skin gaps near the temples between the hair locks, and a few light
-  flecks on the hair tips over her shoulders.
+
+### Her face: not picked yet
+
+There are three face options, all with level eyes and the same mouth width
+(face_paint.py knobs WX=18 WY=5 LT0=5 LT1=6 MHW=46):
+
+| Option | Knobs | Texture |
+|---|---|---|
+| **Classic** (default in her.glb, and the suggested one) | ECY=572 MY=686 | her_texture_classic.png |
+| Lower eyes | ECY=588 MY=684 | her_texture_lower.png |
+| Bigger eyes | ECY=578 ERX=65 ERY=42 IRR=38 | her_texture_big.png |
+
+Frank hasn't chosen one yet. Once he does, bake that texture into her.glb (or just swap the
+material map, as the preview page does).
+
+### Issues Frank flagged on her, and what was done
+
+1. **Paint splashing across the face and hair edges.** Fixed with a new hair/skin split
+   (`scripts/headsplit.py`, called from `compose.py`): an innermost-surface map
+   (`rinner.py`), a face outline traced on the reference picture, a hairline by angle, a neck
+   rule and majority smoothing. Temples, behind the ears and the shoulder locks are now hair;
+   cheeks and jaw are skin. The grey blotches on her jacket were baked shading, not
+   projection; jacket shading was removed and the sherpa texture is now triplanar.
+2. **Eyes tilted upward / placed wrong.** Eyes are now level, and the three face options
+   above try different eye heights and sizes.
+
+Her first version (before these fixes) is in `her_v1_first_try/`. Earlier leftovers there:
+small skin gaps near the temples and light flecks on the hair over her shoulders.
 
 ### Her pipeline (characters/her/scripts)
 
 `prep.py` -> `mitten.py` -> `facedata.py` / `classify.py` / `crf.py` (labels hair, skin, jacket,
 top, jeans, shoes, hands on the high-res mesh) -> `smooth_face.py` -> `lo.py` (decimate + xatlas UVs)
 -> `rig.py` (hair weighted only to head, neck, chest and spine; jacket kept off the leg bones)
--> `anim.py` -> `bake.py` -> `face_paint.py` -> `compose.py` -> `apply_tex.py` -> `export.py`,
+-> `anim.py` -> `bake.py` -> `face_paint.py` -> `compose.py` (uses `headsplit.py` and the
+`rinner.py` map; env OFFD=0.009, FACE=out/face_paint_<name>.png) -> `apply_tex.py` -> `export.py`,
 then `npx @gltf-transform/cli@4.5.1 meshopt` for compression. Picture mapping:
 px = 876 + 2073x, py = 2237 - 2073z (model 1.0 tall, feet at z = 0). Same note as below on
 hard-coded working paths.
