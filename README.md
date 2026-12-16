@@ -20,12 +20,19 @@ characters/
       frank_ref.png        front reference picture used for the paint
     v1_first_try/ ... v6_eye_spacing/   earlier rounds, kept for comparison
   her/
+    her.glb                final model (rigged, painted, animated) - use this one
+    her.blend              Blender scene the GLB was exported from
+    her_texture.png        final texture
+    her_face_front.png     face close-ups of the final look
+    her_face_3q.png
+    her_views.png          front, side and back views
+    her_v1_vs_v2.png       why v2 was picked over v1
+    scripts/               Blender (bpy) pipeline for her, see below
+    hires/                 high-res sculpt (her_s.blend) and paint data (labels, distances, face paint)
     source/
-      her_v1.fbx, her_v2.fbx   Meshy "Cozy Willow" exports, two versions
-      her_ref_1.jpeg, her_ref_2.png   reference pictures
+      her_v1.fbx, her_v2.fbx   Meshy "Cozy Willow" exports, two versions (v2 is the one used)
+      her_ref_1.jpeg, her_ref_2.png   reference pictures (her_ref_2 used for the paint)
 ```
-
-Her rigged model is being made right now and will be added to `characters/her/` later.
 
 ## Frank's final model
 
@@ -56,7 +63,28 @@ These came up in several rounds and are worth checking first in any new pass:
 Smaller rough spots: jagged hair edge at sideburns and nape, faint lines on the neck,
 plain jacket back with no graphics, small light spots on the inner lapels.
 
-## Pipeline (characters/frank/scripts)
+## Her final model
+
+- Made from `her_v2.fbx`: its zip collar matches her picture and its wavy hair hangs clear of
+  the back. v1 had a turtleneck and thin hair with holes.
+- Same setup as Frank's: meshopt-compressed (same `MeshoptDecoder` line), same 19-bone rig,
+  same clips `idle`, `walk` (in place), `wave`, `jump`, mitten hands, about 1.0 unit tall.
+- Face: Soft eye style matched to Frank's (EXL=766 EXR=986 ERY=41 IRR=38 MHW=50 MDEP=11).
+- Jump: arms are lowered (about 75 degrees) so the jacket doesn't pinch at the shoulders.
+- Known leftovers: small skin gaps near the temples between the hair locks, and a few light
+  flecks on the hair tips over her shoulders.
+
+### Her pipeline (characters/her/scripts)
+
+`prep.py` -> `mitten.py` -> `facedata.py` / `classify.py` / `crf.py` (labels hair, skin, jacket,
+top, jeans, shoes, hands on the high-res mesh) -> `smooth_face.py` -> `lo.py` (decimate + xatlas UVs)
+-> `rig.py` (hair weighted only to head, neck, chest and spine; jacket kept off the leg bones)
+-> `anim.py` -> `bake.py` -> `face_paint.py` -> `compose.py` -> `apply_tex.py` -> `export.py`,
+then `npx @gltf-transform/cli@4.5.1 meshopt` for compression. Picture mapping:
+px = 876 + 2073x, py = 2237 - 2073z (model 1.0 tall, feet at z = 0). Same note as below on
+hard-coded working paths.
+
+## Frank's pipeline (characters/frank/scripts)
 
 Run with headless Blender as a Python module (`pip install bpy`, tested with bpy 5.3.1).
 Rough order:
