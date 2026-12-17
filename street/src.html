@@ -714,8 +714,8 @@ const SHOPS = [
 const DOORW = 2.4, DEEP = 8;
 const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
 const sph = (r, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h);
-const PLUSH = []; const SHIRT_PRINTS = [];   // instanced puppies: [x,y,z,scale,ry,variant]; each entry remembers the interior it was placed in
-{ const push = PLUSH.push.bind(PLUSH); PLUSH.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
+const PLUSH = []; const SHIRT_PRINTS = []; const MERCH = []; // apparel/bags: [x,y,z,scale,ry,kind,tint] kind 0 tee 1 hoodie 2 tote 3 cap   // instanced puppies: [x,y,z,scale,ry,variant]; each entry remembers the interior it was placed in
+{ const push = PLUSH.push.bind(PLUSH); PLUSH.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); const mp = MERCH.push.bind(MERCH); MERCH.push = (...a) => mp(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
 function atlasPlane(w, h, u0, v0, u1, v1) { const g = plane(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0)); return g; }
 // poster atlas: 4 film posters on top (portrait), then menu, showtimes, two paintings (landscape)
 const POSTER = i => i < 4 ? [i * .25, .5, i * .25 + .25, 1] : [[0, .25, .5, .5], [.5, .25, 1, .5], [0, 0, .5, .25], [.5, 0, 1, .25]][i - 4];
@@ -859,11 +859,32 @@ const DRESS = {
   },
   plush(sh) { const { s, X, zc, len } = sh, f = faceIn(s);
     // approved Pochacco SKUs, deterministic facing blocks: 0 classic,1 chibi,2 Santa,3 mochi,4 Halloween,5 susu
-    const ROWS = [[0,1,5,3],[1,0,3,5],[3,5,1,0],[5,3,0,1],[2,2,1,2,4,2]]; // bottom..top; top seasonal Santa band + Halloween accent
-    shelfRow(s, X, zc, DEEP - .25, -len / 2 + .5, len / 2 - .5, [.5, 1.2, 1.9, 2.6, 3.3], '#fbf6ef', y => { const row = ROWS[[.5,1.2,1.9,2.6,3.3].indexOf(y)] || ROWS[0]; let i = 0;
-      for (let u = -len / 2 + .75; u < len / 2 - .5; u += .42, i++) PLUSH.push([X(XS + DEEP - .32), y + .03, zc + u + R(-.02, .02), R(.27, .33), f + R(-.08, .08), row[Math.floor(i / 6) % row.length]]); });
-    for (const z of [zc - len / 2 + .45, zc + len / 2 - .45]) { wallShelf(s, X, z, XS + 2.0, XS + 7.4, [.6, 1.3, 2.0, 2.7], '#fbf6ef'); let i = 0;
-      for (let d = 2.3; d < 7.2; d += .48) for (const y of [.63, 1.33, 2.03, 2.73]) PLUSH.push([X(XS + d), y, z, R(.26, .32), (z < zc ? 0 : PI) + R(-.08, .08), [0,1,3,5,2,4][Math.floor(i++ / 5) % 6]]); }
+    // varied merchandising: colour-blocked sections, mixed sizes, gaps, gift boxes, tags, section plaques
+    const SECT = [ // [variant, sizeTier, plaqueColour] per back-wall section, bottom..top rows cycle
+      [[1,.30,'#7fb6d9'],[5,.24,'#f2b8c6'],[0,.34,'#f6d68a'],[3,.26,'#c9e4f0'],[5,.30,'#f2b8c6'],[1,.24,'#bfe3c8'],[0,.28,'#f6d68a']],
+      [[5,.34,'#f2b8c6'],[3,.24,'#c9e4f0'],[1,.28,'#7fb6d9'],[0,.24,'#f6d68a'],[4,.30,'#f0a35e'],[5,.26,'#f2b8c6'],[3,.32,'#c9e4f0']],
+      [[0,.26,'#f6d68a'],[1,.32,'#7fb6d9'],[5,.24,'#f2b8c6'],[3,.30,'#c9e4f0'],[1,.24,'#bfe3c8'],[0,.32,'#f6d68a'],[5,.28,'#f2b8c6']],
+      [[3,.30,'#c9e4f0'],[0,.24,'#f6d68a'],[4,.26,'#f0a35e'],[1,.34,'#7fb6d9'],[5,.30,'#f2b8c6'],[3,.24,'#c9e4f0'],[1,.28,'#bfe3c8']],
+      [[2,.32,'#c41f2e'],[2,.26,'#1f5c45'],[4,.30,'#f0a35e'],[2,.36,'#c41f2e'],[1,.24,'#7fb6d9'],[2,.28,'#1f5c45'],[4,.24,'#f0a35e']]];
+    shelfRow(s, X, zc, DEEP - .25, -len / 2 + .5, len / 2 - .5, [.5, 1.2, 1.9, 2.6, 3.3], '#fbf6ef', y => {
+      const ri = [.5,1.2,1.9,2.6,3.3].indexOf(y), secs = SECT[ri], sw = (len - 1.3) / secs.length;
+      secs.forEach(([v, tier, pc], si) => { const u0 = -len / 2 + .65 + si * sw;
+        // section plaque + price-tag strip on the shelf edge
+        sideM(s, X(XS + DEEP - .02), y + .52, zc + u0 + sw / 2); add('trim', rbox(.9, .17, .04, .02), pc); add('glow', box(.7, .035, .045).translate(0, 0, .01), [1.6, 1.35, 1.0]); CM.identity();
+        const n = Math.max(2, Math.round(sw / (tier * 1.55)));
+        for (let k = 0; k < n; k++) { if ((si * 3 + k + ri) % 11 === 7) continue; // breathing gap
+          const u = u0 + sw * (k + .5) / n, sc = tier * R(.92, 1.1);
+          PLUSH.push([X(XS + DEEP - .32) + R(-.03, .03), y + .03, zc + u + R(-.025, .025), sc, f + R(-.14, .14), v]); }
+        if ((si + ri) % 3 === 1) giftBox(X(XS + DEEP - .34), y + .03, zc + u0 + sw - .18, .24, .2, .24, ...GC[(si + ri) % GC.length], R(-.2, .2));
+        for (let k = 0; k < 3; k++) sideM(s, X(XS + DEEP - .06), y - .015, zc + u0 + sw * (k + .5) / 3), add('trim', box(.13, .09, .015), '#fffaf0'), CM.identity();
+      }); });
+    for (const [zi, z] of [zc - len / 2 + .45, zc + len / 2 - .45].entries()) { wallShelf(s, X, z, XS + 2.0, XS + 7.4, [.6, 1.3, 2.0, 2.7], '#fbf6ef');
+      [.63, 1.33, 2.03, 2.73].forEach((y, ri) => { let d = 2.35;
+        while (d < 7.0) { const v = [0,1,3,5,2,4][(ri * 2 + zi + Math.floor(d)) % 6], tier = [.24, .32, .27, .36][(ri + Math.floor(d * 2)) % 4], n = 2 + ((ri + Math.floor(d)) % 3);
+          for (let k = 0; k < n && d < 7.0; k++, d += tier * 1.5) { if ((k + ri) % 7 === 5) continue;
+            PLUSH.push([X(XS + d), y, z + (z < zc ? .06 : -.06), tier * R(.92, 1.08), (z < zc ? 0 : PI) + R(-.13, .13), v]); }
+          if (d < 6.8) giftBox(X(XS + d + .12), y, z, .22, .18, .22, ...GC[(ri + zi) % GC.length], R(-.3, .3));
+          d += .42; } }); }
     // the giant centrepiece: a big puppy on top of a tiered round stand of small ones
     const x = X(XS + 4.4), z = zc + .5;
     [[1.6, .4], [1.15, .8], [.7, 1.2]].forEach(([r, y], i) => { add('trim', cyl(r, r, .4, 24).translate(x, WALK + y - .2, z), i % 2 ? '#f3c7cf' : '#fbf6ef'); add('gloss', new THREE.TorusGeometry(r, .03, 5, 32).rotateX(PI / 2).translate(x, WALK + y, z), GOLD);
@@ -887,15 +908,37 @@ const DRESS = {
       for (let k = 0; k < 9; k++) { const a = k / 9 * 2 * PI, px = mx + Math.cos(a) * (k < 6 ? .4 : .15), pz = mz + Math.sin(a) * (k < 6 ? .4 : .15), c = pick(['#ffffff', '#f6dde2', '#fff3d6']);
         add('trim', cyl(.07, .065, .14, 12).translate(px, WALK + .9, pz), c); add('trim', new THREE.TorusGeometry(.04, .012, 5, 10).rotateY(-a).translate(px + Math.cos(a) * .07, WALK + .9, pz + Math.sin(a) * .07), c);
         add('trim', sph(.028, 6, 4).translate(px - Math.sin(a) * .02 + Math.cos(a) * -.07, WALK + .92, pz + Math.cos(a) * .02 + Math.sin(a) * -.07), '#1a1414'); } }
-    // apparel: a rail of hoodies and tees with a little puppy face on the front
-    { const ad = 6.5, a0 = 2.6, a1 = len / 2 - 1.2, ax = X(XS + ad);
-      for (const u of [a0 - .1, a1 + .1]) add('metal', cyl(.025, .025, 1.7, 6).translate(ax, WALK + .85, zc + u), '#c9ccd2');
-      beam(new V3(ax, WALK + 1.7, zc + a0 - .1), new V3(ax, WALK + 1.7, zc + a1 + .1), .03, 'metal', '#c9ccd2');
+    // apparel: real one-piece tee/hoodie models on a rail, S3/S5 art printed on the front
+    { const ad = 6.5, a0 = 2.2, a1 = len / 2 - 1.0, ax = X(XS + ad);
+      for (const u of [a0 - .1, a1 + .1]) add('metal', cyl(.025, .025, 1.85, 6).translate(ax, WALK + .92, zc + u), '#c9ccd2');
+      beam(new V3(ax, WALK + 1.82, zc + a0 - .1), new V3(ax, WALK + 1.82, zc + a1 + .1), .03, 'metal', '#c9ccd2');
+      const TINTS = [[1,1,1],[1,.88,.92],[.82,.9,1],[1,.95,.84],[.88,1,.9],[1,1,1]];
       let shirtI = 0;
-      for (let u = a0 + .2; u < a1; u += .36, shirtI++) { const c = ['#ffffff', '#f6dde2', '#ffffff', '#cfe3ef', '#f4ead7'][shirtI % 5]; at(ax, WALK + 1.25, zc + u, f + PI / 2);
-        add('trim', rbox(.06, .62, .5, .03).rotateY(PI / 2).translate(0, 0, 0), c); add('trim', rbox(.06, .42, .14, .03).rotateY(PI / 2).rotateZ(.25).translate(-.3, -.04, 0), c); add('trim', rbox(.06, .42, .14, .03).rotateY(PI / 2).rotateZ(-.25).translate(.3, -.04, 0), c);
-        SHIRT_PRINTS.push({ x: ax, y: WALK + 1.27, z: zc + u, ry: f + PI / 2, art: shirtI % 2, zone: ZONE }); CM.identity(); }
-      BLK.push([Math.min(ax - .35, ax + .35), Math.max(ax - .35, ax + .35), zc + a0 - .2, zc + a1 + .2, -1, 2.2]); }
+      for (let u = a0 + .3; u < a1; u += .62, shirtI++) { const kind = shirtI % 3 === 2 ? 1 : 0, sc = kind ? .8 : .74;
+        add('metal', cyl(.012, .012, .16, 4).translate(ax, WALK + 1.74, zc + u), '#c9ccd2');
+        MERCH.push([ax, WALK + 1.78 - sc, zc + u, sc, f, kind, TINTS[shirtI % TINTS.length]]);
+        SHIRT_PRINTS.push({ x: ax, y: WALK + 1.78 - sc * .52, z: zc + u, ry: f, art: shirtI % 2, size: .34, off: .19, zone: ZONE }); }
+      BLK.push([Math.min(ax - .4, ax + .4), Math.max(ax - .4, ax + .4), zc + a0 - .2, zc + a1 + .2, -1, 2.2]);
+      // caps wall on the back wall beside the rail
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) { const u = a0 + .35 + k * .58, y = WALK + 2.15 + r * .48;
+        add('metal', cyl(.012, .012, .18, 4).rotateZ(PI / 2).translate(X(XS + DEEP - .12), y + .1, zc + u), '#c9ccd2');
+        MERCH.push([X(XS + DEEP - .3), y, zc + u, .3, f, 3, [[1,.75,.78],[.75,.85,1],[1,.92,.7],[.85,1,.88]][(r + k) % 4]]); }
+      // tote bags hanging from a stand near the counter end
+      { const tx = X(XS + 5.6), tz = zc - len / 2 + 4.3;
+        add('metal', cyl(.03, .03, 1.6, 8).translate(tx, WALK + .8, tz), '#c9ccd2'); add('trim', cyl(.34, .36, .06, 14).translate(tx, WALK + .03, tz), '#f3c7cf'); CIRC.push([tx, tz, .55]);
+        for (let k = 0; k < 6; k++) { const a = k / 6 * 2 * PI + .4, px = tx + Math.cos(a) * .34, pz = tz + Math.sin(a) * .34;
+          beam(new V3(tx, WALK + 1.52, tz), new V3(px, WALK + 1.52, pz), .018, 'metal', '#c9ccd2');
+          MERCH.push([px, WALK + .92, pz, .6, -a + PI / 2 + PI, 2, TINTS[k % TINTS.length]]);
+          SHIRT_PRINTS.push({ x: px, y: WALK + 1.12, z: pz, ry: -a + PI / 2 + PI, art: k % 2, size: .3, off: .075, zone: ZONE }); } }
+      // hanging plush row under a beam + pyramid stack table: breaks the shelf grid
+      { const hz = zc - 4.6; beam(new V3(X(XS + 1.6), WALK + 3.1, hz), new V3(X(XS + 6.4), WALK + 3.1, hz), .035, 'metal', '#c9ccd2');
+        for (let k = 0; k < 7; k++) { const d = 1.9 + k * .68, v = [1,5,3,0,2,5,1][k];
+          add('trim', cyl(.006, .006, .34, 4).translate(X(XS + d), WALK + 2.93, hz), '#e86a7a');
+          PLUSH.push([X(XS + d), WALK + 2.42, hz, .3, f + R(-.3, .3), v]); } }
+      { const px = X(XS + 3.1), pz = zc + 5.6; add('trim', cyl(.75, .75, .06, 18).translate(px, WALK + .72, pz), '#fbf6ef'); add('trim', cyl(.14, .24, .7, 10).translate(px, WALK + .35, pz), '#f3c7cf'); CIRC.push([px, pz, .9]);
+        [[3, .75, .3], [2, 1.08, .27], [1, 1.36, .24]].forEach(([n, y, sc], ri) => { for (let k = 0; k < n; k++)
+          PLUSH.push([px + (k - (n - 1) / 2) * .42, WALK + y, pz + R(-.05, .05), sc, f + R(-.15, .15), [5,1,3,0][(k + ri) % 4]]); });
+        giftBox(px + .55, WALK + .75, pz + .3, .26, .22, .26, ...GC[0], .3); giftBox(px - .55, WALK + .75, pz - .28, .22, .18, .22, ...GC[3], -.2); } }
     counter(sh, 6.4, -len / 2 + 1.0, -len / 2 + 3.4, '#fbf6ef', '#e86a7a'); register(sh, 6.4, -len / 2 + 1.5); staff(sh, 7.2, -len / 2 + 2.3, 'gift');
     for (let i = 0; i < 6; i++) PLUSH.push([X(XS + 6.35), WALK + 1.06, zc - len / 2 + 2.2 + i * .2, .1, f, i % 6]);
     // bunting under the ceiling
@@ -2046,13 +2089,38 @@ for (const m in parts) {
       im.visible = false; if (zone) zone.meshes.splice(zone.meshes.indexOf(im), 1);
     }
   }).catch(e => console.warn('pochacco variants not used:', e.message));
-  // S3/S5 flat art printed on the hanging tees
+  // apparel/bag merch: CC0 one-piece GLBs (Mint), instanced per kind+zone, pastel instance tints
+  const MFILES = ['merch-tee.glb', 'merch-hoodie.glb', 'merch-tote.glb', 'merch-cap.glb'];
+  import('three/addons/loaders/GLTFLoader.js').then(async m => {
+    const loader = new m.GLTFLoader();
+    const loadOne = async file => { try { const gl = await loader.loadAsync('assets/' + file); gl.scene.updateMatrixWorld(true);
+      const meshes = []; gl.scene.traverse(o => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return null;
+      const bb = new THREE.Box3().setFromObject(gl.scene);
+      const fix = new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      const k = 1 / Math.max(bb.max.y - bb.min.y, 1e-4);
+      return meshes.map(o => ({ geo: o.geometry.clone().applyMatrix4(new THREE.Matrix4().makeScale(k, k, k).multiply(fix).multiply(o.matrixWorld)),
+        mat: patch((Array.isArray(o.material) ? o.material[0] : o.material).clone()) })); } catch (e) { console.warn(file + ' not used:', e.message); return null; } };
+    const kinds = await Promise.all(MFILES.map(loadOne));
+    const mgroups = new Map();
+    for (const e of MERCH) { const key = (e.zone ? ZONES.indexOf(e.zone) : -1) + '|' + e[5]; if (!mgroups.has(key)) mgroups.set(key, []); mgroups.get(key).push(e); }
+    for (const [key, list] of mgroups) { const [zi, ki] = key.split('|'), parts = kinds[+ki]; if (!parts) continue;
+      const zone = +zi >= 0 ? ZONES[+zi] : null, glow = new Float32Array(list.length * 3);
+      list.forEach(([x, y, z, sc, ry], i) => { const g = bake([x, y + .5 * sc, z], [Math.sin(ry), 0, Math.cos(ry)], 1);
+        glow.set([g[0] * 1.25 + .05, g[1] * 1.25 + .04, g[2] * 1.25 + .03], i * 3); });
+      for (const part of parts) { const g = part.geo.clone(); g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(glow, 3));
+        const pm = new THREE.InstancedMesh(g, part.mat, list.length);
+        list.forEach(([x, y, z, sc, ry, kind, tint], i) => { q.setFromAxisAngle(new V3(0, 1, 0), ry);
+          M4.compose(new V3(x, y, z), q, new V3(sc, sc, sc)); pm.setMatrixAt(i, M4);
+          pm.setColorAt(i, new THREE.Color(...(tint || [1, 1, 1]))); });
+        pm.computeBoundingSphere(); pm.name = 'merch/' + MFILES[+ki]; scene.add(pm); if (zone) zone.meshes.push(pm); } }
+  }).catch(e => console.warn('merch not used:', e.message));
+  // S3/S5 flat art printed on tees, hoodies and tote bags
   for (const [art, file] of [[0, 'shirt-s3.png'], [1, 'shirt-s5.png']]) {
     new THREE.TextureLoader().load('assets/' + file, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
       const mt = new THREE.MeshBasicMaterial({ map: t, transparent: true });
       for (const sp of SHIRT_PRINTS.filter(p => p.art === art)) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(.36, .36), mt);
-        m.position.set(sp.x + Math.sin(sp.ry) * .045, sp.y, sp.z + Math.cos(sp.ry) * .045); m.rotation.y = sp.ry;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(sp.size || .36, sp.size || .36), mt);
+        m.position.set(sp.x + Math.sin(sp.ry) * (sp.off || .045), sp.y, sp.z + Math.cos(sp.ry) * (sp.off || .045)); m.rotation.y = sp.ry;
         scene.add(m); if (sp.zone) sp.zone.meshes.push(m); } }, undefined, () => {});
   }
 }
