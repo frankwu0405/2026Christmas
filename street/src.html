@@ -1387,13 +1387,22 @@ for (let z = -14; z > -80; z -= 4) strand(new V3(8.7, F2 - .35, z), new V3(11.4,
 /* ---------- the atrium ---------- */
 const ACX = (ax0 + ax1) / 2, ACZ = (az0 + az1) / 2, ERX = 7.2, ERZ = 8.2;
 const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
+// flat run-in at each end, then the incline; the steps move up (towards x0) at BELT m/s
+ESC.fl = 1.0; ESC.xb = ESC.x0 + ESC.fl; ESC.xc = ESC.x1 - ESC.fl; ESC.zc = (ESC.z0 + ESC.z1) / 2; ESC.belt = .55;
+ESC.h = x => x <= ESC.xb ? CF : x >= ESC.xc ? WALK : CF + (WALK - CF) * (x - ESC.xb) / (ESC.xc - ESC.xb);
+// the floor opening the escalator comes up through, joined onto the oval void
+const ESC_NOTCH = [ESC.x0 + .1, ACX, ESC.z0 - .15, ESC.z1 + .15];
+let ESC_ANIM = null;
 {
   zone(ACX, ACZ, 46, 6);
-  const escGap = (x, z, y) => y < 7 && z < ESC.z1 + .3 && z > ESC.z0 - .3 && x < ESC.x1 + 1;
+  const escGap = (x, z, y) => y < 7 && z < ESC.z1 + .3 && z > ESC.z0 - .3 && x < ACX;
   const oval = (k, y, rx = ERX, rz = ERZ) => [ACX + Math.cos(k) * rx, y, ACZ + Math.sin(k) * rz];
   GROUND.push([ax0, ax1, az0, az1]);
-  deck({ x0: ax0, x1: ax1, z0: az0, z1: az1, h0: CF, h1: CF, lights: 0, holes: [{ e: [ACX, ACZ, ERX, ERZ] }, { r: [ESC.x0 + .1, ESC.x1 + 1, ESC.z0 - .15, ESC.z1 + .15] }] });
-  const esc = deck({ x0: ESC.x0, x1: ESC.x1, z0: ESC.z0 + .1, z1: ESC.z1 - .1, ax: 'x', h0: CF, h1: WALK, lights: 0 });
+  deck({ x0: ax0, x1: ax1, z0: az0, z1: az1, h0: CF, h1: CF, lights: 0, holes: [{ e: [ACX, ACZ, ERX, ERZ] }, { r: ESC_NOTCH }] });
+  deck({ x0: ESC.x0, x1: ESC.xb, z0: ESC.z0 + .1, z1: ESC.z1 - .1, h0: CF, h1: CF, lights: 0 });
+  deck({ x0: ESC.xb, x1: ESC.xc, z0: ESC.z0 + .1, z1: ESC.z1 - .1, ax: 'x', h0: CF, h1: WALK, lights: 0 });
+  deck({ x0: ESC.xc, x1: ESC.x1 + .3, z0: ESC.z0 + .1, z1: ESC.z1 - .1, h0: WALK, h1: WALK, lights: 0 });
+  BLK.push([ESC.x0 - 1.5, -33, ESC.z0, ESC.z1, -1, 1.0]);   // no walking about underneath the incline
   // floors, walls and the starry blue ceiling
   add('gloss', box(ax1 - ax0, .04, az1 - az0).translate(ACX, WALK - .005, ACZ), '#4a4248');
   for (let r = 1; r <= 3; r++) add('glow', new THREE.RingGeometry(r * 2.4 - .05, r * 2.4 + .05, 48).rotateX(-PI / 2).translate(ACX, WALK + .02, ACZ), [1.2, .95, .5]);
@@ -1436,13 +1445,24 @@ const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
     for (let i = 0; i < 48; i++) { const a = i / 48 * 2 * PI, [x, , z] = oval(a, 0, ERX * 1.02, ERZ * 1.02); halo(x, y0 - .2, z, [1.5, 1.9, 1.0], .16, i, 0); } }
   // the floor rings themselves (2F walkable, 3F seen from below)
   for (const [y, t] of [[CF, .5], [F2T, .5]]) { const sh = new THREE.Shape(); sh.moveTo(ax0, az0); sh.lineTo(ax1, az0); sh.lineTo(ax1, az1); sh.lineTo(ax0, az1); sh.lineTo(ax0, az0);
-    const hole = new THREE.Path(); hole.absellipse(ACX, ACZ, ERX, ERZ, 0, 2 * PI, true); sh.holes.push(hole);
+    const hole = new THREE.Path();
+    if (y < 7) { const px = -37.5, pz = ESC.zc, [nx0, nx1, nz0, nz1] = ESC_NOTCH, A = [];
+      for (let i = 0; i < 192; i++) A.push(i / 192 * 2 * PI);
+      for (const [cx, cz] of [[nx0, nz0], [nx0, nz1], [nx1, nz0], [nx1, nz1]]) { const a = Math.atan2(cz - pz, cx - px); A.push(a - 1e-4, a, a + 1e-4); }
+      A.sort((a, b) => ((a + 2 * PI) % (2 * PI)) - ((b + 2 * PI) % (2 * PI)));
+      const pts = A.map(a => { const c = Math.cos(a), sn = Math.sin(a), ex = (px - ACX) / ERX, ez = (pz - ACZ) / ERZ, dx = c / ERX, dz = sn / ERZ;
+        const qa = dx * dx + dz * dz, qb = 2 * (ex * dx + ez * dz), qc = ex * ex + ez * ez - 1, te = (-qb + Math.sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);
+        const tx = c > 1e-9 ? (nx1 - px) / c : c < -1e-9 ? (nx0 - px) / c : 1e9, tz = sn > 1e-9 ? (nz1 - pz) / sn : sn < -1e-9 ? (nz0 - pz) / sn : 1e9, t = Math.max(te, Math.min(tx, tz));
+        return new THREE.Vector2(px + c * t, pz + sn * t); });
+      hole.setFromPoints(pts); hole.closePath(); }
+    else hole.absellipse(ACX, ACZ, ERX, ERZ, 0, 2 * PI, true);
+    sh.holes.push(hole);
     const g = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false, curveSegments: 48 }).rotateX(PI / 2).translate(0, y, 0);
     add('conc', g, y < 7 ? '#e6dccb' : '#ded3c0'); }
   SLABS.push([ax0, ACX - ERX, az0, az1, CF - .55, CF], [ACX + ERX, ax1, az0, az1, CF - .55, CF]);
   { const n = 72; let prev = null;
     for (let i = 0; i <= n; i++) { const a = i / n * 2 * PI, p = new V3(ACX + Math.cos(a) * (ERX - .1), CF, ACZ + Math.sin(a) * (ERZ - .1));
-      if (prev) for (const y of [CF, F2T]) { const skip = y < 7 && prev.z < ESC.z1 + .3 && prev.z > ESC.z0 - .3 && prev.x < ESC.x1 + 1;
+      if (prev) for (const y of [CF, F2T]) { const skip = y < 7 && prev.z < ESC.z1 + .3 && prev.z > ESC.z0 - .3 && prev.x < ACX;
         if (skip) continue;
         add('rail', quad([prev.x, y, prev.z], [p.x, y, p.z], [p.x, y + 1.05, p.z], [prev.x, y + 1.05, prev.z]), '#fff'); beam(new V3(prev.x, y + 1.08, prev.z), new V3(p.x, y + 1.08, p.z), .07, 'metal', '#2a2a2e');
         if (i % 3 === 0) beam(new V3(p.x, y, p.z), new V3(p.x, y + 1.06, p.z), .04, 'metal', '#9aa0a8');
@@ -1451,19 +1471,62 @@ const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
       prev = p; }
     // rail collision: the oval edge, made of short boxes
     for (let i = 0; i < 36; i++) { const a = (i + .5) / 36 * 2 * PI, x = ACX + Math.cos(a) * (ERX - .1), z = ACZ + Math.sin(a) * (ERZ - .1);
-      if (z < ESC.z1 + .3 && z > ESC.z0 - .3 && x < ESC.x1 + 1) continue; BLK.push([x - .45, x + .45, z - .45, z + .45, CF - .1, CF + 1.2, 'glass']); } }
-  // escalator: steps, glass balustrades with black handrails, lit skirt
-  { const L = ESC.x1 - ESC.x0, n = 34, w = ESC.z1 - ESC.z0, zc = (ESC.z0 + ESC.z1) / 2;
-    for (let k = 0; k < n; k++) { const x = ESC.x0 + (k + .5) / n * L, h = deckH(esc, x, zc); add('metal', box(L / n + .01, .06, w - .2).translate(x, h - .03, zc), '#8a8e96'); add('trim', box(L / n, .02, w - .2).translate(x + L / n / 2 - .03, h - .005, zc), '#f0c838'); }
-    const a = new V3(ESC.x0, CF, zc), b = new V3(ESC.x1, WALK, zc), dir = new V3().subVectors(b, a);
-    for (const s of [-1, 1]) { const z = zc + s * (w / 2 - .05);
-      add('rail', quad([ESC.x0 - 1, CF, z], [ESC.x1 + 1, WALK, z], [ESC.x1 + 1, WALK + 1.0, z], [ESC.x0 - 1, CF + 1.0, z]), '#fff');
-      beam(new V3(ESC.x0 - 1.2, CF + 1.0, z), new V3(ESC.x1 + 1.2, WALK + 1.0, z), .1, 'trim', '#111114');
-      beam(new V3(ESC.x0 - 1, CF - .15, z), new V3(ESC.x1 + 1, WALK - .15, z), .3, 'metal', '#c9ccd2');
-      for (let t = 0; t <= 1; t += 1 / 16) halo(ESC.x0 + t * L, CF + (WALK - CF) * t + .2, z - s * .12, [.9, 1.4, 1.9], .14, t * 9, 0);
-      BLK.push([ESC.x0 - 1, ESC.x1 + 1, z - .1, z + .1, -1, 8, 'glass']); }
-    for (let t = 0; t < 1; t += .1) { const x = ESC.x0 + t * L; add('trim', box(L / 10, 1.2, w + .2).translate(x + L / 20, CF + (WALK - CF) * (t + .05) - .85, zc), '#17171b'); add('trim', box(L / 10, .06, w + .24).translate(x + L / 20, CF + (WALK - CF) * (t + .05) - .45, zc), '#e8e6e2'); }
-    beam(new V3(ESC.x0 - 1, CF - .9, zc), new V3(ESC.x1 + .5, WALK - .6, zc), .5, 'glow', [.5, .9, 1.4], w);
+      if (z < ESC.z1 + .3 && z > ESC.z0 - .3 && x < ACX) continue; BLK.push([x - .45, x + .45, z - .45, z + .45, CF - .1, CF + 1.2, 'glass']); } }
+  // escalator: a clean black truss, glass balustrades with looping black handrails, comb plates flush with
+  // each floor, and moving steps (two small instanced meshes updated each frame while the atrium is in view)
+  { const { x0: xa, x1: xd, xb, xc, zc } = ESC, w = ESC.z1 - ESC.z0, H = ESC.h, tw = w - .26;
+    // truss: side profile extruded across the width; top just under the steps, underside parallel to the incline
+    { const sh = new THREE.Shape(), U = x => Math.max(-.3, H(x) - 1.15);
+      sh.moveTo(xa, CF - .07); sh.lineTo(xb, CF - .07); sh.lineTo(xc, WALK - .07); sh.lineTo(xd, WALK - .07); sh.lineTo(xd, -.3);
+      for (let k = 0; k <= 8; k++) { const x = xd - (xd - xa) * k / 8; sh.lineTo(x, U(x)); } sh.lineTo(xa, CF - .07);
+      add('trim', new THREE.ExtrudeGeometry(sh, { depth: w + .24, bevelEnabled: false }).translate(0, 0, ESC.z0 - .12), '#16161a');
+      const st = new THREE.Shape(), Ls = [xa, xb, xc, xd]; st.moveTo(xa, H(xa) - .52); for (const x of Ls) st.lineTo(x, H(x) - .52); for (const x of Ls.slice().reverse()) st.lineTo(x, H(x) - .6); st.closePath();
+      add('trim', new THREE.ExtrudeGeometry(st, { depth: w + .3, bevelEnabled: false }).translate(0, 0, ESC.z0 - .15), '#e8e6e2'); }
+    // the base line the balustrade stands on: the steps, held level past each end over the landings
+    const base = x => H(Math.min(xd, Math.max(xa, x)));
+    for (const s2 of [-1, 1]) { const z = zc + s2 * (w / 2 - .06), gx0 = xa - 1.25, gx1 = xd + 1.25, N = 44;
+      // glass, with a steel skirt along its foot and blue skirt lights
+      for (let k = 0; k < N; k++) { const u0 = gx0 + (gx1 - gx0) * k / N, u1 = gx0 + (gx1 - gx0) * (k + 1) / N;
+        add('rail', quad([u0, base(u0) + .14, z], [u1, base(u1) + .14, z], [u1, base(u1) + .93, z], [u0, base(u0) + .93, z]), '#fff');
+        add('metal', quad([u0, base(u0), z - s2 * .02], [u1, base(u1), z - s2 * .02], [u1, base(u1) + .14, z - s2 * .02], [u0, base(u0) + .14, z - s2 * .02]), '#c9ccd2');
+        add('metal', quad([u1, base(u1), z - s2 * .02], [u0, base(u0), z - s2 * .02], [u0, base(u0) + .14, z - s2 * .02], [u1, base(u1) + .14, z - s2 * .02]), '#c9ccd2');
+        if (k % 2 === 0) halo((u0 + u1) / 2, base((u0 + u1) / 2) + .08, z - s2 * .06, [.8, 1.3, 1.9], .1, k, 0); }
+      // handrail: level over each landing, following the incline, rolling down into a newel loop at both ends
+      const R = []; R.push(new V3(gx0 - .05, CF + .3, z), new V3(gx0 - .32, CF + .62, z), new V3(gx0 - .1, CF + .97, z), new V3(gx0 + .4, CF + 1.0, z));
+      for (let k = 0; k <= 24; k++) { const x = xa + (xd - xa) * k / 24; R.push(new V3(x, H(x) + 1.0, z)); }
+      R.push(new V3(gx1 - .4, WALK + 1.0, z), new V3(gx1 + .1, WALK + .97, z), new V3(gx1 + .32, WALK + .62, z), new V3(gx1 + .05, WALK + .3, z));
+      add('trim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(R, false, 'centripetal'), 140, .05, 6, false), '#0e0e12');
+      add('metal', box(.1, .3, .1).translate(gx0 - .05, CF + .15, z), '#9aa0a8'); add('metal', box(.1, .3, .1).translate(gx1 + .05, WALK + .15, z), '#9aa0a8');
+      BLK.push([gx0 - .3, gx1 + .3, z - .1, z + .1, -1, 8, 'glass']); }
+    // landing plates and comb plates, flush with each floor
+    for (const [x, y, dir] of [[xa, CF, -1], [xd, WALK, 1]]) {
+      add('metal', box(1.1, .02, w - .1).translate(x + dir * .58, y + .012, zc), '#a7abb2');
+      for (let k = 0; k < 10; k++) add('trim', box(.03, .022, w - .14).translate(x + dir * (.12 + k * .1), y + .02, zc), '#7a7e86');
+      add('trim', box(.08, .03, tw + .06).translate(x + dir * .04, y + .016, zc), '#e2b832'); }
+    // guard glass where the opening runs past the balustrade on either side
+    for (const [z, xe] of [[ESC_NOTCH[2] - .02, ACX - ERX * Math.sqrt(1 - ((ESC_NOTCH[2] - ACZ) / ERZ) ** 2)], [ESC_NOTCH[3] + .02, ACX - ERX * Math.sqrt(1 - ((ESC_NOTCH[3] - ACZ) / ERZ) ** 2)]]) {
+      const gx = xa + .6; add('rail', quad([gx, CF, z], [xe, CF, z], [xe, CF + 1.05, z], [gx, CF + 1.05, z]), '#fff');
+      beam(new V3(gx, CF + 1.08, z), new V3(xe, CF + 1.08, z), .07, 'metal', '#2a2a2e'); for (const x of [gx, xe]) beam(new V3(x, CF, z), new V3(x, CF + 1.06, z), .04, 'metal', '#9aa0a8');
+      for (let x = gx + .2; x < xe; x += .4) halo(x, CF + 1.0 - Math.sin((x - gx) / 1.2 * PI) ** 2 * .14, z, [2.6, 1.15, 1.7], .12, x, 1);
+      BLK.push([gx, xe, z - .12, z + .12, CF - .2, CF + 1.2, 'glass']); }
+    // moving steps: treads (grey with yellow edges) and risers, wrapped round the run
+    const n = 33, sl = (xd - xa) / n;
+    const col = (g, c) => { g = std(g); const k = new THREE.Color(c), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = k.r; a[i + 1] = k.g; a[i + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const tg = mergeGeometries([col(box(sl - .03, .05, tw - .1).translate(0, -.025, 0), '#8e939b'), col(box(.05, .054, tw).translate(sl / 2 - .045, -.025, 0), '#e2b832'),
+      col(box(sl - .03, .054, .05).translate(0, -.025, tw / 2 - .025), '#e2b832'), col(box(sl - .03, .054, .05).translate(0, -.025, -tw / 2 + .025), '#e2b832')]);
+    const rg = col(box(.025, 1, tw - .1).translate(0, .5, 0), '#5d6168');
+    const sm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .45, envMapIntensity: 1.4, emissive: new THREE.Color('#5a5e66'), emissiveIntensity: .55 });
+    const tm = new THREE.InstancedMesh(tg, sm, n), rm = new THREE.InstancedMesh(rg, sm, n);
+    for (const m of [tm, rm]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); ZONE.meshes.push(m); }
+    const M = new THREE.Matrix4(); let last = -1;
+    ESC_ANIM = { tick(t) { if (!tm.visible) return; const off = (t * ESC.belt) % sl; if (Math.abs(off - last) < 1e-4) return; last = off;
+        for (let i = 0; i < n; i++) { const x = xd - ((i * sl + off) % (xd - xa)), y = H(x);
+          M.makeTranslation(x, y, zc); tm.setMatrixAt(i, M);
+          const rise = y - H(x + sl); M.makeScale(1, Math.max(.001, rise - .05), 1).setPosition(x + sl / 2 - .015, y - rise, zc); rm.setMatrixAt(i, M); }
+        tm.instanceMatrix.needsUpdate = rm.instanceMatrix.needsUpdate = true; },
+      // carried if standing on the moving part of the run
+      on: (x, z, y) => x > xa - .7 && x < xd - .05 && z > ESC.z0 + .2 && z < ESC.z1 - .2 && Math.abs(y - H(x)) < .3 };
+    ESC_ANIM.tick(0);
   }
   // 3F: a ring of film posters around the top balcony, seen from below
   for (let i = 0; i < 12; i++) { const a = i / 12 * 2 * PI + .13, x = ACX + Math.cos(a) * (ERX + 1.2), z = ACZ + Math.sin(a) * (ERZ + 1.2);
@@ -3072,6 +3135,7 @@ function frame() {
     face += angDiff(face, Math.atan2(mx, mz)) * Math.min(1, dt * 10); moving = true;
     if (-jy > .35 && performance.now() - lastLook > 900) yaw += angDiff(yaw, Math.atan2(-mx, -mz)) * Math.min(1, dt * 1.6 * Math.abs(jx) + dt * .5);
   }
+  if (ESC_ANIM) { ESC_ANIM.tick(T); if (ESC_ANIM.on(P.x, P.z, Y)) { const h = support(P.x - ESC.belt * dt, P.z, Y); if (h !== null) { P.x -= ESC.belt * dt; Y = h; } } }
   vy += (Y - vy) * Math.min(1, dt * 14);
   player.position.set(P.x, vy + (moving && !PEOPLE.sydney ? Math.abs(Math.sin(T * 9)) * .05 : 0), P.z); player.rotation.y = face;
   player.userData.boots.forEach((b, i) => b.position.z = .04 + (moving ? Math.sin(T * 9 + i * PI) * .12 : 0));
@@ -3160,6 +3224,7 @@ PEOPLE.snap = () => { const [x, z] = frankSpot(), h = support(x, z, Y); FR.x = x
 person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); }).catch(e => console.warn('Frank not loaded:', e.message));
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
+  if (ESC_ANIM && ESC_ANIM.on(FR.x, FR.z, FR.y)) { const h = support(FR.x - ESC.belt * dt, FR.z, FR.y); if (h !== null) { FR.x -= ESC.belt * dt; FR.y = h; } }
   const [tx, tz] = frankSpot(); let dx = tx - FR.x, dz = tz - FR.z; const d = Math.hypot(dx, dz);
   if (d > 11 || (Math.abs(FR.y - Y) > 1.2 && d > 3) || FR.stuck > 1.4) PEOPLE.snap();
   let sp = 0;
