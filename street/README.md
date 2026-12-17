@@ -27,5 +27,6 @@ Put these in `street/assets/`. The page looks for them on load and keeps its bui
 | `shirt-s3.png` / `shirt-s5.png` | Flat art printed on tees, hoodies and tote bags in the plush shop | PNG with transparency, alternating. |
 | `merch-tee/hoodie/tote/cap.glb` | One-piece apparel/bag models on the shop rail, caps wall and tote stand (CC0, Mint; decimated) | glTF binary, feet origin, normalised to 1 m. |
 | `rope-barrier-post.glb` | Red velvet rope barrier post (CC0, 3DAssets.dev), chained post-to-post as the box-office queue lane and the red-carpet lines across the red bridge. If the file is missing, the ropes and their collision are skipped. | glTF binary, post-base origin, rope along +X, 1 m tall, 1.55 m span to the next post. |
+| `poster-light-box.glb` | Poster light box on a stand (CC0, 3DAssets.dev), flanking the box-office counter in the ticket lobby and one on the street beside the cinema corridor opening. If the file is missing, the boxes and their collision are skipped. | glTF binary, feet origin, lit face toward +Z, 1.02 m wide, 1.92 m tall. |
 
 Every shop, film, cinema and sign name is made up, and the cinema films are placeholders. No real logos or map imagery are used.
