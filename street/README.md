@@ -30,3 +30,5 @@ Put these in `street/assets/`. The page looks for them on load and keeps its bui
 | `poster-light-box.glb` | Poster light box on a stand (CC0, 3DAssets.dev), flanking the box-office counter in the ticket lobby and one on the street beside the cinema corridor opening. If the file is missing, the boxes and their collision are skipped. | glTF binary, feet origin, lit face toward +Z, 1.02 m wide, 1.92 m tall. |
 
 Every shop, film, cinema and sign name is made up, and the cinema films are placeholders. No real logos or map imagery are used.
+
+- Pochacco shop hero SKU `assets/plush-Q1.glb` (red-shirt, texture-baked) and Q1 tee/hoodie prints: model by coolbeanslollol (DeviantArt free download, no license terms stated; personal use, credit retained here).
