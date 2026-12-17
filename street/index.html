@@ -89,6 +89,7 @@ try { await Promise.race([document.fonts.load('800 40px Nunito'), new Promise(r 
    Red arcade buildings line both sides: columns at |x|=8.6, shop fronts at |x|=11.5. */
 const WALK = .15, ROAD = [8, 22.4], RW = 7.2, LIM = 200;
 const F1 = 5.4, F1T = 5.9, F2 = 10.4, F2T = 10.9, RF = 15.4, XC = 8.6, XS = 11.5, ZEND = -81;
+let FREECAM = null;   // debug: a fixed camera for checking the town from outside
 const BLD = [], BLK = [], GBLK = [], CIRC = [], DECKS = [], GROUND = [], CEIL = [];
 const inR = (r, x, z, p = 0) => x > r[0] - p && x < r[1] + p && z > r[2] - p && z < r[3] + p;
 const isRoad = (x, z) => z > ROAD[0] && z < ROAD[1];
@@ -96,12 +97,12 @@ const groundY = (x, z) => isRoad(x, z) ? 0 : WALK;
 const inBld = (x, z, p = 0) => BLD.some(b => inR(b, x, z, p));
 // anything solid at a height: whole buildings, walls, counters, columns
 function solidAt(x, z, y, p = 0, cam = false) { if (inBld(x, z, p)) return true; for (const b of BLK) if (!(cam && b[6]) && y > b[4] && y < b[5] && inR(b, x, z, p)) return true;
-  for (const c of CIRC) { const dx = x - c[0], dz = z - c[1], r = c[2] + p; if (y < (c[3] ?? 1.2) && dx * dx + dz * dz < r * r) return true; } return false; }
+  for (const c of CIRC) { const dx = x - c[0], dz = z - c[1], r = c[2] + p; if (y < (c[3] ?? 1.2) && !(y < c[4]) && dx * dx + dz * dz < r * r) return true; } return false; }
 function blockedAt(x, z, h, ground) {
   const y = h + .3;
   for (const b of BLK) if (y > b[4] && y < b[5] && inR(b, x, z)) return true;
   if (ground) { for (const b of GBLK) if (inR(b, x, z)) return true;
-    for (const c of CIRC) { const dx = x - c[0], dz = z - c[1]; if (dx * dx + dz * dz < c[2] * c[2]) return true; } }
+    for (const c of CIRC) { if (y < c[4] || y > c[3]) continue; const dx = x - c[0], dz = z - c[1]; if (dx * dx + dz * dz < c[2] * c[2]) return true; } }
   return false;
 }
 const onGround = (x, z) => GROUND.some(g => inR(g, x, z));
@@ -743,7 +744,7 @@ const PBOX = [], PBOX_WALLS = []; // poster light boxes on stands: [x,y,z,ry]; 1
 function pbox(x, y, z, ry) {
   PBOX.push([x, y, z, ry]);
   const hw = Math.abs(Math.cos(ry)) * .55 + Math.abs(Math.sin(ry)) * .26, hd = Math.abs(Math.sin(ry)) * .55 + Math.abs(Math.cos(ry)) * .26;
-  const blk = [x - hw, x + hw, z - hd, z + hd, y - .2, y + 2.0], circ = [x, z, .5, y + 2.0];
+  const blk = [x - hw, x + hw, z - hd, z + hd, y - .2, y + 2.0], circ = [x, z, .5, y + 2.0, y - .2];
   BLK.push(blk); CIRC.push(circ); PBOX_WALLS.push([BLK, blk], [CIRC, circ]);
   const o = CM.clone(); CM.identity();
   halo(x + Math.sin(ry) * .35, y + 1.2, z + Math.cos(ry) * .35, [1.5, 1.1, .65], .9, x + z, 0);
@@ -755,7 +756,7 @@ function ropeRun(pts, y) {
   for (let i = 0; i < pts.length - 1; i++) { const [x, z] = pts[i], [nx, nz] = pts[i + 1];
     ROPE.push([x, y, z, Math.atan2(-(nz - z), nx - x)]);
     const blk = [Math.min(x, nx) - .07, Math.max(x, nx) + .07, Math.min(z, nz) - .07, Math.max(z, nz) + .07, y - .2, y + 1.1];
-    const circ = [x, z, .24, y + 1.15];
+    const circ = [x, z, .24, y + 1.15, y - .2];
     BLK.push(blk); CIRC.push(circ); ROPE_WALLS.push([BLK, blk], [CIRC, circ]); }
 }
 function atlasPlane(w, h, u0, v0, u1, v1) { const g = plane(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0)); return g; }
@@ -1987,35 +1988,62 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
    The walkway runs on to a glass mall front (z=-133) with an underpass through it.
    East of the walkway is an open plaza: a snowy lawn, and wide low steps along the mall front
    up to a terrace. The steps are where they sat last Christmas. */
-const MALL = { x0: -46, x1: 42, z0: -160, z1: -133, ux0: -17, ux1: -7, gf: 5.6, h: 22 };
+const MALL = { x0: -46, x1: 42, z0: -160, z1: -133, ux0: -17, ux1: -7, gf: 5.6, h: 20, ex: 30, eh: 11.6, od: 4.6 };
 const STEPS = { x0: 4, x1: 41, zf: -127.5, tread: .7, rise: .16, n: 4 }; STEPS.zt = STEPS.zf - STEPS.tread * STEPS.n; STEPS.top = WALK + STEPS.rise * STEPS.n;
 const SPOT = [22, -128.9];
 {
-  const M = MALL, cz = (M.z0 + M.z1) / 2, D = M.z1 - M.z0;
+  const M = MALL, cz = (M.z0 + M.z1) / 2, D = M.z1 - M.z0, ot = M.gf + 1.1, oz = M.z1 + M.od;
   GROUND.push([-13.6, 40.5, -132.9, -100.4], [M.ux0 + .3, M.ux1 - .3, -150, -132]);
-  // the mall: ground-floor shops either side of the underpass, glass floors above, a dark sign block
   BLD.push([M.x0, M.ux0, M.z0, M.z1], [M.ux1, M.x1, M.z0, M.z1]);
+  // ground floor: shop windows either side of the underpass, the east ones up on the terrace behind the steps
   vitrines((M.x0 + M.ux0) / 2, M.z1, 0, M.ux0 - M.x0, M.gf - .4);
   vitrines((M.ux1 + STEPS.x0) / 2, M.z1, 0, STEPS.x0 - M.ux1, M.gf - .4);
   vitrinesM(at((STEPS.x0 + M.x1) / 2, STEPS.top, M.z1, 0).clone(), M.x1 - STEPS.x0, M.gf - .4 - STEPS.top + WALK);
-  add('glass', uvW(box(M.x1 - M.x0, M.h - M.gf, D).translate((M.x0 + M.x1) / 2, M.gf + (M.h - M.gf) / 2, cz), 24, 24, .37, .2), [1, 1, 1]);
-  add('trim', box(M.x1 - M.x0 + .4, 1.0, 1.6).translate((M.x0 + M.x1) / 2, M.gf + .4, M.z1 + .7), '#24222a');
-  add('glow', box(M.x1 - M.x0 + .3, .05, .05).translate((M.x0 + M.x1) / 2, M.gf - .12, M.z1 + 1.48), [2.4, 1.7, .9]);
-  add('snow', rbox(M.x1 - M.x0 + .2, .12, 1.5, .05).translate((M.x0 + M.x1) / 2, M.gf + .96, M.z1 + .7), SNOW);
-  for (let x = M.x0 + 1.5; x < M.x1; x += 3) halo(x, M.gf - .2, M.z1 + 1.1, [1.6, 1.15, .65], .5, x, 0);
-  for (let x = M.x0 + 4; x < M.x1; x += 7) light(x, 3, M.z1 + 2, [1, .74, .46], 1.0, 5, 'shop');
-  add('trim', box(M.x1 - M.x0 + .6, .8, D + .6).translate((M.x0 + M.x1) / 2, M.h + .4, cz), '#2b2e36'); add('snow', rbox(M.x1 - M.x0 + .3, .22, D + .3, .1).translate((M.x0 + M.x1) / 2, M.h + .9, cz), SNOW);
-  for (let i = 0; i < 6; i++) { const x = M.x0 + 6 + i * 14, w = 5 + (i % 3); add('trim', new THREE.IcosahedronGeometry(1.6, 1).scale(w / 3, .5, 1).translate(x, M.h + 1.2, M.z1 - 3), '#22402e'); add('snow', new THREE.IcosahedronGeometry(1.4, 1).scale(w / 3, .25, .9).translate(x, M.h + 1.6, M.z1 - 3), SNOW); }
-  add('trim', box(14, 9, 1.2).translate(-8, 15, M.z1 + .5), '#17161c'); add('glow', box(14.1, .06, .06).translate(-8, 10.55, M.z1 + 1.12), [2.6, 1.6, .7]);
-  SLABS.push([M.x0, M.x1, M.z0, M.z1, M.gf - .3, M.h + 1]);
+  // the deep overhang: a 2F terrace slab reaching out over the shop fronts and the underpass, glass rail on top, lit underside
+  add('trim', box(M.x1 - M.x0, ot - M.gf, M.od).translate((M.x0 + M.x1) / 2, (M.gf + ot) / 2, M.z1 + M.od / 2), '#26242b');
+  add('trim', box(M.x1 - M.x0 - .2, .04, M.od - .3).translate((M.x0 + M.x1) / 2, M.gf - .02, M.z1 + M.od / 2), '#3a3640');
+  add('glow', box(M.x1 - M.x0, .06, .06).translate((M.x0 + M.x1) / 2, M.gf + .05, oz + .03), [2.4, 1.7, .9]);
+  add('rail', box(M.x1 - M.x0, 1.05, .04).translate((M.x0 + M.x1) / 2, ot + .53, oz - .15), '#fff');
+  beam(new V3(M.x0, ot + 1.07, oz - .15), new V3(M.x1, ot + 1.07, oz - .15), .06, 'metal', '#e9ecef');
+  add('snow', rbox(M.x1 - M.x0 - .4, .08, M.od - .6, .03).translate((M.x0 + M.x1) / 2, ot + .04, M.z1 + M.od / 2 + .1), SNOW);
+  for (let x = M.x0 + 1.4; x < M.x1; x += 2.4) halo(x, M.gf - .1, M.z1 + M.od - .9, [1.7, 1.2, .65], .45, x, 0);
+  for (let x = M.x0 + 4; x < M.x1; x += 7) light(x, 3.6, M.z1 + 2.4, [1, .74, .46], 1.0, 6, 'shop');
+  for (let x = M.x0 + 2; x < M.x1; x += .7) halo(x, M.gf - .3, oz + .12, x % 2.1 < .7 ? BULB_R : BULB_W, .15, x, 1);
+  for (const x of [-42, -31, -20.5, -3.5]) { add('trim', box(.4, M.gf - WALK, .4).translate(x, WALK + (M.gf - WALK) / 2, oz - .5), '#2b2a30'); BLK.push([x - .25, x + .25, oz - .75, oz - .25, -1, M.gf]); }
+  SLABS.push([M.x0, M.x1, M.z1 - .2, oz + .2, M.gf - .25, ot + .2]);
+  // glass floors above, set back behind the terrace, with dark floor bands; the east wing stops lower
+  add('glass', uvW(box(M.ex - M.x0, M.h - ot, D).translate((M.x0 + M.ex) / 2, ot + (M.h - ot) / 2, cz), 24, 24, .37, .2), [1.15, 1.3, 1.45]);
+  add('glass', uvW(box(M.x1 - M.ex, M.eh - ot, D).translate((M.ex + M.x1) / 2, ot + (M.eh - ot) / 2, cz), 24, 24, .37, .2), [1.15, 1.3, 1.45]);
+  for (let y = ot + 4.4; y < M.h - 1; y += 4.4) add('trim', box(M.ex - M.x0 + .2, .35, .3).translate((M.x0 + M.ex) / 2, y, M.z1 + .1), '#1d1c22');
+  add('trim', box(M.ex - M.x0 + .6, .8, D + .6).translate((M.x0 + M.ex) / 2, M.h + .4, cz), '#2b2e36'); add('snow', rbox(M.ex - M.x0 + .3, .22, D + .3, .1).translate((M.x0 + M.ex) / 2, M.h + .9, cz), SNOW);
+  add('trim', box(M.x1 - M.ex + .6, .7, D + .6).translate((M.ex + M.x1) / 2, M.eh + .35, cz), '#2b2e36'); add('snow', rbox(M.x1 - M.ex + .3, .2, D + .3, .1).translate((M.ex + M.x1) / 2, M.eh + .8, cz), SNOW);
+  add('trim', box(.6, M.h - M.eh, D).translate(M.ex, (M.h + M.eh) / 2, cz), '#24232a');
+  // planted roof: a glass parapet and a row of small trees along the front edge, both roofs
+  for (const [xa, xb, y] of [[M.x0, M.ex, M.h + .8], [M.ex, M.x1, M.eh + .7]]) {
+    add('rail', box(xb - xa, .9, .04).translate((xa + xb) / 2, y + .45, M.z1 + .2), '#fff');
+    for (let x = xa + 2.2; x < xb - 1.5; x += 3.6) { const s = R(.75, 1.05), zz = M.z1 - 1.6 - R(0, 1.2);
+      add('trim', box(1.6, .5, 1.4).translate(x, y + .25, zz), '#3a3a40');
+      add('trim', new THREE.CylinderGeometry(.08, .12, 1.4 * s, 5).translate(x, y + .5 + .7 * s, zz), '#3d2c22');
+      add('trim', new THREE.IcosahedronGeometry(1.05 * s, 1).scale(1, .8, 1).translate(x, y + 1.9 * s + .5, zz), pick(['#22402e', '#2a4a34', '#1f3a2c']));
+      add('snow', new THREE.IcosahedronGeometry(.85 * s, 1).scale(1, .3, 1).translate(x, y + 2.25 * s + .5, zz), SNOW); } }
+  // the dark panel that carries the sign, standing proud of the glass on the west half
+  { const px0 = -15, px1 = 3, pz = M.z1 + .7;
+    add('trim', box(px1 - px0, M.h + 1.6 - ot, 1.4).translate((px0 + px1) / 2, ot + (M.h + 1.6 - ot) / 2, pz), '#17161c');
+    add('glow', box(px1 - px0 + .1, .06, .06).translate((px0 + px1) / 2, M.h + 1.6, pz + .72), [2.6, 1.6, .7]);
+    for (const x of [px0, px1]) add('glow', box(.06, M.h + 1.6 - ot, .06).translate(x, ot + (M.h + 1.6 - ot) / 2, pz + .72), [1.6, 1, .5]);
+    add('snow', rbox(px1 - px0 + .1, .16, 1.4, .06).translate((px0 + px1) / 2, M.h + 1.68, pz), SNOW); }
+  SLABS.push([M.x0, M.x1, M.z0, M.z1, ot - .3, M.h + 2]);
   // the underpass: a low warm passage through the ground floor, shop windows on both sides, closed for the night at the far end
   vitrines(M.ux0, (M.z1 - 150) / 2 + .5, PI / 2, M.z1 - -150 - 1, M.gf - .5);
   vitrines(M.ux1, (M.z1 - 150) / 2 + .5, -PI / 2, M.z1 - -150 - 1, M.gf - .5);
   add('trim', box(M.ux1 - M.ux0, .3, D).translate((M.ux0 + M.ux1) / 2, M.gf - .15, cz), '#2a2228');
   for (let z = M.z1 - 1.5; z > M.z0; z -= 3) { halo((M.ux0 + M.ux1) / 2, M.gf - .35, z, [1.7, 1.25, .75], .6, z, 0); light((M.ux0 + M.ux1) / 2, M.gf - .8, z, [1, .75, .45], .8, 4, 'lamp'); }
   for (let z = M.z1 - 1; z > -150; z -= 2.6) strand(new V3(M.ux0 + .2, M.gf - .45, z), new V3(M.ux1 - .2, M.gf - .45, z - 1.3), .35, [BULB_W, BULB_G, BULB_W, BULB_R], 12, .2);
-  add('glow', box(M.ux1 - M.ux0, M.gf - .5, .1).translate((M.ux0 + M.ux1) / 2, WALK + (M.gf - .5) / 2, M.z0 + .1), [.2, .14, .12]);
-  for (let i = 0; i < 18; i++) halo(R(M.ux0 + .6, M.ux1 - .6), R(1, 4.2), M.z0 + .3, i % 3 ? [1.4, .95, .5] : [1.6, 1.3, 1], R(.25, .6), i, 0);
+  // the far end: a lit glass door wall into the mall's atrium, closed for the night
+  add('trim', box(M.ux1 - M.ux0, M.gf - .5, .2).translate((M.ux0 + M.ux1) / 2, WALK + (M.gf - .5) / 2, M.z0 + .1), '#3a2a22');
+  add('glass', uvW(box(M.ux1 - M.ux0 - 1, M.gf - 1.2, .1).translate((M.ux0 + M.ux1) / 2, WALK + (M.gf - 1.2) / 2 + .1, M.z0 + .25), 3, 3, .1, .6), [1.4, 1.15, .85]);
+  for (let i = 0; i < 18; i++) halo(R(M.ux0 + .6, M.ux1 - .6), R(1, 4.2), M.z0 + .35, i % 3 ? [1.4, .95, .5] : [1.6, 1.3, 1], R(.25, .6), i, 0);
+  light((M.ux0 + M.ux1) / 2, 2.5, M.z0 + 1.5, [1, .7, .42], 1.2, 6, 'lamp');
   ropeRun([[M.ux0 + .4, -150.2], [-12, -150.2], [M.ux1 - .4, -150.2]], WALK);
   // the wide stone steps along the east front, up to a terrace before the shop windows
   const S = STEPS, L = S.x1 - S.x0, xc = (S.x0 + S.x1) / 2;
@@ -2028,33 +2056,52 @@ const SPOT = [22, -128.9];
   deck({ x0: S.x0, x1: S.x1, z0: M.z1 + .05, z1: S.zt, h0: S.top, h1: S.top, lights: 0 });
   for (const x of [S.x0, S.x1]) { const xa = x < xc ? x - .5 : x; add('conc', box(.5, S.top + .25, S.zf - M.z1).translate(xa + .25, (S.top + .25) / 2, (S.zf + M.z1) / 2), '#8f8a84');
     BLK.push([xa, xa + .5, M.z1, S.zf, -1, S.top + .25]); }
-  // the lawn, under snow, in a low stone kerb
-  const LW = [13, 36, -124.5, -105.5], lx = (LW[0] + LW[1]) / 2, lz = (LW[2] + LW[3]) / 2, lw = LW[1] - LW[0], ld = LW[3] - LW[2];
-  add('trim', box(lw, .1, ld).translate(lx, WALK + .05, lz), '#3e5a36');
-  add('snow', rbox(lw - 1.2, .06, ld - 1.2, .03).translate(lx, WALK + .12, lz), [.86, .92, .88]);
-  for (let i = 0; i < 26; i++) { const x = R(LW[0] + .9, LW[1] - .9), z = R(LW[2] + .9, LW[3] - .9); add('trim', new THREE.IcosahedronGeometry(.32, 0).scale(1.4, .22, 1).translate(x, WALK + .16, z), '#3a5634'); }
-  for (const [w, d, x, z] of [[lw + .5, .25, lx, LW[2]], [lw + .5, .25, lx, LW[3]], [.25, ld, LW[0], lz], [.25, ld, LW[1], lz]]) add('conc', box(w, .2, d).translate(x, WALK + .1, z), '#8d8c88');
-  deck({ x0: LW[0], x1: LW[1], z0: LW[2], z1: LW[3], h0: WALK + .12, h1: WALK + .12, lights: 0 });
+  // the lawn: green grass with snow lying on it, ringed by a low wide stone step you can sit on
+  const LW = [13, 36, -124.5, -105.5], lx = (LW[0] + LW[1]) / 2, lz = (LW[2] + LW[3]) / 2, lw = LW[1] - LW[0], ld = LW[3] - LW[2], RW = .9, RH = .2;
+  add('trim', box(lw, .14, ld).translate(lx, WALK + .07, lz), '#4c7a3e');
+  for (let i = 0; i < 9; i++) { const x = R(LW[0] + 2.5, LW[1] - 2.5), z = R(LW[2] + 2.5, LW[3] - 2.5), w = R(3, 6), d = R(2.5, 5);
+    add('snow', new THREE.CylinderGeometry(1, 1, .04, 20).scale(w / 2, 1, d / 2).translate(x, WALK + .15 + i * .002, z), [.9, .95, .92]); }
+  for (const [x0, x1, z0, z1] of [[LW[0] - RW, LW[1] + RW, LW[2] - RW, LW[2]], [LW[0] - RW, LW[1] + RW, LW[3], LW[3] + RW], [LW[0] - RW, LW[0], LW[2], LW[3]], [LW[1], LW[1] + RW, LW[2], LW[3]]]) {
+    add('conc', box(x1 - x0, RH, z1 - z0).translate((x0 + x1) / 2, WALK + RH / 2, (z0 + z1) / 2), '#a29d95');
+    add('snow', box(x1 - x0 - .1, .025, (z1 - z0) * .4).translate((x0 + x1) / 2, WALK + RH + .012, (z0 + z1) / 2), SNOW);
+    deck({ x0, x1, z0, z1, h0: WALK + RH, h1: WALK + RH, lights: 0 }); }
+  deck({ x0: LW[0], x1: LW[1], z0: LW[2], z1: LW[3], h0: WALK + .14, h1: WALK + .14, lights: 0 });
+  for (let x = LW[0] - RW + .3; x < LW[1] + RW; x += .5) for (const z of [LW[2] - RW + .05, LW[3] + RW - .05]) halo(x, WALK + RH + .05, z, BULB_W, .12, x + z, 1);
   // a low hedge closing the plaza on the east
   add('trim', box(.9, .7, 32).translate(41.1, WALK + .35, -116.5), '#2a4a32'); add('snow', rbox(.95, .1, 32, .04).translate(41.1, WALK + .72, -116.5), SNOW);
   for (let z = -101; z > -132; z -= .9) halo(41.1, WALK + .78, z, z % 3 < -1.5 ? BULB_W : BULB_G, .16, z, 1);
-  // trees round the lawn and along the walkway, lamps, café tables with heaters
-  for (const [x, z] of [[14.5, -103], [22, -103], [29.5, -103], [37, -103], [11.8, -112], [11.8, -120], [38.5, -112], [38.5, -121], [15, -126.4], [29, -126.4], [38.6, -126.4], [8, -126.4], [-11.6, -108], [-11.6, -117], [-11.6, -126]]) streetTree(x, z);
-  for (const [x, z] of [[-6, -106], [6, -106], [-6, -122], [38.5, -116.5]]) plazaLamp(x, z);
+  BLK.push([40.6, 41.6, -132.5, -100.5, -1, 1.2]);
+  // trees in square stone planters round the lawn and along the walkway, lamps, café tables with heaters
+  for (const [x, z] of [[14.5, -103], [22, -103], [29.5, -103], [37, -103], [11.4, -112], [11.4, -120], [38.6, -112], [38.6, -121], [15, -126.4], [29, -126.4], [38.6, -126.4], [8, -126.4], [-11.6, -108], [-11.6, -117], [-11.6, -126]]) {
+    streetTree(x, z); add('conc', box(1.9, .42, 1.9).translate(x, WALK + .21, z), '#8f8a84'); add('trim', box(1.6, .05, 1.6).translate(x, WALK + .43, z), '#3b2f26');
+    add('snow', rbox(1.5, .05, 1.5, .02).translate(x, WALK + .47, z), SNOW); CIRC.push([x, z, 1.05]); }
+  for (const [x, z] of [[-6, -106], [6, -106], [-6, -122], [38.6, -116.5]]) plazaLamp(x, z);
   for (const [x, z] of [[-7.5, -114], [-4, -128.5]]) { picnic(x, z); heater(x + 1.6, z + 1.8); }
-  // the white skybridge over the east side of the plaza, from the mall to the red building
-  { const x0 = 30.8, x1 = 35.2, xm = (x0 + x1) / 2, za = M.z1 + .1, zb = -100.4, zm = (za + zb) / 2, Lz = zb - za, y = F1T;
-    add('trim', rbox(x1 - x0, .5, Lz, .1).translate(xm, y - .25, zm), '#e9e6df'); add('glow', box(x1 - x0 - .6, .05, Lz - .4).translate(xm, y - .52, zm), [1.5, 1.2, .85]);
-    for (const x of [x0 + .05, x1 - .05]) { add('rail', box(.04, 1.1, Lz).translate(x, y + .55, zm), [1, 1, 1]); add('metal', box(.07, .07, Lz).translate(x, y + 1.12, zm), '#e9ecef'); }
-    add('trim', box(x1 - x0 + .6, .3, Lz).translate(xm, y + 3.3, zm), '#2b2e36'); add('snow', rbox(x1 - x0 + .4, .14, Lz - .2, .06).translate(xm, y + 3.52, zm), SNOW);
-    for (const x of [x0 + .1, x1 - .1]) for (let z = za - .3; z > zb; z -= 4) add('trim', box(.12, 3.3, .12).translate(x, y + 1.65, z), '#e9e6df');
-    for (const x of [x0 - .2, x1 + .2]) for (let z = za - .4; z > zb; z -= .6) halo(x, y - .55, z, BULB_W, .17, z * 3, 1);
-    for (let z = za - 2; z > zb; z -= 4.5) light(xm, y + 1.8, z, [1, .8, .55], .6, 4, 'lamp');
-    for (const s of [-1, 1]) beam(new V3(xm, WALK, -116.5), new V3(xm + s * 1.6, y - .5, -116.5), .32, 'trim', '#ecebe6');
-    CIRC.push([xm, -116.5, .6]); SLABS.push([x0 - .3, x1 + .3, zb, za, y - .6, y + 3.7]); }
-  // the glass tower beside the walkway, with its diagonal braces
+  // a lower glass block closing the plaza on the east: shops below, balconies with glass rails above
+  { const bx0 = 44, bx1 = 64, bz0 = -133, bz1 = -100, bh = 15.6, bc = (bz0 + bz1) / 2;
+    BLD.push([bx0, bx1, bz0, bz1]);
+    vitrines(bx0, bc, faceIn(1), bz1 - bz0, M.gf - .4);
+    add('glass', uvW(box(bx1 - bx0, bh - M.gf, bz1 - bz0).translate((bx0 + bx1) / 2, M.gf + (bh - M.gf) / 2, bc), 24, 24, .37, .2), [1, 1, 1]);
+    for (const y of [M.gf, M.gf + 5]) { add('trim', box(1.6, .45, bz1 - bz0).translate(bx0 - .8, y + .2, bc), '#2b2a30');
+      add('rail', box(.04, 1.0, bz1 - bz0).translate(bx0 - 1.55, y + .95, bc), '#fff'); add('glow', box(.05, .05, bz1 - bz0).translate(bx0 - 1.6, y - .02, bc), [2.2, 1.5, .8]);
+      for (let z = bz1 - 1; z > bz0; z -= 2.2) halo(bx0 - 1.2, y - .1, z, [1.6, 1.15, .6], .35, z, 0); }
+    add('trim', box(bx1 - bx0 + .5, .7, bz1 - bz0 + .5).translate((bx0 + bx1) / 2, bh + .35, bc), '#2b2e36'); add('snow', rbox(bx1 - bx0 + .2, .2, bz1 - bz0 + .2, .08).translate((bx0 + bx1) / 2, bh + .8, bc), SNOW);
+    for (let z = bz1 - 3; z > bz0; z -= 7) light(bx0 - 1.5, 3.2, z, [1, .74, .46], .9, 5, 'shop'); }
+  // the long skybridge: out of the low east wing at roof height, across over the plaza's far side, on thin columns
+  { const xa = M.x1, xb = 96, za = -141.8, zb = -137.2, y = M.eh + .2, zm = (za + zb) / 2, Lx = xb - xa, xm = (xa + xb) / 2;
+    add('trim', box(Lx, .7, zb - za + .4).translate(xm, y - .35, zm), '#24232a'); add('trim', box(Lx, .05, zb - za).translate(xm, y - .72, zm), '#ecebe6');
+    add('glow', box(Lx, .05, .05).translate(xm, y - .62, zb + .22), [2.4, 1.7, .9]);
+    add('glass', uvW(box(Lx, 3.0, zb - za).translate(xm, y + 1.5, zm), 3, 3, .1, .6), [1.1, 1.05, 1]);
+    add('trim', box(Lx, .35, zb - za + .5).translate(xm, y + 3.15, zm), '#24232a'); add('snow', rbox(Lx, .14, zb - za + .3, .06).translate(xm, y + 3.38, zm), SNOW);
+    for (let x = xa + 1; x < xb; x += .6) halo(x, y - .75, zb + .25, BULB_W, .15, x, 1);
+    for (let x = xa + 2; x < xb; x += 5) light(x, y + 1.6, zm, [1, .8, .55], .6, 4, 'lamp');
+    for (const x of [58, 76]) { add('trim', box(.6, y - .7, .6).translate(x, (y - .7) / 2, zm), '#d9d6cf'); BLD.push([x - .3, x + .3, zm - .3, zm + .3]); }
+    tower([90, 126, -170, -128], 38, { style: 'glass', crown: 'warm', noShopLight: true, small: true }); }
+  // the glass tower beside the walkway, with its diagonal braces and a dark band over its ground floor
   tower([-40, -14, -130, -106], 58, { style: 'glass', win: 'E', canopy: 'E', crown: 'white', crownV: true });
   for (const [a, b] of [[[-130, 6], [-106, 40]], [[-106, 6], [-130, 40]]]) beam(new V3(-13.7, a[1], a[0]), new V3(-13.7, b[1], b[0]), .35, 'trim', '#c9ccd2');
+  add('trim', box(1.9, 1.6, 24.4).translate(-13.05, 6.6, -118), '#1d1c22'); add('glow', box(.05, .05, 24.4).translate(-12.08, 5.82, -118), [2.2, 1.5, .8]);
+  add('snow', rbox(1.9, .1, 24.2, .04).translate(-13.05, 7.45, -118), SNOW); SLABS.push([-14, -12.1, -130.2, -105.8, 5.6, 7.6]);
 }
 // their spot on the steps: a folded blanket, two cups of cocoa, a lantern, heaters, lights strung between the trees
 {
@@ -2080,25 +2127,36 @@ const SPOT = [22, -128.9];
   const pl = new THREE.Mesh(plane(1.56, .51), new THREE.MeshBasicMaterial({ map: toTex(c), color: new THREE.Color(1.15, 1.1, 1.05) }));
   pl.position.set(sx, S.top + 1.05, MALL.z1 + 1.47); scene.add(pl);
 }
-// the mall's sign (a made-up name) and the tower behind it, its perforated metal skin glowing from within
+// the mall's sign (a made-up name) on its dark panel, and the stepped tower rising out of the mall, its perforated metal skin glowing from within
 {
+  const M = MALL;
   const c = cv(1024, 640), g = c.getContext('2d'); g.fillStyle = '#17161c'; g.fillRect(0, 0, 1024, 640); g.textAlign = 'center';
-  g.fillStyle = '#ff5a52'; g.font = '800 210px Nunito, sans-serif'; g.fillText('Winter', 512, 330); g.font = '800 92px Nunito, sans-serif'; g.fillStyle = '#ffd2c4'; g.fillText('MALL · 冬日廣場', 512, 470);
-  const sg = new THREE.Mesh(plane(13, 8.1), new THREE.MeshBasicMaterial({ map: toTex(c) })); sg.position.set(-8, 15, MALL.z1 + 1.15); scene.add(sg);
+  g.fillStyle = '#ff4a44'; g.font = '800 230px Nunito, sans-serif'; g.fillText('Winter', 512, 320); g.font = '800 80px Nunito, sans-serif'; g.fillStyle = '#ffcfc2'; g.fillText('MALL · 冬日廣場', 512, 450);
+  const sg = new THREE.Mesh(plane(13, 8.1), new THREE.MeshBasicMaterial({ map: toTex(c) })); sg.position.set(-6, M.h - 4.2, M.z1 + 1.45); scene.add(sg);
   const pc = cv(256), pg = pc.getContext('2d'), ec = cv(256), eg = ec.getContext('2d');
-  pg.fillStyle = '#4c4a4a'; pg.fillRect(0, 0, 256, 256); eg.fillStyle = '#000'; eg.fillRect(0, 0, 256, 256);
+  pg.fillStyle = '#6a6560'; pg.fillRect(0, 0, 256, 256); eg.fillStyle = '#000'; eg.fillRect(0, 0, 256, 256);
   for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const x = i * 32 + (j % 2) * 16 + 8, y = j * 32 + 16;
-    for (const [ctx, col] of [[pg, '#24201e'], [eg, '#ffb466']]) { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, 9, 11, 0, 0, 2 * PI); ctx.fill(); }
-    pg.strokeStyle = '#6a6766'; pg.lineWidth = 3; pg.beginPath(); pg.ellipse(x, y, 12, 14, 0, 0, 2 * PI); pg.stroke(); }
-  const pm = new THREE.MeshStandardMaterial({ map: toTex(pc), emissiveMap: toTex(ec), emissive: new THREE.Color(1, .82, .62), emissiveIntensity: .55, roughness: .55, metalness: .5, envMapIntensity: .7 });
-  const tiers = [[0, 0, 40], [4, 40, 64], [2, 64, 90]], parts2 = []; let prevIns = 0;
-  for (const [ins, y0, y1] of tiers) { const ledge = ins > prevIns; prevIns = ins; const x0 = 2 + ins, x1 = 40 - ins, z0 = -198 + ins, z1 = -164 - ins;
-    parts2.push(uvW(box(x1 - x0, y1 - y0 - 2, z1 - z0).translate((x0 + x1) / 2, y0 + 2 + (y1 - y0 - 2) / 2, (z0 + z1) / 2), 7, 7));
-    add('glass', uvW(box(x1 - x0 - 1, 2, z1 - z0 - 1).translate((x0 + x1) / 2, y0 + 1, (z0 + z1) / 2), 24, 24, .1, .6), [1.1, 1, .9]);
-    if (ledge) for (let x = x0 + 2; x < x1 - 1; x += 3.4) { add('trim', new THREE.IcosahedronGeometry(1.1, 1).scale(1.3, .55, .8).translate(x, y0 + .3, z1 + 1.2), x % 2 > 1 ? '#22402e' : '#2a4a34');
-      add('snow', new THREE.IcosahedronGeometry(.95, 1).scale(1.3, .25, .7).translate(x, y0 + .75, z1 + 1.2), SNOW); }
-    add('snow', rbox(x1 - x0 + .4, .2, z1 - z0 + .4, .08).translate((x0 + x1) / 2, y1 + .1, (z0 + z1) / 2), SNOW); }
-  BLD.push([2, 40, -198, -164]);
+    for (const [ctx, col] of [[pg, '#2a2522'], [eg, '#ffb466']]) { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, 8, 10, 0, 0, 2 * PI); ctx.fill(); }
+    pg.strokeStyle = '#8a847c'; pg.lineWidth = 3; pg.beginPath(); pg.ellipse(x, y, 12, 14, 0, 0, 2 * PI); pg.stroke(); }
+  const pm = new THREE.MeshStandardMaterial({ map: toTex(pc), emissiveMap: toTex(ec), emissive: new THREE.Color(1, .82, .62), emissiveIntensity: .28, roughness: .55, metalness: .5, envMapIntensity: .7 });
+  // tiers stacked on the mall roof, each one shifted so its neighbour's top is a planted ledge, a glass band between them
+  const tiers = [[-4, 28, -160, -141, 21, 44], [-8, 25, -157, -144, 46.5, 66], [-2, 30, -161, -146, 68.5, 90], [-6, 26, -158, -146.5, 92.5, 108]], parts2 = [];
+  tiers.forEach(([x0, x1, z0, z1, y0, y1], k) => {
+    parts2.push(uvW(box(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), 3.2, 3.2));
+    add('snow', rbox(x1 - x0 + .3, .2, z1 - z0 + .3, .08).translate((x0 + x1) / 2, y1 + .1, (z0 + z1) / 2), SNOW);
+    const n = tiers[k + 1]; if (!n) return;
+    const [a0, a1, b0, b1] = n, gy = y1 + .1, gh = n[4] - y1 - .1;
+    add('glass', uvW(box(a1 - a0 - 1.2, gh, b1 - b0 - 1.2).translate((a0 + a1) / 2, gy + gh / 2, (b0 + b1) / 2), 24, 24, .1, .6), [1.15, 1.05, .9]);
+    // planters along every edge of this tier's top that the next tier leaves open
+    const edge = (xa, xb, za, zb) => { const len = Math.max(xb - xa, zb - za), alongX = xb - xa > zb - za;
+      for (let u = .8; u < len - .6; u += 1.6) { const x = alongX ? xa + u : (xa + xb) / 2, z = alongX ? (za + zb) / 2 : za + u;
+        add('trim', new THREE.IcosahedronGeometry(.95, 1).scale(alongX ? 1.1 : .7, .75, alongX ? .7 : 1.1).translate(x, y1 + .75, z), pick(['#22402e', '#2a4a34', '#2f5a36']));
+        add('snow', new THREE.IcosahedronGeometry(.8, 1).scale(alongX ? 1.1 : .7, .28, alongX ? .7 : 1.1).translate(x, y1 + 1.15, z), SNOW); } };
+    if (z1 - b1 > 1.2) edge(x0 + .5, x1 - .5, z1 - 1.1, z1 - .3);
+    if (b0 - z0 > 1.2) edge(x0 + .5, x1 - .5, z0 + .3, z0 + 1.1);
+    if (a0 - x0 > 1.2) edge(x0 + .3, x0 + 1.1, z0 + .5, z1 - .5);
+    if (x1 - a1 > 1.2) edge(x1 - 1.1, x1 - .3, z0 + .5, z1 - .5);
+    for (let x = x0 + 1; x < x1; x += .8) halo(x, y1 + .35, z1 - .2, BULB_W, .18, x + y1, 1); });
   const tm = new THREE.Mesh(mergeGeometries(parts2, false), pm); scene.add(tm);
 }
 
@@ -2114,7 +2172,7 @@ const PARKED = [[13, 8.95, '#f2c21b'], [19.5, 8.95, '#f2c21b'], [-14.5, 8.95, '#
   tower([-78, -40, -58, -22], 46, { style: 'stone', crown: 'gold', noShopLight: true, small: true });
   tower([-90, -46, -130, -82], 64, { style: 'glass', crown: 'white', noShopLight: true });
   tower([40, 76, -48, -14], 52, { style: 'glass', crown: 'pink', noShopLight: true, small: true });
-  tower([44, 92, -122, -76], 70, { style: 'stone', crown: 'warm', crownV: true, noShopLight: true });
+  tower([68, 104, -122, -76], 70, { style: 'stone', crown: 'warm', crownV: true, noShopLight: true });
   // along the road beyond the arcades and the stores
   tower([86, 130, -40, 3], 44, { style: 'glass', crown: 'blue', canopy: 'S', noShopLight: false });
   tower([-132, -88, -40, 3], 38, { style: 'stone', crown: 'warm', canopy: 'S' });
@@ -2664,7 +2722,7 @@ function frame() {
   cy = Math.max(cy, groundY(cxx, czz) + .35, vy + .4);
   camPos.set(cxx, cy, czz);
   player.visible = camera.position.distanceTo(tgt) > 1.05;
-  camera.position.lerp(camPos, Math.min(1, dt * 9)); camera.lookAt(tgt);
+  if (FREECAM) { camera.position.set(FREECAM[0], FREECAM[1], FREECAM[2]); camera.lookAt(FREECAM[3], FREECAM[4], FREECAM[5]); } else { camera.position.lerp(camPos, Math.min(1, dt * 9)); camera.lookAt(tgt); }
   scene.userData.sky.position.copy(camera.position);
   if (plTick++ % 12 === 0) LAMPS.sort((a, b) => a.distanceToSquared(P) - b.distanceToSquared(P));
   // the two real lights follow the nearest lamps; a light that has to move fades out, moves, then fades back in, so lamps never pop on and off
@@ -2685,7 +2743,7 @@ function frame() {
 }
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length }),
   place: (x, z, y0, p = .3, h = null) => { P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI; camera.position.set(x + Math.sin(yaw) * 5, vy + 3, z + Math.cos(yaw) * 5); PEOPLE.snap(); },
-  probe: (x, z, y) => ({ sup: support(x, z, y), surf: surf(x, z, y) }), walk: (sec, jx = 0, jy = -1) => { joy.x = jx; joy.y = jy; setTimeout(() => { joy.x = joy.y = 0; }, sec * 1000); }, pos: () => [P.x, Y, P.z], zoom: () => [zoomT, zoom] };
+  probe: (x, z, y) => ({ sup: support(x, z, y), surf: surf(x, z, y) }), walk: (sec, jx = 0, jy = -1) => { joy.x = jx; joy.y = jy; setTimeout(() => { joy.x = joy.y = 0; }, sec * 1000); }, pos: () => [P.x, Y, P.z], zoom: () => [zoomT, zoom], cam: (...a) => { FREECAM = a.length ? a : null; } };
 
 /* ---------- people: Sydney (the player), Frank beside her, Frank's working replicas, Santa and the caroler ----------
    Models are in street/chars/ (meshopt copies of outfits/modeled, not simplified). They load after the town is up;
