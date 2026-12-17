@@ -2481,16 +2481,32 @@ const joy = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, look = { id: null, x: 0, y: 
 const stick = $('stick'), knob = $('knob');
 let hinted = false; const hideHint = () => { if (!hinted) { hinted = true; $('hint').style.opacity = 0; } };
 setTimeout(hideHint, 14000);
+// pinch / wheel zoom: changes how far the camera follows behind her (walls still pull it in)
+const ZOOM_MIN = 1.0, ZOOM_MAX = 15; let zoomT = 6.2, zoom = 6.2;
+const ptrs = new Map(); let pinch = null;   // pinch = { a, b, d0, z0 }
+const ptrDist = () => { const [p, q] = [ptrs.get(pinch.a), ptrs.get(pinch.b)]; return Math.hypot(p.x - q.x, p.y - q.y) || 1; };
+function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } look.id = null; pinch = { a, b, d0: 0, z0: zoomT }; pinch.d0 = ptrDist(); }
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
+  const now = performance.now(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now });
+  if (pinch) return;
+  if (ptrs.size === 2) { // two fingers: a pinch if both land together or on the same half; a thumb on the stick plus a finger on the right half stays walk + look
+    const [oid, o] = [...ptrs].find(([id]) => id !== e.pointerId);
+    const fresh = now - o.t < 300 && Math.hypot(o.x - o.x0, o.y - o.y0) < 14;
+    const sameHalf = (o.x0 < innerWidth * .5) === (e.clientX < innerWidth * .5);
+    if (fresh || sameHalf) { startPinch(oid, e.pointerId); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} return; }
+  }
   if (e.clientX < innerWidth * .5 && joy.id === null) { joy.id = e.pointerId; joy.x0 = e.clientX; joy.y0 = e.clientY; joy.x = joy.y = 0; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.classList.add('on'); knob.style.transform = ''; }
   else if (look.id === null) { look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; }
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {} hideHint();
 });
 canvas.addEventListener('pointermove', e => {
+  const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
+  if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
   if (e.pointerId === joy.id) { let dx = e.clientX - joy.x0, dy = e.clientY - joy.y0; const l = Math.hypot(dx, dy), m = 50; if (l > m) { dx *= m / l; dy *= m / l; } joy.x = dx / m; joy.y = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`; }
   else if (e.pointerId === look.id) { yaw -= (e.clientX - look.x) * .0065; pitch = clamp(pitch + (e.clientY - look.y) * .004, -.25, .9); look.x = e.clientX; look.y = e.clientY; lastLook = performance.now(); }
 });
-const up = e => { if (e.pointerId === joy.id) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } if (e.pointerId === look.id) look.id = null; };
+const up = e => { ptrs.delete(e.pointerId); if (pinch && (e.pointerId === pinch.a || e.pointerId === pinch.b)) { pinch = null; return; } if (e.pointerId === joy.id) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } if (e.pointerId === look.id) look.id = null; };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 addEventListener('keydown', e => { keys[e.code] = true; hideHint(); }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => $('cred').classList.add('on'); $('cb').onclick = () => $('cred').classList.remove('on');
@@ -2523,7 +2539,8 @@ function frame() {
   // camera: pulled in by walls, kept under walkways and bridge roofs
   tgt.set(P.x, vy + 1.5, P.z);
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
-  let dist = 6.2; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
+  zoom += (zoomT - zoom) * Math.min(1, dt * 10);
+  let dist = zoom; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
   for (let d = .3; d <= dist; d += .2) { const x = tgt.x + ox * d, y = tgt.y + oy * d, z = tgt.z + oz * d;
     if (solidAt(x, z, y, .3, true) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2))) { dist = Math.max(.45, d - .35); break; } }
   const cxx = tgt.x + ox * dist, czz = tgt.z + oz * dist; let cy = tgt.y + oy * dist;
@@ -2551,7 +2568,7 @@ function frame() {
 }
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length }),
   place: (x, z, y0, p = .3, h = null) => { P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI; camera.position.set(x + Math.sin(yaw) * 5, vy + 3, z + Math.cos(yaw) * 5); PEOPLE.snap(); },
-  probe: (x, z, y) => ({ sup: support(x, z, y), surf: surf(x, z, y) }), walk: (sec, jx = 0, jy = -1) => { joy.x = jx; joy.y = jy; setTimeout(() => { joy.x = joy.y = 0; }, sec * 1000); }, pos: () => [P.x, Y, P.z] };
+  probe: (x, z, y) => ({ sup: support(x, z, y), surf: surf(x, z, y) }), walk: (sec, jx = 0, jy = -1) => { joy.x = jx; joy.y = jy; setTimeout(() => { joy.x = joy.y = 0; }, sec * 1000); }, pos: () => [P.x, Y, P.z], zoom: () => [zoomT, zoom] };
 
 /* ---------- people: Sydney (the player), Frank beside her, Frank's working replicas, Santa and the caroler ----------
    Models are in street/chars/ (meshopt copies of outfits/modeled, not simplified). They load after the town is up;
