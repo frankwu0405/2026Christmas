@@ -26,5 +26,6 @@ Put these in `street/assets/`. The page looks for them on load and keeps its bui
 | `plush-1/5/9/33/S1/S2.glb` | Approved Pochacco SKUs (classic, chibi, Santa, mochi, Halloween, susu) in shop/booths, deterministic facing blocks | glTF binary, one mesh/material, feet origin, +Z, normalised to 1.2 m. Missing SKU falls back to chibi. |
 | `shirt-s3.png` / `shirt-s5.png` | Flat art printed on tees, hoodies and tote bags in the plush shop | PNG with transparency, alternating. |
 | `merch-tee/hoodie/tote/cap.glb` | One-piece apparel/bag models on the shop rail, caps wall and tote stand (CC0, Mint; decimated) | glTF binary, feet origin, normalised to 1 m. |
+| `rope-barrier-post.glb` | Red velvet rope barrier post (CC0, 3DAssets.dev), chained post-to-post as the box-office queue lane and the red-carpet lines across the red bridge. If the file is missing, the ropes and their collision are skipped. | glTF binary, post-base origin, rope along +X, 1 m tall, 1.55 m span to the next post. |
 
 Every shop, film, cinema and sign name is made up, and the cinema films are placeholders. No real logos or map imagery are used.

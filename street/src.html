@@ -50,7 +50,7 @@ button.pill{font:inherit;font-weight:800;font-size:13px;min-height:34px;cursor:p
 <div id="say"></div>
 <div id="hint"><span>Drag on the left to walk · drag on the right to look<br>Cross the road to the arch, then explore the stalls and every shop. The cinema is through the lit doorway on the left, under the red bridge</span></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="cred"><b>Christmas Town.</b> Laid out after a real pedestrian street in Taipei's 信義 district. Every shop, film, cinema and sign name is made up, and the films are placeholders.<br>Night sky lighting: “Dikhololo Night” HDRI from <a href="https://polyhaven.com">Poly Haven</a> (CC0), via pmndrs/assets. 3D engine: three.js (MIT). Buildings, the tower, trees, lights, screens and snow are hand-built for this page.<br><button class="pill" id="cb" style="margin-top:10px">Close</button></div>
+<div id="cred"><b>Christmas Town.</b> Laid out after a real pedestrian street in Taipei's 信義 district. Every shop, film, cinema and sign name is made up, and the films are placeholders.<br>Night sky lighting: “Dikhololo Night” HDRI from <a href="https://polyhaven.com">Poly Haven</a> (CC0), via pmndrs/assets. Red velvet rope barrier post by 3DAssets.dev (CC0). 3D engine: three.js (MIT). Buildings, the tower, trees, lights, screens and snow are hand-built for this page.<br><button class="pill" id="cb" style="margin-top:10px">Close</button></div>
 <script type="text/plain" id="hdri">__HDRI__</script>
 <script type="module">
 import * as THREE from 'three';
@@ -715,7 +715,17 @@ const DOORW = 2.4, DEEP = 8;
 const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
 const sph = (r, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h);
 const PLUSH = []; const SHIRT_PRINTS = []; const MERCH = []; // apparel/bags: [x,y,z,scale,ry,kind,tint] kind 0 tee 1 hoodie 2 tote 3 cap   // instanced puppies: [x,y,z,scale,ry,variant]; each entry remembers the interior it was placed in
-{ const push = PLUSH.push.bind(PLUSH); PLUSH.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); const mp = MERCH.push.bind(MERCH); MERCH.push = (...a) => mp(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
+const ROPE = [], ROPE_WALLS = []; // red velvet rope barrier posts: [x,y,z,ry]; the post is 1 m tall, its sagging rope spans 1.55 m along local +X to the next post (or a wall hook)
+{ const push = PLUSH.push.bind(PLUSH); PLUSH.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); const mp = MERCH.push.bind(MERCH); MERCH.push = (...a) => mp(...a.map(e => (ZONE && (e.zone = ZONE), e)));
+  const rp = ROPE.push.bind(ROPE); ROPE.push = (...a) => rp(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
+// chain rope posts through pts (post positions, last point is where the final rope hooks on); ropes block walking, posts block the camera
+function ropeRun(pts, y) {
+  for (let i = 0; i < pts.length - 1; i++) { const [x, z] = pts[i], [nx, nz] = pts[i + 1];
+    ROPE.push([x, y, z, Math.atan2(-(nz - z), nx - x)]);
+    const blk = [Math.min(x, nx) - .07, Math.max(x, nx) + .07, Math.min(z, nz) - .07, Math.max(z, nz) + .07, y - .2, y + 1.1];
+    const circ = [x, z, .24, y + 1.15];
+    BLK.push(blk); CIRC.push(circ); ROPE_WALLS.push([BLK, blk], [CIRC, circ]); }
+}
 function atlasPlane(w, h, u0, v0, u1, v1) { const g = plane(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0)); return g; }
 // poster atlas: 4 film posters on top (portrait), then menu, showtimes, two paintings (landscape)
 const POSTER = i => i < 4 ? [i * .25, .5, i * .25 + .25, 1] : [[0, .25, .5, .5], [.5, .25, 1, .5], [0, 0, .5, .25], [.5, 0, 1, .25]][i - 4];
@@ -1188,6 +1198,10 @@ for (let z = -14; z > -80; z -= 4) strand(new V3(8.7, F2 - .35, z), new V3(11.4,
     for (let i = 0; i < 9; i++) { const x = -8.2 + i * 2.05; for (let k = 0; k < 5; k++) halo(x, yb - .55 - k * .42, z + (z < bzc ? -.12 : .12), k % 2 ? BULB_W : BULB_G, .16, i + k, 1); }
   }
   for (let x = -7; x <= 7; x += 3.5) { add('trim', cyl(.012, .012, .45, 4).translate(x, yt - .25, bzc), '#222'); add('glow', sph(.14, 10, 8).translate(x, yt - .55, bzc), [2.2, 1.6, .9]); add('metal', cyl(.08, .26, .14, 14).translate(x, yt - .46, bzc), '#b08a4a'); halo(x, yt - .58, bzc, [1.5, 1.0, .55], .4, x, 0); light(x, yt - .7, bzc, [1, .72, .45], .8, 5, 'str'); }
+  // red-carpet rope lines along both sides of the bridge, door frame to door frame (15 spans of 1.55 m);
+  // the north line starts with a post in the west doorway and hooks on at the east frame, the south line the other way round
+  for (const [x0, z, dx] of [[-11.63, bz0 + .38, 1], [11.63, bz1 - .38, -1]]) {
+    const pts = []; for (let i = 0; i <= 15; i++) pts.push([x0 + dx * i * 1.55, z]); ropeRun(pts, yb + .03); }
   // the balconies at both ends of the bridge
   for (const s of [-1, 1]) for (const z of [bz0, bz1]) bars(new V3(s * 8.27, 0, z), new V3(s * 11.45, 0, z), F1T, { bulbs: true, h: 1.05 });
 }
@@ -1382,7 +1396,7 @@ const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
     BLK.push([fx - .2, fx + .2, a, b, CF - .2, F2, 'glass']); }
   for (const z of [bz0, bz1]) add('trim', box(.3, F2 - CF, .3).translate(fx, (CF + F2) / 2, z), GOLD);
   add('trim', box(.3, .5, bz1 - bz0).translate(fx, CF + 3.4, bzc), GOLD);
-  // the ticket counter along the north wall, menu screens over it, stanchions in front
+  // the ticket counter along the north wall, menu screens over it, the rope queue lane in front
   const kz = lz0 + 1.0;
   add('trim', box(10.5, 1.1, .9).translate(-18.6, CF + .55, kz), '#f6f2ec'); add('gloss', box(10.7, .06, 1.0).translate(-18.6, CF + 1.13, kz), '#d4a640');
   add('glow', box(10.4, .05, .05).translate(-18.6, CF + .2, kz + .46), [2.2, 1.6, .9]); BLK.push([-23.95, -13.25, kz - .5, kz + .5, CF - .2, CF + 1.4]);
@@ -1394,8 +1408,10 @@ const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = `700 30px Nunito,${CJK}`; g.fillText(items[i][0], x + 170, 182); g.fillStyle = '#ffd27a'; g.font = '800 34px Nunito,sans-serif'; g.fillText(items[i][1], x + 170, 226); }
     const m = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.25), new THREE.MeshBasicMaterial({ map: toTex(c), color: new THREE.Color(1.1, 1.1, 1.1) })); m.position.set(-18.6, CF + 3.3, lz0 + .2); scene.add(m); ZONE.meshes.push(m);
     add('trim', box(10.3, 1.45, .1).translate(-18.6, CF + 3.3, lz0 + .12), '#111'); }
-  for (let i = 0; i < 4; i++) { const x = -22.2 + i * 2.9; add('metal', cyl(.18, .2, .05, 12).translate(x, CF + .03, kz + 2.4), '#c9ccd2'); add('metal', cyl(.035, .035, .95, 8).translate(x, CF + .5, kz + 2.4), '#c9ccd2');
-    if (i < 3) beam(new V3(x, CF + .9, kz + 2.4), new V3(x + 2.9, CF + .9, kz + 2.4), .05, 'trim', '#8c1d2a'); CIRC.push([x, kz + 2.4, .2]); }
+  // the box-office queue: a switchback rope lane in front of the counter, entered from the east end,
+  // turning at the west end and running back along the counter to hook onto the street-side glass
+  { const qx = []; for (let i = 0; i < 8; i++) qx.push(-13.17 - i * 1.55);
+    ropeRun([...qx.map(x => [x, kz + 3.55]), ...qx.slice().reverse().map(x => [x, kz + 2.0]), [-11.62, kz + 2.0]], CF + .02); }
   // showtime screens on the south wall, a lit tree, benches
   at(-18.6, CF + 2.7, lz1 - .2, PI); add('poster', poster(5, 4.6, 2.3), [1.25, 1.2, 1.2]); add('gloss', box(4.8, 2.5, .06).translate(0, 0, -.04), '#111'); CM.identity();
   firTree(-14.0, CF, lz1 - 2.2, .9, true); BLK.push([-15.2, -12.8, lz1 - 3.4, lz1 - 1, CF - .2, CF + 4]);
@@ -2114,6 +2130,29 @@ for (const m in parts) {
           pm.setColorAt(i, new THREE.Color(...(tint || [1, 1, 1]))); });
         pm.computeBoundingSphere(); pm.name = 'merch/' + MFILES[+ki]; scene.add(pm); if (zone) zone.meshes.push(pm); } }
   }).catch(e => console.warn('merch not used:', e.message));
+  // red velvet rope barrier posts: CC0 one-piece GLB (3DAssets.dev), instanced per zone, warm light baked per post.
+  // The model's dark under-base disc pokes through the chrome base cone as black shards at close zoom, so that part is dropped.
+  import('three/addons/loaders/GLTFLoader.js').then(async m => {
+    const gl = await new m.GLTFLoader().loadAsync('assets/rope-barrier-post.glb'); gl.scene.updateMatrixWorld(true);
+    const parts = []; gl.scene.traverse(o => { if (o.isMesh && o.material.name !== 'dark') {
+      const mt = patch(o.material.clone());
+      if (o.material.name === 'metal') { mt.metalness = .9; mt.roughness = .3; mt.envMapIntensity = 1.5; }
+      else if (o.material.name === 'amber') { mt.metalness = .7; mt.roughness = .35; mt.envMapIntensity = 1.3; }
+      else { mt.roughness = .78; mt.envMapIntensity = .4; }
+      parts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), mat: mt }); } });
+    const rgroups = new Map();
+    for (const e of ROPE) { const key = e.zone ? ZONES.indexOf(e.zone) : -1; if (!rgroups.has(key)) rgroups.set(key, []); rgroups.get(key).push(e); }
+    for (const [zi, list] of rgroups) {
+      const zone = zi >= 0 ? ZONES[zi] : null, glow = new Float32Array(list.length * 3);
+      list.forEach(([x, y, z, ry], i) => { const g = bake([x, y + .55, z], [Math.cos(ry), .4, -Math.sin(ry)], 1);
+        glow.set([g[0] * 1.25 + .05, g[1] * 1.25 + .04, g[2] * 1.25 + .03], i * 3); });
+      for (const part of parts) { const g = part.geo.clone(); g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(glow, 3));
+        const pm = new THREE.InstancedMesh(g, part.mat, list.length);
+        list.forEach(([x, y, z, ry], i) => { q.setFromAxisAngle(new V3(0, 1, 0), ry);
+          M4.compose(new V3(x, y, z), q, new V3(1, 1, 1)); pm.setMatrixAt(i, M4); });
+        pm.computeBoundingSphere(); pm.name = 'rope-barrier-post'; scene.add(pm); if (zone) zone.meshes.push(pm); } }
+  }).catch(e => { console.warn('rope barrier posts not used:', e.message);
+    for (const [arr, entry] of ROPE_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } });
   // S3/S5 flat art printed on tees, hoodies and tote bags
   for (const [art, file] of [[0, 'shirt-s3.png'], [1, 'shirt-s5.png']]) {
     new THREE.TextureLoader().load('assets/' + file, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
