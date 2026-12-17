@@ -4,7 +4,7 @@ A mobile-first three.js free-roam scene, laid out after the VieShow pedestrian s
 
 - `index.html` is the page to open (built from `src.html`, with the night HDRI inlined).
 - `src.html` is the editable source; `__HDRI__` is replaced at build time with the data URI from `@pmndrs/assets` `hdri/night.exr.js`.
-- `chars/` holds the people: `sydney.glb` (from `outfits/modeled/her_with_hands`), `frank.glb` (from `frank_with_hands`) and the eight staff roles. They are meshopt-compressed copies of the `outfits/modeled` files (`gltfpack -cc -kn`, no simplification, so heads and hands keep every vertex). The hero `frank.glb` and `her.glb` are untouched.
+- `chars/` holds the people: `sydney.glb` (from `outfits/modeled/her_with_hands`), `frank.glb` (from `frank_with_hands`) and the eight staff roles. They are meshopt-compressed copies of the `outfits/modeled` files (`gltfpack -cc -kn`). Nothing is simplified, except Frank's jacket and jeans in `frank.glb` (about 54k fewer triangles): every vertex weighted to his neck, head or hands is locked, so his face, hair and hands are untouched. The hero `frank.glb` and `her.glb` are untouched.
 
 ## Controls
 
