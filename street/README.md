@@ -29,6 +29,7 @@ Put these in `street/assets/`. The page looks for them on load and keeps its bui
 | `rope-barrier-post.glb` | Red velvet rope barrier post (CC0, 3DAssets.dev), chained post-to-post as the box-office queue lane and the red-carpet lines across the red bridge. If the file is missing, the ropes and their collision are skipped. | glTF binary, post-base origin, rope along +X, 1 m tall, 1.55 m span to the next post. |
 | `poster-light-box.glb` | Poster light box on a stand (CC0, 3DAssets.dev), flanking the box-office counter in the ticket lobby and one on the street beside the cinema corridor opening. If the file is missing, the boxes and their collision are skipped. | glTF binary, feet origin, lit face toward +Z, 1.02 m wide, 1.92 m tall. |
 | `flower-group.glb` | Pink lily group (CC0, Quaternius via poly.pizza), clustered in galvanised display buckets either side of the flower-shop door. Source atlases cropped to the used UV rects and resized (1.2 MB → 120 KB). If the file is missing, the buckets stay empty. | glTF binary, base origin, normalised to 1 m tall, alpha-mask, double-sided. |
+| `pastel-plume-flowers.glb` | “Pastel Plume Flowers” by Danni Bittman ([Poly Pizza](https://poly.pizza/m/eLVv17bTyB-), CC-BY 3.0), in a tall cream floor vase in the café's back corner. 568 tris / 42 KB as downloaded, so kept whole. If the file is missing, the vase stands empty. | glTF binary, base origin, normalised to 1 m tall, double-sided. |
 
 Every shop, film, cinema and sign name is made up, and the cinema films are placeholders. No real logos or map imagery are used.
 
