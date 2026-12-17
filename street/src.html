@@ -30,16 +30,27 @@ button.pill{font:inherit;font-weight:800;font-size:13px;min-height:34px;cursor:p
 #cred.on{display:block}
 #cred b{color:#ffd79a}
 #cred a{color:#ffd79a}
+#tour{position:fixed;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));z-index:4;background:rgba(20,16,38,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,230,190,.2);border-radius:16px;padding:12px 14px;display:none}
+#tour.on{display:block}
+#tstep{font-size:12px;font-weight:700;color:#ffd79a;opacity:.85}
+#ttitle{font-size:17px;font-weight:800;margin:2px 0 4px}
+#tcap{font-size:14px;line-height:1.45;color:#f4e8d8}
+.trow{display:flex;justify-content:space-between;margin-top:10px}
+.tnext{background:rgba(212,166,64,.85);color:#2a1408}
+#say{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:3;pointer-events:none;background:rgba(255,248,236,.92);color:#3a1a14;border-radius:14px;padding:8px 13px;font-weight:800;font-size:14px;opacity:0;transition:opacity .35s;white-space:nowrap}
+#say.on{opacity:1}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="load"><p>Lighting up Christmas Town…</p></div>
 <canvas id="c"></canvas>
-<div id="top"><span class="pill">Christmas Town</span><span class="pill" id="fps">– fps</span><span class="sp"></span><button class="pill" id="ib" aria-label="Credits">Credits</button></div>
-<div id="hint"><span>Drag on the left to walk · drag on the right to look<br>Cross the road to the arch, then explore the shops, the carousel and the big tree. Stairs on the right lead up to the cinema</span></div>
+<div id="top"><span class="pill">Christmas Town</span><span class="pill" id="fps">– fps</span><span class="sp"></span><button class="pill" id="tourb" aria-pressed="false">Tour</button><button class="pill" id="ib" aria-label="Credits">Credits</button></div>
+<div id="tour"><div id="tstep"></div><div id="ttitle"></div><div id="tcap"></div><div class="trow"><button class="pill" id="tend">End tour</button><button class="pill tnext" id="tnext">Next</button></div></div>
+<div id="say"></div>
+<div id="hint"><span>Drag on the left to walk · drag on the right to look<br>Cross the road to the arch, then explore the stalls and every shop. The cinema is through the lit doorway on the left, under the red bridge</span></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="cred"><b>Christmas Town, environment v1.</b> Laid out after a real pedestrian street in Taipei's 信義 district. Every shop, film, cinema and sign name is made up, and the films are placeholders.<br>Night sky lighting: “Dikhololo Night” HDRI from <a href="https://polyhaven.com">Poly Haven</a> (CC0), via pmndrs/assets. 3D engine: three.js (MIT). Buildings, the tower, trees, lights, screens and snow are hand-built for this page.<br><button class="pill" id="cb" style="margin-top:10px">Close</button></div>
+<div id="cred"><b>Christmas Town.</b> Laid out after a real pedestrian street in Taipei's 信義 district. Every shop, film, cinema and sign name is made up, and the films are placeholders.<br>Night sky lighting: “Dikhololo Night” HDRI from <a href="https://polyhaven.com">Poly Haven</a> (CC0), via pmndrs/assets. 3D engine: three.js (MIT). Buildings, the tower, trees, lights, screens and snow are hand-built for this page.<br><button class="pill" id="cb" style="margin-top:10px">Close</button></div>
 <script type="text/plain" id="hdri">__HDRI__</script>
 <script type="module">
 import * as THREE from 'three';
@@ -792,7 +803,8 @@ function counter(sh, d, u0, u1, body, top = '#2b2522', h = 1.0, w = .85) {   // 
   BLK.push([Math.min(X(XS + d - w / 2 - .05), X(XS + d + w / 2 + .05)), Math.max(X(XS + d - w / 2 - .05), X(XS + d + w / 2 + .05)), zc + u0 - .05, zc + u1 + .05, -1, 6]);
 }
 function register(sh, d, u) { const { X, zc } = sh; add('trim', box(.35, .12, .4).translate(X(XS + d), WALK + 1.1, zc + u), '#1c1a22'); add('glow', box(.02, .2, .3).translate(X(XS + d - .14), WALK + 1.25, zc + u), [.7, 1.2, 1.6]); }
-function staff(sh, d, u, role) { STAFF.push([sh.X(XS + d), sh.zc + u, faceIn(sh.s) + PI, role, WALK]); }
+function staff(sh, d, u, role) { STAFF.push([sh.X(XS + d), sh.zc + u, faceIn(sh.s), role, WALK]); }   // stands behind the counter facing the shop floor
+{ const push = STAFF.push.bind(STAFF); STAFF.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
 function table(x, z, f, top = '#efe8de', seat = '#7a2430', r = .38, n = 2) {
   add('trim', cyl(r, r, .04, 14).translate(x, WALK + .74, z), top); add('metal', cyl(.04, .04, .72, 6).translate(x, WALK + .37, z), '#222'); add('metal', cyl(.25, .25, .03, 10).translate(x, WALK + .02, z), '#222');
   for (let k = 0; k < n; k++) { const a = k / n * 2 * PI + f; chair(x + Math.sin(a) * (r + .25), z + Math.cos(a) * (r + .25), a + PI, seat); }
@@ -1329,6 +1341,7 @@ const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
   const kz = lz0 + 1.0;
   add('trim', box(10.5, 1.1, .9).translate(-18.6, CF + .55, kz), '#f6f2ec'); add('gloss', box(10.7, .06, 1.0).translate(-18.6, CF + 1.13, kz), '#d4a640');
   add('glow', box(10.4, .05, .05).translate(-18.6, CF + .2, kz + .46), [2.2, 1.6, .9]); BLK.push([-23.95, -13.25, kz - .5, kz + .5, CF - .2, CF + 1.4]);
+  STAFF.push([-18.6, kz - .8, 0, 'cinema', CF]);   // cinema Frank behind the ticket counter
   for (let i = 0; i < 5; i++) { const x = -22.6 + i * 2; add('trim', box(.45, .35, .3).translate(x, CF + 1.33, kz - .1), '#1c1a22'); add('glow', box(.38, .26, .01).translate(x, CF + 1.35, kz + .06), [.8, 1.3, 1.8]); }
   { const c = cv(2048, 256), g = c.getContext('2d'); const items = [['爆米花 POPCORN', '$90'], ['熱狗 HOT DOG', '$80'], ['可樂 COLA', '$60'], ['熱可可 COCOA', '$70'], ['吉拿棒 CHURROS', '$75'], ['套餐 COMBO', '$150']];
     for (let i = 0; i < 6; i++) { const x = i * 341; const bg = g.createLinearGradient(x, 0, x, 256); bg.addColorStop(0, '#13234a'); bg.addColorStop(1, '#0a1328'); g.fillStyle = bg; g.fillRect(x + 4, 4, 333, 248);
@@ -1353,6 +1366,7 @@ const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
 const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM = (CZ0 + CZ1) / 2;
 {
   zone(23, ZM, 42, CF + 2);
+  STAFF.push([21.6, ZM, -PI / 2, 'cinema', CF]);    // an usher by the auditorium doors
   deck({ x0: 11.4, x1: CXW + .2, z0: CZ0 + .3, z1: CZ1 - .3, h0: CF, h1: CF, lights: 0 });
   SLABS.push([20.4, CXW + .2, CZ0, CZ1, F2, F2T], [CXW, CX1, CZ0, CZ1, RC, RC + .6]);
   add('conc', box(CXW - 20.4, F2T - F2, CZ1 - CZ0).translate((CXW + 20.4) / 2, (F2 + F2T) / 2, ZM), '#3a2a2e');
@@ -2318,7 +2332,7 @@ function frame() {
     if (-jy > .35 && performance.now() - lastLook > 900) yaw += angDiff(yaw, Math.atan2(-mx, -mz)) * Math.min(1, dt * 1.6 * Math.abs(jx) + dt * .5);
   }
   vy += (Y - vy) * Math.min(1, dt * 14);
-  player.position.set(P.x, vy + (moving ? Math.abs(Math.sin(T * 9)) * .05 : 0), P.z); player.rotation.y = face;
+  player.position.set(P.x, vy + (moving && !PEOPLE.sydney ? Math.abs(Math.sin(T * 9)) * .05 : 0), P.z); player.rotation.y = face;
   player.userData.boots.forEach((b, i) => b.position.z = .04 + (moving ? Math.sin(T * 9 + i * PI) * .12 : 0));
   // camera: pulled in by walls, kept under walkways and bridge roofs
   tgt.set(P.x, vy + 1.5, P.z);
@@ -2335,7 +2349,7 @@ function frame() {
   if (plTick++ % 12 === 0) { LAMPS.sort((a, b) => a.distanceToSquared(P) - b.distanceToSquared(P)); for (let i = 0; i < PL.length; i++) PL[i].position.copy(LAMPS[i]); }
   // interiors: only the rooms near the camera are drawn
   for (const z of ZONES) { const on = Math.hypot(camera.position.x - z.cx, camera.position.z - z.cz) < z.r; if (on !== z.on) { z.on = on; for (const m of z.meshes) m.visible = on; } }
-  moveCars(dt); for (const f of ANIM) f(T, dt);
+  moveCars(dt); for (const f of ANIM) f(T, dt); peopleTick(dt, moving ? mag : 0);
   if (T - scrT > 1 / 12) { scrT = T; for (const s of SCREENS) drawScreen(s, T); }
   haloMat.uniforms.t.value = T; snowMat.uniforms.t.value = T; snowMat.uniforms.c.value.copy(camera.position); scene.userData.tower.uniforms.t.value = T;
   scene.userData.red.material.opacity = Math.sin(T * 3) > .2 ? 1 : .3;
@@ -2346,8 +2360,132 @@ function frame() {
   requestAnimationFrame(frame);
 }
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length }),
-  place: (x, z, y0, p = .3, h = null) => { P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI; camera.position.set(x + Math.sin(yaw) * 5, vy + 3, z + Math.cos(yaw) * 5); },
+  place: (x, z, y0, p = .3, h = null) => { P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI; camera.position.set(x + Math.sin(yaw) * 5, vy + 3, z + Math.cos(yaw) * 5); PEOPLE.snap(); },
   probe: (x, z, y) => ({ sup: support(x, z, y), surf: surf(x, z, y) }), walk: (sec, jx = 0, jy = -1) => { joy.x = jx; joy.y = jy; setTimeout(() => { joy.x = joy.y = 0; }, sec * 1000); }, pos: () => [P.x, Y, P.z] };
+
+/* ---------- people: Sydney (the player), Frank beside her, Frank's working replicas, Santa and the caroler ----------
+   Models are in street/chars/ (meshopt copies of outfits/modeled, not simplified). They load after the town is up;
+   until Sydney arrives the little placeholder walks for her. */
+const PEOPLE = { sydney: null, frank: null, snap: () => {} };
+const sayEl = $('say'); let sayT = 0;
+function say(t, sec = 2.6) { sayEl.textContent = t; sayEl.classList.add('on'); sayT = sec; }
+const ROLE_FILE = { barista: 'barista', gift: 'giftclerk', chef: 'chef', waiter: 'waiter', vendor: 'vendor', cinema: 'cinema', santa: 'santa', caroler: 'caroler', frank: 'frank', sydney: 'sydney' };
+const ROLE_CLIP = { barista: 'pour', gift: 'wrap', chef: 'stir', waiter: 'serve', vendor: 'sell', cinema: 'usher', santa: 'hoho', caroler: 'sing' };
+const ROLE_HI = { barista: 'Hot cocoa? · 來杯熱可可？', gift: 'Shall I wrap it? · 幫你包起來？', chef: 'Bon appétit · 請慢用', waiter: 'Table for two? · 兩位嗎？',
+  vendor: 'Welcome in! · 歡迎光臨', cinema: 'Two tickets? · 兩張票嗎？', santa: 'Ho ho ho! Merry Christmas · 聖誕快樂', caroler: '♪ Silent night… ♪' };
+let LIB = null, SKU = null;
+const libs = () => LIB ||= Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('three/addons/utils/SkeletonUtils.js')])
+  .then(([G, M, S]) => { const l = new G.GLTFLoader(); l.setMeshoptDecoder(M.MeshoptDecoder); SKU = S; return l; });
+const SRC = {};
+const source = f => SRC[f] ||= libs().then(l => l.loadAsync('chars/' + f + '.glb')).then(g => {
+  g.scene.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g.scene);
+  // a little self-light from their own paint so faces stay readable in the night street
+  g.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m.map && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); m.emissiveMap = m.map; m.emissiveIntensity = .22; } } });
+  return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
+class Person {
+  constructor(s, height) {
+    const root = SKU.clone(s.g.scene), k = height / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k;
+    this.wrap = new THREE.Group(); this.wrap.add(root); this.mixer = new THREE.AnimationMixer(root); this.acts = {};
+    for (const c of s.g.animations) this.acts[c.name] = this.mixer.clipAction(c);
+    this.cur = null; this.busy = 0; this.base = 'idle'; this.play('idle');
+  }
+  play(n) { this.base = n; if (this.busy > 0 || this.cur === n || !this.acts[n]) return;
+    if (this.cur) this.acts[this.cur].fadeOut(.25); this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(.25).play(); this.cur = n; }
+  gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return; if (this.cur) this.acts[this.cur].fadeOut(.2);
+    a.reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; a.fadeIn(.2).play(); this.cur = n; this.busy = Math.max(.6, a.getClip().duration - .25); }
+  update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base; this.cur && this.acts[this.cur].fadeOut(.3); this.cur = null; this.play(b); } this.mixer.update(dt); }
+}
+const person = (role, h) => source(ROLE_FILE[role]).then(s => new Person(s, h));
+
+/* Sydney */
+person('sydney', 1.62).then(p => {
+  for (const c of player.children) if (!(c.geometry && c.geometry.type === 'PlaneGeometry')) c.visible = false;
+  player.add(p.wrap); PEOPLE.sydney = p;
+}).catch(e => console.warn('Sydney not loaded:', e.message));
+
+/* Frank walks a step behind her, on her left */
+const FR = { x: -1, z: 28, y: WALK, face: PI, stuck: 0, p: null };
+// where he'd like to stand: a step behind her and to one side; if that spot is blocked (a bench, a stall), the other side, then level with her
+const SPOTS = [[-1, -1], [-1, 1], [0, -1.2], [0, 1.2], [-1.3, 0]];
+function frankSpot() { const fx = Math.sin(face), fz = Math.cos(face), rx = Math.cos(face), rz = -Math.sin(face);
+  for (const [b, r] of SPOTS) { const x = P.x + fx * b + rx * r, z = P.z + fz * b + rz * r; if (support(x, z, Y) !== null && Math.abs(support(x, z, Y) - Y) < .6) return [x, z]; }
+  return [P.x - fx * .9, P.z - fz * .9]; }
+PEOPLE.snap = () => { const [x, z] = frankSpot(), h = support(x, z, Y); FR.x = x; FR.z = z; FR.y = h ?? Y; FR.face = face; FR.stuck = 0; };
+person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); }).catch(e => console.warn('Frank not loaded:', e.message));
+function frankTick(dt) {
+  const p = FR.p; if (!p) return;
+  const [tx, tz] = frankSpot(); let dx = tx - FR.x, dz = tz - FR.z; const d = Math.hypot(dx, dz);
+  if (d > 11 || (Math.abs(FR.y - Y) > 1.2 && d > 3) || FR.stuck > 1.4) PEOPLE.snap();
+  let sp = 0;
+  if (d > .4) { sp = Math.min(5.4, d * 2.4); dx /= d; dz /= d; const st = sp * dt, nx = FR.x + dx * st, nz = FR.z + dz * st; let h;
+    if ((h = support(nx, nz, FR.y)) !== null) { FR.x = nx; FR.z = nz; FR.y = h; FR.stuck = 0; }
+    else if ((h = support(nx, FR.z, FR.y)) !== null) { FR.x = nx; FR.y = h; } else if ((h = support(FR.x, nz, FR.y)) !== null) { FR.z = nz; FR.y = h; }
+    else FR.stuck += dt;
+    FR.face += angDiff(FR.face, Math.atan2(dx, dz)) * Math.min(1, dt * 8); }
+  else FR.face += angDiff(FR.face, face) * Math.min(1, dt * 2.5);
+  // keep a little space from her
+  const hx = FR.x - P.x, hz = FR.z - P.z, hd = Math.hypot(hx, hz); if (hd < .75 && hd > 1e-3) { const nx = P.x + hx / hd * .75, nz = P.z + hz / hd * .75; if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz; } }
+  p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face;
+  p.play(sp > .5 ? 'walk' : 'idle'); if (p.acts.walk) p.acts.walk.timeScale = clamp(.7 + sp * .28, .7, 2.0);
+  p.update(dt);
+}
+
+/* staff at their counters: only the nearest few are drawn and animated */
+const CREW = STAFF.map(e => ({ x: e[0], z: e[1], ry: e[2], role: e[3], y: e[4], zone: e.zone || null, p: null, loading: false, next: R(3, 9), hi: -99 }));
+CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, path: [[-4.3, -4], [-4.3, -36], [4.3, -36], [4.3, -4]], seg: 0, sp: 1.05 },
+  { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, ring: [0, -47, 5.6], a: PI, sp: .45 });
+const MAXCREW = 3; let crewTick = 0;
+function crewUpdate(dt) {
+  if (crewTick++ % 10 === 0) {
+    const live = CREW.filter(c => (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && Math.hypot(c.x - P.x, c.z - P.z) < 28).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, MAXCREW);
+    // start fetching a role's model a little before it is needed, so they are standing there when she walks in
+    for (const c of CREW) if (Math.hypot(c.x - P.x, c.z - P.z) < 45) source(ROLE_FILE[c.role]).catch(() => {});
+    for (const c of CREW) { const on = live.includes(c); if (on && !c.p && !c.loading) { c.loading = true; person(c.role, 1.78).then(p => { c.p = p; scene.add(p.wrap); p.wrap.visible = c.on; }).catch(e => console.warn(c.role, 'not loaded:', e.message)); }
+      c.on = on; if (c.p) c.p.wrap.visible = on; }
+  }
+  for (const c of CREW) {
+    // the two who roam the carnival
+    if (c.path || c.ring) {
+      const near = Math.hypot(c.x - P.x, c.z - P.z) < 3.2; let mv = 0;
+      if (!near || !c.p) { if (c.path) { const [tx, tz] = c.path[c.seg], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz); if (d < .3) c.seg = (c.seg + 1) % c.path.length; else { c.x += dx / d * c.sp * dt; c.z += dz / d * c.sp * dt; c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 4); mv = 1; } }
+        else { c.a += c.sp * dt / c.ring[2]; const nx = c.ring[0] + Math.cos(c.a) * c.ring[2], nz = c.ring[1] + Math.sin(c.a) * c.ring[2]; c.ry += angDiff(c.ry, Math.atan2(nx - c.x, nz - c.z)) * Math.min(1, dt * 4); c.x = nx; c.z = nz; mv = 1; } }
+      else c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4);
+      if (c.p) c.p.play(mv ? 'walk' : 'idle');
+    }
+    if (!c.p || !c.on) continue;
+    const dist = Math.hypot(c.x - P.x, c.z - P.z);
+    if (dist < 3.0 && T - c.hi > 14) { c.hi = T; c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(ROLE_HI[c.role]); }
+    else if (!c.path && !c.ring && (c.next -= dt) <= 0) { c.next = R(6, 12); c.p.gesture(ROLE_CLIP[c.role]); }
+    c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
+  }
+}
+
+/* the end of the date: by the tree, Frank turns to her */
+const TREE = [0, -63.5]; let finaleT = -99;
+function finaleTick() {
+  if (Math.hypot(P.x - TREE[0], P.z - TREE[1]) < 9.5 && T - finaleT > 30) { finaleT = T; say('Merry Christmas, Sydney · 聖誕快樂', 4); if (FR.p) FR.p.gesture('wave'); }
+}
+
+/* guided tour: Next jumps to each stop with a caption (captions are placeholders for now) */
+const TOUR = [
+  ['Across the road', [0, 24.5, 0, .14]], ['Christmas Town', [0, 1.5, 0, .1]], ['The carnival', [0, -12, 0, .1]],
+  ['The puppy plush shop', [-13.5, -31, PI / 2, .05]], ['Étoile, dinner for two', [-13, -57, PI / 2, .05]], ['The carousel', [0, -38, 0, .1]],
+  ['The cinema doors', [-6, -74.5, PI / 2, .05]], ['The silver giant', [-29, -77, 1.9, -.1]], ['Tickets', [-14, -74.5, -PI / 2, .05, F1T]],
+  ['Across the red bridge', [-6, -74.5, -PI / 2, .05, F1T]], ['Our movie night', [26, -69, -PI / 2, .3, F1T - .6]], ['The tree', [0, -55, 0, .12]]];
+let tourI = -1;
+function tourGo(i) { tourI = (i + TOUR.length) % TOUR.length; const [t, at] = TOUR[tourI]; window.__town.place(...at);
+  $('tstep').textContent = `Stop ${tourI + 1} of ${TOUR.length}`; $('ttitle').textContent = t; $('tcap').textContent = 'Caption to come.'; }
+$('tourb').onclick = () => { const on = !$('tour').classList.contains('on'); $('tour').classList.toggle('on', on); $('tourb').setAttribute('aria-pressed', on); if (on) { hideHint(); tourGo(0); } };
+$('tnext').onclick = () => tourGo(tourI + 1);
+$('tend').onclick = () => { $('tour').classList.remove('on'); $('tourb').setAttribute('aria-pressed', 'false'); };
+
+function peopleTick(dt, mag) {
+  const s = PEOPLE.sydney;
+  if (s) { s.play(mag > .05 ? 'walk' : 'idle'); if (s.acts.walk) s.acts.walk.timeScale = .8 + mag * .9; s.update(dt); }
+  frankTick(dt); crewUpdate(dt); finaleTick();
+  if (sayT > 0 && (sayT -= dt) <= 0) sayEl.classList.remove('on');
+}
+window.__people = { CREW, FR, PEOPLE };
 requestAnimationFrame(frame);
 }
 </script>

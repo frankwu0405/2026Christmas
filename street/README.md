@@ -1,8 +1,27 @@
-# Christmas Town (street environment, v1)
+# Christmas Town (street environment, v2)
 
-A mobile-first three.js free-roam scene, laid out after a pedestrian street in Taipei's Xinyi district and dressed as a cozy Christmas town. Environment only: no characters or tour logic yet, and the walker is a placeholder.
+A mobile-first three.js free-roam scene, laid out after the VieShow pedestrian street in Taipei's Xinyi district and dressed as a cozy Christmas town. Sydney is the player, Frank walks beside her, and Frank's working replicas staff the shops.
 
 - `index.html` is the page to open (built from `src.html`, with the night HDRI inlined).
 - `src.html` is the editable source; `__HDRI__` is replaced at build time with the data URI from `@pmndrs/assets` `hdri/night.exr.js`.
+- `chars/` holds the people: `sydney.glb` (from `outfits/modeled/her_with_hands`), `frank.glb` (from `frank_with_hands`) and the eight staff roles. They are meshopt-compressed copies of the `outfits/modeled` files (`gltfpack -cc -kn`, no simplification, so heads and hands keep every vertex). The hero `frank.glb` and `her.glb` are untouched.
+
+## Controls
+
+- Phone: the left half of the screen is a joystick; drag anywhere else to look around.
+- Computer: WASD or the arrow keys to walk, drag to look.
+- **Tour** (top button): a guided route with Next; it jumps from stop to stop and ends at the tree. Captions are placeholders. Free roam keeps working the whole time.
+- Walk near a shop worker, Santa or the caroler and they greet you. Reach the tree and Frank says Merry Christmas.
+- Add `?fps` to the address to show the frame counter (hidden by default).
+
+## Files you can swap in
+
+Put these in `street/assets/`. The page looks for them on load and keeps its built-in version when a file is missing.
+
+| File | What it replaces | Format |
+|---|---|---|
+| `arch-front.png` | The arch sign seen walking in ("Christmas Town / For Sydney and Frank") | PNG, 2048 × 640 (3.2 : 1). Transparent background works; keep text away from the outer 64 px. |
+| `arch-back.png` | The back of the arch (now 聖誕快樂) | Same as above. Optional. |
+| `plush.glb` | Every plush in the plush shop and on the stalls (giant centerpiece, shelves, keychains) | glTF binary. One mesh, one material preferred, feet at the origin, facing +Z. Any size: it is scaled to each spot (the centerpiece is about 1.2 m tall). |
 
 Every shop, film, cinema and sign name is made up, and the cinema films are placeholders. No real logos or map imagery are used.
