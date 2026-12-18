@@ -2041,7 +2041,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
   for (const [tex, z, ry, file] of [[front, AZ + .09, 0, 'arch-front.png'], [back, AZ - .09, PI, 'arch-back.png']]) { const mt = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.15, 1.12, 1.1) }), m = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), mt); m.position.set(0, by, z); m.rotation.y = ry; scene.add(m);
     // a drop-in illustration: street/assets/arch-front.png (2048 x 640) replaces the painted sign if it is there
     fetch('assets/' + file, { method: 'HEAD' }).then(r => r.ok && new THREE.TextureLoader().load('assets/' + file, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; mt.map = t; mt.color.setRGB(1.05, 1.05, 1.05); mt.needsUpdate = true; })).catch(() => {}); }
-  add('trim', box(bw + .3, bh + .3, .16).translate(0, by, AZ), '#2a0a10'); add('snow', rbox(bw + .3, .2, .3, .08).translate(0, by + bh / 2 + .2, AZ), SNOW);
+  add('trim', box(bw + .3, bh + .3, .16).translate(0, by, AZ), '#2a0a10'); BLK.push([-bw / 2 - .2, bw / 2 + .2, AZ - .2, AZ + .2, by - bh / 2 - .2, by + bh / 2 + .2]); add('snow', rbox(bw + .3, .2, .3, .08).translate(0, by + bh / 2 + .2, AZ), SNOW);
   for (let i = 0; i <= 30; i++) { const x = -bw / 2 - .1 + i * (bw + .2) / 30; for (const zz of [AZ + .12, AZ - .12]) { halo(x, by + bh / 2 + .12, zz, i % 2 ? BULB_W : BULB_G, .2, i, 2); halo(x, by - bh / 2 - .12, zz, i % 2 ? BULB_W : BULB_G, .2, i + 1, 2); } }
   // posts wrapped in spiralling bulbs and a garland
   for (const s of [-1, 1]) { const x = s * AX;
@@ -3262,14 +3262,18 @@ function moveCars(dt) {
   for (const car of CARS) {
     if (!car.park) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
-      const toCross = (-car.dir * 6.5 - car.p) * car.dir, onRoad = P.z > ROAD[0] - .6 && P.z < ROAD[1] + .6 && Math.abs(P.x) < 6;
-      const ahead = (P.x - car.p) * car.dir, near = Math.abs(P.z - car.c) < 1.8 && ahead > 0 && ahead < 8;
+      const toCross = (-car.dir * 6.5 - car.p) * car.dir;
+      const onRoad = [P, FR].some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);
+      let ahead = 99; for (const q of [P, FR]) { const a = (q.x - car.p) * car.dir;
+        if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; }
+      const near = ahead < 8;
       let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
       const stop = ((onRoad || ph !== 0) && toCross > 0 && toCross < 10) || near || gap < 6.5;
       car.cur = (car.cur ?? car.v) + ((stop ? 0 : car.v) - (car.cur ?? car.v)) * Math.min(1, dt * (stop ? 4 : 1.2));
       // never drive into the car ahead or past the stop line on red: cap the step, whatever the speed
       let step = car.cur * dt; step = Math.min(step, Math.max(0, gap - 5.2));
-      if ((onRoad || ph !== 0) && toCross > 0 && toCross < 12) step = Math.min(step, Math.max(0, toCross - .2));
+      if ((onRoad || ph !== 0) && toCross > 0 && toCross < 12) step = Math.min(step, Math.max(0, toCross - 1.0));
+      if (near) step = Math.min(step, Math.max(0, ahead - 2.7));   // hard cap: braking alone could still reach her
       if (step < car.cur * dt) car.cur = step / Math.max(dt, 1e-3);
       car.p += step * car.dir; if (car.p > 175) car.p -= 350; if (car.p < -175) car.p += 350;
     }
@@ -3286,7 +3290,7 @@ const snowMat = new THREE.ShaderMaterial({
   vertexShader: `attribute float aR; uniform float t; uniform vec3 c; uniform float s; varying float vA;
    void main(){ vec3 B = vec3(40.,26.,40.); vec3 p = position; p.y -= t * (.8 + aR * .8); p.x += sin(t * .6 + aR * 20.) * .7 + t * .25; p.z += cos(t * .5 + aR * 13.) * .6;
     p = mod(p - c + B * .5, B) + c - B * .5; vec4 mv = viewMatrix * vec4(p,1.); float inside = step(8.3, abs(p.x)) * step(p.z, 3.6) * step(-100.3, p.z) * step(p.y, 15.8); gl_Position = projectionMatrix * mv;
-    gl_PointSize = s * (.55 + aR * .9) / -mv.z; vA = smoothstep(32., 8., -mv.z) * smoothstep(.4, 1.6, -mv.z) * (1. - inside); }`,
+    gl_PointSize = s * (.55 + aR * .9) / -mv.z; vA = smoothstep(32., 8., -mv.z) * smoothstep(1.0, 3.4, -mv.z) * (1. - inside); }`,
   fragmentShader: `varying float vA; void main(){ float a = smoothstep(.5, .12, length(gl_PointCoord - .5)) * vA; gl_FragColor = vec4(vec3(1.,.98,.96), a * .9); }`
 });
 {
@@ -3361,7 +3365,7 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 addEventListener('keydown', e => { keys[e.code] = true; hideHint(); }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => $('cred').classList.add('on'); $('cb').onclick = () => $('cred').classList.remove('on');
 
-function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 70 * DPR * innerHeight / 800; }
+function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; }
 addEventListener('resize', resize); resize();
 
 /* ---------- loop ---------- */
@@ -3563,11 +3567,11 @@ person('sydney', 1.62).then(p => {
 /* Frank walks a step behind her, on her left */
 const FR = { x: -1, z: 28, y: WALK, face: PI, stuck: 0, p: null, vx: 0, vz: 0, sp: 0, lean: 0, spotI: 0, spotT: 0 };
 // where he'd like to stand: a step behind her and to one side; if that spot is blocked (a bench, a stall), the other side, then level with her
-const SPOTS = [[-1, -1], [-1, 1], [0, -1.2], [0, 1.2], [-1.3, 0]];
+const SPOTS = [[-1, -1], [-1.35, 0], [-1, 1], [0, -1.2], [0, 1.2]];   // straight behind is the fallback lane between the picnic tables
 function frankSpot(dt = 0) { const fx = Math.sin(face), fz = Math.cos(face), rx = Math.cos(face), rz = -Math.sin(face);
   const at = i => { const [b, r] = SPOTS[i]; return [P.x + fx * b + rx * r, P.z + fz * b + rz * r]; };
   const ok = i => { const [x, z] = at(i), h = support(x, z, Y); return h !== null && Math.abs(h - Y) < .6; };
-  if (!ok(FR.spotI)) { FR.spotT += dt; if (FR.spotT > .3) { for (let i = 0; i < SPOTS.length; i++) if (ok(i)) { FR.spotI = i; break; } FR.spotT = 0; } }
+  if (!ok(FR.spotI)) { FR.spotT += dt; if (FR.spotT > .12) { for (let i = 0; i < SPOTS.length; i++) if (ok(i)) { FR.spotI = i; break; } FR.spotT = 0; } }
   else FR.spotT = 0;
   return ok(FR.spotI) ? at(FR.spotI) : [P.x - fx * .9, P.z - fz * .9]; }
 PEOPLE.snap = () => { const [x, z] = frankSpot(), h = support(x, z, Y); FR.x = x; FR.z = z; FR.y = h ?? Y; FR.face = face; FR.stuck = 0; FR.vx = FR.vz = FR.sp = 0; };
@@ -3575,19 +3579,30 @@ person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
   if (window.__act && window.__act.lock) { p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
-  if (window.__act && window.__act.handhold) { const rx = -Math.cos(face), rz = Math.sin(face), fx = Math.sin(face), fz = Math.cos(face);
-    for (const [r, f] of [[.64, 0], [.64, .4], [.64, -.4], [.85, 0], [.5, .55]]) {
-      const tx = P.x + rx * r + fx * f, tz = P.z + rz * r + fz * f;
-      if (support(tx, tz, Y) !== null) { FR.x += (tx - FR.x) * Math.min(1, dt * 6); FR.z += (tz - FR.z) * Math.min(1, dt * 6); break; } }
+  if (window.__act && window.__act.handhold) { const rx = -Math.cos(face), rz = Math.sin(face);
+    // steer to her right hand with collision sliding (the old lerp froze him behind
+    // the picnic tables, then slid him metres to catch up: hands apart, floating)
+    const tx = P.x + rx * .64, tz = P.z + rz * .64, dx = tx - FR.x, dz = tz - FR.z, d = Math.hypot(dx, dz);
+    let dvx = PV.x + dx * 5, dvz = PV.z + dz * 5; const dl = Math.hypot(dvx, dvz);
+    if (dl > 2.6) { dvx *= 2.6 / dl; dvz *= 2.6 / dl; }
+    const vl = Math.hypot(dvx - FR.vx, dvz - FR.vz);
+    if (vl > 1e-4) { const k = Math.min(1, 7 * dt / vl); FR.vx += (dvx - FR.vx) * k; FR.vz += (dvz - FR.vz) * k; }
+    const nx = FR.x + FR.vx * dt, nz = FR.z + FR.vz * dt; let h;
+    if ((h = support(nx, nz, FR.y)) !== null) { FR.x = nx; FR.z = nz; FR.y = h; }
+    else if ((h = support(nx, FR.z, FR.y)) !== null) { FR.x = nx; FR.y = h; FR.vz *= .4; }
+    else if ((h = support(FR.x, nz, FR.y)) !== null) { FR.z = nz; FR.y = h; FR.vx *= .4; }
+    else { FR.vx *= .5; FR.vz *= .5; }
+    FR.sp += ((dt > 0 ? Math.hypot(FR.vx, FR.vz) : 0) - FR.sp) * Math.min(1, dt * 14);
     FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += angDiff(FR.face, face) * Math.min(1, dt * 6);
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
   for (const A of ESC_ANIMS) if (A.on(FR.x, FR.z, FR.y)) { const h = support(FR.x + A.v * dt, FR.z, FR.y); if (h !== null) { FR.x += A.v * dt; FR.y = h; } }
   const [tx, tz] = frankSpot(dt); let dx = tx - FR.x, dz = tz - FR.z; const d = Math.hypot(dx, dz);
-  if (d > 11 || (Math.abs(FR.y - Y) > 1.2 && d > 3) || FR.stuck > 1.4) PEOPLE.snap();
+  if (d > 11 || (Math.abs(FR.y - Y) > 1.2 && d > 3) || (FR.stuck > 2.2 && d > 3.5)) PEOPLE.snap();   // a visible teleport is the last resort
   // velocity steering: Sydney-velocity feedforward (no trailing lag) + arrive-scaled catch-up, accel-limited
   const arrive = clamp((d - .12) / .43, 0, 1), arr = arrive * arrive * (3 - 2 * arrive);
-  let dvx = PV.x + (d > .01 ? dx / d * Math.min(2.3, d * 2.4) * arr : 0);  // catch-up headroom so he can run beside her, not trail
-  let dvz = PV.z + (d > .01 ? dz / d * Math.min(2.3, d * 2.4) * arr : 0);
+  const cap = d > 1.6 ? 3.2 : 2.3;
+  let dvx = PV.x + (d > .01 ? dx / d * Math.min(cap, d * 2.4) * arr : 0);  // catch-up headroom so he can run beside her, not trail
+  let dvz = PV.z + (d > .01 ? dz / d * Math.min(cap, d * 2.4) * arr : 0);
   const hx0 = FR.x - P.x, hz0 = FR.z - P.z, hd0 = Math.hypot(hx0, hz0);
   if (hd0 < .8 && hd0 > 1e-3) { dvx += hx0 / hd0 * (.8 - hd0) * 2.2; dvz += hz0 / hd0 * (.8 - hd0) * 2.2; }
   const dvLen = Math.hypot(dvx - FR.vx, dvz - FR.vz);
@@ -3612,7 +3627,7 @@ function frankTick(dt) {
 
 /* staff at their counters: only the nearest few are drawn and animated */
 const CREW = STAFF.map(e => ({ x: e[0], z: e[1], ry: e[2], role: e[3], y: e[4], zone: e.zone || null, p: null, loading: false, next: R(3, 9), hi: -99 }));
-CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, path: [[-4.3, -4], [-4.3, -36], [4.3, -36], [4.3, -4]], seg: 0, sp: 1.05 },
+CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, path: [[-3.6, -4], [-3.6, -36], [3.6, -36], [3.6, -4]], seg: 0, sp: 1.05 },
   { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, ring: [0, -47, 5.6], a: PI, sp: .45 });
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
 function crewUpdate(dt) {
@@ -3626,7 +3641,7 @@ function crewUpdate(dt) {
   for (const c of CREW) {
     // the two who roam the carnival
     if (c.path || c.ring) {
-      const near = Math.hypot(c.x - P.x, c.z - P.z) < 3.2, held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
+      const near = Math.hypot(c.x - P.x, c.z - P.z) < 4.0, held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
       if (held) { /* staged by an interaction */ } else if (!near || !c.p) { if (c.path) { const [tx, tz] = c.path[c.seg], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz); if (d < .3) c.seg = (c.seg + 1) % c.path.length; else { c.x += dx / d * c.sp * dt; c.z += dz / d * c.sp * dt; c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 4); mv = 1; } }
         else { c.a += c.sp * dt / c.ring[2]; const nx = c.ring[0] + Math.cos(c.a) * c.ring[2], nz = c.ring[1] + Math.sin(c.a) * c.ring[2]; c.ry += angDiff(c.ry, Math.atan2(nx - c.x, nz - c.z)) * Math.min(1, dt * 4); c.x = nx; c.z = nz; mv = 1; } }
       else c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4);
@@ -3645,7 +3660,9 @@ function crewUpdate(dt) {
 const TREE = [0, -63.5]; let finaleT = -99, stepsT = -99;
 function finaleTick() {
   if (Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) < 4 && T - stepsT > 40) { stepsT = T; say('Right here, last Christmas · 去年聖誕就在這裡', 4); }
-  if (Math.hypot(P.x - TREE[0], P.z - TREE[1]) < 9.5 && T - finaleT > 30) { finaleT = T; say('Merry Christmas, Sydney · 聖誕快樂', 4); if (FR.p) FR.p.gesture('wave'); }
+  if (Math.hypot(P.x - TREE[0], P.z - TREE[1]) < 9.5 && T - finaleT > 30 &&
+      !(window.__act && (window.__act.lock || window.__act.state || window.__act.handhold)))
+    { finaleT = T; say('Merry Christmas, Sydney · 聖誕快樂', 4); if (FR.p) FR.p.gesture('wave'); }
 }
 
 /* guided tour: Next jumps to each stop with a caption (captions are placeholders for now) */
@@ -3726,7 +3743,7 @@ function crowdPlace(e) {
 }
 function crowdPose(e) {   // seated legs and arms, and a fork on the way up now and then
   if (!e.q) return; const b = e.b;
-  for (const n in e.q) b[n].quaternion.copy(e.q[n]);
+  for (const n in e.q) if (b[n]) b[n].quaternion.copy(e.q[n]);
   if (e.mode === 'eat') { const w = Math.max(0, Math.sin(e.t * 1.1 + e.ph)) ** 3; if (w > .01) { b.upper_armR?.rotateX(.35 * w); b.forearmR?.rotateX(.7 * w); } }
 }
 const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9; const crowdCam = new V3(1e9, 0, 0);
@@ -3958,6 +3975,7 @@ const step = (dur, update, start, end) => ({ dur, update, start, end });
 const doStep = fn => step(.05, () => {}, fn);
 function runSeq(steps, done) {
   if (ACT.run) return false;
+  ACT.handhold = false;
   ACT.lock = true; ACT.steps = steps.slice(); ACT.t = 0; ACT.done = done || null;
   ACT.run = ACT.steps[0] || null;
   if (ACT.run && ACT.run.start) ACT.run.start();
@@ -4144,8 +4162,9 @@ function refreshAct() {
     if (!pb || (ACT.state && ACT.state.prop === prop) || btns.some(b => b.fn === pb)) continue;
     const m = pb.mark; if (m && Math.hypot(m[0] - P.x, m[1] - P.z) < 4.2 && Math.abs((m[2] ?? WALK) - Y) < 2.2)
       btns.push({ label: '↩ Put back ' + (prop.userData.label || prop.userData.name || 'it'), fn: pb }); }
+  const sdist = s => { const [sx, sz] = s.pos ? s.pos() : [s.x, s.z]; return Math.hypot(sx - P.x, sz - P.z); };
   const near = SPOTS2.filter(s => Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && (!s.when || s.when()))
-    .sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    .sort((a, b) => (ACT.handhold && a.label.includes('Hold hands') ? -1 : ACT.handhold && b.label.includes('Hold hands') ? 1 : sdist(a) - sdist(b)));
   for (const s of near) { if (btns.length >= 4) break;
     btns.push({ label: s.label === '🤝 Hold hands' && ACT.handhold ? '🤝 Let go' : s.label, fn: s.fn }); }
   const key = btns.map(b => b.label).join('|');
@@ -4411,7 +4430,7 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
   runSeq([
     walkTo({ syd: [[-20.15, -54.15]], frk: [[-21.3, -54.2]],
       sydFace: faceTo(-20.15, -54.15, -20.4, -51.7), frkFace: faceTo(-21.3, -54.2, -20.4, -51.7),
-      cam: [-.45, .18, 5.6] }),
+      cam: [PI + .45, .18, 5.6] }),
     par([procStep('sydney', 'listen', 3.4), procStep('frank', 'listen', 3.4)]),
     doStep(() => say2('Live piano · 現場鋼琴')),
     clipStep('sydney', 'clap', 1.8),
@@ -4578,13 +4597,13 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
 }, () => P.x > 11.8 && sydFree() && frkFree());
 spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
   runSeq([
-    walkTo({ syd: [[-5.42, -15.3]], frk: [[-5.42, -14.25]], sydFace: -PI / 2, frkFace: -2.6,
+    walkTo({ syd: [[-5.42, -15.3]], frk: [[-5.42, -14.25]], sydFace: -PI / 2, frkFace: -1.94,
       cam: [.65, .22, 3.8] }),
     procStep('sydney', 'reach', .9),
     doStep(() => { attach(DYN.vendorCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup');
       say2('Warm cocoa · 熱可可'); }),
   ], () => { DYN.vendorCup.userData.putBack = putBack(DYN.vendorCup,
-      [[-5.42, -15.3]], [[-5.42, -14.25]], -PI / 2, -2.6);
+      [[-5.42, -15.3]], [[-5.42, -14.25]], -PI / 2, -1.94);
     setState(holdingState(DYN.vendorCup, 'the cocoa', [
       { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); });
 }, () => sydFree());
@@ -4714,6 +4733,17 @@ spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
     doStep(() => say2('Taipei 101 · 好美')),
   ]);
 }, () => Math.abs(Y - CF) < .6);
+let dt0 = .016;
+/* bring horse 0 round to the south boarding point and stop there: full speed
+   while it is far, creeping as it arrives, so it never stops short of the
+   mark (the old speedT=0 froze Sydney floating beside a stopped horse) */
+function waitHorse(follow) {
+  return { dur: 40, update(k, dt) { dt0 = dt; if (follow) follow();
+      const a = ((-CAR.ang) % (2 * PI) + 2 * PI) % (2 * PI), diff = angDiff(a, PI / 2);
+      CAR.speedT = diff > 1.0 ? .35 : diff > .03 ? Math.max(.045, diff * .45) : 0;
+      if (Math.abs(diff) < .07 && CAR.speed < .05) this.dur = 0;
+      else if (diff <= .03 && diff > -.14 && CAR.speed < .02) this.dur = 0; } };
+}
 spot(0, -42.3, WALK, 3.6, '🎠 Carousel wave', () => {
   runSeq([
     walkTo({ syd: [[-1.1, -42.3]], frk: [[1.0, -42.3]], sydFace: PI, frkFace: PI,
@@ -4733,26 +4763,22 @@ spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel', () => {
       if ((st.waveT -= dt) <= 0) { st.waveT = 3.4; if (PEOPLE.frank) PEOPLE.frank.emote('wave'); }
     },
     buttons: () => [{ label: '🎠 Get off', fn: () => {
-      const waitStop = { dur: 30, update(k, dt) { CAR.speedT = 0;
-          const a = ((st.horse / 6 * 2 * PI - CAR.ang) % (2 * PI) + 2 * PI) % (2 * PI);
-          if (Math.abs(angDiff(a, PI / 2)) < .12 && CAR.speed < .05) this.dur = 0; } };
+      const waitStop = waitHorse(() => st.tick(dt0));
       runSeq([waitStop,
         standUp('sydney', [0, -44.4], WALK + .35),
         walkTo({ syd: [[0, -43.3, WALK + .35], [0, -42.3, WALK]], sydFace: PI }),
         doStep(() => { CAR.speedT = .35; }),
       ], () => setState(null)); } }] };
   runSeq([
-    doStep(() => { CAR.speedT = 0; }),
     walkTo({ syd: [[-1.1, -42.3]], frk: [[1.6, -42.3]], sydFace: PI, frkFace: PI,
       cam: [.55, .35, 9.0] }),
-    { dur: 20, update() { const a = ((0 - CAR.ang) % (2 * PI) + 2 * PI) % (2 * PI);
-        if (Math.abs(angDiff(a, PI / 2)) < .1 && CAR.speed < .05) this.dur = 0; } },
+    waitHorse(),
     walkTo({ syd: [[0, -43.6, WALK + .35], [0, -44.4, WALK + .35]], sydFace: -PI / 2 }),
     sitDown('sydney', [0, -44.4], -PI / 2, WALK + .35 + 1.15 + .32 - .185 * 1.62),
     doStep(() => { CAR.speedT = .35; say2('Hold on tight · 抓緊囉'); }),
   ], () => setState(st));
 }, () => !(ACT.state && ACT.state.kind === 'riding'));
-const TREE_S = -56.35;
+const TREE_S = -56.2;
 spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
@@ -4772,37 +4798,56 @@ spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
 spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
-      cam: [.4, -.25, 8.5] }),
+      cam: [.4, -.35, 8.5] }),
     par([clipStep('sydney', 'sidehug_sydney', 2.2), clipStep('frank', 'sidehug_frank', 2.2)]),
     doStep(() => { firework(); say2('Fireworks · 煙火'); }),
-  ], () => setState({ kind: 'hug', lockMove: true, buttons: () => [
+  ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
+      if (p) { p.emote(n, true); p.base = n; }   // hold the hug until Let go, not idle apart
+    setState({ kind: 'hug', lockMove: true, buttons: () => [
     { label: '🎆 More fireworks', fn: () => firework() },
-    { label: '🤲 Let go', fn: () => setState(null) } ] }));
-});
-function roamerSpot(role, label, clip, say) {
+    { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
+        if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] }); });
+}, () => !(ACT.state && ACT.state.kind === 'hug'));
+function roamerSpot(role, label, clip, say, listen = false) {
   const c = CREW.find(v => v.role === role);
-  spot(0, -30, WALK, 60, label, () => {
+  const o = spot(0, -30, WALK, 60, label, () => {
     const tx = c.x, tz = c.z;
+    // marks beside him that are actually standable (the fixed pair put Frank
+    // inside a bench by the carousel when the caroler was on her east arc)
+    const pairs = [[-.68, .55, .68, .55], [.68, .55, -.68, .55], [-.68, -.55, .68, -.55],
+      [-1.15, .95, 1.15, .95], [-.4, 1.05, .4, 1.05], [0, 1.15, 0, 2.1]];
+    const m = pairs.find(([ax, az, bx, bz]) =>
+      support(tx + ax, tz + az, WALK) !== null && support(tx + bx, tz + bz, WALK) !== null) || pairs[0];
     runSeq([
       doStep(() => ACT.staffHold.add(c)),
-      walkTo({ syd: [[tx - .68, tz + .55]], frk: [[tx + .68, tz + .55]],
+      walkTo({ syd: [[tx + m[0], tz + m[1]]], frk: [[tx + m[2], tz + m[3]]],
         sydFace: 0, frkFace: 0, cam: [.12, .18, 5.2] }),
       staffFace(c, tx, tz + 5, .5),
       doStep(() => { if (c.p) c.p.emote(clip); say2(say); }),
-      par([clipStep('sydney', 'photopose', 2.4), clipStep('frank', 'photopose', 2.4)]),
+      listen ? par([procStep('sydney', 'listen', 2.6, true), procStep('frank', 'listen', 2.6, true)])
+             : par([clipStep('sydney', 'photopose', 2.4), clipStep('frank', 'photopose', 2.4)]),
       doStep(() => ACT.staffHold.delete(c)),
     ]);
-  }, () => Math.hypot(c.x - P.x, c.z - P.z) < 4.2 && Math.abs(Y - WALK) < .6);
+  }, () => Math.hypot(c.x - P.x, c.z - P.z) < 5.5 && Math.abs(Y - WALK) < .6);
+  o.pos = () => [c.x, c.z];   // sort by where he really is, not the spot centre
 }
 roamerSpot('santa', '🎅 Photo with Santa', 'hoho', 'Ho ho ho · 聖誕快樂');
-roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night… ♪');
-spot(0, -26, WALK, 30, '🤝 Hold hands', () => {
+roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night… ♪', true);
+spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
+  runSeq([
+    walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,
+      cam: [.12, -.3, 12.5] }),
+    par([clipStep('sydney', 'photopose', 2.4), clipStep('frank', 'photopose', 2.4)]),
+    doStep(() => say2('Christmas Town · 聖誕快樂')),
+  ]);
+}, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6);
+spot(0, -14, WALK, 42, '🤝 Hold hands', () => {
   ACT.handhold = !ACT.handhold;
   say2(ACT.handhold ? 'Hand in hand · 牽手' : 'Let go · 放手');
   if (ACT.handhold) { PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true); }
   else { PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true); }
   actShown = ''; refreshAct();
-}, () => Math.abs(P.x) < 8 && P.z < 4 && P.z > -54 && Math.abs(Y - WALK) < .6 && !ACT.state);
+}, () => Math.abs(P.x) < 8 && P.z < 27 && P.z > -54 && Math.abs(Y - WALK) < .6 && !ACT.state && (ACT.handhold || (sydFree() && frkFree())));
 
 /* pianist: lazy-load the real pianist Frank onto the bench, playing */
 let pianist = null, pianistLoading = false;
@@ -4822,7 +4867,7 @@ const FW = [];
 function firework() {
   for (let b = 0; b < 3; b++) {
     const n = 160, pos = new Float32Array(n * 3), vel = [];
-    const cx = (b - 1) * 7, cy = 15.5 + b * 2.2, cz = -66;
+    const cx = (b - 1) * 6, cy = 11 + b * 1.6, cz = -63.5;   // inside the authored camera frame, over the tree's shoulders
     for (let i = 0; i < n; i++) { const th = Math.random() * PI * 2, ph = Math.acos(2 * Math.random() - 1), sp = 3.2 + Math.random() * 2.4;
       vel.push([Math.sin(ph) * Math.cos(th) * sp, Math.cos(ph) * sp, Math.sin(ph) * Math.sin(th) * sp]);
       pos.set([cx, cy, cz], i * 3); }
@@ -4848,7 +4893,11 @@ function peopleTick(dt, mag) {
   if (ACT.state && ACT.state.tick && !ACT.run) ACT.state.tick(dt);
   if ((peopleTick._ra = (peopleTick._ra || 0) + dt) > .12) { peopleTick._ra = 0; refreshAct(); }
   const s = PEOPLE.sydney;
-  if (s) { if (!ACT.lock && !ACT.handhold) s.loco(mag, dt, { walkL: .70, runL: 1.30 }, ACT.base.sydney || 'idle'); s.update(dt); }
+  if (s) { if (!ACT.lock && !ACT.handhold) s.loco(mag, dt, { walkL: .70, runL: 1.30 }, ACT.base.sydney || 'idle');
+    if (ACT.handhold && PEOPLE.frank) {   // one stride rate for both, from real ground speed:
+      const ts = clamp(mag / .95, 0, 1.75), sa = s.acts.handhold_sydney, fa = PEOPLE.frank.acts.handhold_frank;
+      if (sa && fa) { sa.timeScale = fa.timeScale = ts; fa.time = sa.time; } }   // standing still freezes the hold instead of marching in place
+    s.update(dt); }
   frankTick(dt); crewUpdate(dt); crowdTick(dt); finaleTick(); blinkTick(dt);
   heldTick();
   if (sayT > 0 && (sayT -= dt) <= 0) sayEl.classList.remove('on');
