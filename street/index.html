@@ -3634,8 +3634,9 @@ function crewUpdate(dt) {
     }
     if (!c.p || !c.on) continue;
     const dist = Math.hypot(c.x - P.x, c.z - P.z);
-    if (dist < 3.0 && T - c.hi > 14) { c.hi = T; c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(ROLE_HI[c.role]); }
-    else if (!c.path && !c.ring && (c.next -= dt) <= 0) { c.next = R(6, 12); c.p.gesture(ROLE_CLIP[c.role]); }
+    const staged = window.__act && window.__act.staffHold && window.__act.staffHold.has(c);
+    if (!staged && dist < 3.0 && T - c.hi > 14) { c.hi = T; c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(ROLE_HI[c.role]); }
+    else if (!staged && !c.path && !c.ring && (c.next -= dt) <= 0) { c.next = R(6, 12); c.p.gesture(ROLE_CLIP[c.role]); }
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
   }
 }
@@ -3886,7 +3887,7 @@ const POSES = {
   reachL: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.L', .8 * r, 0, .18 * r], ['forearm.L', .3 * r, 0, 0], ['head', .18 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },
   smell: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', .7 * r, 0, -.3 * r], ['forearm.R', 1.15 * r, 0, 0], ['head', .3 * r, 0, .08 * r], ['chest', .08 * r, 0, 0]]; },
   order: k => [['upper_arm.R', .85, 0, -.1], ['forearm.R', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, .15, 0], ['upper_arm.L', .3, 0, .2], ['forearm.L', .6, 0, 0]],
-  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .85 * r, 0, -.4 * r], ['forearm.R', .3 * r, 0, 0], ['head', -.1 * r, 0, .06 * r]]; },
+  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .95 * r, 0, -.35 * r], ['forearm.R', .15 * r, 0, 0], ['head', -.06 * r, 0, .06 * r], ['chest', .38 * r, 0, 0]]; },
   /* seated at a table: forearms forward onto the tabletop, then fork/cup to mouth */
   seatedEat: k => { const r = Math.sin(k * PI * 2) * .5 + .5;
     return [['upper_arm.R', .55 + r * .25, 0, -.15], ['forearm.R', .55 + r * 1.05, 0, 0],
@@ -4094,7 +4095,7 @@ function sitDown(who, chairPos, faceV, yT = SIT_Y[who]) {
     () => { from = who === 'sydney' ? [P.x, P.z, Y] : [FR.x, FR.z, FR.y];
       if (who === 'sydney') face = faceV; else FR.face = faceV;
       const p = who === 'sydney' ? PEOPLE.sydney : PEOPLE.frank;
-      ACT.suppress[who].add('prop_chair'); if (p) p.emote('sit'); });
+      ACT.suppress[who].add('prop_chair'); if (p) { p.emote('sit'); p.busy = Infinity; p.base = 'sit'; } });
 }
 function standUp(who, outPos, yT = WALK) {
   let from = null;
@@ -4103,7 +4104,7 @@ function standUp(who, outPos, yT = WALK) {
       if (who === 'sydney') { P.x = x; P.z = z; Y = vy = y; } else { FR.x = x; FR.z = z; FR.y = y; } },
     () => { from = who === 'sydney' ? [P.x, P.z, Y] : [FR.x, FR.z, FR.y];
       const p = who === 'sydney' ? PEOPLE.sydney : PEOPLE.frank;
-      if (p) p.emote('standup'); },
+      if (p) { p.emote('standup'); p.base = 'idle'; } },
     () => { ACT.suppress[who].delete('prop_chair'); });
 }
 
@@ -4177,7 +4178,7 @@ function holdingState(prop, label, extra = []) { prop.userData.label = label;
 
 /* prop homes are on real surfaces: counter tops (y=1.21), cart counter, table
    tops, the bouquet vase, the apparel rail, the ticket counter, the tree. */
-dynProp('cafeCup', cupBuild, [-17.85, WALK + 1.06, -2.7]);            // by the espresso machine
+dynProp('cafeCup', cupBuild, [-18.28, WALK + 1.06, -2.7]);            // by the espresso machine, within the barista's reach
 dynProp('vendorCup', cupBuild, [-6.15, WALK + 1.36, -15.3]);          // cocoa cart counter
 dynProp('giftBox', giftBuild('#c41f2e', '#f2d27a'), [-17.75, WALK + 1.06, -14.45]);
 dynProp('bagA', bagBuild('#7a1622'), [-17.65, WALK + 1.06, -14.05]);
@@ -4246,6 +4247,7 @@ const par = steps => { let total = 1;
 const CAFE = { table: [-14.1, -0.9], cupSpot: [-13.82, WALK + .76, -0.68] };
 spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
   const c = staffAt('barista', -18.85, -5.7);
+  const refill = Math.hypot(DYN.cafeCup.position.x + 17.62, DYN.cafeCup.position.z + 5.85) < .1;
   runSeq([
     staffReady(c),
     walkTo({ syd: [[-15.6, -5.2], [-17.12, -5.85]], frk: [[-15.6, -4.2], [-17.12, -4.95]],
@@ -4253,14 +4255,18 @@ spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
     par([procStep('sydney', 'order', 1.8), staffFace(c, -17.12, -5.85)]),
     doStep(() => say2('One hot cocoa, please · 一杯熱可可')),
     clipStep('frank', 'payphone', 2.2),
-    staffWalk(c, [[-18.85, -2.75]]), staffFace(c, -17.85, -2.7, .4),
+    ...(refill ? [staffWalk(c, [[-18.85, -5.85]]), staffFace(c, -17.62, -5.85, .4),
+      doStep(() => attach(DYN.cafeCup, c.p, 'R', [0, -.06, .04])),
+      staffWalk(c, [[-18.85, -2.75]]),
+      doStep(() => detach(DYN.cafeCup, [-18.28, WALK + 1.06, -2.7], 0))] : []),
+    staffWalk(c, [[-18.85, -2.75]]), staffFace(c, -18.28, -2.7, .4),
     staffClip('barista', -18.85, -2.75, 'pour', 1.6),
     doStep(() => attach(DYN.cafeCup, c.p, 'R', [0, -.06, .04])),
     staffWalk(c, [[-18.85, -5.85]]), staffFace(c, -17.12, -5.85, .4),
     procStep('sydney', 'reach', .9),
     doStep(() => { detach(DYN.cafeCup, [-17.62, WALK + 1.06, -5.85], 0);
       DYN.cafeCup.userData.home.set(-17.62, WALK + 1.06, -5.85); }),
-    clipStep('sydney', 'receive', 1.4),
+    procStep('sydney', 'reach', .8),
     doStep(() => { attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup');
       say2('Hot cocoa · 熱可可來了'); ACT.staffHold.delete(c); }),
   ], () => { DYN.cafeCup.userData.putBack = putBack(DYN.cafeCup,
@@ -4271,14 +4277,14 @@ spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
 spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
   const cup = ACT.held.has(DYN.cafeCup);
   runSeq([
-    walkTo({ syd: [[-12.85, -0.9]], frk: [[-12.6, -1.9], [-12.4, -0.9]],
+    walkTo({ syd: [[-12.6, -1.9]], frk: [[-12.6, -2.6], [-12.35, -0.9]],
       sydFace: -PI / 2, frkFace: -PI / 2, cam: [.75, .26, 3.4] }),
-    par([procStep('frank', 'pullchair', .9), slideChair('cafeE', [-12.9, -0.9, -PI / 2], .9)]),
-    walkTo({ syd: [[-12.85, -0.32], [-13.55, -0.32, WALK], [-13.55, -0.9, WALK]], sydFace: -PI / 2 }),
+    par([procStep('frank', 'pullchair', .9), slideChair('cafeE', [-12.75, -0.9, -PI / 2], .9)]),
+    walkTo({ syd: [[-12.6, -0.9], [-13.05, -0.9]], frk: [[-12.15, -0.9]], sydFace: -PI / 2, frkFace: -PI / 2 }),
     doStep(() => { if (cup) detach(DYN.cafeCup, CAFE.cupSpot, 0); }),
     par([sitDown('sydney', [-13.54, -0.9], -PI / 2), slideChair('cafeE', [-13.47, -0.9, -PI / 2], 1.15),
       procStep('frank', 'pullchair', 1.15)]),
-    walkTo({ frk: [[-13.2, -2.15], [-15.35, -2.15], [-15.35, -0.9]], frkFace: PI / 2 }),
+    walkTo({ frk: [[-12.6, -2.15], [-14.85, -2.05], [-14.8, -1.6]], frkFace: PI / 2 }),
     sitDown('frank', [-14.66, -0.9], PI / 2),
     doStep(() => say2('Warm hands, warm heart · 暖暖的')),
   ], () => setState(cafeSeatedState(cup)));
@@ -4294,11 +4300,11 @@ function cafeSeatedState(cup) {
     { label: '🧍 Stand up', fn: () => runSeq([
         ...(cup ? [procStep('sydney', 'reach', .8),
           doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup'))] : []),
-        standUp('frank', [-15.35, -0.9]),
-        walkTo({ frk: [[-15.35, -2.15], [-12.4, -2.15], [-12.4, -0.9]], frkFace: -PI / 2 }),
-        par([procStep('frank', 'pullchair', .9), slideChair('cafeE', [-12.9, -0.9, -PI / 2], .9)]),
-        standUp('sydney', [-13.55, -0.9]),
-        walkTo({ syd: [[-13.55, -0.32, WALK], [-12.85, -0.32, WALK]], sydFace: -PI / 2 }),
+        standUp('frank', [-14.8, -1.6]),
+        walkTo({ frk: [[-14.85, -2.05], [-12.6, -2.15], [-12.15, -0.9]], frkFace: -PI / 2 }),
+        par([procStep('frank', 'pullchair', 1.15), slideChair('cafeE', [-12.75, -0.9, -PI / 2], 1.15),
+          standUp('sydney', [-13.05, -0.9])]),
+        walkTo({ syd: [[-12.6, -1.9]], sydFace: -PI / 2 }),
         par([procStep('frank', 'pullchair', .8), slideChair('cafeE', [-13.47, -0.9, -PI / 2], .8)]),
       ], () => { if (cup) { DYN.cafeCup.userData.putBack = putBack(DYN.cafeCup,
           [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2);
@@ -4316,11 +4322,12 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
   let adv = 0;
   const st = { kind: 'queue', lockMove: true, buttons: () => [
     ...(adv < 3 ? [{ label: '👣 Shuffle forward', fn: () => { adv++;
-        const inside = [[-12.4, -58.4], [-12.4, -59.2], [-12.4, -60.0]][adv - 1];
+        const inside = [[-12.55, -58.6], [-12.55, -59.35], [-12.55, -60.1]][adv - 1];
         let movers = null;
         const crowdStep = { dur: 2.1,
           start() { const q = CROWD.filter(e => e.q === 'dine' && !e.qin).sort((a, b) => a.z - b.z);
-            movers = q.map((e, i) => ({ e, x0: e.x, z0: e.z, head: i === 0 })); },
+            movers = q.map((e, i) => ({ e, x0: e.x, z0: e.z, head: i === 0 }));
+            for (const m of movers) if (m.e.obj) crowdPlay(m.e, 'walk', .25); },
           update(k) { const t = ease(k); for (const m of movers) { const e = m.e;
             if (m.head) { const pts = [[m.x0, m.z0], [-10.6, -56.6], [-11.5, -57.7], inside];
               let L = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]); seg.push(l); L += l; }
@@ -4329,11 +4336,12 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
                 e.ry = Math.atan2(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]); break; } d -= seg[i]; } }
             else { e.z = m.z0 - .75 * t; e.ry = PI; }
             if (e.obj) crowdPlace(e); } },
-          end() { for (const m of movers) if (m.head) { m.e.qin = adv; m.e.ry = PI / 2; if (m.e.obj) crowdPlace(m.e); } } };
+          end() { for (const m of movers) { if (m.e.obj) crowdPlay(m.e, 'idle', .3);
+            if (m.head) { m.e.qin = adv; m.e.ry = -PI / 2; if (m.e.obj) crowdPlace(m.e); } } } };
         runSeq([par([walkTo({ syd: [[-10.6, -51.45 - adv * .75]], frk: [[-10.6, -50.6 - adv * .75]],
           sydFace: PI, frkFace: PI, speed: .5 }), crowdStep])]); } }] : []),
     { label: '🚪 Head inside', fn: () => runSeq([
-        walkTo({ syd: [[-9.9, -56.6], [-11.5, -57.7], [-12.35, -59.0]], frk: [[-9.9, -55.8], [-11.2, -57.0], [-12.2, -58.0]],
+        walkTo({ syd: [[-9.9, -56.6], [-11.5, -57.7], [-12.0, -60.05]], frk: [[-9.9, -55.8], [-11.2, -57.0], [-12.0, -59.0]],
           sydFace: -PI / 2, frkFace: -PI / 2, cam: [-.4, .22, 3.8] }),
         clipStep('frank', 'bow', 1.6),
         doStep(() => say2('Table for two, reserved · 兩位，訂位')),
@@ -4351,10 +4359,10 @@ spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
       cam: [2.15, .3, 5.4] }),
     walkTo({ frk: [[-23.85, -45.4]], frkFace: -PI / 2 }),
     par([procStep('frank', 'pullchair', .9), slideChair('rsvE', [-24.3, -45.4, -PI / 2], .9)]),
-    walkTo({ syd: [[-24.0, -44.65], [-24.78, -44.65, WALK], [-24.78, -45.4, WALK]], sydFace: -PI / 2 }),
+    walkTo({ syd: [[-24.0, -45.4], [-24.15, -45.4]], frk: [[-23.6, -45.4]], sydFace: -PI / 2, frkFace: -PI / 2 }),
     par([sitDown('sydney', [-24.78, -45.4], -PI / 2), slideChair('rsvE', [-24.85, -45.4, -PI / 2], 1.15),
       procStep('frank', 'pullchair', 1.15)]),
-    walkTo({ frk: [[-24.2, -43.85], [-25.8, -43.5], [-27.5, -44.5], [-27.45, -45.4]], frkFace: PI / 2 }),
+    walkTo({ frk: [[-24.2, -43.85], [-25.8, -43.5], [-26.85, -44.55]], frkFace: PI / 2 }),
     sitDown('frank', [-26.68, -45.4], PI / 2),
     doStep(() => say2('Just us · 只有我們')),
   ], () => setState(rsvSeatedState()));
@@ -4362,17 +4370,19 @@ spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
 function rsvSeatedState() {
   return { kind: 'seated', lockMove: true, buttons: () => [
     ...(!RSV.served ? [{ label: '🧑‍🍳 Call the waiter', fn: () => {
-      const c = staffAt('waiter', -25.0, -58.4);
+      const c = staffAt('waiter', -19.1, -53.3);   // the bar waiter, behind the bar where the cake sits
       runSeq([
         staffReady(c),
+        staffWalk(c, [[-19.1, -52.7]]), staffFace(c, -18.5, -52.7, .4),
+        staffClip('waiter', -19.1, -52.7, 'serve', 1.0),
         doStep(() => { if (c.p) attach(DYN.cake, c.p, 'R', [0, -.05, .06]); }),
-        staffWalk(c, [[-24.85, -55.0], [-24.85, -50.15], [-24.85, -48.4], [-25.8, -43.7]], 1.55),
+        staffWalk(c, [[-19.1, -56.8], [-21.2, -58.2], [-24.35, -58.4], [-24.35, -50.15], [-24.85, -48.4], [-25.8, -44.35]], 1.55),
         staffFace(c, -25.8, -45.4, .45),
-        staffClip('waiter', -25.8, -43.7, 'placefood', 1.5),
+        staffClip('waiter', -25.8, -44.35, 'placefood', 1.5),
         doStep(() => { detach(DYN.cake, [-25.8, WALK + .76, -45.02], 0); RSV.served = true;
           say2('Bon appétit · 請慢用'); }),
-        staffWalk(c, [[-24.85, -48.4], [-24.85, -50.15], [-24.85, -55.0], [-25.0, -58.4]], 1.55),
-        staffFace(c, -24.0, -58.4, .4), staffRelease(c),
+        staffWalk(c, [[-24.85, -48.4], [-24.35, -50.15], [-24.35, -58.4], [-21.2, -58.2], [-19.1, -56.8], [-19.1, -53.3]], 1.55),
+        staffFace(c, -18.5, -53.3, .4), staffRelease(c),
       ]); } }] : []),
     { label: '🥂 Toast', fn: () => runSeq([
         par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
@@ -4387,11 +4397,11 @@ function rsvSeatedState() {
     ...(RSV.served ? [{ label: '🍰 Eat cake', fn: () => runSeq([
         par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) }] : []),
     { label: '🧍 Stand up', fn: () => runSeq([
-        standUp('frank', [-27.45, -45.4]),
-        walkTo({ frk: [[-27.5, -44.5], [-25.8, -43.5], [-23.85, -45.4]], frkFace: -PI / 2 }),
-        par([procStep('frank', 'pullchair', .9), slideChair('rsvE', [-24.3, -45.4, -PI / 2], .9)]),
-        standUp('sydney', [-24.78, -45.4]),
-        walkTo({ syd: [[-24.78, -44.65, WALK], [-24.0, -44.55]], sydFace: -PI / 2 }),
+        standUp('frank', [-26.85, -44.55]),
+        walkTo({ frk: [[-25.8, -43.5], [-24.2, -43.85], [-23.6, -45.4]], frkFace: -PI / 2 }),
+        par([procStep('frank', 'pullchair', 1.15), slideChair('rsvE', [-24.3, -45.4, -PI / 2], 1.15),
+          standUp('sydney', [-24.15, -45.4])]),
+        walkTo({ syd: [[-24.0, -44.55]], sydFace: -PI / 2 }),
         par([procStep('frank', 'pullchair', .8), slideChair('rsvE', [-24.85, -45.4, -PI / 2], .8)]),
       ], () => setState(null)) },
   ] };
@@ -4401,12 +4411,12 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
   runSeq([
     walkTo({ syd: [[-20.15, -54.15]], frk: [[-21.3, -54.2]],
       sydFace: faceTo(-20.15, -54.15, -20.4, -51.7), frkFace: faceTo(-21.3, -54.2, -20.4, -51.7),
-      cam: [PI - .25, .12, 6.4] }),
+      cam: [-.45, .18, 5.6] }),
     par([procStep('sydney', 'listen', 3.4), procStep('frank', 'listen', 3.4)]),
     doStep(() => say2('Live piano · 現場鋼琴')),
     clipStep('sydney', 'clap', 1.8),
   ]);
-}, () => P.x < -19.8 && P.z < -49.8);
+}, () => { if (P.x < -19.8 && P.z < -49.8) { ensurePianist(); return true; } return false; });
 
 /* ================= gift shop =================
    Counter x=-17.8 (top y1.21, z-15.8..-12.8), clerk (-18.6,-14.2) facing east,
@@ -4568,13 +4578,13 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
 }, () => P.x > 11.8 && sydFree() && frkFree());
 spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
   runSeq([
-    walkTo({ syd: [[-5.15, -15.3]], frk: [[-5.15, -14.25]], sydFace: -PI / 2, frkFace: -2.6,
+    walkTo({ syd: [[-5.42, -15.3]], frk: [[-5.42, -14.25]], sydFace: -PI / 2, frkFace: -2.6,
       cam: [.65, .22, 3.8] }),
     procStep('sydney', 'reach', .9),
     doStep(() => { attach(DYN.vendorCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup');
       say2('Warm cocoa · 熱可可'); }),
   ], () => { DYN.vendorCup.userData.putBack = putBack(DYN.vendorCup,
-      [[-5.15, -15.3]], [[-5.15, -14.25]], -PI / 2, -2.6);
+      [[-5.42, -15.3]], [[-5.42, -14.25]], -PI / 2, -2.6);
     setState(holdingState(DYN.vendorCup, 'the cocoa', [
       { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); });
 }, () => sydFree());
