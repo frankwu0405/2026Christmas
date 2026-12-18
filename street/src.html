@@ -3406,7 +3406,12 @@ const libs = () => LIB ||= Promise.all([import('three/addons/loaders/GLTFLoader.
   .then(([G, M, S]) => { const l = new G.GLTFLoader(); l.setMeshoptDecoder(M.MeshoptDecoder); SKU = S; return l; });
 const SRC = {};
 const source = f => SRC[f] ||= libs().then(l => withTimeout(l.loadAsync('chars/' + f + '.glb'),15000,f+'.glb')).then(g => {
-  g.scene.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g.scene);
+  // measure the body only: emote props ride along hidden (scale 0), and a hidden prop parked at y = -1 would
+  // otherwise stretch the box a metre down and shrink the whole character to fit the height
+  g.scene.updateMatrixWorld(true); const bb = new THREE.Box3();
+  g.scene.traverse(o => { if (!o.isMesh) return; for (let q = o; q; q = q.parent) if (/^prop_/.test(q.name || '')) return;
+    if (o.matrixWorld.getMaxScaleOnAxis() === 0) return; bb.union(new THREE.Box3().setFromObject(o)); });
+  if (bb.isEmpty()) bb.setFromObject(g.scene);
   // a little self-light from their own paint so faces stay readable in the night street
   g.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (!m.userData.lit && m.color) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .22; } } });   // same soft self-light on textured and plain parts (hands, cuffs), so plain parts don't read dark at night
   return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
