@@ -65,6 +65,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+// glTF textures load through <img>, not ImageBitmap. On iPhone Safari an ImageBitmap-backed texture can come back
+// black once the GPU process has been under memory pressure (the heavy cinema floor), which turned Sydney and Frank
+// into black silhouettes while their untextured hands stayed lit; <img> sources re-upload cleanly, like every canvas texture here.
+{ const P = GLTFLoader.prototype, parse = P.parse;
+  P.parse = function (...a) { if (!this.__img) { this.__img = 1; this.register(p => { const l = new THREE.TextureLoader(p.options.manager); l.setCrossOrigin(p.options.crossOrigin); l.setRequestHeader(p.options.requestHeader); p.textureLoader = l; return { name: 'IMG_TEXTURES' }; }); } return parse.apply(this, a); }; }
 {
 const $ = id => document.getElementById(id); window.__stage='building the town'; const withTimeout=(p,ms,label)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(label+' timed out')),ms))]);
 const V3 = THREE.Vector3, PI = Math.PI;
@@ -692,7 +698,7 @@ function redSide(s) {
   for (let x = XS + 2; x < 60; x += 3.2) halo(X(x), F1 - 1.08, 4.6, [1.6, 1.1, .6], .5, x, 0);
   for (let x = XS + 3; x < 60; x += 5) light(X(x), 2.6, 5.2, [1, .72, .45], .9, 4.5, 'shop');
   // the masses behind the facades (for walking and the camera)
-  if (s < 0) BLK.push([-80, -19.75, -64, 3.5, -1, F1T - .05], [-80, -19.75, -100, -85, -1, F1T - .05], [-80, -46.3, -85, -64, -1, 60],
+  if (s < 0) BLK.push([-80, -19.75, -64, -63.4, -1, F1T - .05], [-80, -36, -63.4, -41, -1, F1T - .05], [-80, -19.75, -41, 3.5, -1, F1T - .05],   // (the restaurant runs on into the gap) [-80, -19.75, -100, -85, -1, F1T - .05], [-80, -46.3, -85, -64, -1, 60],
     [-80, -11.65, -100, -85, F1T - .05, 60], [-80, -11.65, -64, 3.5, F1T - .05, 60], [-26, -11.65, -85, -64, F2 - .05, 60]);
   else BLK.push([19.75, 80, -100, -84.35, -1, F1T - .05], [19.75, 80, -64.65, 3.5, -1, F1T - .05], [19.75, 80, -84.35, -64.65, -1, 4.2], [19.75, 23.2, -84.35, -64.65, 4.2, F1T - .05], [35.35, 80, -84.35, -64.65, 4.2, F1T - .05], [11.65, 80, -100, -84.35, F1T - .05, 60], [11.65, 80, -64.65, 3.5, F1T - .05, 60], [35.35, 80, -84.35, -64.65, F1T - .05, 60], [11.65, 35.35, -84.35, -64.65, F2 + 4.5, 60]);
   // rooftop volumes: white boxes with red light strips (like the real ones), lit signs
@@ -721,7 +727,7 @@ const SHOPS = [
   { s: -1, z0: -23.6, z1: -11.6, kind: 'gift', walk: 1, sign: 1 },
   { s: -1, z0: -38.6, z1: -23.8, kind: 'plush', walk: 1, sign: 2 },
   { s: -1, z0: -49.6, z1: -38.8, kind: 'bakery', walk: 1, sign: 3 },
-  { s: -1, z0: -65.6, z1: -49.8, kind: 'dine', walk: 1, sign: 4 },
+  { s: -1, z0: -65.6, z1: -49.8, kind: 'dine', walk: 1, sign: 4, arch: [-61.0, -56.2] },
   { s: 1, z0: -9.6, z1: 2.2, kind: 'choc', walk: 1, sign: 6 },
   { s: 1, z0: -21.6, z1: -9.8, kind: 'orn', walk: 1, sign: 7 },
   { s: 1, z0: -34.6, z1: -21.8, kind: 'toys', walk: 1, sign: 9 },
@@ -827,12 +833,16 @@ function shopShell(sh) {
     const fl = sh.floor || ['wood', '#c79b6c'];
     add(fl[0], uvW(box(DEEP - .2, .04, len - .2).translate(X(XS + .2 + (DEEP - .2) / 2), WALK - .005, zc), 3.2), fl[1]);
     const wc = sh.wall || CREAM, wd = sh.dado || WOOD_D;
-    add('trim', box(.25, F1 - WALK, len).translate(X(XS + DEEP + .12), (F1 + WALK) / 2, zc), wc);
-    add('trim', box(.06, 1.0, len - .3).translate(X(XS + DEEP - .02), WALK + .5, zc), wd);
+    // the back wall, with an arch through it where the room goes on into the building (sh.arch: [z from, z to])
+    const bs = sh.arch ? [[z0, sh.arch[0]], [sh.arch[1], z1]] : [[z0, z1]], AH = WALK + 3.4;
+    for (const [a, b] of bs) { add('trim', box(.25, F1 - WALK, b - a).translate(X(XS + DEEP + .12), (F1 + WALK) / 2, (a + b) / 2), wc);
+      { const u = a === z0 ? a + .15 : a, v = b === z1 ? b - .15 : b; add('trim', box(.06, 1.0, v - u).translate(X(XS + DEEP - .02), WALK + .5, (u + v) / 2), wd); }
+      BLK.push([...sx(XS + DEEP - .05, XS + DEEP + .3), a, b, -1, 6]); }
+    if (sh.arch) { const [a, b] = sh.arch; add('trim', box(.25, F1 - AH, b - a).translate(X(XS + DEEP + .12), (F1 + AH) / 2, (a + b) / 2), wc); GROUND.push([...sx(XS + DEEP - .2, XS + DEEP + .4), a, b]); }
     for (const [z, dz] of [[z0 + .12, 1], [z1 - .12, -1]]) { add('trim', box(DEEP, F1 - WALK, .25).translate(X(XS + DEEP / 2), (F1 + WALK) / 2, z), wc);
       add('trim', box(DEEP - .3, 1.0, .06).translate(X(XS + DEEP / 2), WALK + .5, z + dz * .15), wd); }
     add('trim', box(.12, .14, len - .3).translate(X(XS + DEEP - .07), F1 - .22, zc), sh.trim || GOLD);
-    BLK.push([...sx(XS + DEEP - .05, XS + DEEP + .3), z0, z1, -1, 6], [...sx(XS, XS + DEEP), z0 - .1, z0 + .3, -1, 6], [...sx(XS, XS + DEEP), z1 - .3, z1 + .1, -1, 6]);
+    BLK.push([...sx(XS, XS + DEEP), z0 - .1, z0 + .3, -1, 6], [...sx(XS, XS + DEEP), z1 - .3, z1 + .1, -1, 6]);
     for (let z = z0 + 2.2; z < z1 - 1.5; z += 4.2) light(X(XS + DEEP / 2), 4.4, z, sh.lc || [1, .76, .48], 1.25 * (sh.li || 1), 5.5, 'room');
     // a garland with warm bulbs along the top of the walls
     const gy = F1 - .55, gcol = '#1f4a33';
@@ -878,8 +888,8 @@ const DRESS = {
     add('pane', box(.6, .5, 1.6).translate(X(XS + 6.5), WALK + 1.33, zc + u0 + 1.1), '#fff'); add('glow', box(.55, .03, 1.5).translate(X(XS + 6.5), WALK + 1.1, zc + u0 + 1.1), [1.6, 1.2, .8]);
     for (let i = 0; i < 10; i++) add('trim', new THREE.TorusGeometry(.06, .03, 5, 10).rotateX(PI / 2).translate(X(XS + 6.4 + (i % 2) * .15), WALK + 1.16 + Math.floor(i / 5) * .2, zc + u0 + .55 + (i % 5) * .25), pick(['#c78a4a', '#e8c590', '#8a4b2a', '#f1d7d0']));
     register(sh, 6.5, uc + .6); staff(sh, 7.35, uc, 'barista');
-    sideM(s, X(XS + DEEP - .16), 3.2, zc + uc); add('poster', poster(4, 3.0, 1.5), [1.1, 1.1, 1.1]); add('trim', box(3.2, 1.7, .05).translate(0, 0, -.04), WOOD_D); CM.identity();
-    for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 4.0), 2.7, z, rot); add('poster', poster(i, 2.0, 1.0), [1, 1, 1]); add('gloss', box(2.2, 1.2, .05).translate(0, 0, -.04), GOLD);
+    sideM(s, X(XS + DEEP - .16), 3.2, zc + uc); add('poster', poster(4, 3.0, 1.5), [1.1, 1.1, 1.1]); add('trim', box(3.2, 1.7, .05).translate(0, 0, -.07), WOOD_D); CM.identity();
+    for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 4.0), 2.7, z, rot); add('poster', poster(i, 2.0, 1.0), [1, 1, 1]); add('gloss', box(2.2, 1.2, .05).translate(0, 0, -.07), GOLD);
       for (const k of [-1, 1]) { add('gloss', box(.08, .3, .12).translate(k * 1.5, .1, .05), GOLD); halo(k * 1.5, .3, .18, [1.5, 1.05, .6], .35, k, 0); } CM.identity(); }
     for (const [d, u] of [[2.6, -4.2], [2.6, 3.7], [4.5, -2.4], [4.5, 2.4], [2.6, -2.0]]) { const x = X(XS + d), z = zc + u; table(x, z, f); candle(x - .1, WALK + .76, z + .05, .7); pendant(x, z, 2.9); }
     // purple bell flowers in cream bowl vases on three of the cafe tables, bells drooping over the
@@ -1063,7 +1073,7 @@ const DRESS = {
     for (let i = 0; i < 3; i++) light(X(XS + 1.4), 3.2, zc + k0 + 1 + i * 1.5, [1, .95, .85], 1.1, 3.5, 'room');
     STAFF.push([X(XS + 1.4), zc + k0 + 1.6, faceIn(s) + PI / 2, 'chef', WALK], [X(XS + 2.4), zc + k0 + 3.4, faceIn(s), 'chef', WALK]);
     // the dining floor: round tables with white cloths
-    for (const [d, u] of [[2.3, 4.6], [2.3, 1.9 + .6], [4.8, -3.6], [4.8, .2], [4.8, 4.2], [6.7, -5.8], [6.7, -2.0]]) {
+    for (const [d, u] of [[2.3, 4.6], [2.3, 1.9 + .6], [4.8, -3.6], [4.8, .2], [4.8, 4.2], [6.7, -5.8]]) {
       const x = X(XS + d), z = zc + u; add('trim', cyl(.55, .62, .74, 18).translate(x, WALK + .37, z), '#f6f1e8'); add('trim', cyl(.5, .5, .02, 18).translate(x, WALK + .75, z), '#fffaf2');
       for (const a of [0, PI]) { chair(x + Math.sin(a + f) * .82, z + Math.cos(a + f) * .82, a + f + PI, '#8c1f2b', '#2e1a14');
         add('trim', cyl(.13, .13, .015, 14).translate(x + Math.sin(a + f) * .3, WALK + .77, z + Math.cos(a + f) * .3), '#ffffff');
@@ -1079,7 +1089,7 @@ const DRESS = {
     staff(sh, 7.6, bu + 2.0, 'waiter'); STAFF.push([X(XS + 1.6), zc - 1.9, faceIn(s) + PI, 'waiter', WALK]);
     at(X(XS + 1.6), WALK, zc - 2.3, faceIn(s)); add('trim', box(.6, 1.1, .45).translate(0, .55, 0), '#2e1a14'); add('gloss', box(.65, .04, .5).translate(0, 1.12, 0), GOLD); CM.identity(); CIRC.push([X(XS + 1.6), zc - 2.3, .4]);
     ORCHID.push([X(XS + 1.6), WALK + 1.14, zc - 2.3, .5, f]); // orchid on the host stand, blooms to the entrance
-    for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 5.6), 2.6, z, rot); add('poster', poster(i, 2.6, 1.3), [1, 1, 1]); add('gloss', box(2.8, 1.5, .05).translate(0, 0, -.03), GOLD); CM.identity(); }
+    for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 5.6), 2.6, z, rot); add('poster', poster(i, 2.6, 1.3), [1, 1, 1]); add('gloss', box(2.8, 1.5, .05).translate(0, 0, -.07), GOLD); CM.identity(); }
     for (const z of [zc - DOORW / 2 - .5, zc + DOORW / 2 + .5, zc + len / 2 - .5]) add('trim', box(.25, 4.2, .7).translate(X(XS + .35), WALK + 2.1, z), '#6e1622');
     for (let z = zc + 2; z < zc + len / 2 - 1; z += 1.1) candle(X(XS + .45), WALK + .45, z, .9);
     firTree(X(XS + 7.0), WALK, zc - len / 2 + 1.3, .8, true); CIRC.push([X(XS + 7.0), zc - len / 2 + 1.3, 1.1]);
@@ -1288,6 +1298,198 @@ const DRESS = {
 for (const sh of SHOPS) { const zc = (sh.z0 + sh.z1) / 2; sh.zone = zone(sh.s * (XS + DEEP / 2), zc, 42, 2.5);
   DRESS[sh.kind]({ ...sh, X: v => sh.s * v, zc, len: sh.z1 - sh.z0, set wall(v) { sh.wall = v; }, set dado(v) { sh.dado = v; }, set trim(v) { sh.trim = v; }, set floor(v) { sh.floor = v; }, set lc(v) { sh.lc = v; }, set tint(v) { sh.tint = v; }, set li(v) { sh.li = v; } });
   ZONE = null; shopShell(sh); }
+const lbeam = (a, b, ...r) => beam(a.clone().applyMatrix4(CM), b.clone().applyMatrix4(CM), ...r);   // beam() between points given in the current local frame
+/* ---------- the restaurant runs on deep into the building: a big back hall through an arch, two private rooms,
+   and the largest room, reserved for Sydney and Frank. (depth d is measured from the street, x = -d) ---------- */
+{
+  const sh = SHOPS.find(v => v.kind === 'dine'); ZONE = sh.zone;
+  const H = F1 - WALK, T = .25, DH = 3.0, WINE = '#7c2532', WINE_D = '#3a2018', EMER = '#17402f', EMER_D = '#0f2a20';
+  const canvasMesh = (c, w, h, x, y, z, ry, bright = 1.08) => { const g = plane(w, h); at(x, y, z, ry); g.applyMatrix4(CM); CM.identity();
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: toTex(c), color: new THREE.Color(bright, bright * .99, bright * .97) })); scene.add(m); ZONE.meshes.push(m); return m; };
+  // a room: walls on the sides listed (n = smaller z, s = larger z, e = street side, w = deeper), thin facing panels on
+  // walls another room already built, a wainscot, door gaps [side, from, to], a ceiling, a garland with bulbs round the top
+  function room(d0, d1, z0, z1, o) {
+    const { wall: wc, dado: dc, floor, gaps = [], sides = '', veneer = '', ceil, trim = GOLD, li = 1.9, lc = [1, .7, .42] } = o;
+    const segs = (side, a, b) => { let S = [[a, b]]; for (const [sd, g0, g1] of gaps) if (sd === side) S = S.flatMap(([u, v]) => g1 <= u || g0 >= v ? [[u, v]] : [[u, g0], [g1, v]].filter(([p, q]) => q - p > .05)); return S; };
+    add(floor[0], uvW(box(d1 - d0, .04, z1 - z0).translate(-(d0 + d1) / 2, WALK - .005, (z0 + z1) / 2), 3.2), floor[1]);
+    GROUND.push([-d1, -d0, z0, z1]);
+    add('conc', box(d1 - d0 + T, .12, z1 - z0 + T).translate(-(d0 + d1) / 2, F1 + .06, (z0 + z1) / 2), ceil || '#2a1e1c'); SLABS.push([-d1 - T / 2, -d0 + T / 2, z0 - T / 2, z1 + T / 2, F1, F1 + .12]);
+    for (const side of 'nsew') {
+      const ns = side === 'n' || side === 's', span = ns ? [d0, d1] : [z0, z1], ext = [sides.includes(ns ? 'e' : 'n') ? T : 0, sides.includes(ns ? 'w' : 's') ? T : 0];
+      const wpos = side === 'n' ? z0 - T / 2 : side === 's' ? z1 + T / 2 : side === 'e' ? d0 - T / 2 : d1 + T / 2;
+      const fpos = side === 'n' ? z0 : side === 's' ? z1 : side === 'e' ? d0 : d1, inward = side === 'n' || side === 'e' ? 1 : -1;
+      const slab = (a, b, y0, y1, off, th, col) => { const c = fpos + inward * off;   // a slab along this face, th thick, off in from the face
+        if (ns) add('trim', box(b - a, y1 - y0, th).translate(-(a + b) / 2, (y0 + y1) / 2, c), col); else add('trim', box(th, y1 - y0, b - a).translate(-c, (y0 + y1) / 2, (a + b) / 2), col); };
+      if (sides.includes(side)) { for (const [a, b] of segs(side, span[0] - ext[0], span[1] + ext[1])) { slab(a, b, WALK, F1, -T / 2, T, wc);
+          BLK.push(ns ? [-b, -a, wpos - T / 2 - .05, wpos + T / 2 + .05, -1, 6] : [-wpos - T / 2 - .05, -wpos + T / 2 + .05, a, b, -1, 6]); }
+        for (const [, g0, g1] of gaps.filter(g => g[0] === side)) slab(g0, g1, WALK + DH, F1, -T / 2, T, wc); }
+      if (veneer.includes(side)) { for (const [a, b] of segs(side, span[0], span[1])) slab(a, b, WALK, F1 - .01, .015, .03, wc);
+        for (const [, g0, g1] of gaps.filter(g => g[0] === side)) slab(g0, g1, WALK + DH, F1 - .01, .015, .03, wc); }
+      for (const [a, b] of segs(side, span[0] + .04, span[1] - .04)) { slab(a, b, WALK, WALK + 1.0, .06, .06, dc); slab(a, b, WALK + 1.0, WALK + 1.05, .07, .08, trim); }
+      // garland round the top of the walls, warm and red bulbs
+      const gy = F1 - .55; slab(span[0] + .1, span[1] - .1, gy - .08, gy + .08, .1, .16, '#1f4a33');
+      for (let u = span[0] + .35; u < span[1] - .3; u += .5) { const c = fpos + inward * .22; ns ? halo(-u, gy - .12, c, (u * 2 | 0) % 3 ? BULB_W : BULB_R, .2, u, 1) : halo(-c, gy - .12, u, (u * 2 | 0) % 3 ? BULB_W : BULB_R, .2, u, 1); }
+      slab(span[0] + .05, span[1] - .05, F1 - .24, F1 - .1, .05, .1, trim);
+    }
+    // door frames: gold jambs and head on both faces of each gap
+    for (const [sd, g0, g1] of gaps) { const ns = sd === 'n' || sd === 's', w = sd === 'n' ? z0 - T / 2 : sd === 's' ? z1 + T / 2 : sd === 'e' ? d0 - T / 2 : d1 + T / 2;
+      if (!sides.includes(sd)) continue;
+      for (const u of [g0 + .05, g1 - .05]) ns ? add('trim', box(.1, DH, T + .1).translate(-u, WALK + DH / 2, w), trim) : add('trim', box(T + .1, DH, .1).translate(-w, WALK + DH / 2, u), trim);
+      ns ? add('trim', box(g1 - g0, .12, T + .1).translate(-(g0 + g1) / 2, WALK + DH + .06, w), trim) : add('trim', box(T + .1, .12, g1 - g0).translate(-w, WALK + DH + .06, (g0 + g1) / 2), trim);
+      if (ns) GROUND.push([-g1, -g0, w - .4, w + .4]); else GROUND.push([-w - .4, -w + .4, g0, g1]); }
+    for (let d = d0 + 2; d < d1 - 1; d += 3.3) for (let z = z0 + 2; z < z1 - 1; z += 3.6) light(-d, 4.3, z, lc, 1.25 * li, 5.5, 'room');
+  }
+  const chandelier = (x, z, r = .55, n = 8, y = 4.2) => { add('gloss', new THREE.TorusGeometry(r, .03, 6, 24).rotateX(PI / 2).translate(x, y, z), GOLD); beam(new V3(x, F1, z), new V3(x, y, z), .02, 'gloss', GOLD);
+    for (let i = 0; i < n; i++) { const a = i / n * 2 * PI; candle(x + Math.cos(a) * r, y - .02, z + Math.sin(a) * r, .8); } halo(x, y - .1, z, [1.8, 1.2, .6], .9, x + z, 0); };
+  const table = (x, z, r, seats, cloth = '#f6f1e8') => { add('trim', cyl(r, r + .07, .74, 20).translate(x, WALK + .37, z), cloth); add('trim', cyl(r - .05, r - .05, .02, 20).translate(x, WALK + .75, z), '#fffaf2');
+    for (let i = 0; i < seats; i++) { const a = i / seats * 2 * PI + .3; chair(x + Math.sin(a) * (r + .32), z + Math.cos(a) * (r + .32), a + PI, '#8c1f2b', '#2e1a14');
+      add('trim', cyl(.13, .13, .015, 14).translate(x + Math.sin(a) * (r - .2), WALK + .77, z + Math.cos(a) * (r - .2)), '#ffffff'); }
+    candle(x, WALK + .76, z, 1.1); add('trim', new THREE.TorusGeometry(.1, .035, 5, 10).rotateX(PI / 2).translate(x, WALK + .78, z), '#2a5a3a'); CIRC.push([x, z, r + .5]); };
+  const swagRow = (pts, y, n = 6) => { for (let k = 0; k + 1 < pts.length; k++) { const [a, b] = [pts[k], pts[k + 1]];
+      for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n, sg = t => y - Math.sin(t * PI) * .25;
+        beam(new V3(a[0] + (b[0] - a[0]) * t0, sg(t0), a[1] + (b[1] - a[1]) * t0), new V3(a[0] + (b[0] - a[0]) * t1, sg(t1), a[1] + (b[1] - a[1]) * t1), .09, 'trim', '#1f4a33');
+        halo(a[0] + (b[0] - a[0]) * (t0 + t1) / 2, sg((t0 + t1) / 2) - .06, a[1] + (b[1] - a[1]) * (t0 + t1) / 2, i % 2 ? BULB_R : BULB_G, .18, k * 9 + i, 1); }
+      add('trim', box(.22, .18, .22).translate(b[0], y + .02, b[1]), '#b81e2b'); } };
+  const poinsettia = (x, z, s = 1) => { add('trim', cyl(.16 * s, .12 * s, .26 * s, 10).translate(x, WALK + .13 * s, z), '#c9a04a');
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, r = (.12 + (i % 3) * .06) * s; add('trim', sph(.1 * s, 6, 4).scale(1.4, .45, 1).translate(x + Math.cos(a) * r, WALK + (.34 + (i % 3) * .05) * s, z + Math.sin(a) * r), i % 4 ? '#b3121f' : '#2c5a34'); } };
+  const { hd0, hd1, hz0, hz1 } = { hd0: XS + DEEP + .245, hd1: 30, hz0: -63.05, hz1: -50.15 };
+  // ----- the hall -----
+  room(hd0, hd1, hz0, hz1, { wall: WINE, dado: WINE_D, floor: ['wood', '#7a5036'], sides: 'nsw', ceil: '#2b1f1a',
+    gaps: [['e', ...sh.arch], ['s', 23.6, 25.6], ['w', -61.6, -60.2], ['w', -57.0, -55.6]] });
+  // the arch from the front room: gold frame on both faces and a garland over it
+  { const [a, b] = sh.arch, d = XS + DEEP + .12, AH = WALK + 3.4;
+    for (const z of [a + .06, b - .06]) add('trim', box(.36, AH - WALK, .12).translate(-d, (AH + WALK) / 2, z), GOLD);
+    add('trim', box(.36, .14, b - a).translate(-d, AH + .07, (a + b) / 2), GOLD);
+    for (const dx of [-.3, .3]) swagRow([[-d + dx, a + .1], [-d + dx, (a + b) / 2], [-d + dx, b - .1]], AH + .45, 5);
+    sideM(-1, -d + .2, AH + .8, (a + b) / 2); add('trim', new THREE.TorusGeometry(.34, .1, 6, 16), '#21472f'); add('trim', box(.3, .2, .1).translate(0, -.36, .08), '#b81e2b'); CM.identity(); }
+  // ceiling beams, tables under candle rings, the tree in the corner, a waiter
+  for (let z = hz0 + 1.3; z < hz1 - .5; z += 2.6) add('trim', box(hd1 - hd0, .2, .16).translate(-(hd0 + hd1) / 2, F1 - .1, z), '#3a2318');
+  for (const [d, z] of [[23.0, -61.7], [26.7, -61.7], [23.0, -55.0], [26.7, -55.0], [28.4, -52.2]]) { table(-d, z, .62, 4); chandelier(-d, z); }
+  firTree(-21.3, WALK, -52.1, 1.02, true); CIRC.push([-21.3, -52.1, 1.3]);
+  for (let i = 0; i < 5; i++) { const [c1, c2] = GC[i % GC.length]; giftBox(-21.3 + Math.cos(i * 1.3) * 1.15, WALK, -52.1 + Math.sin(i * 1.3) * 1.15, .34 + (i % 2) * .12, .26 + (i % 3) * .1, .3, c1, c2, i); }
+  for (const [d, i] of [[24.85, 0], [28.4, 3]]) { at(-d, 2.75, hz0 + .1, 0); add('poster', poster(i, 1.6, 2.2), [1, 1, 1]); add('gloss', box(1.75, 2.35, .05).translate(0, 0, -.06), GOLD); CM.identity(); }
+  for (const z of [hz0 + 2.6, hz0 + 7.8]) { halo(-hd0 - .2, 2.9, z, [2.2, 1.5, .7], .5, z, 0); add('gloss', box(.08, .3, .14).translate(-hd0 - .06, 2.8, z), GOLD); }
+  STAFF.push([-25.0, -58.4, PI / 2, 'waiter', WALK]);
+  for (const [d, z] of [[29.6, -62.6], [29.6, -50.6], [20.2, -62.6]]) poinsettia(-d, z);
+  // plates over the private room doors
+  { const c = cv(512, 128), g = c.getContext('2d'); g.fillStyle = '#1c0d10'; g.fillRect(0, 0, 512, 128); g.strokeStyle = '#e0b866'; g.lineWidth = 6; g.strokeRect(8, 8, 496, 112);
+    g.fillStyle = '#f2d48a'; g.textAlign = 'center'; g.font = `700 52px ${CJK}`; g.fillText('包廂', 160, 84); g.font = 'italic 600 44px Georgia,"Times New Roman",serif'; g.fillText('Private', 360, 82);
+    for (const z of [-60.9, -56.3]) canvasMesh(c, .9, .225, -hd1 + .03, WALK + DH + .45, z, PI / 2); }
+  for (const z of [-61.6, -60.2, -57.0, -55.6]) add('trim', box(.12, DH - .1, .34).translate(-hd1 + .12, WALK + (DH - .1) / 2, z + (z === -61.6 || z === -57.0 ? -.17 : .17)), '#6e1622');   // red drapes
+  // ----- two private rooms behind the hall -----
+  const pd0 = hd1 + T, pd1 = 35.5;
+  for (const [z0, z1, gz, sides] of [[hz0, -58.75, [-61.6, -60.2], 'nsw'], [-58.5, -54.15, [-57.0, -55.6], 'sw']]) {
+    room(pd0, pd1, z0, z1, { wall: '#5a1a26', dado: WINE_D, floor: ['carpet', '#8a2a32'], sides, veneer: 'e', ceil: '#2b1f1a', gaps: [['e', ...gz]], li: 1.7 });
+    const cx = -(pd0 + pd1) / 2 - .3, cz = (z0 + z1) / 2; table(cx, cz, .78, 6); chandelier(cx, cz, .6, 10, 4.0);
+    at(-pd1 + .1, 2.7, cz, PI / 2); add('poster', poster(z0 < -60 ? 6 : 7, 2.2, 1.1), [1, 1, 1]); add('gloss', box(2.35, 1.25, .05).translate(0, 0, -.06), GOLD); CM.identity();
+    poinsettia(-pd1 + .45, z0 + .45, .9); poinsettia(-pd1 + .45, z1 - .45, .9); }
+  BLK.push([-35.8, -30.2, -54.0, -49.9, -1, 6], [-36, -31.05, -50, -41.05, -1, 6]);   // service space and solid building behind
+  // ----- the reserved room: behind the bakery, through a double door in the hall's long wall -----
+  const r0 = 19.95, r1 = 30.85, rz0 = -49.9, rz1 = -41.3, rx = -(r0 + r1) / 2, rzc = (rz0 + rz1) / 2;
+  room(r0, r1, rz0, rz1, { wall: EMER, dado: EMER_D, floor: ['carpet', '#7a1a24'], sides: 'esw', veneer: 'n', ceil: '#141a33', gaps: [['n', 23.6, 25.6]], li: 2.2, lc: [1, .68, .4] });
+  // the door: two leaves standing open against the wall, a wreath, and the plaque over it on the hall side
+  for (const [d, k] of [[23.65, 1], [25.55, -1]]) { add('trim', box(.06, DH - .05, .95).translate(-d - k * .03, WALK + (DH - .05) / 2, rz0 + .5), '#3a1a12');
+    add('gloss', sph(.05, 6, 4).translate(-d - k * .08, WALK + 1.05, rz0 + .85), GOLD); }
+  { const c = cv(1024, 512), g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#2c1015'); gr.addColorStop(1, '#13070a'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 512);
+    g.strokeStyle = '#e0b866'; g.lineWidth = 12; g.strokeRect(24, 24, 976, 464); g.lineWidth = 3; g.strokeRect(48, 48, 928, 416);
+    for (const [x, y] of [[96, 96], [928, 96], [96, 416], [928, 416]]) { g.fillStyle = '#2f6b3a'; for (const a of [-.6, .6]) { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.ellipse(0, -18, 12, 26, 0, 0, 2 * PI); g.fill(); g.restore(); } g.fillStyle = '#c8202e'; g.beginPath(); g.arc(x, y + 4, 9, 0, 2 * PI); g.fill(); }
+    g.textAlign = 'center'; g.fillStyle = '#f2d48a'; g.shadowColor = 'rgba(255,200,120,.5)'; g.shadowBlur = 16; g.font = 'italic 700 156px Georgia,"Times New Roman",serif'; g.fillText('Reserved', 512, 236);
+    g.shadowBlur = 0; g.fillStyle = '#fff1d8'; g.font = '600 66px Georgia,"Times New Roman",serif'; g.fillText('Sydney & Frank', 512, 336);
+    g.fillStyle = '#e0b866'; g.font = `600 42px ${CJK}`; g.fillText('聖誕晚餐 · Christmas Dinner', 512, 414);
+    const RSV = c;
+    canvasMesh(RSV, 1.5, .75, -24.6, WALK + DH + .62, hz1 - .04, PI); add('gloss', box(1.62, .87, .04).translate(-24.6, WALK + DH + .62, hz1 - .005), GOLD);
+    CM.makeTranslation(-24.6, WALK + DH + 1.45, hz1 - .1).multiply(new THREE.Matrix4().makeRotationY(PI));
+    add('trim', new THREE.TorusGeometry(.3, .09, 6, 16), '#21472f'); add('trim', box(.26, .18, .1).translate(0, -.32, .07), '#b81e2b'); CM.identity();
+    // the table for two, set for dinner, with a little "Reserved" card
+    const tx = -25.8, tz = rzc + .2;
+    add('trim', cyl(.56, .66, .74, 28).translate(tx, WALK + .37, tz), '#fbf6ec'); add('trim', cyl(.52, .52, .02, 28).translate(tx, WALK + .75, tz), '#fffaf2');
+    add('trim', box(1.36, .012, .3).translate(tx, WALK + .765, tz), '#9e1a28'); add('trim', box(1.36, .014, .025).translate(tx, WALK + .768, tz - .14), GOLD); add('trim', box(1.36, .014, .025).translate(tx, WALK + .768, tz + .14), GOLD);
+    for (const k of [-1, 1]) { const x = tx + k * .3; chair(tx + k * .95, tz, -k * PI / 2, '#a01c2c', '#2e1a14');
+      add('gloss', cyl(.17, .17, .012, 20).translate(x, WALK + .776, tz), GOLD); add('trim', cyl(.13, .13, .016, 18).translate(x, WALK + .786, tz), '#ffffff');
+      add('trim', box(.05, .03, .12).translate(x - k * .03, WALK + .8, tz), '#c2283a');   // a folded napkin
+      PROPS.push(['wine-glass.glb', x - k * .12, WALK + .77, tz - .2, .19, 0]); }
+    PROPS.push(['candlestick.glb', tx, WALK + .77, tz + .14, .44, 0]); halo(tx, WALK + 1.25, tz + .14, [2.6, 1.6, .7], .34, 3, 1);
+    add('pane', cyl(.05, .04, .16, 10).translate(tx, WALK + .85, tz - .12), '#fff');
+    for (let i = 0; i < 7; i++) { const a = i * 2.1; add('trim', sph(.035, 6, 4).translate(tx + Math.cos(a) * .035, WALK + .97 + (i % 2) * .03, tz - .12 + Math.sin(a) * .035), '#c0122a'); }
+    for (let i = 0; i < 12; i++) add('trim', sph(.02, 5, 3).scale(1.4, .25, 1).translate(tx + R(-.45, .45), WALK + .776, tz + R(-.42, .42) * (1 - Math.abs(R(-.3, .3)))), '#b3121f');   // rose petals
+    for (const k of [-1, 1]) { const g2 = plane(.2, .1); g2.translate(0, .05, 0); g2.rotateX(-k * .42); g2.rotateY(k > 0 ? 0 : PI); g2.translate(tx + .02, WALK + .775, tz + .2 + k * .02);
+      const m = new THREE.Mesh(g2, new THREE.MeshBasicMaterial({ map: toTex(RSV), color: new THREE.Color(1.08, 1.07, 1.05), side: THREE.DoubleSide })); scene.add(m); ZONE.meshes.push(m); }
+    CIRC.push([tx, tz, 1.25]);
+    // a welcome easel by the door
+    { const ex = -22.0, ez = rz0 + 1.1; canvasMesh(RSV, .8, .4, ex, WALK + 1.4, ez, -PI * .78); at(ex, WALK, ez, -PI * .78);
+      add('trim', box(.88, .48, .03).translate(0, 1.4, -.02), GOLD); for (const k of [-1, 1]) lbeam(new V3(k * .32, 0, .12), new V3(k * .26, 1.7, -.05), .025, 'trim', '#3a2318');
+      lbeam(new V3(0, 0, -.35), new V3(0, 1.6, -.05), .025, 'trim', '#3a2318'); CM.identity(); CIRC.push([ex, ez, .45]); } }
+  // the fireplace on the far wall: stone surround, fire, a mantel with garland, stockings and candles
+  { const fd = r1, fz = rzc, x = -fd;
+    add('trim', box(.45, 1.5, 2.4).translate(x + .225, WALK + .75, fz), '#d9cbb3'); add('trim', box(.012, .82, 1.2).translate(x + .455, WALK + .5, fz), '#140806');
+    add('trim', box(.6, .08, 2.8).translate(x + .3, WALK + .04, fz), '#bfae92'); add('trim', box(.62, .1, 2.8).translate(x + .3, WALK + 1.55, fz), '#3a2318');
+    for (const k of [-.18, .18]) add('trim', cyl(.07, .07, .9, 8).rotateX(PI / 2).translate(x + .62, WALK + .14, fz + k * .3), '#5a3a22');
+    for (const [dz, s] of [[-.22, .9], [0, 1.2], [.22, .85]]) { add('glow', new THREE.ConeGeometry(.12 * s, .42 * s, 8).translate(x + .66, WALK + .2 + .21 * s, fz + dz), [2.9, 1.25, .35]); halo(x + .7, WALK + .35 * s, fz + dz, [2.8, 1.3, .4], .45 * s, dz * 9, 1); }
+    light(x + 1.2, WALK + .6, fz, [1, .55, .25], 1.8, 4, 'room');
+    for (let u = -1.3; u <= 1.31; u += .26) halo(x + .66, WALK + 1.64 + Math.abs(Math.sin(u * 3)) * .02, fz + u, (u * 4 | 0) % 2 ? BULB_W : BULB_R, .16, u * 5, 1);
+    add('trim', box(.14, .12, 2.7).translate(x + .58, WALK + 1.66, fz), '#1f4a33');
+    for (const k of [-1, 1]) { const z = fz + k * .55; add('trim', box(.06, .34, .16).translate(x + .66, WALK + 1.27, z), '#b8182a'); add('trim', box(.06, .11, .26).translate(x + .66, WALK + 1.12, z + k * .06), '#b8182a');
+      add('trim', box(.07, .09, .19).translate(x + .66, WALK + 1.45, z), '#f6f1e8'); candle(x + .45, WALK + 1.6, fz + k * 1.15, 1.3); }
+    at(x + .1, WALK + 2.75, fz, PI / 2); add('poster', poster(6, 1.6, .8), [1, 1, 1]); add('gloss', box(1.75, .95, .05).translate(0, 0, -.07), GOLD); CM.identity();
+    BLK.push([x - .1, x + .7, fz - 1.4, fz + 1.4, -1, 6]); }
+  // trees and presents in the corners, poinsettias, a chandelier, hanging baubles, a starry ceiling
+  firTree(-(r1 - 1.3), WALK, rz1 - 1.3, 1.05, true); CIRC.push([-(r1 - 1.3), rz1 - 1.3, 1.35]);
+  firTree(-(r0 + 1.1), WALK, rz1 - 1.1, .72, true); CIRC.push([-(r0 + 1.1), rz1 - 1.1, .95]);
+  for (let i = 0; i < 9; i++) { const [c1, c2] = GC[i % GC.length], a = i * .7 + 2.2, cx = -(r1 - 1.3), cz = rz1 - 1.3;
+    giftBox(cx + Math.cos(a) * (1.25 + (i % 2) * .25), WALK, cz + Math.sin(a) * (1.25 + (i % 2) * .25), .32 + (i % 3) * .1, .24 + (i % 2) * .14, .3, c1, c2, a); }
+  for (let i = 0; i < 4; i++) { const [c1, c2] = GC[(i + 2) % GC.length]; giftBox(-(r0 + 1.1) + Math.cos(i * 1.6) * .95, WALK, rz1 - 1.1 + Math.sin(i * 1.6) * .95, .3, .22, .28, c1, c2, i); }
+  for (const [d, z] of [[r0 + .45, rz0 + .45], [r1 - .5, rz0 + .5], [r0 + .45, rzc]]) poinsettia(-d, z, 1.1);
+  chandelier(-25.8, rzc + .2, .7, 12, 4.0); chandelier(-25.8, rzc + .2, .42, 7, 3.7);
+  for (let i = 0; i < 16; i++) { const a = R(0, 2 * PI), r = R(1.4, 3.8), x = -25.8 + Math.cos(a) * r * 1.2, z = rzc + Math.sin(a) * r * .8, y = R(3.6, 4.5);
+    if (x < -r1 + .5 || x > -r0 - .5 || z < rz0 + .5 || z > rz1 - .5) continue;
+    beam(new V3(x, F1 - .03, z), new V3(x, y + .1, z), .008, 'metal', '#c9a04a'); add('gloss', sph(R(.07, .12), 10, 8).translate(x, y, z), pick(['#b8182a', '#d4a640', '#e8e0d0', '#1f5c45'])); }
+  add('trim', box(r1 - r0 - .2, .02, rz1 - rz0 - .2).translate(rx, F1 - .02, rzc), '#16204a');
+  for (let i = 0; i < 46; i++) halo(rx + R(-5.2, 5.2), F1 - .05, rzc + R(-4.1, 4.1), i % 5 ? [1.9, 1.8, 1.5] : [2.4, 1.6, .8], R(.06, .13), i, 1);
+  for (const [z, k] of [[rz0 + .02, 1], [rz1 - .02, -1]]) swagRow([[-(r0 + .3), z + k * .12], [-(r0 + r1) / 2, z + k * .12], [-(r1 - .3), z + k * .12]], F1 - 1.0, 7);
+  ZONE = null;
+}
+/* ---------- a grand piano outside the restaurant, with an empty bench for the pianist ---------- */
+// the pianist sits here (seat top), facing the street: [x, y, z, facing]
+const PIANO_SEAT = [-7.86, WALK + .5, -55.6, PI / 2];
+{
+  const ox = -7.3, oz = -55.6, ry = PI / 2, M = new THREE.Matrix4().makeTranslation(ox, WALK, oz).multiply(new THREE.Matrix4().makeRotationY(ry));
+  CM.copy(M);   // local: keyboard front at z = 0, the case runs along +z, the bass side (straight spine) at +x
+  const outline = [[.75, .28], [.75, 1.95], [.55, 2.02], [.32, 1.98], [.12, 1.82], [-.08, 1.5], [-.3, 1.1], [-.52, .8], [-.7, .6], [-.75, .45], [-.75, .28]];
+  const shp = () => { const s2 = new THREE.Shape(); s2.moveTo(...outline[0]); for (const p of outline.slice(1)) s2.lineTo(...p); s2.closePath(); return s2; };
+  const BLACK = '#0b0b0e';
+  add('gloss', new THREE.ExtrudeGeometry(shp(), { depth: .3, bevelEnabled: false }).rotateX(PI / 2).translate(0, .98, 0), BLACK);
+  add('gloss', new THREE.ExtrudeGeometry(shp(), { depth: .02, bevelEnabled: false }).rotateX(PI / 2).translate(0, .97, 0).scale(.97, 1, .99), '#c9a04a');   // gold plate inside
+  const LID = -.62, lid = new THREE.ExtrudeGeometry(shp(), { depth: .025, bevelEnabled: false }).rotateX(PI / 2).translate(-.75, .025, 0).rotateZ(LID).translate(.75, .985, 0);
+  add('gloss', lid, BLACK);
+  { const p = new V3(-.42 - .75, .0, 1.15).applyAxisAngle(new V3(0, 0, 1), LID).add(new V3(.75, .985, 0)); lbeam(new V3(-.42, .985, 1.15), p, .015, 'gloss', BLACK); }
+  add('gloss', box(1.5, .1, .3).translate(0, .73, .14), BLACK);
+  for (const k of [-1, 1]) add('gloss', box(.07, .2, .3).translate(k * .715, .82, .14), BLACK);
+  add('trim', box(1.36, .03, .16).translate(0, .795, .08), '#f6f2e8');
+  { const n = 52, ww = 1.36 / n, pat = [1, 0, 1, 1, 0, 1, 1]; for (let i = 0; i < n - 1; i++) if (pat[i % 7]) add('trim', box(ww * .55, .025, .095).translate(-.68 + (i + 1) * ww, .82, .055), '#111114'); }
+  add('gloss', box(1.36, .12, .03).translate(0, .87, .27), BLACK);
+  add('gloss', box(.92, .32, .02).rotateX(.22).translate(0, 1.16, .36), BLACK); add('trim', plane(.56, .24).rotateY(PI).rotateX(.22).translate(0, 1.17, .343), '#f4efe2');
+  for (const [x, z] of [[.6, .42], [-.6, .42], [.52, 1.75]]) { add('gloss', cyl(.07, .05, .68, 10).translate(x, .34, z), BLACK); add('gloss', cyl(.045, .045, .04, 8).translate(x, .02, z), GOLD); }
+  add('gloss', box(.22, .55, .05).translate(0, .4, .5), BLACK); for (const x of [-.06, 0, .06]) add('gloss', box(.035, .02, .1).translate(x, .07, .44), GOLD);
+  // the empty bench, waiting for the pianist
+  add('trim', box(.84, .09, .36).translate(0, .5, -.55), '#5a1a22'); add('gloss', box(.86, .05, .38).translate(0, .43, -.55), BLACK);
+  for (const [x, z] of [[.38, -.4], [-.38, -.4], [.38, -.7], [-.38, -.7]]) add('gloss', cyl(.025, .02, .42, 6).translate(x, .21, z), BLACK);
+  // a garland with a bow along the spine, and a round red rug under it all
+  for (let i = 0; i < 5; i++) { const z0 = .35 + i * .33, z1 = z0 + .33; lbeam(new V3(.79, .9, z0), new V3(.79, .9, z1), .07, 'trim', '#1f4a33');
+    halo(.82, .86, z0 + .16, i % 2 ? BULB_R : BULB_W, .16, i, 1); }
+  add('trim', box(.06, .2, .2).translate(.82, .9, .35), '#b81e2b');
+  add('trim', cyl(1.7, 1.7, .02, 32).translate(.1, .03, .7), '#6e1622'); add('trim', new THREE.TorusGeometry(1.62, .025, 4, 48).rotateX(PI / 2).translate(.1, .045, .7), GOLD);
+  CM.identity();
+  // a warm light over it, and a little easel: live piano tonight
+  { const p = new V3(0, 3.6, .8).applyMatrix4(M); halo(p.x, p.y, p.z, [1.6, 1.2, .7], .9, 0, 0); light(p.x, 3.2, p.z, [1, .78, .5], 1.3, 4, 'lamp'); }
+  const c = cv(512, 384), g = c.getContext('2d'); g.fillStyle = '#16110f'; g.fillRect(0, 0, 512, 384); g.strokeStyle = '#e0b866'; g.lineWidth = 8; g.strokeRect(14, 14, 484, 356);
+  g.fillStyle = '#f2d48a'; g.textAlign = 'center'; g.font = 'italic 700 74px Georgia,"Times New Roman",serif'; g.fillText('Live Piano', 256, 130);
+  g.fillStyle = '#fff1d8'; g.font = `700 60px ${CJK}`; g.fillText('今晚鋼琴演奏', 256, 230); g.fillStyle = '#e0b866'; g.font = '600 40px Georgia,serif'; g.fillText('♪  every evening  ♪', 256, 315);
+  { const ex = -7.6, ez = -57.3, er = PI * .2, gp = plane(.6, .45); at(ex, WALK + 1.25, ez + .01, er); gp.applyMatrix4(CM); CM.identity();
+    const m = new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ map: toTex(c), color: new THREE.Color(1.05, 1.04, 1.02) })); scene.add(m);
+    at(ex, WALK, ez, er); add('trim', box(.66, .51, .03).translate(0, 1.25, -.02), GOLD);
+    for (const k of [-1, 1]) lbeam(new V3(k * .26, 0, .12), new V3(k * .22, 1.55, -.04), .022, 'trim', '#3a2318'); lbeam(new V3(0, 0, -.3), new V3(0, 1.45, -.04), .022, 'trim', '#3a2318'); CM.identity(); }
+  CIRC.push([-6.35, -55.6, 1.05], [-7.86, -55.6, .42], [-7.6, -57.3, .4]);
+}
 /* ======================= the cinema =======================
    Like the real one: the entrance is on the west side of the street, right under the red bridge.
    A lit corridor runs west to a three-storey atrium with a silver giant holding a neon globe, an
@@ -1386,23 +1588,26 @@ for (let z = -14; z > -80; z -= 4) strand(new V3(8.7, F2 - .35, z), new V3(11.4,
 
 /* ---------- the atrium ---------- */
 const ACX = (ax0 + ax1) / 2, ACZ = (az0 + az1) / 2, ERX = 7.2, ERZ = 8.2;
-const ESC = { x0: -43.2, x1: -30, z0: -82.1, z1: -80.3 };
-// flat run-in at each end, then the incline; the steps move up (towards x0) at BELT m/s
-ESC.fl = 1.0; ESC.xb = ESC.x0 + ESC.fl; ESC.xc = ESC.x1 - ESC.fl; ESC.zc = (ESC.z0 + ESC.z1) / 2; ESC.belt = .55;
-ESC.h = x => x <= ESC.xb ? CF : x >= ESC.xc ? WALK : CF + (WALK - CF) * (x - ESC.xb) / (ESC.xc - ESC.xb);
-// the floor opening the escalator comes up through, joined onto the oval void
-const ESC_NOTCH = [ESC.x0 + .1, ACX, ESC.z0 - .15, ESC.z1 + .15];
-let ESC_ANIM = null;
+// two escalators on the west side of the void, mirrored across it: the north one runs up, the south one runs down.
+// flat run-in at each end, then the incline; the steps move at BELT m/s (up towards x0, down towards x1)
+const mkEsc = (z0, z1, up) => { const E = { x0: -43.2, x1: -30, z0, z1, up, fl: 1.0, belt: .55 };
+  E.xb = E.x0 + E.fl; E.xc = E.x1 - E.fl; E.zc = (z0 + z1) / 2;
+  E.h = x => x <= E.xb ? CF : x >= E.xc ? WALK : CF + (WALK - CF) * (x - E.xb) / (E.xc - E.xb);
+  // the floor opening it comes up through, joined onto the oval void
+  E.notch = [E.x0 + .1, ACX, z0 - .15, z1 + .15]; return E; };
+const ESC = mkEsc(-82.1, -80.3, 1), ESC_DN = mkEsc(2 * ACZ + 80.3, 2 * ACZ + 82.1, 0), ESCS = [ESC, ESC_DN];
+const ESC_ANIMS = [];
 {
   zone(ACX, ACZ, 46, 6);
-  const escGap = (x, z, y) => y < 7 && z < ESC.z1 + .3 && z > ESC.z0 - .3 && x < ACX;
+  const escGap = (x, z, y) => y < 7 && x < ACX && ESCS.some(E => z < E.z1 + .3 && z > E.z0 - .3);
   const oval = (k, y, rx = ERX, rz = ERZ) => [ACX + Math.cos(k) * rx, y, ACZ + Math.sin(k) * rz];
   GROUND.push([ax0, ax1, az0, az1]);
-  deck({ x0: ax0, x1: ax1, z0: az0, z1: az1, h0: CF, h1: CF, lights: 0, holes: [{ e: [ACX, ACZ, ERX, ERZ] }, { r: ESC_NOTCH }] });
-  deck({ x0: ESC.x0, x1: ESC.xb, z0: ESC.z0 + .1, z1: ESC.z1 - .1, h0: CF, h1: CF, lights: 0 });
-  deck({ x0: ESC.xb, x1: ESC.xc, z0: ESC.z0 + .1, z1: ESC.z1 - .1, ax: 'x', h0: CF, h1: WALK, lights: 0 });
-  deck({ x0: ESC.xc, x1: ESC.x1 + .3, z0: ESC.z0 + .1, z1: ESC.z1 - .1, h0: WALK, h1: WALK, lights: 0 });
-  BLK.push([ESC.x0 - 1.5, -33, ESC.z0, ESC.z1, -1, 1.0]);   // no walking about underneath the incline
+  deck({ x0: ax0, x1: ax1, z0: az0, z1: az1, h0: CF, h1: CF, lights: 0, holes: [{ e: [ACX, ACZ, ERX, ERZ] }, ...ESCS.map(E => ({ r: E.notch }))] });
+  for (const E of ESCS) {
+    deck({ x0: E.x0, x1: E.xb, z0: E.z0 + .1, z1: E.z1 - .1, h0: CF, h1: CF, lights: 0 });
+    deck({ x0: E.xb, x1: E.xc, z0: E.z0 + .1, z1: E.z1 - .1, ax: 'x', h0: CF, h1: WALK, lights: 0 });
+    deck({ x0: E.xc, x1: E.x1 + .3, z0: E.z0 + .1, z1: E.z1 - .1, h0: WALK, h1: WALK, lights: 0 });
+    BLK.push([E.x0 - 1.5, -33, E.z0, E.z1, -1, 1.0]); }   // no walking about underneath the incline
   // floors, walls and the starry blue ceiling
   add('gloss', box(ax1 - ax0, .04, az1 - az0).translate(ACX, WALK - .005, ACZ), '#4a4248');
   for (let r = 1; r <= 3; r++) add('glow', new THREE.RingGeometry(r * 2.4 - .05, r * 2.4 + .05, 48).rotateX(-PI / 2).translate(ACX, WALK + .02, ACZ), [1.2, .95, .5]);
@@ -1435,7 +1640,8 @@ let ESC_ANIM = null;
     const S = [[30, 40, 15], [92, 82, 9], [150, 38, 11], [205, 78, 17], [262, 34, 8], [318, 70, 13], [372, 40, 9], [430, 84, 15], [482, 44, 10], [120, 100, 6], [345, 104, 6], [250, 104, 5], [60, 96, 7], [455, 18, 6]];
     for (const [x, y, r] of S) star(x, y, r, r > 12 ? '#6a3fb0' : r > 8 ? '#7d52c4' : '#9a74d8');
     const fm = new THREE.MeshBasicMaterial({ map: toTex(c), color: new THREE.Color(1.02, .97, .9), side: THREE.DoubleSide });
-    for (const y of [CF, F2T]) { const m = new THREE.Mesh(ovalStrip(y - 1.15, y + .02, 1, 1, 96, 12, true), fm); scene.add(m); ZONE.meshes.push(m); } }
+    // (pulled 5 cm inside the oval: on the edge itself it shared a face with the cut edge of the floor and flickered)
+    for (const y of [CF, F2T]) { const m = new THREE.Mesh(ovalStrip(y - 1.15, y + .02, .993, .993, 96, 12, true), fm); scene.add(m); ZONE.meshes.push(m); } }
   // the green ribbed cove that rounds the top of the void into the blue ceiling
   { const y0 = RF - 1.7, y1 = RF - .05, n = 96;
     add('trim', ovalStrip(y0, y1, 1.0, 1.16, n, 1), '#4d8a3a');
@@ -1446,15 +1652,16 @@ let ESC_ANIM = null;
   // the floor rings themselves (2F walkable, 3F seen from below)
   for (const [y, t] of [[CF, .5], [F2T, .5]]) { const sh = new THREE.Shape(); sh.moveTo(ax0, az0); sh.lineTo(ax1, az0); sh.lineTo(ax1, az1); sh.lineTo(ax0, az1); sh.lineTo(ax0, az0);
     const hole = new THREE.Path();
-    if (y < 7) { const px = -37.5, pz = ESC.zc, [nx0, nx1, nz0, nz1] = ESC_NOTCH, A = [];
-      for (let i = 0; i < 192; i++) A.push(i / 192 * 2 * PI);
-      for (const [cx, cz] of [[nx0, nz0], [nx0, nz1], [nx1, nz0], [nx1, nz1]]) { const a = Math.atan2(cz - pz, cx - px); A.push(a - 1e-4, a, a + 1e-4); }
-      A.sort((a, b) => ((a + 2 * PI) % (2 * PI)) - ((b + 2 * PI) % (2 * PI)));
-      const pts = A.map(a => { const c = Math.cos(a), sn = Math.sin(a), ex = (px - ACX) / ERX, ez = (pz - ACZ) / ERZ, dx = c / ERX, dz = sn / ERZ;
-        const qa = dx * dx + dz * dz, qb = 2 * (ex * dx + ez * dz), qc = ex * ex + ez * ez - 1, te = (-qb + Math.sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);
-        const tx = c > 1e-9 ? (nx1 - px) / c : c < -1e-9 ? (nx0 - px) / c : 1e9, tz = sn > 1e-9 ? (nz1 - pz) / sn : sn < -1e-9 ? (nz0 - pz) / sn : 1e9, t = Math.max(te, Math.min(tx, tz));
-        return new THREE.Vector2(px + c * t, pz + sn * t); });
-      hole.setFromPoints(pts); hole.closePath(); }
+    if (y < 7) {
+      // walk the oval; where an escalator's opening bites into its west side, swap that arc for the opening's two outer corners
+      const ang = (x, z) => (Math.atan2((z - ACZ) / ERZ, (x - ACX) / ERX) + 2 * PI) % (2 * PI), wx = z => ACX - ERX * Math.sqrt(Math.max(0, 1 - ((z - ACZ) / ERZ) ** 2));
+      let L = []; for (let i = 0; i < 192; i++) { const a = i / 192 * 2 * PI; L.push([a, ...oval(a, 0)]); }
+      for (const E of ESCS) { const [nx0, , nz0, nz1] = E.notch, zi = E.up ? nz1 : nz0, zo = E.up ? nz0 : nz1;   // zi: the edge nearer the middle
+        const [p, q] = E.up ? [zi, zo] : [zo, zi], a0 = ang(wx(p), p), a1 = ang(wx(q), q);
+        L = L.filter(([a]) => a < a0 || a > a1);
+        L.push([a0, wx(p), 0, p], [a0 + 1e-6, nx0, 0, p], [a0 + 2e-6, nx0, 0, q], [a1, wx(q), 0, q]); }
+      L.sort((a, b) => a[0] - b[0]);
+      hole.setFromPoints(L.map(v => new THREE.Vector2(v[1], v[3]))); hole.closePath(); }
     else hole.absellipse(ACX, ACZ, ERX, ERZ, 0, 2 * PI, true);
     sh.holes.push(hole);
     const g = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false, curveSegments: 48 }).rotateX(PI / 2).translate(0, y, 0);
@@ -1462,7 +1669,7 @@ let ESC_ANIM = null;
   SLABS.push([ax0, ACX - ERX, az0, az1, CF - .55, CF], [ACX + ERX, ax1, az0, az1, CF - .55, CF]);
   { const n = 72; let prev = null;
     for (let i = 0; i <= n; i++) { const a = i / n * 2 * PI, p = new V3(ACX + Math.cos(a) * (ERX - .1), CF, ACZ + Math.sin(a) * (ERZ - .1));
-      if (prev) for (const y of [CF, F2T]) { const skip = y < 7 && prev.z < ESC.z1 + .3 && prev.z > ESC.z0 - .3 && prev.x < ACX;
+      if (prev) for (const y of [CF, F2T]) { const skip = escGap(prev.x, prev.z, y);
         if (skip) continue;
         add('rail', quad([prev.x, y, prev.z], [p.x, y, p.z], [p.x, y + 1.05, p.z], [prev.x, y + 1.05, prev.z]), '#fff'); beam(new V3(prev.x, y + 1.08, prev.z), new V3(p.x, y + 1.08, p.z), .07, 'metal', '#2a2a2e');
         if (i % 3 === 0) beam(new V3(p.x, y, p.z), new V3(p.x, y + 1.06, p.z), .04, 'metal', '#9aa0a8');
@@ -1470,18 +1677,19 @@ let ESC_ANIM = null;
         for (let k = 0; k < 3; k++) { const t = (k + .5) / 3, sw = (i % 3 + t) / 3; HALOS.push(prev.x + (p.x - prev.x) * t, y + 1.0 - Math.sin(sw * PI) * .16, prev.z + (p.z - prev.z) * t, ...(k % 2 ? [2.6, 1.15, 1.7] : [2.6, 1.7, 1.2]), .12, i * 3 + k, 1); } }
       prev = p; }
     // rail collision: the oval edge, made of short boxes
-    for (let i = 0; i < 36; i++) { const a = (i + .5) / 36 * 2 * PI, x = ACX + Math.cos(a) * (ERX - .1), z = ACZ + Math.sin(a) * (ERZ - .1);
-      if (z < ESC.z1 + .3 && z > ESC.z0 - .3 && x < ACX) continue; BLK.push([x - .45, x + .45, z - .45, z + .45, CF - .1, CF + 1.2, 'glass']); } }
+    // (centred .45 m inside the rail line, so the boxes stop at the glass instead of sticking out onto the walkway: that was an invisible wall on 2F)
+    for (let i = 0; i < 36; i++) { const a = (i + .5) / 36 * 2 * PI, x = ACX + Math.cos(a) * (ERX - .55), z = ACZ + Math.sin(a) * (ERZ - .55);
+      if (escGap(x, z, CF)) continue; BLK.push([x - .45, x + .45, z - .45, z + .45, CF - .1, CF + 1.2, 'glass']); } }
   // escalator: a clean black truss, glass balustrades with looping black handrails, comb plates flush with
   // each floor, and moving steps (two small instanced meshes updated each frame while the atrium is in view)
-  { const { x0: xa, x1: xd, xb, xc, zc } = ESC, w = ESC.z1 - ESC.z0, H = ESC.h, tw = w - .26;
+  for (const E of ESCS) { const { x0: xa, x1: xd, xb, xc, zc } = E, w = E.z1 - E.z0, H = E.h, tw = w - .26;
     // truss: side profile extruded across the width; top just under the steps, underside parallel to the incline
     { const sh = new THREE.Shape(), U = x => Math.max(-.3, H(x) - 1.15);
       sh.moveTo(xa, CF - .07); sh.lineTo(xb, CF - .07); sh.lineTo(xc, WALK - .07); sh.lineTo(xd, WALK - .07); sh.lineTo(xd, -.3);
       for (let k = 0; k <= 8; k++) { const x = xd - (xd - xa) * k / 8; sh.lineTo(x, U(x)); } sh.lineTo(xa, CF - .07);
-      add('trim', new THREE.ExtrudeGeometry(sh, { depth: w + .24, bevelEnabled: false }).translate(0, 0, ESC.z0 - .12), '#16161a');
+      add('trim', new THREE.ExtrudeGeometry(sh, { depth: w + .24, bevelEnabled: false }).translate(0, 0, E.z0 - .12), '#16161a');
       const st = new THREE.Shape(), Ls = [xa, xb, xc, xd]; st.moveTo(xa, H(xa) - .52); for (const x of Ls) st.lineTo(x, H(x) - .52); for (const x of Ls.slice().reverse()) st.lineTo(x, H(x) - .6); st.closePath();
-      add('trim', new THREE.ExtrudeGeometry(st, { depth: w + .3, bevelEnabled: false }).translate(0, 0, ESC.z0 - .15), '#e8e6e2'); }
+      add('trim', new THREE.ExtrudeGeometry(st, { depth: w + .3, bevelEnabled: false }).translate(0, 0, E.z0 - .15), '#e8e6e2'); }
     // the base line the balustrade stands on: the steps, held level past each end over the landings
     const base = x => H(Math.min(xd, Math.max(xa, x)));
     for (const s2 of [-1, 1]) { const z = zc + s2 * (w / 2 - .06), gx0 = xa - 1.25, gx1 = xd + 1.25, N = 44;
@@ -1504,7 +1712,7 @@ let ESC_ANIM = null;
       for (let k = 0; k < 10; k++) add('trim', box(.03, .022, w - .14).translate(x + dir * (.12 + k * .1), y + .02, zc), '#7a7e86');
       add('trim', box(.08, .03, tw + .06).translate(x + dir * .04, y + .016, zc), '#e2b832'); }
     // guard glass where the opening runs past the balustrade on either side
-    for (const [z, xe] of [[ESC_NOTCH[2] - .02, ACX - ERX * Math.sqrt(1 - ((ESC_NOTCH[2] - ACZ) / ERZ) ** 2)], [ESC_NOTCH[3] + .02, ACX - ERX * Math.sqrt(1 - ((ESC_NOTCH[3] - ACZ) / ERZ) ** 2)]]) {
+    for (const [z, xe] of [[E.notch[2] - .02, ACX - ERX * Math.sqrt(1 - ((E.notch[2] - ACZ) / ERZ) ** 2)], [E.notch[3] + .02, ACX - ERX * Math.sqrt(1 - ((E.notch[3] - ACZ) / ERZ) ** 2)]]) {
       const gx = xa + .6; add('rail', quad([gx, CF, z], [xe, CF, z], [xe, CF + 1.05, z], [gx, CF + 1.05, z]), '#fff');
       beam(new V3(gx, CF + 1.08, z), new V3(xe, CF + 1.08, z), .07, 'metal', '#2a2a2e'); for (const x of [gx, xe]) beam(new V3(x, CF, z), new V3(x, CF + 1.06, z), .04, 'metal', '#9aa0a8');
       for (let x = gx + .2; x < xe; x += .4) halo(x, CF + 1.0 - Math.sin((x - gx) / 1.2 * PI) ** 2 * .14, z, [2.6, 1.15, 1.7], .12, x, 1);
@@ -1519,18 +1727,18 @@ let ESC_ANIM = null;
     const tm = new THREE.InstancedMesh(tg, sm, n), rm = new THREE.InstancedMesh(rg, sm, n);
     for (const m of [tm, rm]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); ZONE.meshes.push(m); }
     const M = new THREE.Matrix4(); let last = -1;
-    ESC_ANIM = { tick(t) { if (!tm.visible) return; const off = (t * ESC.belt) % sl; if (Math.abs(off - last) < 1e-4) return; last = off;
-        for (let i = 0; i < n; i++) { const x = xd - ((i * sl + off) % (xd - xa)), y = H(x);
+    const A = { v: E.up ? -E.belt : E.belt, tick(t) { if (!tm.visible) return; const off = (t * E.belt) % sl; if (Math.abs(off - last) < 1e-4) return; last = off;
+        for (let i = 0; i < n; i++) { const u = (i * sl + off) % (xd - xa), x = E.up ? xd - u : xa + u, y = H(x);
           M.makeTranslation(x, y, zc); tm.setMatrixAt(i, M);
           const rise = y - H(x + sl); M.makeScale(1, Math.max(.001, rise - .05), 1).setPosition(x + sl / 2 - .015, y - rise, zc); rm.setMatrixAt(i, M); }
         tm.instanceMatrix.needsUpdate = rm.instanceMatrix.needsUpdate = true; },
       // carried if standing on the moving part of the run
-      on: (x, z, y) => x > xa - .7 && x < xd - .05 && z > ESC.z0 + .2 && z < ESC.z1 - .2 && Math.abs(y - H(x)) < .3 };
-    ESC_ANIM.tick(0);
+      on: (x, z, y) => (E.up ? x > xa - .7 && x < xd - .05 : x > xa + .05 && x < xd + .7) && z > E.z0 + .2 && z < E.z1 - .2 && Math.abs(y - H(x)) < .3 };
+    A.tick(0); ESC_ANIMS.push(A);
   }
   // 3F: a ring of film posters around the top balcony, seen from below
   for (let i = 0; i < 12; i++) { const a = i / 12 * 2 * PI + .13, x = ACX + Math.cos(a) * (ERX + 1.2), z = ACZ + Math.sin(a) * (ERZ + 1.2);
-    at(x, F2T + 1.6, z, -a - PI / 2); add('poster', poster(i % 4, 1.2, 1.8), [1.2, 1.15, 1.1]); add('trim', box(1.35, 1.95, .06).translate(0, 0, -.04), '#1a1a22'); CM.identity(); }
+    at(x, F2T + 1.6, z, -a - PI / 2); add('poster', poster(i % 4, 1.2, 1.8), [1.2, 1.15, 1.1]); add('trim', box(1.35, 1.95, .06).translate(0, 0, -.07), '#1a1a22'); CM.identity(); }
   // ground floor kiosks along the walls
   const KI = [[ax0 + 1.4, ACZ - 4.5, PI / 2, 12], [ax0 + 1.4, ACZ + 4.5, PI / 2, 3], [ACX - 4, az1 - 1.4, PI, 13], [ACX + 4, az0 + 1.4, 0, 6]];
   for (const [x, z, ry, sg] of KI) { at(x, WALK, z, ry);
@@ -1657,7 +1865,7 @@ let ESC_ANIM = null;
   // poster light boxes flanking the box-office counter, against the north wall, lit faces into the lobby
   pbox(-24.75, CF, kz - .65, 0); pbox(-12.45, CF, kz - .65, 0);
   // showtime screens on the south wall, a lit tree, benches
-  at(-18.6, CF + 2.7, lz1 - .2, PI); add('poster', poster(5, 4.6, 2.3), [1.25, 1.2, 1.2]); add('gloss', box(4.8, 2.5, .06).translate(0, 0, -.04), '#111'); CM.identity();
+  at(-18.6, CF + 2.7, lz1 - .2, PI); add('poster', poster(5, 4.6, 2.3), [1.25, 1.2, 1.2]); add('gloss', box(4.8, 2.5, .06).translate(0, 0, -.07), '#111'); CM.identity();
   firTree(-14.0, CF, lz1 - 2.2, .9, true); BLK.push([-15.2, -12.8, lz1 - 3.4, lz1 - 1, CF - .2, CF + 4]);
   for (let i = 0; i < 6; i++) { const [c1, c2] = pick(GC); giftBox(-14 + R(-1, 1), CF, lz1 - 2.2 + R(-1, 1), R(.3, .5), R(.25, .45), R(.3, .45), c1, c2, R(0, 3)); }
   for (const x of [-21.3, -17.8]) { at(x, CF, lz1 - 1.2, PI); add('trim', rbox(2.2, .4, .6, .08).translate(0, .3, 0), '#7a1622'); add('trim', rbox(2.2, .5, .15, .06).translate(0, .75, -.28), '#7a1622'); CM.identity(); BLK.push([x - 1.2, x + 1.2, lz1 - 1.6, lz1 - .8, CF - .2, CF + 1]); }
@@ -1731,7 +1939,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
   PROPS.push(['popcorn-kettle.glb', 20.35, CF + 1.16, ZM + 1.6, 1.42, -PI / 2]); // kettle machine behind the concessions counter, glass front to the lobby
   PROPS.push(['card-reader.glb', 19.35, CF + 1.16, ZM - 1.35, .17, -PI / 2]);
   light(19, CF + 2, ZM, [1, .85, .5], .8, 4, 'room');
-  at(CXW - .17, CF + 4.6, ZM, -PI / 2); add('poster', poster(5, 4.2, 2.1), [1.25, 1.2, 1.2]); add('gloss', box(4.4, 2.3, .06).translate(0, 0, -.04), GOLD); CM.identity();
+  at(CXW - .17, CF + 4.6, ZM, -PI / 2); add('poster', poster(5, 4.2, 2.1), [1.25, 1.2, 1.2]); add('gloss', box(4.4, 2.3, .06).translate(0, 0, -.07), GOLD); CM.identity();
   firTree(14.6, CF, CZ0 + 2, .8, true); BLK.push([13.6, 15.6, CZ0 + 1, CZ0 + 3, CF - .2, CF + 4]);
   for (const z of [CZ1 - 3.2]) { at(15.5, CF, z, 0); add('trim', rbox(2.2, .4, .6, .08).translate(0, .3, 0), '#7a1622'); add('trim', rbox(2.2, .5, .15, .06).translate(0, .75, -.28), '#7a1622'); CM.identity(); BLK.push([14.3, 16.7, z - .4, z + .4, CF - .2, CF + 1]); }
   for (const [x, z] of [[15.5, ZM - 4.5], [15.5, ZM + 4.5], [16, ZM]]) { beam(new V3(x, F2, z), new V3(x, F2 - .7, z), .03, 'gloss', GOLD); add('gloss', new THREE.TorusGeometry(.5, .03, 6, 20).rotateX(PI / 2).translate(x, F2 - .8, z), GOLD);
@@ -1765,7 +1973,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
     // screen, curtains, a dark stage
     const sw = wz - 2.4, sh = sw * 440 / 1024;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), smat); m.position.set(CX1 - .35, low + 2.6 + sh / 2, zc); m.rotation.y = -PI / 2; scene.add(m); ZONE.meshes.push(m);
-    add('trim', box(.1, sh + .4, sw + .4).translate(CX1 - .3, low + 2.6 + sh / 2, zc), '#050405');
+    add('trim', box(.1, sh + .4, sw + .4).translate(CX1 - .24, low + 2.6 + sh / 2, zc), '#050405');   // front face 6 cm behind the picture (it was in the same plane and flickered)
     add('trim', box(1.6, .7, wz - .6).translate(CX1 - 1.2, low + .35, zc), '#1a0e12');
     for (const s2 of [-1, 1]) for (let k = 0; k < 7; k++) add('trim', cyl(.16, .16, RC - low - .3, 8).translate(CX1 - .55 - (k % 2) * .12, (low + RC) / 2, zc + s2 * (sw / 2 + .2 + k * .2)), k % 2 ? '#8c1622' : '#a01c2a');
     for (let k = 0; k < 20; k++) add('trim', cyl(.12, .12, 1.2, 8).translate(CX1 - .6, RC - .7, za + .5 + k * (wz - 1) / 19), '#8c1622');
@@ -2404,7 +2612,7 @@ const PARKED = [[13, 8.95, '#f2c21b'], [19.5, 8.95, '#f2c21b'], [-14.5, 8.95, '#
   tower([-50, -12, -200, -166], 50, { style: 'glass', crown: 'warm', noShopLight: true, small: true });
   // towers rising behind the red arcade roofs
   tower([-78, -40, -58, -22], 46, { style: 'stone', crown: 'gold', noShopLight: true, small: true });
-  tower([-90, -46, -130, -82], 64, { style: 'glass', crown: 'white', noShopLight: true });
+  tower([-90, -46.6, -130, -85.6], 64, { style: 'glass', crown: 'white', noShopLight: true });
   tower([40, 76, -48, -14], 52, { style: 'glass', crown: 'pink', noShopLight: true, small: true });
   tower([68, 104, -122, -76], 70, { style: 'stone', crown: 'warm', crownV: true, noShopLight: true });
   // along the road beyond the arcades and the stores
@@ -3135,7 +3343,7 @@ function frame() {
     face += angDiff(face, Math.atan2(mx, mz)) * Math.min(1, dt * 10); moving = true;
     if (-jy > .35 && performance.now() - lastLook > 900) yaw += angDiff(yaw, Math.atan2(-mx, -mz)) * Math.min(1, dt * 1.6 * Math.abs(jx) + dt * .5);
   }
-  if (ESC_ANIM) { ESC_ANIM.tick(T); if (ESC_ANIM.on(P.x, P.z, Y)) { const h = support(P.x - ESC.belt * dt, P.z, Y); if (h !== null) { P.x -= ESC.belt * dt; Y = h; } } }
+  for (const A of ESC_ANIMS) { A.tick(T); if (A.on(P.x, P.z, Y)) { const h = support(P.x + A.v * dt, P.z, Y); if (h !== null) { P.x += A.v * dt; Y = h; } } }
   vy += (Y - vy) * Math.min(1, dt * 14);
   player.position.set(P.x, vy + (moving && !PEOPLE.sydney ? Math.abs(Math.sin(T * 9)) * .05 : 0), P.z); player.rotation.y = face;
   player.userData.boots.forEach((b, i) => b.position.z = .04 + (moving ? Math.sin(T * 9 + i * PI) * .12 : 0));
@@ -3224,7 +3432,7 @@ PEOPLE.snap = () => { const [x, z] = frankSpot(), h = support(x, z, Y); FR.x = x
 person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); }).catch(e => console.warn('Frank not loaded:', e.message));
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
-  if (ESC_ANIM && ESC_ANIM.on(FR.x, FR.z, FR.y)) { const h = support(FR.x - ESC.belt * dt, FR.z, FR.y); if (h !== null) { FR.x -= ESC.belt * dt; FR.y = h; } }
+  for (const A of ESC_ANIMS) if (A.on(FR.x, FR.z, FR.y)) { const h = support(FR.x + A.v * dt, FR.z, FR.y); if (h !== null) { FR.x += A.v * dt; FR.y = h; } }
   const [tx, tz] = frankSpot(); let dx = tx - FR.x, dz = tz - FR.z; const d = Math.hypot(dx, dz);
   if (d > 11 || (Math.abs(FR.y - Y) > 1.2 && d > 3) || FR.stuck > 1.4) PEOPLE.snap();
   let sp = 0;
