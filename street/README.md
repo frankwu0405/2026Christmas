@@ -5,6 +5,7 @@ A mobile-first three.js free-roam scene, laid out after the VieShow pedestrian s
 - `index.html` is the page to open (built from `src.html`, with the night HDRI inlined).
 - `src.html` is the editable source; `__HDRI__` is replaced at build time with the data URI from `@pmndrs/assets` `hdri/night.exr.js`.
 - `chars/` holds the people: `sydney.glb` (from `outfits/modeled/her_with_hands`), `frank.glb` (from `frank_with_hands`) and the eight staff roles. They are meshopt-compressed copies of the `outfits/modeled` files (`gltfpack -cc -kn`). Nothing is simplified, except Frank's jacket and jeans in `frank.glb` (about 54k fewer triangles): every vertex weighted to his neck, head or hands is locked, so his face, hair and hands are untouched. The hero `frank.glb` and `her.glb` are untouched.
+- `EMOTES.md` documents the hero emote libraries in `chars/frank.glb` / `chars/sydney.glb` (clip lists, scale-0 props, seat heights, area wiring). Preview clips at `../outfits/?outfit=frankhands` / `?outfit=herhands`.
 - Dec 17 fixes: `sydney.glb` is now a copy of `characters/her/her_hands_fixed.glb` (skin-toned hands, extra wrist tubes removed, ear strand and shoes repainted), and `frank.glb` has its hands recoloured to match his face. The people's soft night self-light now also reaches untextured parts like the hands. See `characters/her/scripts/fix_round1/README.md`.
 
 ## Controls
