@@ -1889,7 +1889,8 @@ const ESC_ANIMS = [];
   // the box-office queue: a switchback rope lane in front of the counter, entered from the east end,
   // turning at the west end and running back along the counter to hook onto the street-side glass
   { const qx = []; for (let i = 0; i < 8; i++) qx.push(-13.17 - i * 1.55);
-    ropeRun([...qx.map(x => [x, kz + 3.55]), ...qx.slice().reverse().map(x => [x, kz + 2.0]), [-11.62, kz + 2.0]], CF + .02); }
+    ropeRun(qx.map(x => [x, kz + 3.55]), CF + .02);   // two runs, west ends unjoined: the turn at the head of the queue stays open
+    ropeRun([...qx.slice().reverse().map(x => [x, kz + 2.0]), [-11.62, kz + 2.0]], CF + .02); }
   // poster light boxes flanking the box-office counter, against the north wall, lit faces into the lobby
   pbox(-24.75, CF, kz - .65, 0); pbox(-12.45, CF, kz - .65, 0);
   // showtime screens on the south wall, a lit tree, benches
@@ -4085,20 +4086,23 @@ function walkTo(o) {
       let ux = dx / d, uz = dz / d;
       if (w.stuck > .45) { const sgn = w.detour || 1; ux += -dz / d * .9 * sgn; uz += dx / d * .9 * sgn;
         const ul = Math.hypot(ux, uz); ux /= ul; uz /= ul;
-        if (w.stuck > 1.25) { w.detour = -sgn; w.stuck = .5; } }
+        if (w.stuck > 1.25) { w.detour = -sgn; w.stuck = .5;
+          if ((w.flips = (w.flips || 0) + 1) > 3) { w.i++; w.stuck = 0; w.flips = 0; return false; } } }
       const st = Math.min(d, spd * dt), nx = x + ux * st, nz = z + uz * st;
       let h = ty !== undefined ? lerp(y, ty, st / Math.max(d, .001)) : support(nx, nz, y);
+      if (ty !== undefined && blockedAt(nx, nz, h, false)) h = null;   // a height mark is not a licence to walk through a wall, rope or seat row
       if (h === null) h = surf(nx, nz, y, .7);
       if (h !== null) { a.set(nx, nz, h); w.stuck = 0; }
       else if ((h = support(nx, z, y)) !== null) { a.set(nx, z, h); w.stuck += dt; }
       else if ((h = support(x, nz, y)) !== null) { a.set(x, nz, h); w.stuck += dt; }
+      if (w.stuck > 2.2) { w.i++; w.stuck = 0; }   // detouring in circles: give up on this mark, never hang the sequence
       else { w.stuck += dt; if (w.stuck > 1.6) { w.i++; w.stuck = 0; } }
       a.setFace(a.face() + angDiff(a.face(), Math.atan2(dx, dz)) * Math.min(1, dt * 7));
       return false;
     }
     w.done = true; return true;
   }
-  return { dyn: () => total,
+  return { dyn: () => ((S && !S.done) || (F && !F.done)) ? ACT.t + .5 : total,   // finish the walk, however long sliding round a corner took
     start() {
       S = mk(o.syd); F = mk(o.frk);
       const len = (w, a) => { if (!w) return 0; let [x, z] = a.get(), L = 0;
@@ -4131,11 +4135,15 @@ function turnTo(sydFace, frkFace, dur = .55) {
     if (frkFace !== undefined) FR.face = r0 + angDiff(r0, frkFace) * e; },
     () => { f0 = face; r0 = FR.face; });
 }
-const clipStep = (who, name, dur, loop = false) => step(dur, () => {},
-  () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney; if (p) p.emote(name, loop); });
-const procStep = (who, pose, dur, hold = false) => step(dur, () => {},
+const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, () => {},
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
-    if (hold) procHold(p, dur, POSES[pose]); else procEmote(p, dur, POSES[pose]); });
+    if (suppress) ACT.suppress[who].add(suppress); if (p) p.emote(name, loop); },
+  () => { if (!suppress) return; ACT.suppress[who].delete(suppress);
+    const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney, o = p && p.wrap.getObjectByName(suppress);
+    if (o) o.scale.set(0, 0, 0); });
+const procStep = (who, pose, dur, hold = false, procDur = dur) => step(dur, () => {},
+  () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
+    if (hold) procHold(p, procDur, POSES[pose]); else procEmote(p, procDur, POSES[pose]); });
 function staffAt(role, x, z) {
   let best = null, bd = 1e9;
   for (const c of CREW) if (c.role === role) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
@@ -4246,10 +4254,10 @@ function refreshAct() {
 function putBack(prop, sydPath, frkPath, sydFace, frkFace, reachWho = 'sydney', pose = 'reach') {
   const fn = () => runSeq([
     walkTo({ syd: sydPath, frk: frkPath, sydFace, frkFace }),
-    procStep(reachWho, pose, 1.0),
+    procStep(reachWho, pose, .5, false, 1.0),
     doStep(() => { detach(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], prop.userData.homeRy);
       if (ACT.state && ACT.state.prop === prop) setState(null); }),
-    wait(.35)], () => refreshAct());
+    wait(.5)], () => refreshAct());
   fn.mark = sydPath[sydPath.length - 1]; return fn;
 }
 const sydFree = () => ![...ACT.held.values()].some(h => h.person === PEOPLE.sydney);
@@ -4268,7 +4276,7 @@ dynProp('giftBox', giftBuild('#c41f2e', '#f2d27a'), [-17.75, WALK + 1.06, -14.45
 dynProp('bagA', bagBuild('#7a1622'), [-17.65, WALK + 1.06, -14.05]);
 dynProp('bagB', bagBuild('#1f5c45'), [-17.65, WALK + 1.06, -13.72]);
 dynProp('ticket', g => { g.add(dynBox(.3, .015, .13, '#f6e7c8', 0, 0, 0), dynBox(.3, .017, .035, '#c41f2e', 0, 0, -.04)); },
-  [-18.6, CF + 1.16, -83.0]);
+  [-18.6, CF + 1.16, -83.2]);
 dynProp('ornament', g => { g.add(dynSph(.1, '#c41f2e', 0, .12, 0), dynCyl(.035, .035, .05, '#d4a640', 0, .245, 0)); },
   [19.2, WALK + 1.16, -16.48]);                                        // a real back-shelf ornament slot
 { const stand = new THREE.Group(); stand.position.set(-15.95, WALK, -42.6); scene.add(stand);
@@ -4289,8 +4297,11 @@ const doorPivot = new THREE.Group(); doorPivot.position.set(23, CF, -65.45); sce
 { const leaf = dynBox(.07, 2.9, 1.72, '#4a1622', 0, 1.45, -.88); doorPivot.add(leaf);
   const win = dynBox(.09, .9, .5, '#c9d8e8', 0, 1.95, -.88); doorPivot.add(win);
   const knob = dynSph(.055, '#d4a640', -.1, 1.05, -1.58); doorPivot.add(knob); }
+const doorBlk = [22.8, 23.2, -67.25, -65.45, CF - .2, CF + 2.9]; BLK.push(doorBlk);
 function doorSwing(to, dur = 1.2) { let from = 0;
-  return step(dur, k => { doorPivot.rotation.y = lerp(from, to, ease(k)); },
+  return step(dur, k => { doorPivot.rotation.y = lerp(from, to, ease(k));
+      const shut = Math.abs(doorPivot.rotation.y) < .12;
+      doorBlk[4] = shut ? CF - .2 : CF + 9; doorBlk[5] = shut ? CF + 2.9 : CF + 9; },
     () => { from = doorPivot.rotation.y; }); }
 /* GLB scene props: rail garment, cap, plush, bouquet (one real instance each) */
 function loadDyn(name, file, home, h, ry = 0) {
@@ -4674,24 +4685,47 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
 }, () => sydFree());
 
 /* ================= cinema =================
-   Ticket counter (-18.6,-83.35) top CF+1.16, clerk behind facing south.
-   Concessions counter x=19.5 top CF+1.16. Auditorium door D1 x=23 z-67.25..-65.45.
-   Seats row 2: x=27.87, floor hf=5.236, cushion top hf+.54, facing screen +x. */
-spot(-18.6, -81.7, CF, 3.0, '🎟️ Two tickets', () => {
-  const c = staffAt('cinema', -18.6, -84.15);
+   Ticket counter (-18.6,-83.35) top CF+1.16, clerk behind facing south; the
+   rope queue lane in front of it is entered at its east end (x-12.6), runs
+   west between the ropes (z-80.15/-80.35, south of the queue line) and turns north at the west gap
+   (x-24.55) into the counter lane. Concessions counter x=19.5 top CF+1.16.
+   Auditorium door D1 x=23 z-67.25..-65.45, real leaf hinged at z-65.45.
+   Seats row 2: x=27.87, floor hf=5.236, cushion top hf+.54, facing screen
+   +x; the shuffle strip in front of the row is x=27.25. */
+function ticketPutBack() {
+  const fn = () => { const inside = P.z < -81.35;   // already in the counter lane, or queue round the ropes again
+    runSeq([
+      walkTo({ syd: inside ? [[-18.6, -82.45, CF]]
+          : [[-12.6, -78.9, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-18.6, -82.45, CF]],
+        frk: inside ? [[-17.7, -82.3, CF]]
+          : [[-12.2, -78.9, CF], [-12.2, -80.35, CF], [-24.35, -80.35, CF], [-24.35, -82.3, CF], [-17.7, -82.3, CF]],
+        sydFace: PI, frkFace: PI }),
+      procStep('sydney', 'reach', .45, false, .9),
+      doStep(() => { detach(DYN.ticket, [-18.6, CF + 1.16, -83.2], 0); DYN.ticket.userData.scanned = false;
+        if (ACT.state && ACT.state.prop === DYN.ticket)
+          setState(ACT.held.has(DYN.popcorn) ? holdingState(DYN.popcorn, 'the popcorn') : null); }),
+      wait(.45)], () => refreshAct()); };
+  fn.mark = [-18.6, -82.45, CF]; return fn;
+}
+spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
+  const c = staffAt('cinema', -18.6, -84.15), inside = P.z < -81.35;
   runSeq([
     staffReady(c),
-    walkTo({ syd: [[-12.8, -80.6, CF], [-12.8, -81.95, CF], [-18.6, -81.95, CF]],
-      frk: [[-12.8, -79.9, CF], [-12.8, -81.2, CF], [-17.7, -81.95, CF]], sydFace: PI, frkFace: PI,
-      cam: [.35, .2, 4.6] }),
-    staffFace(c, -18.6, -81.95),
+    walkTo({ syd: inside ? [[-18.6, -82.45, CF]]
+        : [[-12.6, -78.9, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-18.6, -82.45, CF]],
+      frk: inside ? [[-17.7, -82.3, CF]]
+        : [[-12.2, -78.9, CF], [-12.2, -80.35, CF], [-24.35, -80.35, CF], [-24.35, -82.3, CF], [-17.7, -82.3, CF]],
+      sydFace: PI, frkFace: PI, cam: [.35, .2, 4.6] }),
+    staffFace(c, -18.6, -82.45),
     staffClip('cinema', -18.6, -84.15, 'usher', 1.2),
     doStep(() => { if (c.p) attach(DYN.ticket, c.p, 'R', [0, -.03, .05]); }),
-    clipStep('sydney', 'receive', 1.4),
-    doStep(() => { attach(DYN.ticket, PEOPLE.sydney, 'R', [0, -.02, .05]);
+    wait(.7),
+    doStep(() => detach(DYN.ticket, [-18.6, CF + 1.16, -83.2], 0)),   // clerk sets them on the counter
+    procStep('sydney', 'reach', .45, false, .9),
+    doStep(() => { attach(DYN.ticket, PEOPLE.sydney, 'R', [0, -.02, .05]); DYN.ticket.userData.scanned = false;
       say2('Two tickets · 兩張票'); ACT.staffHold.delete(c); }),
-  ], () => { DYN.ticket.userData.putBack = putBack(DYN.ticket,
-      [[-18.6, -81.95, CF]], [[-17.7, -81.95, CF]], PI, PI);
+    wait(.45),
+  ], () => { DYN.ticket.userData.putBack = ticketPutBack();
     setState(holdingState(DYN.ticket, 'the tickets')); });
 }, () => sydFree());
 spot(20.9, ZM, CF, 2.8, '📲 Scan the tickets', () => {
@@ -4699,101 +4733,141 @@ spot(20.9, ZM, CF, 2.8, '📲 Scan the tickets', () => {
   runSeq([
     staffReady(c),
     walkTo({ syd: [[20.7, ZM, CF]], frk: [[20.7, ZM + 1.05, CF]], sydFace: PI / 2, frkFace: PI / 2,
-      cam: [-PI / 2 + .5, .22, 4.4] }),
+      cam: [-PI / 2 + .35, .18, 3.4] }),
     staffFace(c, 20.7, ZM),
-    procStep('sydney', 'scan', 1.6),
+    procStep('sydney', 'scan', .8, false, 1.6),
+    doStep(() => { if (c.p) attach(DYN.ticket, c.p, 'R', [0, -.03, .05]); }),   // she hands them over
     staffClip('cinema', 21.6, ZM, 'usher', 1.2),
-    doStep(() => { say2('Enjoy the film · 觀影愉快'); ACT.staffHold.delete(c); }),
+    procStep('sydney', 'reach', .45, false, .9),
+    doStep(() => { attach(DYN.ticket, PEOPLE.sydney, 'R', [0, -.02, .05]); DYN.ticket.userData.scanned = true;
+      say2('Enjoy the film · 觀影愉快'); ACT.staffHold.delete(c); }),
+    wait(.45),
   ]);
-}, () => ACT.held.has(DYN.ticket));
-spot(21.9, -66.35, CF, 3.2, '🚪 Frank holds the door', () => {
+}, () => ACT.held.has(DYN.ticket) && !DYN.ticket.userData.scanned && P.x > 20.1);
+spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
+  if (P.x > 23.2) {   // leaving the auditorium: same leaf, held from inside
+    runSeq([
+      walkTo({ frk: [[23.9, -67.5, CF]], syd: [[24.6, -66.35, CF]], frkFace: -PI / 2, sydFace: -PI / 2,
+        cam: [PI / 2 - .6, .22, 5.0] }),
+      par([clipStep('frank', 'opendoor', 1.6, false, 'prop_door'), doorSwing(-1.85, 1.4)]),
+      doStep(() => say2('After you · 請先')),
+      walkTo({ syd: [[21.7, -66.35, CF]], sydFace: -PI / 2 }),
+      walkTo({ frk: [[21.9, -67.15, CF]], frkFace: -PI / 2 }),
+      doorSwing(0, 1.1),
+    ]); return;
+  }
   runSeq([
-    walkTo({ frk: [[22.3, -67.6, CF]], syd: [[21.9, -66.0, CF]], frkFace: PI / 2, sydFace: PI / 2,
+    walkTo({ frk: [[22.35, -67.05, CF]], syd: [[21.7, -66.0, CF]], frkFace: PI / 2, sydFace: PI / 2,
       cam: [-PI / 2 + .6, .22, 5.0] }),
-    par([clipStep('frank', 'opendoor', 1.6), doorSwing(-1.85, 1.4)]),
+    par([clipStep('frank', 'opendoor', 1.6, false, 'prop_door'), doorSwing(-1.85, 1.4)]),
     doStep(() => say2('After you · 請先')),
-    walkTo({ syd: [[23.9, -66.35, CF]], sydFace: PI / 2 }),
+    walkTo({ syd: [[24.6, -66.35, CF]], sydFace: PI / 2 }),
     walkTo({ frk: [[23.9, -67.15, CF]], frkFace: PI / 2 }),
     doorSwing(0, 1.1),
   ]);
-}, () => P.x < 23.2);
+});
 spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
   runSeq([
-    walkTo({ syd: [[18.3, ZM - .9, CF]], frk: [[18.3, ZM + .15, CF]], sydFace: PI / 2, frkFace: PI / 2,
+    walkTo({ syd: [[18.55, ZM - .9, CF]], frk: [[18.55, ZM + .15, CF]], sydFace: PI / 2, frkFace: PI / 2,
       cam: [-PI / 2 + .5, .22, 4.2] }),
-    procStep('sydney', 'reach', .9),
+    procStep('sydney', 'reachL', .45, false, .9),
     doStep(() => { attach(DYN.popcorn, PEOPLE.sydney, 'L', [0, -.14, .07]);
       say2('Popcorn for two · 爆米花'); }),
+    wait(.45),
   ], () => { DYN.popcorn.userData.putBack = putBack(DYN.popcorn,
-      [[18.3, ZM - .9, CF]], [[18.3, ZM + .15, CF]], PI / 2, PI / 2, 'sydney', 'reachL');
+      [[18.55, ZM - .9, CF]], [[18.55, ZM + .15, CF]], PI / 2, PI / 2, 'sydney', 'reachL');
     setState(holdingState(DYN.popcorn, 'the popcorn')); });
-}, () => ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney));
-const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.44, frkZ: -70.70 };
+}, () => P.x < 18.9 && ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney));
+const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.44, frkZ: -70.70,
+  shX: 27.25, shY: CF - 1.6 * (27.25 - 24.8) / 7.4 };
 spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
-  const seatTop = CINE.hf + .54;
+  const seatTop = CINE.hf + .54, hasPop = ACT.held.has(DYN.popcorn);
   runSeq([
-    walkTo({ syd: [[CINE.x, -69.575, CINE.hf], [CINE.x, CINE.sydZ, CINE.hf]],
-      frk: [[CINE.x - .9, -69.575, CINE.hf + .19], [CINE.x, CINE.frkZ, CINE.hf]],
-      sydFace: PI / 2, frkFace: PI / 2, cam: [-PI / 2 + .65, .3, 5.4] }),
+    walkTo({ syd: [[24.7, -69.575, CF], [CINE.shX, -69.575, CINE.shY], [CINE.shX, CINE.sydZ, CINE.shY]],
+      sydFace: PI / 2, cam: [-PI / 2 + .5, .26, 4.6] }),
+    walkTo({ frk: [[24.7, -69.575, CF], [CINE.shX, -69.575, CINE.shY], [CINE.shX, CINE.frkZ, CINE.shY]],
+      frkFace: PI / 2 }),
+    doStep(() => { if (hasPop) detach(DYN.popcorn, [CINE.x, seatTop + .16, -71.07], 0); }),   // bucket on the shared armrest
     par([sitDown('sydney', [CINE.x, CINE.sydZ], PI / 2, seatTop - .185 * 1.62),
          sitDown('frank', [CINE.x, CINE.frkZ], PI / 2, seatTop - .165 * 1.78)]),
     doStep(() => say2('Our movie night · 我們的電影之夜')),
   ], () => setState({ kind: 'seated', lockMove: true, buttons: () => [
-    { label: '🍿 Eat popcorn', fn: () => runSeq([
-        par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) },
+    hasPop ? { label: '🍿 Eat popcorn', fn: () => runSeq([
+        par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) }
+      : { label: '👏 Clap', fn: () => runSeq([
+        par([clipStep('sydney', 'clap', 2.0), clipStep('frank', 'clap', 2.0)])]) },
     { label: '🧍 Stand up', fn: () => runSeq([
-        par([standUp('sydney', [CINE.x, CINE.sydZ], CINE.hf), standUp('frank', [CINE.x, CINE.frkZ], CINE.hf)]),
-        walkTo({ syd: [[CINE.x, -69.575, CINE.hf], [24.7, -69.575, CF]],
-                 frk: [[CINE.x - .9, -69.575, CINE.hf + .19], [24.7, -68.6, CF]],
+        doStep(() => { if (hasPop) attach(DYN.popcorn, PEOPLE.sydney, 'L', [0, -.14, .07]); }),
+        par([standUp('sydney', [CINE.shX, CINE.sydZ], CINE.shY), standUp('frank', [CINE.shX, CINE.frkZ], CINE.shY)]),
+        walkTo({ syd: [[CINE.shX, -69.575, CINE.shY], [24.7, -69.575, CF]],
+                 frk: [[CINE.shX, -68.9, CINE.shY], [24.7, -68.6, CF]],
                  sydFace: -PI / 2, frkFace: -PI / 2 }),
-      ], () => setState(ACT.held.has(DYN.popcorn) ? holdingState(DYN.popcorn, 'the popcorn') : null)) },
+      ], () => setState(hasPop ? holdingState(DYN.popcorn, 'the popcorn')
+        : ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null)) },
   ] }));
 }, () => P.x > 23.2 && !(ACT.state && ACT.state.kind === 'seated'));
 
-/* ================= escalator =================
-   Up escalator ESC: bottom flat x-31..-30, incline to x-42.2, top flat to -43.2,
-   z centre -81.2, belt .55 m/s. Sydney ahead (west), Frank one step (.4 m) lower.
-   Faces are set once per phase and never accumulated — no head spin. */
-function escalatorRide(hug) {
+/* ================= escalators =================
+   Up ESC: bottom flat x-31..-30, incline to x-42.2, top flat to -43.2,
+   z centre -81.2, belt .55 m/s. Down ESC_DN mirrors it on the south side
+   (z centre -67.8), top at the west end. Sydney ahead, Frank one step
+   (.4 m) behind and lower/higher. The balustrades run 1.25 m past each
+   landing, so boarding and stepping off happen through the open channel
+   ends, then round the balustrade end onto the 2F strip — never back
+   onto the moving steps. Faces are set once per phase, never accumulated. */
+function escalatorRide(hug, down = false) {
+  const E = down ? ESC_DN : ESC, dir = down ? 1 : -1, faceV = down ? PI / 2 : -PI / 2;
   let phase = 0, t = 0;
-  const x0 = -30.35, xTop = -42.55, dur = (x0 - xTop) / ESC.belt;
+  const x0 = down ? -42.55 : -30.35, xTop = down ? -30.35 : -42.55, dur = Math.abs(xTop - x0) / E.belt;
   return { dur,
-    start() { phase = 0; t = 0; face = FR.face = -PI / 2;
-      procHold(PEOPLE.sydney, 3.2, POSES.rail); procHold(PEOPLE.frank, dur, POSES.rail);
+    start() { phase = 0; t = 0; face = FR.face = faceV;
+      procHold(PEOPLE.sydney, 3.2, POSES.rail); procHold(PEOPLE.frank, hug ? 3.2 : dur, POSES.rail);
       say2(hug ? 'One step lower, as always · 老樣子' : 'Hold the rail · 扶好扶手'); },
     update(k, dt) { t += dt;
-      const sx = x0 - ESC.belt * t, fx = sx + .4;
-      P.x = sx; P.z = -81.2; Y = vy = ESC.h(sx);
-      FR.x = fx; FR.z = -81.2; FR.y = ESC.h(fx);
-      FR.face = -PI / 2;
+      const sx = x0 + dir * E.belt * t, fx = sx - dir * .4;
+      P.x = sx; P.z = E.zc; Y = vy = E.h(sx);
+      FR.x = fx; FR.z = E.zc; FR.y = E.h(fx);
+      FR.face = faceV;
       if (hug && phase === 0 && sx < -33.2) { phase = 1;
+        if (PEOPLE.frank) PEOPLE.frank.proc = null;   // both arms for the hug, not one on the rail
         PEOPLE.sydney.emote('escalatorhug_sydney'); PEOPLE.frank.emote('escalatorhug_frank'); }
       if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
         if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
           PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); } }
-      else face += angDiff(face, -PI / 2) * Math.min(1, dt * 3.2);
+      else face += angDiff(face, faceV) * Math.min(1, dt * 3.2);
     },
-    end() { face = FR.face = -PI / 2; if (PEOPLE.sydney) PEOPLE.sydney.proc = null;
+    end() { face = FR.face = faceV; if (PEOPLE.sydney) PEOPLE.sydney.proc = null;
       if (PEOPLE.frank) PEOPLE.frank.proc = null; } };
 }
 for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escalator', false]])
   spot(-29.6, -81.2, WALK, 3.4, label, () => {
     runSeq([
-      walkTo({ syd: [[-29.3, -81.2], [-30.35, -81.2, WALK]], frk: [[-28.6, -81.2], [-29.95, -81.2, WALK]],
+      walkTo({ syd: [[-27.9, -81.2], [-30.35, -81.2, WALK]], frk: [[-27.2, -81.2], [-29.95, -81.2, WALK]],
         sydFace: -PI / 2, frkFace: -PI / 2, cam: [.9, .14, 4.6] }),
       escalatorRide(hug),
-      walkTo({ syd: [[-43.85, -81.2, CF]], frk: [[-43.05, -81.2, CF]],
-        sydFace: -PI / 2, frkFace: -PI / 2 }),
-      turnTo(PI / 2, PI / 2),
+      walkTo({ syd: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]],
+               frk: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]],
+        sydFace: PI / 2, frkFace: PI / 2 }),
       doStep(() => say2('Made it · 到囉')),
     ]);
   }, () => Math.abs(Y - WALK) < .6);
+spot(-44.8, -67.8, CF, 3.4, '🛗 Ride down', () => {
+  runSeq([
+    walkTo({ syd: [[-45.15, -67.8, CF], [-42.55, -67.8, CF]],
+             frk: [[-44.9, -67.8, CF], [-42.95, -67.8, CF]],
+      sydFace: PI / 2, frkFace: PI / 2, cam: [-.9, .14, 4.6] }),
+    escalatorRide(false, true),
+    walkTo({ syd: [[-28.2, -67.8, WALK]], frk: [[-29.0, -67.8, WALK]],
+      sydFace: PI / 2, frkFace: PI / 2 }),
+    doStep(() => say2('Back down · 下來囉')),
+  ]);
+}, () => Math.abs(Y - CF) < .6 && P.x < -40.5);
 
 /* ================= bridge / carousel / tree / street ================= */
 spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
   runSeq([
-    walkTo({ syd: [[-.45, -75.65, CF]], frk: [[.45, -75.65, CF]], sydFace: 2.87, frkFace: 2.87,
-      cam: [-.35, -.08, 5.4] }),
+    walkTo({ syd: [[-.45, -75.3, CF]], frk: [[.45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,
+      cam: [PI / 2 - .55, .1, 4.8] }),
     par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2)]),
     doStep(() => say2('Taipei 101 · 好美')),
   ]);
