@@ -179,6 +179,7 @@ let frankMat = null, origTex = null, mixer = null, actions = {}, cur = null;
 const texCache = {}, hatObjs = {};
 let headBone = null, currentOutfit = 'waiter', paintedReady = false, modeledReady = false;
 const OCC = {waiter:['serve','Serve'], chef:['stir','Stir'], cinema:['usher','Usher'], vendor:['sell','Sell'], barista:['pour','Pour'], giftclerk:['wrap','Wrap'], bartender:['shake','Shake'], businessman:['commute','Commute'], student:['sip','Sip'], hipster:['coffee','Coffee'], performer:['strum','Strum'], fashionclerk:['fold','Fold'], streetwearclerk:['show','Show'], bobavendor:['serve','Serve'], photographer:['shoot','Shoot'], security:['patrol','Patrol'], pianist:['play','Play'], santa:['hoho','Ho-ho'], caroler:['sing','Sing'], frankhands:['wave','Wave'], herhands:['wave','Wave']};
+const MODEL_V = '?v=20261218c'; /* bump when GLBs change: Pages/browser cache otherwise serves stale models after hard-refresh */
 const SINGLE = {barista:'modeled/frank_barista_3d.glb', giftclerk:'modeled/frank_giftclerk_3d.glb', bartender:'modeled/frank_bartender_3d.glb', businessman:'modeled/frank_businessman_3d.glb', student:'modeled/frank_student_3d.glb', hipster:'modeled/frank_hipster_3d.glb', performer:'modeled/frank_performer_3d.glb', fashionclerk:'modeled/frank_fashionclerk_3d.glb', streetwearclerk:'modeled/frank_streetwearclerk_3d.glb', bobavendor:'modeled/frank_bobavendor_3d.glb', photographer:'modeled/frank_photographer_3d.glb', security:'modeled/frank_security_3d.glb', pianist:'modeled/frank_pianist_3d.glb', santa:'modeled/frank_santa_old.glb', caroler:'modeled/frank_caroler_old.glb', frankhands:'modeled/frank_with_hands.glb', herhands:'modeled/her_with_hands.glb'};
 const REC = {waiter:'★ Recommended: New modeled (slim/structured)', chef:'★ Recommended: New modeled (slim/structured)', cinema:'★ Recommended: Old painted (loose)', vendor:'★ Recommended: Old painted (loose/baggy)', barista:'★ Recommended: New modeled (slim)', giftclerk:'★ Recommended: New modeled (slim)', bartender:'★ Recommended: New modeled (slim)', businessman:'★ Recommended: New modeled (slim)', student:'★ Recommended: New modeled (slim)', hipster:'★ Recommended: New modeled (slim)', performer:'★ Recommended: New modeled (slim)', fashionclerk:'★ Recommended: New modeled (slim)', streetwearclerk:'★ Recommended: New modeled (slim)', bobavendor:'★ Recommended: New modeled (slim)', photographer:'★ Recommended: New modeled (slim)', security:'★ Recommended: New modeled (slim)', pianist:'★ Recommended: New modeled (slim)', santa:'★ Recommended: Old model (baggy)', caroler:'★ Recommended: Old model (baggy coat)', frankhands:'✋ Frank hero emotes — every clip in the GLB below, scroll for more', herhands:'✋ Sydney emotes — every clip in the GLB below, scroll for more', couple:'💑 Couple emotes — Frank + Sydney together, synced · drag to turn · pinch to zoom'};
 let currentClip = 'idle';
@@ -205,7 +206,7 @@ const CLIP_ORDER = ['idle','walk','wave','jump','sit','standup','eat','drink',
   'twirl_sydney','feed_sydney','selfie_sydney','bags_sydney','treehug_sydney'];
 const HERO_FALLBACK = {
   frankhands:['idle','walk','wave','jump','sit','standup','eat','drink','receive','present','showclothes','clap','heart','photopose','lookaround','point','bow','carrybag','umbrella','payphone','carryboth','flowers','opendoor','pullchair'],
-  herhands:['idle','walk','wave','jump','sit','standup','eat','drink','receive','showitem','clap','heart','photopose','lookaround','point','bow','carrybag','umbrella','receiveflowers','tryhat','holdplush']};
+  herhands:['idle','walk','wave','jump','sit','standup','eat','drink','receive','showclothes','showitem','clap','heart','photopose','lookaround','point','bow','carrybag','umbrella','receiveflowers','tryhat','holdplush']};
 const WAITER_EMOTES = ['showway','order','placefood','wine','bow','refill'];
 /* Paired couple beats (street/EMOTES.md): both heroes in ONE scene/frame,
    clips started on the same tick so contact beats land together.
@@ -310,7 +311,7 @@ function play(name){
   currentClip = name;
   document.querySelectorAll('#clips button').forEach(b =>
     b.setAttribute('aria-pressed', b.dataset.c === name));
-  const loop = name === 'idle' || name === 'walk' || name === 'occupation';
+  const loop = name === 'idle' || name === 'walk' || name === 'occupation' || !!HERO_FALLBACK[currentOutfit]; /* hero emotes loop: prop interaction must stay readable, not play once and freeze */
   const paintedName = name === 'occupation' ? 'wave' : name;
   /* Hero single-pane: painted Frank is hidden and has no emote clips; don't
      drive him, or his 'finished' would yank the hero back to idle mid-sit. */
@@ -343,7 +344,7 @@ function playModeled(name, loop){
 }
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-loader.load('../characters/frank/frank.glb', g => {
+loader.load('../characters/frank/frank.glb' + MODEL_V, g => {
   g.scene.traverse(o => {
     if (o.isMesh){ o.castShadow = true; o.material.roughness = 1; o.material.metalness = 0;
       if (o.material.map){ frankMat = o.material; origTex = o.material.map; } }
@@ -378,7 +379,7 @@ function makeEntry(g){
 }
 function loadEntry(name, cb){
   if (modeledCache[name]){ cb(modeledCache[name]); return; }
-  loader.load(SINGLE[name] || `modeled/frank_${name}_3d.glb`, g => {
+  loader.load((SINGLE[name] || `modeled/frank_${name}_3d.glb`) + MODEL_V, g => {
     modeledCache[name] = makeEntry(g); cb(modeledCache[name]);
   }, undefined, err => console.error(err));
 }
@@ -443,7 +444,7 @@ function loadModeled(name){
     modeledCurrent = entry.scene; sceneM.add(entry.scene);
     modeledReady = true; checkReady();
     rebuildClips(); /* swap fallback buttons for the GLB's actual animation list */
-    playModeled(currentClip, currentClip === 'idle' || currentClip === 'walk' || currentClip === 'occupation');
+    playModeled(currentClip, currentClip === 'idle' || currentClip === 'walk' || currentClip === 'occupation' || !!HERO_FALLBACK[name]);
   };
   loadEntry(name, show);
 }
