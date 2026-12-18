@@ -3514,10 +3514,160 @@ $('tourb').onclick = () => { const on = !$('tour').classList.contains('on'); $('
 $('tnext').onclick = () => tourGo(tourI + 1);
 $('tend').onclick = () => { $('tour').classList.remove('on'); $('tourb').setAttribute('aria-pressed', 'false'); };
 
+/* ---------- the crowd: shoppers, diners, queues and moviegoers ----------
+   chars/crowd/*.glb are slim stand-ins baked from outfits/modeled: one skinned mesh each (about 4k triangles, one draw),
+   colours in the vertices and one shared face picture. A model loads the first time someone wearing it comes near.
+   Only the nearest few are drawn; far or off-screen people animate less often, and seated people hardly at all. */
+const CROWD = [], CR_SKIP = [], NOCROWD = /nocrowd/.test(location.search);
+const CR_MAX = matchMedia('(pointer: coarse)').matches ? 22 : 30, CR_FAR = 36;
+const UNIFORM = { waiter: 1, chef: 1, cinema: 1, security: 1, barista: 1, vendor: 1, giftclerk: 1, bobavendor: 1 };   // work clothes keep their colours
+const LIFE = { businessman: 'commute', student: 'sip', hipster: 'coffee', photographer: 'shoot', streetwearclerk: 'show', fashionclerk: 'fold', performer: 'strum' };
+const GUEST = ['businessman', 'student', 'hipster', 'photographer', 'streetwearclerk', 'fashionclerk'];
+const CREW_FILE = { barista: 'barista', gift: 'giftclerk', chef: 'chef', waiter: 'waiter', vendor: 'vendor', cinema: 'cinema' };
+const STAND_HIP = .642 / 1.78;   // thigh pivot height for a standing person, per metre of height
+// e: { m model, x, z, y floor, ry, mode stand|work|walk|queue|sit|eat, clip, seat (seat top y), path, sp, zone, crew }
+function extra(m, x, z, o = {}) {
+  const e = Object.assign({ m, x, z, y: WALK, ry: 0, mode: 'stand', clip: null, h: R(1.66, 1.86), zone: null, obj: null, acc: 0, k: CROWD.length, t: R(0, 6), ph: R(0, 6.3), d: 99 }, o);
+  if (o.face) e.ry = Math.atan2(o.face[0] - x, o.face[1] - z);
+  if (e.hue === undefined) e.hue = UNIFORM[m] ? 0 : (R(0, 1) < .75 ? R(0, 2 * PI) : 0);
+  if (e.val === undefined) e.val = UNIFORM[m] ? R(.92, 1.04) : R(.72, 1.12);
+  if (e.clip === null && e.mode !== 'walk') e.clip = LIFE[m] || null;
+  if (!o.force && (e.mode === 'stand' || e.mode === 'queue' || e.mode === 'work')) for (const [dx, dz] of [[0, 0], [.22, 0], [-.22, 0], [0, .22], [0, -.22]]) {
+    const h = support(x + dx, z + dz, e.y); if (h === null || Math.abs(h - e.y) > .35) { CR_SKIP.push([m, +x.toFixed(2), +z.toFixed(2)]); return null; } }
+  if (e.path) { e.seg = 1; [e.x, e.z] = e.path[0]; }
+  CROWD.push(e); return e;
+}
+const sitAt = (m, x, z, ry, seat, o = {}) => extra(m, x - Math.sin(ry) * .08, z - Math.cos(ry) * .08, Object.assign({ ry, seat, mode: 'sit' }, o));
+let CFACE = null; const CSRC = {};
+const crowdSrc = n => CSRC[n] ||= libs().then(l => withTimeout(l.loadAsync('chars/crowd/' + n + '.glb'), 15000, n + '.glb')).then(g => {
+  if (!CFACE) { CFACE = new THREE.TextureLoader().load('chars/crowd/face.jpg'); CFACE.colorSpace = THREE.SRGBColorSpace; CFACE.flipY = false; CFACE.wrapS = THREE.RepeatWrapping; }
+  g.scene.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g.scene); return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
+// one Lambert program for everyone: face from the shared picture, the rest from vertex colours; clothes (alpha 0) take a hue turn
+function crowdMat(hue, val) {
+  const m = new THREE.MeshLambertMaterial({ map: CFACE, vertexColors: true }), u = { uHue: { value: hue }, uVal: { value: val }, uSelf: { value: .24 } };
+  m.onBeforeCompile = sh => { Object.assign(sh.uniforms, u);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uHue, uVal, uSelf;\nvec3 hueRot(vec3 c, float a){ const vec3 k = vec3(0.57735); float ca = cos(a); return c*ca + cross(k,c)*sin(a) + k*dot(k,c)*(1.-ca); }')
+      .replace('#include <map_fragment>', 'vec4 sampledDiffuseColor = texture2D( map, vMapUv ); float isTex = step(.75, vColor.a); diffuseColor.rgb *= mix(vec3(1.), sampledDiffuseColor.rgb, isTex);')
+      .replace('#include <color_fragment>', 'vec3 cc = vColor.a < .25 ? max(hueRot(vColor.rgb, uHue), 0.) * uVal : vColor.rgb; diffuseColor.rgb *= mix(cc, vec3(1.), isTex);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelf;'); };
+  m.customProgramCacheKey = () => 'crowd'; return m;
+}
+function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n]; if (e.cur) e.acts[e.cur].fadeOut(fade); a.reset().fadeIn(e.cur ? fade : 0).play(); e.cur = n; }
+function crowdMake(e, s) {
+  const root = SKU.clone(s.g.scene), k = e.h / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k;
+  const mat = crowdMat(e.hue, e.val); root.traverse(o => { if (o.isMesh) o.material = mat; });
+  e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj);
+  e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c);
+  e.b = {}; for (const n of ['thighL', 'thighR', 'shinL', 'shinR', 'upper_armR', 'forearmR']) e.b[n] = root.getObjectByName(n);
+  e.cur = null; crowdPlay(e, e.mode === 'walk' ? 'walk' : e.mode === 'work' && e.clip ? e.clip : 'idle'); e.mixer.update(R(0, 4));
+  crowdPlace(e); crowdPose(e); e.obj.visible = e.on;
+}
+function crowdPlace(e) {
+  if (e.seat !== undefined) e.obj.position.set(e.x, e.seat + .06 - STAND_HIP * e.h, e.z); else e.obj.position.set(e.x, e.y, e.z);
+  e.obj.rotation.y = e.ry;
+}
+function crowdPose(e) {   // seated legs, and a fork on the way up now and then
+  if (e.seat === undefined) return; const b = e.b;
+  for (const n of ['thighL', 'thighR']) b[n]?.rotateX(PI / 2); for (const n of ['shinL', 'shinR']) b[n]?.rotateX(-PI / 2);
+  if (e.mode === 'eat') { const w = Math.max(0, Math.sin(e.t * 1.1 + e.ph)) ** 3; if (w > .01) { b.upper_armR?.rotateX(.7 * w); b.forearmR?.rotateX(1.8 * w); } }
+}
+const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9; const crowdCam = new V3(1e9, 0, 0);
+const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
+function crowdTick(dt) {
+  if (NOCROWD || !CROWD.length) return; const f = crowdF++;
+  // walkers keep walking whether drawn or not; they wait if Sydney or Frank is in their way
+  for (const e of CROWD) { if (!e.path) continue;
+    const [tx, tz] = e.path[e.seg]; let dx = tx - e.x, dz = tz - e.z; const d = Math.hypot(dx, dz);
+    if (d < .25) { e.seg = (e.seg + 1) % e.path.length; continue; } dx /= d; dz /= d;
+    let wait = false; for (const [qx, qz] of [[P.x, P.z], [FR.x, FR.z]]) { const ax = qx - e.x, az = qz - e.z, ad = Math.hypot(ax, az); if (ad < 1.3 && ax * dx + az * dz > .3 * ad) wait = true; }
+    e.ry += angDiff(e.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 5);
+    if (!wait) { e.x += dx * e.sp * dt; e.z += dz * e.sp * dt; }
+    e.stop = wait; }
+  // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
+  // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
+  if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
+    const pick2 = CROWD.filter(e => (!e.zone || e.zone.on) && !(e.crew && e.crew.on && e.crew.p) &&
+      (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR).sort((a, b) => a.d - b.d).slice(0, CR_MAX);
+    for (const e of crowdLive) if (!pick2.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
+    for (const e of pick2) { e.on = true; if (e.obj) e.obj.visible = true; else if (!e.loading) { e.loading = true; crowdSrc(e.m).then(s => MAKEQ.push([e, s])).catch(err => console.warn('crowd', e.m, err.message)); } }
+    crowdLive = pick2; }
+  for (let i = 0; i < 3 && MAKEQ.length; i++) { const [e, s] = MAKEQ.shift(); crowdMake(e, s); }
+  _crF.setFromProjectionMatrix(_crM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  for (const e of crowdLive) { if (!e.obj) continue; e.t += dt; e.acc += dt;
+    // what they are doing: a working loop or a little gesture between rests
+    if (e.mode === 'walk') { crowdPlay(e, e.stop ? 'idle' : 'walk', .3); if (e.acts.walk) e.acts.walk.timeScale = e.sp / 1.15; crowdPlace(e); }
+    else if (e.clip && e.mode !== 'eat' && (e.next ??= R(2, 8)) < e.t) { const busy = e.cur === e.clip; crowdPlay(e, busy ? 'idle' : e.clip); e.next = e.t + (busy ? R(3, 8) : e.mode === 'work' ? R(4, 9) : R(2.5, 4.5)); }
+    if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.2))) continue;
+    const r = (e.d < 9 ? 1 : e.d < 18 ? 2 : 3) * (e.mode === 'sit' || e.mode === 'queue' ? 2 : 1);
+    if ((f + e.k) % r) continue;
+    e.mixer.update(e.acc); e.acc = 0; crowdPose(e); }
+}
+window.__crowd = { CROWD, CR_SKIP, live: () => crowdLive.filter(e => e.obj && e.obj.visible).length, made: () => CROWD.filter(e => e.obj).length };
+
+/* who is where */
+if (!NOCROWD) {
+  const G = () => pick(GUEST);
+  // staff who are not one of the few drawn in full detail still stand at their counters, in slim form
+  for (const c of CREW) if (!c.path && !c.ring && CREW_FILE[c.role]) extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: ROLE_CLIP[c.role], zone: c.zone, crew: c, h: 1.78, hue: 0, val: 1, force: 1 });
+  // the street: two loops of walkers on the sidewalks and two down the carnival lanes, some each way
+  const OUT = [[-9.6, -4], [-9.6, -76], [9.6, -76], [9.6, -4]], IN = [[-4, -4.5], [-4, -42.5], [4, -42.5], [4, -4.5]];
+  const loopLen = p => p.reduce((s, q, i) => s + Math.hypot(q[0] - p[(i + 1) % p.length][0], q[1] - p[(i + 1) % p.length][1]), 0);
+  const along = (p, t) => { let L = loopLen(p) * t; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L <= l) return [[a[0] + (b[0] - a[0]) * L / l, a[1] + (b[1] - a[1]) * L / l], (i + 1) % p.length]; L -= l; } return [p[0], 1]; };
+  const walker = (p, t, m) => { const e = extra(m, 0, 0, { mode: 'walk', path: p, sp: R(.95, 1.35) }); const [q, s] = along(p, t); [e.x, e.z] = q; e.seg = s; e.ry = Math.atan2(p[s][0] - q[0], p[s][1] - q[1]); };
+  const OUTR = OUT.slice().reverse().map(([x, z]) => [x + Math.sign(x) * .7, z]), INR = IN.slice().reverse().map(([x, z]) => [x * 1.12, z]);
+  for (let i = 0; i < 7; i++) walker(OUT, i / 7 + R(0, .05), G());
+  for (let i = 0; i < 4; i++) walker(OUTR, i / 4 + .1, G());
+  for (let i = 0; i < 3; i++) walker(IN, i / 3, G());
+  for (let i = 0; i < 2; i++) walker(INR, i / 2 + .2, G());
+  extra('security', 0, 0, { mode: 'walk', path: [[-10.2, -66.5], [-10.2, -79]], sp: .8, hue: 0 });
+  // stall keepers behind the carts, chalets and game booths, a customer or two at each
+  for (const [x, z, s, m, clip] of [[-7.4, -15, -1, 'bobavendor', 'serve'], [7.4, -24, 1, 'vendor', 'sell'], [-6.95, -6, -1, 'vendor', 'sell'], [6.95, -6, 1, 'barista', 'pour'],
+    [-6.95, -33, -1, 'giftclerk', 'wrap'], [6.95, -33, 1, 'bobavendor', 'serve'], [-7.0, -24, -1, 'streetwearclerk', 'show'], [7.0, -15, 1, 'streetwearclerk', 'show']])
+    extra(m, x, z, { ry: faceIn(s), mode: 'work', clip, force: 1 });
+  for (const [x, z, s] of [[-4.3, -15.4, -1], [4.3, -23.6, 1], [-4.9, -6.4, -1], [-4.9, -5.6, -1], [4.9, -6.2, 1], [-4.9, -33.2, -1], [4.9, -32.6, 1], [-4.7, -24.3, -1], [4.7, -15.2, 1]])
+    extra(G(), x, z, { ry: faceIn(s) + PI + R(-.3, .3) });
+  // a busker by the bookshop with two listening, friends chatting, a photo of the tree
+  extra('performer', 8.3, -42.2, { ry: -PI / 2 - .25, mode: 'work', clip: 'strum', force: 1 });
+  extra(G(), 6.6, -42.8, { face: [8.3, -42.2] }); extra(G(), 6.9, -41.2, { face: [8.3, -42.2] });
+  for (const [cx, cz, n] of [[-2.0, -8.4, 3], [2.4, -27.0, 2], [-2.4, -31.6, 2], [2.6, -42.8, 2], [-6.2, -55.2, 3], [6.0, -56.4, 2], [-1.6, -72.5, 2]])
+    for (let i = 0; i < n; i++) { const a = i / n * 2 * PI + R(0, 1); extra(G(), cx + Math.sin(a) * .55, cz + Math.cos(a) * .55, { face: [cx, cz] }); }
+  extra('photographer', 2.8, -53.2, { face: [0, -63.5], mode: 'work', clip: 'shoot' }); extra(G(), 1.9, -55.4, { face: [2.6, -53.4] });
+  // people on the benches by the tree, with something warm to drink
+  for (const [bx, bz, ry, us] of [[-6.4, -44.5, PI / 2, [-.45, .45]], [6.4, -44.5, -PI / 2, [.4]], [-6.4, -50, PI / 2, [.3]], [6.4, -50, -PI / 2, [-.5, .4]]])
+    for (const u of us) sitAt(pick(['student', 'hipster', 'businessman']), bx + Math.cos(ry) * u, bz - Math.sin(ry) * u, ry, groundY(bx, bz) + .6);
+  // the restaurant: a queue out of the door, and dinner at most tables
+  const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
+  extra(G(), -10.6, -56.0, { face: [-11.6, -57.7], mode: 'queue' });
+  for (let i = 1; i < 6; i++) extra(G(), -10.6 + R(-.08, .08), -56.0 + i * .75, { ry: PI + R(-.3, .3), mode: 'queue' });
+  const seat = WALK + .51, diner = (x, z, ry) => sitAt(G(), x, z, ry, seat, { mode: 'eat', zone: dine.zone, clip: '' });
+  for (const [[d, u], k] of [[[2.3, 4.6], 3], [[2.3, 2.5], 3], [[4.8, -3.6], 2], [[4.8, .2], 3], [[4.8, 4.2], 3], [[6.7, -5.8], 1]]) {
+    const x = -(XS + d), z = dz0 + u; for (const a of [0, PI]) if (k & (a ? 2 : 1)) diner(x + Math.sin(a + PI / 2) * .82, z + Math.cos(a + PI / 2) * .82, a + PI / 2 + PI); }
+  for (const [[d, z], skip] of [[[23.0, -61.7], 1], [[26.7, -61.7], 3], [[23.0, -55.0], 0], [[26.7, -55.0], 2], [[28.4, -52.2], 9]])
+    for (let i = 0; i < 4; i++) { if (i === skip || (skip === 9 && i % 2)) continue; const a = i / 4 * 2 * PI + .3; diner(-d + Math.sin(a) * .94, z + Math.cos(a) * .94, a + PI); }
+  for (const [cz, n] of [[-60.9, 5], [-56.325, 4]]) for (let i = 0; i < n; i++) { const a = i / 6 * 2 * PI + .3; diner(-33.175 + Math.sin(a) * 1.1, cz + Math.cos(a) * 1.1, a + PI); }
+  // the cinema: a switchback queue at the box office and two couples waiting in the lobby
+  const lobby = ZONES.find(z => z.cx === -19), theatre = ZONES.find(z => z.cx === 23), kz = az0 + .65 + 1.0;
+  for (const x of [-20.2, -16.6]) extra(G(), x, kz + 1.1, { y: CF, ry: PI, mode: 'queue', zone: lobby });
+  for (const x of [-23.2, -22.4]) extra(G(), x, kz + 1.25, { y: CF, ry: PI / 2 + R(-.2, .2), mode: 'queue', zone: lobby });
+  for (let i = 0; i < 8; i++) extra(G(), -14.0 - i * .8, kz + 2.78 + R(-.08, .08), { y: CF, ry: -PI / 2 + R(-.25, .25), mode: 'queue', zone: lobby });
+  for (const [x, z, fx, fz] of [[-19.4, -69.0, -18.8, -69.4]]) { extra(G(), x, z, { y: CF, face: [fx, fz], zone: lobby }); extra(G(), fx, fz, { y: CF, face: [x, z], zone: lobby }); }
+  // and the auditoriums, already sitting down for the film
+  const TOPX = 24.8, LOWX = 32.2, low = CF - 1.6;
+  for (const [za, zb, n] of [[ZM, CZ1, 16], [CZ0, ZM, 7]]) { const zc = (za + zb) / 2, seats = [];
+    for (let r = 0; r < 6; r++) { const x = TOPX + .6 + r * (LOWX - TOPX - .6) / 5.5, hf = CF + (low - CF) * clamp((x - TOPX) / (LOWX - TOPX), 0, 1);
+      for (const [a, b] of [[za + 1.2, zc - .75], [zc + .75, zb - 1.2]]) { const k = Math.floor((b - a) / .62); for (let i = 0; i < k; i++) seats.push([x, a + .31 + i * (b - a) / k, hf]); } }
+    for (let i = 0; i < n && seats.length; i++) { const [x, z, hf] = seats.splice(Math.floor(R(0, seats.length)), 1)[0]; sitAt(G(), x, z, PI / 2, hf + .54, { y: hf, zone: theatre, clip: '' }); } }
+  // shoppers browsing in every shop
+  for (const sh of SHOPS) { if (sh.kind === 'dine') continue; const len = sh.z1 - sh.z0, zc = (sh.z0 + sh.z1) / 2, got = [];
+    for (let tries = 0; tries < 14 && got.length < 2; tries++) { const d = R(2.4, 5.6), u = R(-len / 2 + 1.6, len / 2 - 1.6), x = sh.s * (XS + d), z = zc + u;
+      if (got.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 1.6) || CREW.some(c => Math.hypot(c.x - x, c.z - z) < 1.3)) continue;
+      const n0 = CR_SKIP.length; extra(G(), x, z, { ry: faceIn(sh.s) + PI + R(-.9, .9), zone: sh.zone }); if (CR_SKIP.length === n0) got.push([x, z]); else CR_SKIP.pop(); } }
+}
+
 function peopleTick(dt, mag) {
   const s = PEOPLE.sydney;
   if (s) { s.play(mag > .05 ? 'walk' : 'idle'); if (s.acts.walk) s.acts.walk.timeScale = .8 + mag * .9; s.update(dt); }
-  frankTick(dt); crewUpdate(dt); finaleTick();
+  frankTick(dt); crewUpdate(dt); crowdTick(dt); finaleTick();
   if (sayT > 0 && (sayT -= dt) <= 0) sayEl.classList.remove('on');
 }
 window.__people = { CREW, FR, PEOPLE };   // for testing
