@@ -11,8 +11,8 @@ you see is exactly what the file contains.
 | Street file | `street/chars/frank.glb` | `street/chars/sydney.glb` |
 | Source file | `outfits/modeled/frank_with_hands.glb` | `outfits/modeled/her_with_hands.glb` |
 | Character height | 1.0 unit | 1.0 unit |
-| Clips | 24 (4 base + 20 emotes, +10 couple clips) | 21 (4 base + 17 emotes) |
-| Props | 12 `prop_*` nodes | 10 `prop_*` nodes |
+| Clips | 24 (4 base + 20 emotes, +10 couple clips) | 22 (4 base + 18 emotes, +10 couple clips) |
+| Props | 12 `prop_*` nodes | 11 `prop_*` nodes |
 
 Street files are meshopt copies (`gltfpack -cc -kn -km -ac`); `-kn` keeps
 node names, which the prop logic below depends on. Don't rename or delete
@@ -50,7 +50,7 @@ bouquet, …) until the next clip is triggered.
 | `opendoor` | Open / hold a door | `prop_door` |
 | `pullchair` | Pull a chair out for Sydney | `prop_chair` |
 
-### Sydney emotes (17)
+### Sydney emotes (18)
 
 | Clip | Use | Props shown |
 |---|---|---|
@@ -60,6 +60,7 @@ bouquet, …) until the next clip is triggered.
 | `drink` | Drinking, standing | `prop_cup` |
 | `receive` | Take an item with both hands | `prop_gift` |
 | `showitem` | Show / hold up an item | `prop_gift` |
+| `showclothes` | Hold up a hanger with a dress, present it (slight turn) | `prop_hanger` |
 | `clap` | Applause | — |
 | `heart` | Heart hands | — |
 | `photopose` | Pose for a photo | — |
@@ -182,15 +183,15 @@ coords / +Z in three.js; yaw 0 = facing the street's -Y):
 | Beat | Clips | Placement | Contact / notes |
 |---|---|---|---|
 | Escalator hug | `escalatorhug_frank` / `escalatorhug_sydney` | Frank (0, 0, 0) yaw 0; Sydney (0, -0.24, **+0.15**) yaw 180° — one step higher, in front | She starts turned away (hands on rails), turns in f0–20, arms round his neck; Frank's palms on her waist/back, heads close, hold + sway to f48. Step rise 0.15, tread depth ~0.27. |
-| Hold hands walking | `handhold_*` | Side pair, d = 0.34 | Frank L + Sydney R palms meet centre, walk sway/bob, loops. |
-| Side hug photo | `sidehug_*` | Side pair, d = 0.34 | Frank L arm round her shoulders, Sydney R round his waist, outer peace, heads tilt together. |
-| Forehead / nose boop | `forehead_*` | Facing pair, d = 0.36 | Hands cup partner's cheeks, lean in, boop bob f22/f40, giggle sway. |
+| Hold hands walking | `handhold_*` | Side pair, d = 0.36 | Frank L + Sydney R palms meet centre, walk sway/bob, loops. |
+| Side hug photo | `sidehug_*` | Side pair, d = 0.37 | Frank L arm round her shoulders, Sydney R round his waist, outer peace, heads tilt together. |
+| Forehead / nose boop | `forehead_*` | Facing pair, d = 0.40 | Hands cup partner's cheeks, lean in, boop bob f22/f40, giggle sway. |
 | High five → fist bump | `highfive_*` | Facing pair, d = 0.38 | Frank L meets Sydney R: slap f18, fist bump f36–42. |
-| Dance twirl | `twirl_*` | Facing pair, d = 0.46 | Joined hands raised centre (Frank L / Sydney R); Sydney spins 360° under them f14–38 (hips yaw in clip — do not add root rotation), Frank's arm arcs. |
+| Dance twirl | `twirl_*` | Facing pair, d = 0.34 | Joined hands raised centre (Frank L / Sydney R) — d narrowed from 0.46 so hands actually meet at street scale (Frank 1.78 m / Sydney 1.62 m); Sydney spins 360° under them f14–38 (hips yaw in clip — do not add root rotation), Frank's arm arcs. |
 | Feed each other | `feed_*` | Facing pair, d = 0.42 | Both fork-feed partner (props `prop_fork` + `prop_plate` both), bite beats f22/f40. |
-| Selfie | `selfie_*` | Side pair, d = 0.34 | Frank R phone extended front-up (`prop_phone`), L round her shoulder; Sydney peace, heads together. Camera spot ~0.55 in front of Frank's phone hand. |
-| Shopping bags | `bags_*` | Side pair, d = 0.40 | Frank carries both bags (`prop_bagL/R`, hers included), Sydney's R hand rests on his forearm, walk sway, loops. |
-| Tree finale hug | `treehug_*` | Side pair, d = 0.36, both facing the tree | Inner arms round waist/shoulder, outer hands point up at the tree, heads up, end squeezed looking at each other. |
+| Selfie | `selfie_*` | Side pair, d = 0.37 | Frank R phone extended front-up (`prop_phone`), L round her shoulder; Sydney peace, heads together. Camera spot ~0.55 in front of Frank's phone hand. |
+| Shopping bags | `bags_*` | Side pair, d = 0.42 | Frank carries both bags (`prop_bagL/R`, hers included), Sydney's R hand rests on his forearm, walk sway, loops. |
+| Tree finale hug | `treehug_*` | Side pair, d = 0.37, both facing the tree | Inner arms round waist/shoulder, outer hands point up at the tree, heads up, end squeezed looking at each other. |
 
 Hand-contact audit: palm targets IK-solved per character and verified in
 paired renders (palms meet on highfive/handhold, waist/neck/cheek contact
