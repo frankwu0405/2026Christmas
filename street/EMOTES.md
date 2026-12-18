@@ -11,8 +11,8 @@ you see is exactly what the file contains.
 | Street file | `street/chars/frank.glb` | `street/chars/sydney.glb` |
 | Source file | `outfits/modeled/frank_with_hands.glb` | `outfits/modeled/her_with_hands.glb` |
 | Character height | 1.0 unit | 1.0 unit |
-| Clips | 23 (4 base + 19 emotes) | 21 (4 base + 17 emotes) |
-| Props | 11 `prop_*` nodes | 10 `prop_*` nodes |
+| Clips | 24 (4 base + 20 emotes, +10 couple clips) | 21 (4 base + 17 emotes) |
+| Props | 12 `prop_*` nodes | 10 `prop_*` nodes |
 
 Street files are meshopt copies (`gltfpack -cc -kn -km -ac`); `-kn` keeps
 node names, which the prop logic below depends on. Don't rename or delete
@@ -35,6 +35,7 @@ bouquet, …) until the next clip is triggered.
 | `drink` | Drinking, standing | `prop_cup` |
 | `receive` | Take an item with both hands | `prop_gift` |
 | `present` | Offer / give a gift | `prop_gift` |
+| `showclothes` | Hold up a hanger with a shirt, present it | `prop_hanger` |
 | `clap` | Applause | — |
 | `heart` | Heart hands | — |
 | `photopose` | Pose for a photo | — |
