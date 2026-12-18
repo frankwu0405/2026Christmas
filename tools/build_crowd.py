@@ -34,50 +34,51 @@ def classify(name, tris, role_objs):
     if name == 'Frank':            return (1.0, 7600, False, 0.0)
     if name == 'Hands':            return (0.5, 4200 if tris > 20000 else 3400, False, 0.0)
     if name == 'UniversalBody':
-        return (0.5, 1200 if 'Hands' in role_objs else 1500, False, -0.0032)  # +split hands 3200
+        return (0.5, 900 if 'Hands' in role_objs else 1200, False, -0.0032)  # +split hands 3200
     if name == 'NeckCore':         return (0.5, 300, False, 0.0)
     if n.startswith('prop_'):
-        return (0.5, tris if tris <= 240 else min(650, max(220, int(tris*0.26))), True, 0.0)
+        return (0.5, tris if tris <= 180 else min(480, max(160, int(tris*0.22))), True, 0.0)
     # hats: inflate so decimated hair cannot poke through
     if any(k in n for k in ('cap_','beanie','toque','flat_cap','hood_')):
-        t = 700 if any(k in n for k in ('dome','mass','puff','flat_cap')) and 'brim' not in n else \
-            420 if any(k in n for k in ('brim','visor','band','rim')) else \
-            tris if tris <= 200 else min(320, max(140, int(tris*0.25)))
-        return (0.0, t, True, 0.0024)
+        t = 560 if any(k in n for k in ('dome','mass','puff','flat_cap')) and 'brim' not in n else \
+            320 if any(k in n for k in ('brim','visor','band','rim')) else \
+            tris if tris <= 160 else min(240, max(110, int(tris*0.22)))
+        fixed = any(k in n for k in ('badge','logo','piping','button','star','trim','edge'))
+        return (0.5 if fixed else 0.0, t, True, 0.0024)
     if n.startswith('glasses'):    return (0.5, max(tris,0) if tris<=260 else 260, True, 0.0006)
     if any(k in n for k in ('shoe_','sneaker_','loafer_','boot_')):
-        t = 400 if 'upper' in n or 'shaft' in n else 280 if 'toe' in n else \
-            tris if tris <= 200 else min(300, max(140, int(tris*0.25)))
+        t = 300 if 'upper' in n or 'shaft' in n else 200 if 'toe' in n else \
+            tris if tris <= 160 else min(220, max(110, int(tris*0.22)))
         return (0.5, t, 'shaft' not in n, 0.0)
+    if 'graphic' in n or 'emblem' in n or '_logo' in n or 'patch' in n and 'cargo' not in n:
+        return (0.5, tris if tris<=200 else min(240,max(120,int(tris*0.24))), False, 0.0012)
     if any(k in n for k in ('backpack','tote_')):
-        return (0.5, tris if tris<=260 else min(620, max(260,int(tris*0.45))), False, 0.0012)
+        return (0.5, tris if tris<=200 else min(420, max(200,int(tris*0.32))), False, 0.0012)
     if n.startswith(('tag_','badge','watch','cufflink','holly')):
         return (0.5, tris if tris<=220 else min(300,max(140,int(tris*0.2))), True, 0.0)
-    if 'graphic' in n or 'emblem' in n or '_logo' in n or 'patch' in n and 'cargo' not in n:
-        return (0.5, tris if tris<=260 else min(360,max(160,int(tris*0.3))), False, 0.0012)
     if 'button' in n or '_btn' in n or 'buckle' in n or 'rivet' in n or 'aglet' in n or 'drawstring' in n:
-        return (0.5, tris if tris<=200 else 150, 'button' in n or '_btn' in n, 0.0)
-    if 'sleeve' in n:              return (0.0, 760, False, 0.0014)
-    if 'trouser_leg' in n:         return (0.0, 980, False, 0.0012)
-    if 'trouser_hips' in n:        return (0.0, 560, False, 0.0022)
-    if 'bib_apron' in n or 'waist_apron' in n: return (0.0, 1100, False, 0.0016)
+        return (0.5, tris if tris<=120 else 90, 'button' in n or '_btn' in n, 0.0)
+    if 'sleeve' in n:              return (0.0, 560, False, 0.0014)
+    if 'trouser_leg' in n:         return (0.0, 720, False, 0.0012)
+    if 'trouser_hips' in n:        return (0.0, 420, False, 0.0022)
+    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 850, False, 0.0016)  # apron fixed, shirt rotates
     main = ('jacket','blazer','hoodie','flannel','polo','shirt','tee','turtleneck',
             'sweater','vest','coat','chef_coat','striped_shirt','uniform')
     if any(base == m or base.startswith(m+'_') and not any(k in n for k in
            ('collar','hem','cuff','pocket','lapel','shoulder','yoke','button','seam','placket','piping','flap','welt','crease','fly','strap','bow','tail','edge','armhole','epaulette','zip','badge','pen','film'))
            for m in main):
         inner = any(k in base for k in ('shirt','tee','turtleneck')) and \
-                any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest')) for o in role_objs)
-        return (0.5 if inner else 0.0, 820 if inner else 1400, False, -0.0016 if inner else 0.0014)
-    if 'apron' in n:               return (0.0, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0016)
+                any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest','flannel','coat')) for o in role_objs)
+        return (0.5 if inner else 0.0, 600 if inner else 1050, False, -0.0016 if inner else 0.0014)
+    if 'apron' in n:               return (0.5, tris if tris<=220 else min(380,max(180,int(tris*0.32))), False, 0.0016)
     if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0012)
     if 'tie_' in n or 'bowtie' in n or 'neckerchief' in n or 'lanyard' in n:
         return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0012)
     if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0008)
-    if 'strap' in n:               return (0.5 if 'apron' not in n else 0.0, tris if tris<=300 else 420, False, 0.0012)
+    if 'strap' in n:               return (0.5, tris if tris<=220 else 320, False, 0.0012)
     # garment details / everything else
-    if tris <= 240:                return (0.0, tris, False, 0.0008)
-    return (0.0, min(300, max(160, int(tris*0.26))), False, 0.0008)
+    if tris <= 160:                return (0.0, tris, False, 0.0008)
+    return (0.0, min(220, max(120, int(tris*0.22))), False, 0.0008)
 
 # ---------- material colour ----------
 _img_cache = {}
@@ -308,7 +309,10 @@ def build(role, out_dir):
         bpy.ops.object.mode_set(mode='EDIT')
         bpy.ops.mesh.select_all(action='DESELECT')
         bpy.ops.object.mode_set(mode='OBJECT')
-        for v in body.data.vertices: v.select = hw.get(v.index, 0) > 0.35
+        thr = 0.35
+        while sum(1 for w in hw.values() if w > thr) < 200 and thr > 0.05: thr -= 0.1
+        print('hand split threshold', thr, sum(1 for w in hw.values() if w > thr))
+        for v in body.data.vertices: v.select = hw.get(v.index, 0) > thr
         bpy.ops.object.mode_set(mode='EDIT')
         bpy.ops.mesh.separate(type='SELECTED')
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -316,9 +320,14 @@ def build(role, out_dir):
         hands.name = 'Hands'
         meshes.append(hands); names.append('Hands')
         print('split Hands from UniversalBody:', len(hands.data.vertices), 'verts')
-    DELETE = ('cufflink','pearl','fret','peg','eyelet','keys_tooth','cam_btn','cam_dial',
+    DELETE = ('cufflink','pearl','fret','peg','eyelet','keys_','cam_btn','cam_dial',
               'cam_lug','cam_af','red_dot','lens_tick','vest_film','vest_pen','_zip_l','_zip_r',
-              'prop_guitar_dot','label_dot','badge_star','cap_star','cap_seam','seam_0','seam_-')
+              'prop_guitar_dot','label_dot','badge_star','cap_star','cap_seam','seam_0','seam_-',
+              'cap_strap','cap_snap','tag_line','seal_print','epaulette_bar','epaulette_stripe',
+              'patch_bar','patch_star','badge_inset','badge_point','belt_loop','belt_pouch_snap',
+              'pocket_pleat','trouser_crease','radio_grille','radio_key','radio_led','radio_bar',
+              'flash_dot','flash_clip','flash_switch','_lace','lace0','lace1','lace2','aglet',
+              'graphic_dot','patch_dot','logo_dot','_rivet','cap_logo_straw','emblem_straw')
     kept = []
     for obj in meshes:
         if any(k in obj.name.lower() for k in DELETE):
@@ -581,6 +590,8 @@ def sheet(role, arm, joined, out_png):
     views.append(('hue-rotated ' + occ, raster(v, t, c, u, n, (0, -2.6, 0.55), (0, 0, 0.5), 1.18, face=face, hue=2.2)))
     add('face close', 'idle', 0.2, (0.12, -0.95, 0.86), (0, 0, 0.82), 0.46)
     add('hands/prop ' + occ, occ, 0.5, (-0.55, -1.15, 0.55), (0, -0.05, 0.42), 0.62)
+    for extra in OCC[role][1:]:  # waiter: order/placefood/serve prop sets
+        add(extra, extra, 0.5, (-1.1, -2.3, 0.65), (0, 0, 0.5), 1.18)
     S = views[0][1].shape[0]; cols_n = 4; rows = math.ceil(len(views) / cols_n)
     sheet_img = Image.new('RGB', (cols_n * S, rows * (S + 26)), (24, 26, 32))
     dr = ImageDraw.Draw(sheet_img)
