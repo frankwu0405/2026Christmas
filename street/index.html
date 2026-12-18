@@ -100,6 +100,7 @@ const WALK = .15, ROAD = [8, 22.4], RW = 7.2, LIM = 200;
 const F1 = 5.4, F1T = 5.9, F2 = 10.4, F2T = 10.9, RF = 15.4, XC = 8.6, XS = 11.5, ZEND = -81;
 let FREECAM = null;   // debug: a fixed camera for checking the town from outside
 const BLD = [], BLK = [], GBLK = [], CIRC = [], DECKS = [], GROUND = [], CEIL = [];
+const LIVECHAIRS = [];   // hero-table chairs built live (same chair() spec) so they can really be pulled out
 const inR = (r, x, z, p = 0) => x > r[0] - p && x < r[1] + p && z > r[2] - p && z < r[3] + p;
 const isRoad = (x, z) => z > ROAD[0] && z < ROAD[1];
 const groundY = (x, z) => isRoad(x, z) ? 0 : WALK;
@@ -878,9 +879,10 @@ function counter(sh, d, u0, u1, body, top = '#2b2522', h = 1.0, w = .85) {   // 
 function register(sh, d, u) { const { X, zc } = sh; add('trim', box(.35, .12, .4).translate(X(XS + d), WALK + 1.1, zc + u), '#1c1a22'); add('glow', box(.02, .2, .3).translate(X(XS + d - .14), WALK + 1.25, zc + u), [.7, 1.2, 1.6]); }
 function staff(sh, d, u, role) { STAFF.push([sh.X(XS + d), sh.zc + u, faceIn(sh.s), role, WALK]); }   // stands behind the counter facing the shop floor
 { const push = STAFF.push.bind(STAFF); STAFF.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
-function table(x, z, f, top = '#efe8de', seat = '#7a2430', r = .38, n = 2) {
+function table(x, z, f, top = '#efe8de', seat = '#7a2430', r = .38, n = 2, live = null) {
   add('trim', cyl(r, r, .04, 14).translate(x, WALK + .74, z), top); add('metal', cyl(.04, .04, .72, 6).translate(x, WALK + .37, z), '#222'); add('metal', cyl(.25, .25, .03, 10).translate(x, WALK + .02, z), '#222');
-  for (let k = 0; k < n; k++) { const a = k / n * 2 * PI + f; chair(x + Math.sin(a) * (r + .25), z + Math.cos(a) * (r + .25), a + PI, seat); }
+  for (let k = 0; k < n; k++) { const a = k / n * 2 * PI + f, cx = x + Math.sin(a) * (r + .25), cz = z + Math.cos(a) * (r + .25);
+    if (live) LIVECHAIRS.push({ id: live[k], x: cx, z: cz, ry: a + PI, seat, wood: WOOD_D }); else chair(cx, cz, a + PI, seat); }
   CIRC.push([x, z, r + .48]); }
 function jars(sh, d, zc, u0, u1, y, cols) { const { X } = sh; for (let u = u0; u < u1; u += .3) { const x = X(XS + d);
   add('pane', cyl(.1, .1, .22, 10).translate(x, y + .11, zc + u), '#fff'); add('trim', cyl(.085, .085, .17, 8).translate(x, y + .09, zc + u), pick(cols)); add('trim', cyl(.105, .105, .04, 10).translate(x, y + .24, zc + u), GOLD); } }
@@ -896,7 +898,7 @@ const DRESS = {
     sideM(s, X(XS + DEEP - .16), 3.2, zc + uc); add('poster', poster(4, 3.0, 1.5), [1.1, 1.1, 1.1]); add('trim', box(3.2, 1.7, .05).translate(0, 0, -.07), WOOD_D); CM.identity();
     for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 4.0), 2.7, z, rot); add('poster', poster(i, 2.0, 1.0), [1, 1, 1]); add('gloss', box(2.2, 1.2, .05).translate(0, 0, -.07), GOLD);
       for (const k of [-1, 1]) { add('gloss', box(.08, .3, .12).translate(k * 1.5, .1, .05), GOLD); halo(k * 1.5, .3, .18, [1.5, 1.05, .6], .35, k, 0); } CM.identity(); }
-    for (const [d, u] of [[2.6, -4.2], [2.6, 3.7], [4.5, -2.4], [4.5, 2.4], [2.6, -2.0]]) { const x = X(XS + d), z = zc + u; table(x, z, f); candle(x - .1, WALK + .76, z + .05, .7); pendant(x, z, 2.9); }
+    for (const [d, u] of [[2.6, -4.2], [2.6, 3.7], [4.5, -2.4], [4.5, 2.4], [2.6, -2.0]]) { const x = X(XS + d), z = zc + u; table(x, z, f, '#efe8de', '#7a2430', .38, 2, d === 2.6 && u === 3.7 ? ['cafeE', 'cafeW'] : null); candle(x - .1, WALK + .76, z + .05, .7); pendant(x, z, 2.9); }
     // purple bell flowers in cream bowl vases on three of the cafe tables, bells drooping over the
     // table edge; the wide bowl gathers the spread stem bases, and the candle keeps its corner
     for (const [d, u, sc, ry] of [[2.6, -4.2, .36, .7], [2.6, 3.7, .4, 2.5], [4.5, 2.4, .33, 4.4]]) {
@@ -930,15 +932,15 @@ const DRESS = {
     for (let i = 0; i < 14; i++) { const [c1, c2] = pick(GC); giftBox(x + R(-.6, .6), WALK + .75, zc + R(-1.3, 1.3), R(.25, .45), R(.18, .45), R(.25, .4), c1, c2, R(0, 3)); }
     firTree(x, WALK + .75, zc, .45, true);
     counter(sh, 6.3, len / 2 - 4.2, len / 2 - 1.2, '#7a1622', '#d4a640'); register(sh, 6.3, len / 2 - 1.8); staff(sh, 7.1, len / 2 - 2.6, 'gift');
-    for (let i = 0; i < 5; i++) add('trim', cyl(.06, .06, .9, 8).rotateX(PI / 2).translate(X(XS + 6.3), WALK + 1.12, zc + len / 2 - 3.8 + i * .12), pick(['#c41f2e', '#1f5c45', '#e8c45a']));
+    for (let i = 0; i < 5; i++) add('trim', cyl(.055, .055, .17, 8).translate(X(XS + 6.3) - .18 + (i % 2) * .36, WALK + 1.145, zc + len / 2 - 3.95 + Math.floor(i / 2) * .16), pick(['#c41f2e', '#1f5c45', '#e8c45a'])); // upright ribbon spools, clear of the gift slot
     for (let i = 0; i < 8; i++) { const zz = zc - len / 2 + 1 + i * (len - 2) / 7; halo(X(XS + R(2, 6)), R(4.2, 4.9), zz, BULB_G, .5, i, 1); }
     sh.lc = [1, .74, .45];
   },
   orn(sh) { const { s, X, zc, len } = sh;
     for (let i = 0; i < 46; i++) { const d = R(1.2, 7), u = R(-len / 2 + .6, len / 2 - .6), y = R(3.4, 4.8); beam(new V3(X(XS + d), F1, zc + u), new V3(X(XS + d), y + .1, zc + u), .01, 'metal', '#bbb');
       add('gloss', sph(R(.08, .16), 8, 6).translate(X(XS + d), y, zc + u), pick(['#c41f2e', '#d4a33a', '#e8e3d8', '#2f5a8a', '#8a2a6a', '#3a7a5a'])); }
-    shelfRow(s, X, zc, DEEP - .25, -len / 2 + .5, len / 2 - .5, [.6, 1.3, 2.0, 2.7], '#e8e0d0', y => { for (let u = -len / 2 + .7; u < len / 2 - .5; u += .26)
-      add('gloss', sph(.1, 8, 6).translate(X(XS + DEEP - .3), y + .13, zc + u), pick(['#c41f2e', '#d4a33a', '#e8e3d8', '#2f5a8a', '#b8b8c8'])); });
+    shelfRow(s, X, zc, DEEP - .25, -len / 2 + .5, len / 2 - .5, [.6, 1.3, 2.0, 2.7], '#e8e0d0', y => { for (let u = -len / 2 + .7; u < len / 2 - .5; u += .26) { if (y === 1.3 && Math.abs(u + .78) < .01) continue; // live ornament slot
+      add('gloss', sph(.1, 8, 6).translate(X(XS + DEEP - .3), y + .13, zc + u), pick(['#c41f2e', '#d4a33a', '#e8e3d8', '#2f5a8a', '#b8b8c8'])); } });
     const x = X(XS + 4); add('trim', cyl(1.1, 1.1, .8, 16).translate(x, WALK + .4, zc), WOOD_D); CIRC.push([x, zc, 1.3]);
     for (let i = 0; i < 7; i++) { const a = i / 7 * 2 * PI, px = x + Math.cos(a) * .75, pz = zc + Math.sin(a) * .75;
       add('trim', cyl(.13, .15, .12, 10).translate(px, WALK + .86, pz), '#4a2a1a'); add('pane', sph(.15, 10, 8).translate(px, WALK + 1.06, pz), '#fff');
@@ -1015,7 +1017,7 @@ const DRESS = {
       let shirtI = 0;
       for (let u = a0 + .3; u < a1; u += .68, shirtI++) { const hood = shirtI % 3 === 2, sc = hood ? .8 : .74; // .68 spacing clears tee/hoodie sleeve width
         add('metal', cyl(.012, .012, .16, 4).translate(ax, WALK + 1.74, zc + u), '#c9ccd2');
-        MERCH.push([ax, WALK + 1.78 - sc, zc + u, sc, f, (hood ? 2 : 0) + shirtI % 2, TINTS[shirtI % TINTS.length]]); }
+        if (shirtI !== 5) MERCH.push([ax, WALK + 1.78 - sc, zc + u, sc, f, (hood ? 2 : 0) + shirtI % 2, TINTS[shirtI % TINTS.length]]); } // last hoodie slot is the live prop
       BLK.push([Math.min(ax - .4, ax + .4), Math.max(ax - .4, ax + .4), zc + a0 - .2, zc + a1 + .2, -1, 2.2]);
       // caps: tidy slatwall panel above the rail (covers the shelf plush behind, no interpenetration),
       // pastel caps with the Pochacco print baked into the front panel
@@ -1038,9 +1040,9 @@ const DRESS = {
           add('trim', cyl(.006, .006, .34, 4).translate(X(XS + d), WALK + 2.93, hz), '#e86a7a');
           PLUSH.push([X(XS + d), WALK + 2.42, hz, .3, R(-.15, .15), v]); } } // hanging row faces the door/centre aisle
       { const px = X(XS + 3.1), pz = zc + 5.6; add('trim', cyl(.75, .75, .06, 18).translate(px, WALK + .72, pz), '#fbf6ef'); add('trim', cyl(.14, .24, .7, 10).translate(px, WALK + .35, pz), '#f3c7cf'); CIRC.push([px, pz, .9]);
-        [[3, .75, .3], [2, 1.08, .27], [1, 1.36, .24]].forEach(([n, y, sc], ri) => { for (let k = 0; k < n; k++)
-          PLUSH.push([px + (k - (n - 1) / 2) * .42, WALK + y, pz, sc, PI + R(-.12, .12), [6,1,3,0][(k + ri) % 4]]); }); // pyramid faces back toward the shop centre
-        giftBox(px + .64, WALK + .75, pz + .36, .26, .22, .26, ...GC[0], .3); giftBox(px - .64, WALK + .75, pz - .34, .22, .18, .22, ...GC[3], -.2); } }
+        [[3, .75, .3], [2, 1.08, .27], [1, 1.36, .24]].forEach(([n, y, sc], ri) => { for (let k = 0; k < n; k++) { if (ri === 0 && k === 2) continue; // east base slot is the live plush
+          PLUSH.push([px + (k - (n - 1) / 2) * .42, WALK + y, pz, sc, PI + R(-.12, .12), [6,1,3,0][(k + ri) % 4]]); } }); // pyramid faces back toward the shop centre
+        giftBox(px + .55, WALK + .75, pz + .45, .26, .22, .26, ...GC[0], .3); giftBox(px - .64, WALK + .75, pz - .34, .22, .18, .22, ...GC[3], -.2); } }
     counter(sh, 6.4, -len / 2 + 1.0, -len / 2 + 3.4, '#fbf6ef', '#e86a7a'); register(sh, 6.4, -len / 2 + 1.5); staff(sh, 7.2, -len / 2 + 2.3, 'gift');
     // approved props: touchscreen POS + contactless card reader on the checkout counter, customer side
     PROPS.push(['pos-machine.glb', X(XS + 6.55), WALK + 1.06, zc - len / 2 + 2.05, .36, f]);
@@ -1051,7 +1053,7 @@ const DRESS = {
       const CT = [[1,1,1],[2.6,.75,.8],[.8,1.7,.95],[2.4,1.9,.7],[1.5,1.1,2.4],[2.2,2.2,2.2]];
       for (let k = 0; k < 6; k++) { const a = k / 6 * 2 * PI + .5, px = cx2 + Math.cos(a) * .37, pz = cz2 + Math.sin(a) * .37;
         beam(new V3(cx2, WALK + 1.48, cz2), new V3(px, WALK + 1.48, pz), .016, 'metal', '#c9ccd2');
-        PROPS.push(['baseball-cap.glb', px, WALK + 1.24, pz, .24, -a + PI / 2, CT[k]]); } } // brims outward
+        if (k) PROPS.push(['baseball-cap.glb', px, WALK + 1.24, pz, .24, -a + PI / 2, CT[k]]); } } // brims outward; first peg is the live cap
     for (let i = 0; i < 6; i++) PLUSH.push([X(XS + 6.35), WALK + 1.06, zc - len / 2 + 2.52 + i * .16, .09, f, [6,0,1,6,2,3][i]]); // clear of the POS
     // bunting under the ceiling
     for (const zz of [zc - 3, zc + 3]) for (let i = 0; i < 16; i++) { const d = .6 + i * .45; at(X(XS + d), F1 - .45 - Math.sin(i / 15 * PI) * .25, zz, 0);
@@ -1091,7 +1093,7 @@ const DRESS = {
     const bu = 2.4; counter(sh, 7.0, bu, bu + 4.2, '#2e1a14', '#3a2a20', 1.1, .8);
     for (let i = 0; i < 4; i++) { const x = X(XS + 6.25), z = zc + bu + .6 + i * 1.0; add('metal', cyl(.03, .03, .75, 6).translate(x, WALK + .38, z), '#222'); add('trim', cyl(.2, .2, .08, 12).translate(x, WALK + .78, z), '#8c1f2b'); CIRC.push([x, z, .25]); }
     for (let r = 0; r < 6; r++) for (let c = 0; c < 10; c++) add('trim', cyl(.04, .04, .1, 6).rotateZ(PI / 2).translate(X(XS + DEEP - .12), 1.6 + r * .32, zc + bu - .2 + c * .48), pick(['#3a0e14', '#5a1820', '#1f2a1a', '#e8d8a0']));
-    staff(sh, 7.6, bu + 2.0, 'waiter'); STAFF.push([X(XS + 1.6), zc - 1.9, faceIn(s) + PI, 'waiter', WALK]);
+    staff(sh, 7.6, bu + 2.0, 'waiter'); STAFF.push([X(XS + 1.6), zc - 1.9, faceIn(s), 'waiter', WALK]);
     at(X(XS + 1.6), WALK, zc - 2.3, faceIn(s)); add('trim', box(.6, 1.1, .45).translate(0, .55, 0), '#2e1a14'); add('gloss', box(.65, .04, .5).translate(0, 1.12, 0), GOLD); CM.identity(); CIRC.push([X(XS + 1.6), zc - 2.3, .4]);
     ORCHID.push([X(XS + 1.6), WALK + 1.14, zc - 2.3, .5, f]); // orchid on the host stand, blooms to the entrance
     for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 5.6), 2.6, z, rot); add('poster', poster(i, 2.6, 1.3), [1, 1, 1]); add('gloss', box(2.8, 1.5, .05).translate(0, 0, -.07), GOLD); CM.identity(); }
@@ -1161,7 +1163,7 @@ const DRESS = {
       add('gloss', cyl(.085, .06, .3, 14).translate(vx, WALK + 1.21, vz), '#f4efe6');
       add('gloss', new THREE.TorusGeometry(.085, .014, 6, 18).rotateX(PI / 2).translate(vx, WALK + 1.36, vz), GOLD);
       add('trim', cyl(.075, .075, .02, 14).translate(vx, WALK + 1.35, vz), '#2e4a32');
-      BOUQUET.push([vx, WALK + 1.1, vz, .58, s < 0 ? PI - .3 : .3]); }
+      }   // bouquet is a live prop in this vase (flowers interaction)
     for (let i = 0; i < 9; i++) { const z = zc + R(-len / 2 + 1, len / 2 - 1); if (Math.abs(z - zc) < DOORW / 2 + .3) continue; pot(X(XS + R(.5, 1.3)), z); }
     // front display: galvanised buckets of pink lilies clustered either side of the door, out in the arcade.
     // Built unzoned (like the shopfront itself) so they never pop with the interior; the doorway stays clear.
@@ -1409,10 +1411,10 @@ const lbeam = (a, b, ...r) => beam(a.clone().applyMatrix4(CM), b.clone().applyMa
     const tx = -25.8, tz = rzc + .2;
     add('trim', cyl(.56, .66, .74, 28).translate(tx, WALK + .37, tz), '#fbf6ec'); add('trim', cyl(.52, .52, .02, 28).translate(tx, WALK + .75, tz), '#fffaf2');
     add('trim', box(1.36, .012, .3).translate(tx, WALK + .765, tz), '#9e1a28'); add('trim', box(1.36, .014, .025).translate(tx, WALK + .768, tz - .14), GOLD); add('trim', box(1.36, .014, .025).translate(tx, WALK + .768, tz + .14), GOLD);
-    for (const k of [-1, 1]) { const x = tx + k * .3; chair(tx + k * .95, tz, -k * PI / 2, '#a01c2c', '#2e1a14');
+    for (const k of [-1, 1]) { const x = tx + k * .3; LIVECHAIRS.push({ id: k < 0 ? 'rsvW' : 'rsvE', x: tx + k * .95, z: tz, ry: -k * PI / 2, seat: '#a01c2c', wood: '#2e1a14' });
       add('gloss', cyl(.17, .17, .012, 20).translate(x, WALK + .776, tz), GOLD); add('trim', cyl(.13, .13, .016, 18).translate(x, WALK + .786, tz), '#ffffff');
       add('trim', box(.05, .03, .12).translate(x - k * .03, WALK + .8, tz), '#c2283a');   // a folded napkin
-      PROPS.push(['wine-glass.glb', x - k * .12, WALK + .77, tz - .2, .19, 0]); }
+      }   // wine glasses here are live props (toast), not baked
     PROPS.push(['candlestick.glb', tx, WALK + .77, tz + .14, .44, 0]); halo(tx, WALK + 1.25, tz + .14, [2.6, 1.6, .7], .34, 3, 1);
     add('pane', cyl(.05, .04, .16, 10).translate(tx, WALK + .85, tz - .12), '#fff');
     for (let i = 0; i < 7; i++) { const a = i * 2.1; add('trim', sph(.035, 6, 4).translate(tx + Math.cos(a) * .035, WALK + .97 + (i % 2) * .03, tz - .12 + Math.sin(a) * .035), '#c0122a'); }
@@ -2101,11 +2103,12 @@ function cart(x, z, ry, sign, kind) {
     add('trim', sph(.07, 6, 4).translate(.8, 1.45, .25), '#f4efe6'); }
   else { add('metal', cyl(.5, .4, .25, 16).translate(-.3, 1.5, 0), '#2a2a2e'); for (let i = 0; i < 26; i++) add('trim', sph(.06, 6, 4).translate(-.3 + R(-.35, .35), 1.64, R(-.35, .35)), '#6a3a1e');
     halo(-.3, 1.45, .45, [2.4, .9, .3], .5, 0, 1); for (let i = 0; i < 5; i++) add('trim', box(.14, .2, .1).translate(.4 + i * .16, 1.46, .25), '#e8d8b0'); }
-  light(0, 2.2, .8, [1, .75, .45], 1.1, 4, 'shop'); CM.identity(); CIRC.push([x, z, 1.55, 3.2]);
+  light(0, 2.2, .8, [1, .75, .45], 1.1, 4, 'shop'); CM.identity(); BLK.push([x - .65, x + .65, z - 1.2, z + 1.2, -1, 3.2]); // tight cart footprint, so the counter edge is reachable
 }
 cart(-6.4, -15, faceIn(-1), 12, 'cocoa'); cart(6.4, -24, faceIn(1), 13, 'chestnut');
 
 // the carousel
+const CAR = { ang: 0, speed: .35, speedT: .35, rot: null, horses: [] };
 {
   const cx = 0, cz = -47, RR = 3.6;
   add('trim', cyl(RR, RR + .1, .35, 32).translate(cx, WALK + .17, cz), '#7a1622'); add('gloss', new THREE.TorusGeometry(RR + .05, .05, 6, 48).rotateX(PI / 2).translate(cx, WALK + .35, cz), GOLD);
@@ -2137,8 +2140,11 @@ cart(-6.4, -15, faceIn(-1), 12, 'cocoa'); cart(6.4, -24, faceIn(1), 13, 'chestnu
   for (let i = 0; i < 6; i++) { const a = i / 6 * 2 * PI, r = 2.6;
     const pole = new THREE.Mesh(poleG, poleM); pole.position.set(Math.cos(a) * r, (CY - .95) / 2, Math.sin(a) * r); rot.add(pole);
     const hm = new THREE.Mesh(horseGeo(pick(['#f4ecdf', '#f0e0c8', '#e8d4c0']), pick(['#c49a5a', '#8a5a3a', '#e8c890'])), hmat);
-    hm.position.set(Math.cos(a) * r, 1.2, Math.sin(a) * r); hm.rotation.y = -a; rot.add(hm); horses.push(hm); }
-  ANIM.push((T) => { rot.rotation.y = -T * .35; horses.forEach((h, i) => h.position.y = 1.15 + Math.sin(T * 1.6 + i * 2.1) * .22); });
+    hm.position.set(Math.cos(a) * r, 1.2, Math.sin(a) * r); hm.rotation.y = -a - PI / 2; rot.add(hm); horses.push(hm); } // heads tangent, direction of travel
+  CAR.rot = rot; CAR.horses = horses;
+  ANIM.push((T, dt) => { CAR.speed += (CAR.speedT - CAR.speed) * Math.min(1, (dt || .016) * 1.4);
+    CAR.ang -= CAR.speed * (dt || .016); rot.rotation.y = CAR.ang;
+    horses.forEach((h, i) => h.position.y = 1.15 + Math.sin(T * 1.6 + i * 2.1) * .22 * Math.min(1, CAR.speed / .35 + .15)); });
   CIRC.push([cx, cz, RR + .35, 5.8]);
 }
 
@@ -3502,8 +3508,10 @@ person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
   if (window.__act && window.__act.lock) { p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
-  if (window.__act && window.__act.handhold) { const rx = Math.cos(face), rz = -Math.sin(face);
-    FR.x += (P.x + rx * .66 - FR.x) * Math.min(1, dt * 6); FR.z += (P.z + rz * .66 - FR.z) * Math.min(1, dt * 6);
+  if (window.__act && window.__act.handhold) { const rx = -Math.cos(face), rz = Math.sin(face), fx = Math.sin(face), fz = Math.cos(face);
+    for (const [r, f] of [[.64, 0], [.64, .4], [.64, -.4], [.85, 0], [.5, .55]]) {
+      const tx = P.x + rx * r + fx * f, tz = P.z + rz * r + fz * f;
+      if (support(tx, tz, Y) !== null) { FR.x += (tx - FR.x) * Math.min(1, dt * 6); FR.z += (tz - FR.z) * Math.min(1, dt * 6); break; } }
     FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += angDiff(FR.face, face) * Math.min(1, dt * 6);
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
   for (const A of ESC_ANIMS) if (A.on(FR.x, FR.z, FR.y)) { const h = support(FR.x + A.v * dt, FR.z, FR.y); if (h !== null) { FR.x += A.v * dt; FR.y = h; } }
@@ -3519,7 +3527,7 @@ function frankTick(dt) {
   // keep a little space from her
   const hx = FR.x - P.x, hz = FR.z - P.z, hd = Math.hypot(hx, hz); if (hd < .75 && hd > 1e-3) { const nx = P.x + hx / hd * .75, nz = P.z + hz / hd * .75; if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz; } }
   p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face;
-  p.play(sp > .5 ? 'walk' : 'idle'); if (p.acts.walk) p.acts.walk.timeScale = clamp(.7 + sp * .28, .7, 2.0);
+  p.play(sp > .5 ? 'walk' : (window.__act && window.__act.base && window.__act.base.frank) || 'idle'); if (p.acts.walk) p.acts.walk.timeScale = clamp(.7 + sp * .28, .7, 2.0);
   p.update(dt);
 }
 
@@ -3530,7 +3538,7 @@ CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, lo
 const MAXCREW = 3; let crewTick = 0;
 function crewUpdate(dt) {
   if (crewTick++ % 10 === 0) {
-    const live = CREW.filter(c => (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && Math.hypot(c.x - P.x, c.z - P.z) < 28).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, MAXCREW);
+    const live = CREW.filter(c => (window.__act && window.__act.staffHold && window.__act.staffHold.has(c)) || ((!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && Math.hypot(c.x - P.x, c.z - P.z) < 28)).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, MAXCREW + 2);
     // start fetching a role's model a little before it is needed, so they are standing there when she walks in
     CREW.filter(c=>Math.hypot(c.x-P.x,c.z-P.z)<32).sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z)).slice(0,2).forEach(c=>source(ROLE_FILE[c.role]).catch(()=>{}));
     for (const c of CREW) { const on = live.includes(c); if (on && !c.p && !c.loading) { c.loading = true; person(c.role, 1.78).then(p => { c.p = p; scene.add(p.wrap); p.wrap.visible = c.on; }).catch(e => console.warn(c.role, 'not loaded:', e.message)); }
@@ -3539,8 +3547,8 @@ function crewUpdate(dt) {
   for (const c of CREW) {
     // the two who roam the carnival
     if (c.path || c.ring) {
-      const near = Math.hypot(c.x - P.x, c.z - P.z) < 3.2; let mv = 0;
-      if (!near || !c.p) { if (c.path) { const [tx, tz] = c.path[c.seg], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz); if (d < .3) c.seg = (c.seg + 1) % c.path.length; else { c.x += dx / d * c.sp * dt; c.z += dz / d * c.sp * dt; c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 4); mv = 1; } }
+      const near = Math.hypot(c.x - P.x, c.z - P.z) < 3.2, held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
+      if (held) { /* staged by an interaction */ } else if (!near || !c.p) { if (c.path) { const [tx, tz] = c.path[c.seg], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz); if (d < .3) c.seg = (c.seg + 1) % c.path.length; else { c.x += dx / d * c.sp * dt; c.z += dz / d * c.sp * dt; c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 4); mv = 1; } }
         else { c.a += c.sp * dt / c.ring[2]; const nx = c.ring[0] + Math.cos(c.a) * c.ring[2], nz = c.ring[1] + Math.sin(c.a) * c.ring[2]; c.ry += angDiff(c.ry, Math.atan2(nx - c.x, nz - c.z)) * Math.min(1, dt * 4); c.x = nx; c.z = nz; mv = 1; } }
       else c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4);
       if (c.p) c.p.play(mv ? 'walk' : 'idle');
@@ -3708,8 +3716,8 @@ if (!NOCROWD) {
     for (const u of us) sitAt(GS(), bx + Math.cos(ry) * u, bz - Math.sin(ry) * u, ry, groundY(bx, bz) + .66);   // on top of the snow cushion
   // the restaurant: a queue out of the door, and dinner at most tables
   const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
-  extra(G(), -10.6, -56.0, { face: [-11.6, -57.7], mode: 'queue' });
-  for (let i = 1; i < 6; i++) extra(G(), -10.6 + R(-.08, .08), -56.0 + i * .75, { ry: PI + R(-.3, .3), mode: 'queue' });
+  extra(G(), -10.6, -56.0, { face: [-11.6, -57.7], mode: 'queue', q: 'dine' });
+  for (let i = 1; i < 6; i++) extra(G(), -10.6 + R(-.08, .08), -56.0 + i * .75, { ry: PI + R(-.3, .3), mode: 'queue', q: 'dine' });
   const seat = WALK + .51, diner = (x, z, ry) => sitAt(GS(), x, z, ry, seat, { mode: 'eat', zone: dine.zone, clip: '' });
   for (const [[d, u], k] of [[[2.3, 4.6], 3], [[2.3, 2.5], 3], [[4.8, -3.6], 2], [[4.8, .2], 3], [[4.8, 4.2], 3], [[6.7, -5.8], 1]]) {
     const x = -(XS + d), z = dz0 + u; for (const a of [0, PI]) if (k & (a ? 2 : 1)) diner(x + Math.sin(a + PI / 2) * DINE_R, z + Math.cos(a + PI / 2) * DINE_R, a + PI / 2 + PI); }
@@ -3726,7 +3734,7 @@ if (!NOCROWD) {
   const TOPX = 24.8, LOWX = 32.2, low = CF - 1.6;
   for (const [za, zb, n] of [[ZM, CZ1, 16], [CZ0, ZM, 7]]) { const zc = (za + zb) / 2, seats = [];
     for (let r = 0; r < 6; r++) { const x = TOPX + .6 + r * (LOWX - TOPX - .6) / 5.5, hf = CF + (low - CF) * clamp((x - TOPX) / (LOWX - TOPX), 0, 1);
-      for (const [a, b] of [[za + 1.2, zc - .75], [zc + .75, zb - 1.2]]) { const k = Math.floor((b - a) / .62); for (let i = 0; i < k; i++) seats.push([x, a + .31 + i * (b - a) / k, hf]); } }
+      for (const [a, b] of [[za + 1.2, zc - .75], [zc + .75, zb - 1.2]]) { const k = Math.floor((b - a) / .62); for (let i = 0; i < k; i++) { const zz = a + .31 + i * (b - a) / k; if (Math.abs(x - 27.87) < .7 && (Math.abs(zz + 71.44) < .4 || Math.abs(zz + 70.70) < .4)) continue; seats.push([x, zz, hf]); } } }
     for (let i = 0; i < n && seats.length; i++) { const [x, z, hf] = seats.splice(Math.floor(R(0, seats.length)), 1)[0]; sitAt(GS(), x, z, PI / 2, hf + .54, { y: hf, zone: theatre, clip: '' }); } }
   // shoppers browsing in every shop
   for (const sh of SHOPS) { if (sh.kind === 'dine') continue; const len = sh.z1 - sh.z0, zc = (sh.z0 + sh.z1) / 2, got = [];
@@ -3736,17 +3744,25 @@ if (!NOCROWD) {
 }
 
 
-/* ================= contextual emote spots =================
-   Buttons appear near the matching place. Actors are staged to authored marks,
-   the matching clip (or a crafted procedural pose) plays, and a real scene prop
-   travels environment -> seller hands -> hero hands -> back. Hero prop_* nodes
-   that would duplicate the scene prop are suppressed while it is in use. */
-const ACT = { lock: false, run: null, t: 0, steps: [], frankPose: null, handhold: false, seated: null, suppress: { frank: new Set(), sydney: new Set() } };
+/* ================= contextual interactions (persistent state) =================
+   Rules (Frank, 2026-12-18): every interaction is grounded in the real scene
+   geometry — counters, tables, chairs, seats, escalator steps — with marks
+   derived from the builder coordinates, not generic staging. Actors WALK to
+   their marks (collision-aware, walk clip, facing travel then target); nobody
+   teleports. Props are real scene objects: they sit at a home spot, are taken
+   by a hand that reaches them, stay in that hand (or on the table) until a
+   deliberate put-back, and never fly or vanish. Sitting / riding / holding are
+   persistent states with their own buttons (stand up, eat, drink, put back)
+   until the player chooses to leave them. */
+const ACT = { lock: false, run: null, t: 0, steps: [], done: null, state: null,
+  held: new Map(), handhold: false, suppress: { frank: new Set(), sydney: new Set() },
+  base: { frank: null, sydney: null }, log: [] };
 window.__act = ACT;
 const actEl = document.createElement('div'); actEl.id = 'act'; document.body.appendChild(actEl);
 const _av = new V3(), _av2 = new V3(), _aq = new THREE.Quaternion();
 const ease = t => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
+const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 
 /* --- Person extensions: forced emote, prop suppression, procedural pose layer --- */
 Person.prototype.emote = function (n, loop = false) {
@@ -3757,7 +3773,7 @@ Person.prototype.emote = function (n, loop = false) {
   this.cur = n; this.busy = loop ? 0 : Math.max(.6, a.getClip().duration - .2);
   return a.getClip().duration;
 };
-Person.prototype.bone = function (n) { return this.wrap.getObjectByName(n); };
+Person.prototype.bone = function (n) { return this.wrap.getObjectByName(n) || this.wrap.getObjectByName(n.replace(/\./g, '')) || this.wrap.getObjectByName(n.replace(/\./g, '_')); };
 Person.prototype.handPos = function (side, out) {
   const h = this.bone('hand.' + side) || this.bone('Hand' + side);
   return h ? h.getWorldPosition(out) : out.set(0, -9, 0);
@@ -3769,7 +3785,8 @@ Person.prototype.update = function (dt) {
   if (who) for (const n of ACT.suppress[who]) { const p = this.wrap.getObjectByName(n); if (p) p.scale.set(0, 0, 0); }
   if (this.proc) {
     this.proc.t += dt; const k = clamp(this.proc.t / this.proc.dur, 0, 1);
-    const env = Math.min(1, Math.min(k, 1 - k) * 5 + .15);
+    const env = this.proc.hold ? Math.min(1, this.proc.t * 3.2, (this.proc.dur - this.proc.t) * 3.2 + .001)
+      : Math.min(1, Math.min(k, 1 - k) * 5 + .15);
     for (const [bone, x, y, z] of this.proc.pose(k)) {
       const b = this.bone(bone); if (!b) continue;
       _aq.setFromEuler(new THREE.Euler(x * env, y * env, z * env));
@@ -3778,31 +3795,36 @@ Person.prototype.update = function (dt) {
     if (k >= 1) this.proc = null;
   }
 };
+/* procedural pose over the CURRENT clip (seated eat/drink keep the sit pose) */
+function procHold(p, dur, pose) { if (p) p.proc = { t: 0, dur, pose, hold: true }; }
 function procEmote(p, dur, pose) { if (p) { p.emote('idle'); p.proc = { t: 0, dur, pose }; } }
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
   browse: k => [['upper_arm.R', .55 + Math.sin(k * 9) * .12, 0, -.15], ['forearm.R', .5, 0, 0], ['head', .28, Math.sin(k * 4) * .3, 0], ['chest', .12, 0, 0]],
-  pick: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI); return [['upper_arm.R', .95 * r, 0, -.2 * r], ['forearm.R', .25 * r, 0, 0], ['head', .15 * r - .1 * Math.max(0, k - .7), 0, 0], ['chest', .1 * r, 0, 0]]; },
+  pick: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI); return [['upper_arm.R', .95 * r, 0, -.2 * r], ['forearm.R', .25 * r, 0, 0], ['head', .15 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },
+  reach: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .8 * r, 0, -.18 * r], ['forearm.R', .3 * r, 0, 0], ['head', .18 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },
+  reachL: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.L', .8 * r, 0, .18 * r], ['forearm.L', .3 * r, 0, 0], ['head', .18 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },
   smell: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', .7 * r, 0, -.3 * r], ['forearm.R', 1.15 * r, 0, 0], ['head', .3 * r, 0, .08 * r], ['chest', .08 * r, 0, 0]]; },
-  taste: k => { const r = Math.sin(k * PI * 2) * .5 + .5; return [['upper_arm.R', .45, 0, -.2], ['forearm.R', .5 + r * .85, 0, 0], ['head', .18 * r, 0, 0], ['upper_arm.L', .4, 0, .25], ['forearm.L', .7, 0, 0]]; },
-  queue: k => [['head', .05, Math.sin(k * 6) * .35, 0], ['upper_arm.R', .25, 0, -.1], ['forearm.R', .8, 0, 0], ['upper_arm.L', .25, 0, .1], ['forearm.L', .8, 0, 0], ['chest', 0, Math.sin(k * 6) * .06, 0]],
   order: k => [['upper_arm.R', .85, 0, -.1], ['forearm.R', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, .15, 0], ['upper_arm.L', .3, 0, .2], ['forearm.L', .6, 0, 0]],
-  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .8 * r, 0, -.35 * r], ['forearm.R', .35 * r, 0, 0], ['head', -.12 * r, 0, .06 * r]]; },
-  cutcake: k => [['upper_arm.R', .65, 0, -.15], ['forearm.R', .45 + Math.sin(k * 14) * .22, 0, 0], ['upper_arm.L', .6, 0, .2], ['forearm.L', .5, 0, 0], ['head', .3, 0, 0], ['chest', .15, 0, 0]],
-  popcorn: k => { const r = Math.sin(k * PI * 4) * .5 + .5; return [['upper_arm.L', .5, 0, .3], ['forearm.L', .85, 0, 0], ['upper_arm.R', .35 + r * .3, 0, -.25], ['forearm.R', .6 + r * .95, 0, 0], ['head', .1 + .12 * r, 0, 0]]; },
+  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .85 * r, 0, -.4 * r], ['forearm.R', .3 * r, 0, 0], ['head', -.1 * r, 0, .06 * r]]; },
+  /* seated at a table: forearms forward onto the tabletop, then fork/cup to mouth */
+  seatedEat: k => { const r = Math.sin(k * PI * 2) * .5 + .5;
+    return [['upper_arm.R', .55 + r * .25, 0, -.15], ['forearm.R', .55 + r * 1.05, 0, 0],
+      ['upper_arm.L', .5, 0, .2], ['forearm.L', .6, 0, 0], ['head', .16 + .1 * r, 0, 0], ['chest', .1, 0, 0]]; },
+  seatedDrink: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+    return [['upper_arm.R', .5 + r * .35, 0, -.3 * r], ['forearm.R', .55 + r * 1.15, 0, 0],
+      ['upper_arm.L', .45, 0, .2], ['forearm.L', .6, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
+  warmhands: k => [['upper_arm.R', .55, 0, -.45], ['forearm.R', .75 + Math.sin(k * 14) * .08, 0, 0], ['upper_arm.L', .55, 0, .45], ['forearm.L', .75 - Math.sin(k * 14) * .08, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],
   scan: k => { const r = Math.sin(Math.min(1, k * 1.3) * PI); return [['upper_arm.R', .75 * r, 0, -.15 * r], ['forearm.R', .2 * r + Math.sin(k * 12) * .06, 0, 0], ['head', .12 * r, 0, 0]]; },
-  rail: k => [['upper_arm.R', .55, 0, -.55], ['forearm.R', .15, 0, 0], ['head', -.05, Math.sin(k * 3) * .2, 0]],
-  lookout: k => [['upper_arm.R', 1.25, 0, -.2], ['forearm.R', .05, 0, 0], ['head', -.32, .1, 0], ['chest', -.06, 0, 0]],
-  pole: k => [['upper_arm.R', .9, 0, -.45], ['forearm.R', .3, 0, 0], ['upper_arm.L', .2, 0, .5], ['head', -.1, Math.sin(k * 5) * .25, 0]],
-  snowball: k => { const w = k < .35 ? k / .35 : 1, th = k < .55 ? 0 : Math.sin((k - .55) / .45 * PI);
-    return [['chest', .55 * w * (1 - th), 0, 0], ['upper_arm.R', .8 * w + 1.5 * th, 0, -.3], ['forearm.R', .6 * w * (1 - th) + .1 * th, 0, 0], ['upper_arm.L', .7 * w, 0, .3], ['forearm.L', .8 * w, 0, 0], ['head', .35 * w * (1 - th) - .1 * th, 0, 0]]; },
-  warmhands: k => [['upper_arm.R', .55, 0, -.45], ['forearm.R', .75, 0, 0], ['upper_arm.L', .55, 0, .45], ['forearm.L', .75, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],
+  rail: k => [['upper_arm.R', .5, 0, -.6], ['forearm.R', .12, 0, 0], ['head', -.04, Math.sin(k * 2.2) * .14, 0]],
+  lookout: k => [['upper_arm.R', 1.25, 0, -.2], ['forearm.R', .05, 0, 0], ['head', -.3, .1, 0], ['chest', -.06, 0, 0]],
   hang: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', 1.45 * r, 0, -.25 * r], ['forearm.R', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['upper_arm.L', .5 * r, 0, .3 * r], ['forearm.L', .6 * r, 0, 0], ['head', -.3 * r, 0, 0]]; },
   lookup: k => [['head', -.42, Math.sin(k * 4) * .18, 0], ['upper_arm.R', .35, 0, -.5], ['upper_arm.L', .35, 0, .5], ['chest', -.08, 0, 0]],
   listen: k => [['head', .06, Math.sin(k * 3.2) * .16, Math.sin(k * 3.2) * .07], ['chest', 0, 0, Math.sin(k * 3.2) * .035], ['upper_arm.R', .3, 0, -.15], ['forearm.R', .65, 0, 0], ['upper_arm.L', .3, 0, .15], ['forearm.L', .65, 0, 0]],
+  pullchair: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', .75 * r, 0, -.25 * r], ['forearm.R', .35 * r, 0, 0], ['upper_arm.L', .75 * r, 0, .25 * r], ['forearm.L', .35 * r, 0, 0], ['chest', .14 * r, 0, 0], ['head', .2 * r, 0, 0]]; },
 };
 
-/* --- dynamic scene props (the real objects that change hands) --- */
+/* --- dynamic scene props: one real instance each, at a real home spot --- */
 const dynMat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .65, emissive: new THREE.Color(c), emissiveIntensity: .18 });
 function dynBox(w, h, d, c, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), dynMat(c)); m.position.set(x, y, z); return m; }
 function dynCyl(rt, rb, h, c, x = 0, y = 0, z = 0, seg = 14) { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), dynMat(c)); m.position.set(x, y, z); return m; }
@@ -3810,7 +3832,8 @@ function dynSph(r, c, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(new THREE.
 const DYN = {};
 function dynProp(name, build, home, ry = 0) {
   const g = new THREE.Group(); build(g); g.position.set(...home); g.rotation.y = ry;
-  g.userData.home = new V3(...home); g.userData.homeRy = ry; scene.add(g); DYN[name] = g; return g;
+  g.userData.home = new V3(...home); g.userData.homeRy = ry; g.userData.name = name;
+  scene.add(g); DYN[name] = g; return g;
 }
 const giftBuild = (c1, c2) => g => { g.add(dynBox(.34, .26, .3, c1, 0, .13, 0), dynBox(.36, .05, .32, c2, 0, .28, 0),
   dynBox(.07, .28, .32, c2, 0, .14, 0), dynBox(.36, .28, .07, c2, 0, .14, 0)); };
@@ -3818,105 +3841,137 @@ const bagBuild = c => g => { g.add(dynBox(.34, .42, .16, c, 0, .21, 0));
   for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(.09, .014, 6, 14, PI), dynMat('#f4ead7')); h.position.set(s * .08, .42, 0); g.add(h); } };
 const cupBuild = g => { g.add(dynCyl(.055, .042, .13, '#fbf6ef', 0, .065, 0), dynCyl(.058, .058, .025, '#7a2430', 0, .14, 0),
   dynCyl(.048, .048, .012, '#4a2a16', 0, .128, 0)); };
-dynProp('cafeCup', cupBuild, [-17.55, WALK + 1.06, -5.05]);
-dynProp('vendorCup', cupBuild, [-6.85, WALK + 1.02, -15.35]);
-dynProp('giftBox', giftBuild('#c41f2e', '#f2d27a'), [-17.75, WALK + 1.06, -14.55]);
-dynProp('bagA', bagBuild('#7a1622'), [-17.7, WALK + 1.06, -13.85]);
-dynProp('bagB', bagBuild('#1f5c45'), [-17.7, WALK + 1.06, -13.35]);
-dynProp('ticket', g => { g.add(dynBox(.3, .015, .13, '#f6e7c8', 0, 0, 0), dynBox(.3, .017, .035, '#c41f2e', 0, 0, -.04)); }, [-18.6, CF + 1.12, -83.9]);
-dynProp('ornament', g => { g.add(dynSph(.11, '#c41f2e', 0, .12, 0), dynCyl(.035, .035, .05, '#d4a640', 0, .25, 0)); }, [15.5, WALK + .86, -15.7]);
-dynProp('sample', g => { g.add(dynCyl(.16, .13, .03, '#fbf6ef', 0, .015, 0), dynSph(.055, '#e8a0b4', -.05, .06, 0), dynSph(.05, '#c78a4a', .06, .055, .03)); }, [-16.75, WALK + 1.06, -42.6]);
-dynProp('popcorn', g => { g.add(dynCyl(.17, .12, .3, '#fbf6ef', 0, .15, 0), dynCyl(.175, .15, .08, '#c41f2e', 0, .26, 0));
-  for (let i = 0; i < 9; i++) g.add(dynSph(.05, '#f6e2b0', Math.cos(i * 2.4) * .09, .33 + (i % 3) * .025, Math.sin(i * 2.4) * .09)); }, [19.6, CF + 1.16, ZM + .4]);
-dynProp('cake', g => { g.add(dynCyl(.3, .3, .16, '#f6e7d0', 0, .08, 0), dynCyl(.31, .31, .04, '#e86a7a', 0, .17, 0));
-  for (let i = 0; i < 7; i++) g.add(dynSph(.04, '#c0122a', Math.cos(i * .9) * .2, .21, Math.sin(i * .9) * .2)); }, [-25.8, WALK + .78, -45.05]);
-dynProp('plateFood', g => { g.add(dynCyl(.2, .15, .03, '#ffffff', 0, .015, 0), dynSph(.11, '#c47a3a', 0, .07, 0), dynSph(.06, '#2f5a45', .1, .05, .06)); }, [-18.45, WALK + 1.18, -52.55]);
-dynProp('snowball', g => g.add(dynSph(.09, '#ffffff', 0, .09, 0)), [.8, WALK, -19.2]);
-dynProp('hangOrn', g => { g.add(dynSph(.13, '#d4a640', 0, -.13, 0), dynCyl(.008, .008, .16, '#f4ead7', 0, .06, 0)); }, [1.8, WALK + 1.0, -56.2]);
-/* the chair Frank pulls out: a real chair at the reserved table, starts tucked in */
-dynProp('chair', g => {
-  g.add(dynBox(.52, .07, .52, '#a01c2c', 0, .5, 0), dynBox(.52, .62, .06, '#2e1a14', 0, .86, -.24));
-  for (const [x, z] of [[-.22, -.22], [.22, -.22], [-.22, .22], [.22, .22]]) g.add(dynBox(.055, .5, .055, '#2e1a14', x, .25, z));
-}, [-25.8, WALK, -44.5], PI);
-dynProp('cafeChair', g => {
-  g.add(dynBox(.48, .07, .48, '#7a2430', 0, .48, 0), dynBox(.48, .55, .06, '#4a2e1f', 0, .8, -.22));
-  for (const [x, z] of [[-.2, -.2], [.2, -.2], [-.2, .2], [.2, .2]]) g.add(dynBox(.05, .48, .05, '#4a2e1f', x, .24, z));
-}, [-14.1, WALK, -0.05], PI);
-/* cinema door leaf at the auditorium entrance, hinged, really opens */
-const doorPivot = new THREE.Group(); doorPivot.position.set(22.95, CF, ZM - 1.7); scene.add(doorPivot);
-{ const leaf = dynBox(.07, 2.7, 1.65, '#4a1622', 0, 1.35, .85); doorPivot.add(leaf);
-  const win = dynBox(.09, .8, .5, '#c9d8e8', 0, 1.8, .85); doorPivot.add(win);
-  const knob = dynSph(.055, '#d4a640', -.09, 1.05, 1.55); doorPivot.add(knob); }
-/* GLB scene props: rail garment, cap, plush, bouquet (loaded lazily, one real instance each) */
-const dynGLB = {};
-function loadDyn(name, file, home, h, ry = 0) {
-  const g = new THREE.Group(); g.position.set(...home); g.rotation.y = ry;
-  g.userData.home = new V3(...home); g.userData.homeRy = ry; scene.add(g); DYN[name] = g;
-  libs().then(l => l.loadAsync('assets/' + file)).then(gl => {
-    gl.scene.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = h / Math.max(sz.y, 1e-4);
-    gl.scene.scale.setScalar(k);
-    gl.scene.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
-    gl.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of ms) if (m.color && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .2; } } });
-    g.add(gl.scene); dynGLB[name] = g;
-  }).catch(e => console.warn(name, e.message));
-  return g;
-}
-loadDyn('garment', 'merch-hoodie-s3.glb', [-18.0, WALK + 1.02, -24.55], .8, PI / 2);
-{ const hook = new THREE.Mesh(new THREE.TorusGeometry(.07, .012, 6, 14, PI * 1.2), dynMat('#c9ccd2'));
-  hook.position.set(0, .86, 0); DYN.garment.add(hook);
-  const bar = dynCyl(.014, .014, .62, '#c9ccd2', 0, .8, 0); bar.rotation.z = PI / 2; DYN.garment.add(bar); }
-loadDyn('cap', 'merch-cap-s3.glb', [-17.55, WALK + 1.06, -34.9], .3, PI / 2);
-loadDyn('plush', 'plush-Q1.glb', [-17.55, WALK + 1.06, -35.75], .42, PI / 2);
-loadDyn('bouquet', 'roses-bouquet.glb', [17.0, WALK + .86, -62.6], .62, .3);
-{ const vase = dynCyl(.13, .1, .3, '#f4efe6', 17.0, WALK + .71, -62.6); scene.add(vase); }
+const glassBuild = g => { g.add(dynCyl(.012, .012, .11, '#d8e2ea', 0, .055, 0), dynCyl(.05, .035, .02, '#d8e2ea', 0, .01, 0),
+  dynCyl(.055, .038, .1, '#7a1622', 0, .16, 0)); };
 
-/* --- staging + timeline runner --- */
-function stage(syd, frk, cam) {
-  // syd/frk: [x, z, face, y?]; actors glide to their marks over the first step
-  const from = { px: P.x, pz: P.z, py: Y, pf: face, fx: FR.x, fz: FR.z, fy: FR.y, ff: FR.face, yaw, pitch, zoomT };
-  return { dur: .9, update(k) {
-    const e = ease(k);
-    if (syd) { P.x = lerp(from.px, syd[0], e); P.z = lerp(from.pz, syd[1], e); Y = vy = lerp(from.py, syd[3] ?? WALK, e);
-      face = from.pf + angDiff(from.pf, syd[2]) * e; }
-    if (frk) { FR.x = lerp(from.fx, frk[0], e); FR.z = lerp(from.fz, frk[1], e); FR.y = lerp(from.fy, frk[3] ?? WALK, e);
-      FR.face = from.ff + angDiff(from.ff, frk[2]) * e; }
-    if (cam) { yaw = from.yaw + angDiff(from.yaw, cam[0]) * e; pitch = lerp(from.pitch, cam[1], e); zoomT = lerp(from.zoomT, cam[2], e);
-      if (k >= 1) camera.position.set(P.x + Math.sin(yaw) * Math.cos(pitch) * zoomT, Y + 1.5 + Math.sin(pitch) * zoomT, P.z + Math.cos(yaw) * Math.cos(pitch) * zoomT); }
-  } };
+/* --- held props: attached to a hand every frame until put back --- */
+function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = null) {
+  if (!person) return;
+  ACT.held.set(prop, { person, side, off, ryOff });
+  if (suppress) { const who = person === PEOPLE.frank ? 'frank' : person === PEOPLE.sydney ? 'sydney' : null;
+    if (who) ACT.suppress[who].add(suppress); prop.userData.suppress = suppress; }
 }
+function detach(prop, at = null, ry = null) {
+  ACT.held.delete(prop);
+  if (at) prop.position.set(...at);
+  if (ry !== null) prop.rotation.y = ry;
+  if (prop.userData.suppress) { ACT.suppress.frank.delete(prop.userData.suppress);
+    ACT.suppress.sydney.delete(prop.userData.suppress);
+    for (const p of [PEOPLE.frank, PEOPLE.sydney]) { const o = p && p.wrap.getObjectByName(prop.userData.suppress); if (o) o.scale.set(1, 1, 1); }
+    prop.userData.suppress = null; }
+}
+function heldTick() {
+  for (const [prop, h] of ACT.held) { if (!h.person) continue;
+    h.person.wrap.updateMatrixWorld(true);
+    h.person.handPos(h.side, _av);
+    const f = h.person === PEOPLE.frank ? FR.face : h.person === PEOPLE.sydney ? face : h.person.wrap.rotation.y;
+    const [ox, oy, oz] = h.off, c = Math.cos(f), s = Math.sin(f);
+    prop.position.set(_av.x + ox * c + oz * s, _av.y + oy, _av.z - ox * s + oz * c);
+    prop.rotation.y = f + h.ryOff;
+  }
+}
+
+/* --- sequence runner: steps are {dur|dyn, start, update(k,dt), end} --- */
 const wait = dur => ({ dur, update() {} });
-const step = (dur, update, start) => ({ dur, update, start });
+const step = (dur, update, start, end) => ({ dur, update, start, end });
+const doStep = fn => step(.05, () => {}, fn);
 function runSeq(steps, done) {
-  if (ACT.run) return; ACT.lock = true; ACT.steps = steps; ACT.t = 0; ACT.done = done;
-  ACT.run = steps[0]; if (steps[0].start) steps[0].start();
-  refreshAct();
+  if (ACT.run) return false;
+  ACT.lock = true; ACT.steps = steps.slice(); ACT.t = 0; ACT.done = done || null;
+  ACT.run = ACT.steps[0] || null;
+  if (ACT.run && ACT.run.start) ACT.run.start();
+  refreshAct(); return true;
 }
 function actTick(dt) {
   if (!ACT.run) return;
-  ACT.t += dt; const s = ACT.run, k = clamp(ACT.t / s.dur, 0, 1);
+  ACT.t += dt; const s = ACT.run;
+  const dur = s.dyn ? s.dyn() : s.dur;
+  const k = dur > 0 ? clamp(ACT.t / dur, 0, 1) : 1;
   if (s.update) s.update(k, dt);
   if (k >= 1) {
+    if (s.end) s.end();
     ACT.steps.shift(); ACT.t = 0; ACT.run = ACT.steps[0] || null;
     if (ACT.run) { if (ACT.run.start) ACT.run.start(); }
-    else { ACT.lock = false; ACT.suppress.frank.clear(); ACT.suppress.sydney.clear();
-      if (ACT.done) { const d = ACT.done; ACT.done = null; d(); } refreshAct(); }
+    else { ACT.lock = !!(ACT.state && ACT.state.lockMove);
+      const d = ACT.done; ACT.done = null; if (d) d(); refreshAct(); }
   }
 }
-function propTo(prop, target, dur = .8) {
-  const from = prop.position.clone(), fromRy = prop.rotation.y;
-  const to = typeof target === 'function' ? null : new V3(...target);
-  return step(dur, k => { const e = ease(k), t = to || target();
-    prop.position.lerpVectors(from, t, e); prop.position.y += Math.sin(e * PI) * .12;
-    prop.rotation.y = fromRy + angDiff(fromRy, prop.userData.targetRy ?? fromRy) * e; });
+const say2 = t => say(t, 3.4);
+function camTo(yawT, pitchT, zoomT2, dur = 1.1) {
+  let from = null;
+  return step(dur, k => { const e = ease(k);
+    yaw = from.yaw + angDiff(from.yaw, yawT) * e;
+    pitch = lerp(from.pitch, pitchT, e); zoomT = lerp(from.zoomT, zoomT2, e); },
+    () => { from = { yaw, pitch, zoomT }; });
 }
-function propHome(prop, dur = .7) { prop.userData.targetRy = prop.userData.homeRy;
-  return propTo(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], dur); }
-function propFollow(prop, person, side, off = [0, -.05, .05], dur = 1.6) {
-  return step(dur, () => { person.handPos(side, _av); prop.position.set(_av.x + off[0], _av.y + off[1], _av.z + off[2]);
-    prop.rotation.y = person === PEOPLE.frank ? FR.face : face; });
+/* walk both actors along authored waypoint paths (collision-sliding, walk clip,
+   face travel direction, settle facing the target). Marks are [x,z] or [x,z,y]. */
+function walkTo(o) {
+  const spd = o.speed || 1.85;
+  const mk = (pts, get) => pts ? { pts: pts.map(p => [p[0], p[1], p[2]]), i: 0, done: false, stuck: 0, get } : null;
+  let S = null, F = null, total = 1;
+  const actor = {
+    syd: { get: () => [P.x, P.z, Y], set: (x, z, y) => { P.x = x; P.z = z; Y = vy = y; },
+      face: () => face, setFace: v => { face = v; }, person: () => PEOPLE.sydney },
+    frk: { get: () => [FR.x, FR.z, FR.y], set: (x, z, y) => { FR.x = x; FR.z = z; FR.y = y; },
+      face: () => FR.face, setFace: v => { FR.face = v; }, person: () => PEOPLE.frank },
+  };
+  function move(a, w, dt) {
+    if (!w || w.done) return true;
+    const [x, z, y] = a.get();
+    while (w.i < w.pts.length) {
+      const [tx, tz, ty] = w.pts[w.i], dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz);
+      if (d < .09) { if (ty !== undefined) a.set(x, z, ty); w.i++; w.stuck = 0; continue; }
+      const st = Math.min(d, spd * dt), nx = x + dx / d * st, nz = z + dz / d * st;
+      let h = ty !== undefined ? lerp(y, ty, st / Math.max(d, .001)) : support(nx, nz, y);
+      if (h === null) h = surf(nx, nz, y, .7);
+      if (h !== null) { a.set(nx, nz, h); w.stuck = 0; }
+      else if ((h = support(nx, z, y)) !== null) { a.set(nx, z, h); w.stuck += dt; }
+      else if ((h = support(x, nz, y)) !== null) { a.set(x, nz, h); w.stuck += dt; }
+      else { w.stuck += dt; if (w.stuck > 1.6) { w.i++; w.stuck = 0; } }
+      a.setFace(a.face() + angDiff(a.face(), Math.atan2(dx, dz)) * Math.min(1, dt * 7));
+      return false;
+    }
+    w.done = true; return true;
+  }
+  return { dyn: () => total,
+    start() {
+      S = mk(o.syd); F = mk(o.frk);
+      const len = (w, a) => { if (!w) return 0; let [x, z] = a.get(), L = 0;
+        for (const [tx, tz] of w.pts) { L += Math.hypot(tx - x, tz - z); x = tx; z = tz; } return L; };
+      total = Math.max(.55, Math.max(len(S, actor.syd), len(F, actor.frk)) / spd + .45);
+      if (S && PEOPLE.sydney) PEOPLE.sydney.emote('walk', true);
+      if (F && PEOPLE.frank) PEOPLE.frank.emote('walk', true);
+      ACT.log.push(['walk', o.syd, o.frk]);
+    },
+    update(k, dt) {
+      const sd = move(actor.syd, S, dt), fd = move(actor.frk, F, dt);
+      if (sd && o.sydFace !== undefined) face += angDiff(face, o.sydFace) * Math.min(1, dt * 6);
+      if (fd && o.frkFace !== undefined) FR.face += angDiff(FR.face, o.frkFace) * Math.min(1, dt * 6);
+      if (o.cam && k < .999) { const e = ease(clamp(k * 1.6, 0, 1));
+        if (!this._cam0) this._cam0 = { yaw, pitch, zoomT };
+        yaw = this._cam0.yaw + angDiff(this._cam0.yaw, o.cam[0]) * e;
+        pitch = lerp(this._cam0.pitch, o.cam[1], e); zoomT = lerp(this._cam0.zoomT, o.cam[2], e); }
+    },
+    end() {
+      if (o.sydFace !== undefined) face = o.sydFace;
+      if (o.frkFace !== undefined) FR.face = o.frkFace;
+      if (PEOPLE.sydney && S) PEOPLE.sydney.emote(ACT.base.sydney || 'idle', true);
+      if (PEOPLE.frank && F) PEOPLE.frank.emote(ACT.base.frank || 'idle', true);
+    } };
 }
+function turnTo(sydFace, frkFace, dur = .55) {
+  let f0 = 0, r0 = 0;
+  return step(dur, k => { const e = ease(k);
+    if (sydFace !== undefined) face = f0 + angDiff(f0, sydFace) * e;
+    if (frkFace !== undefined) FR.face = r0 + angDiff(r0, frkFace) * e; },
+    () => { f0 = face; r0 = FR.face; });
+}
+const clipStep = (who, name, dur, loop = false) => step(dur, () => {},
+  () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney; if (p) p.emote(name, loop); });
+const procStep = (who, pose, dur, hold = false) => step(dur, () => {},
+  () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
+    if (hold) procHold(p, dur, POSES[pose]); else procEmote(p, dur, POSES[pose]); });
 function staffAt(role, x, z) {
   let best = null, bd = 1e9;
   for (const c of CREW) if (c.role === role) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
@@ -3925,315 +3980,746 @@ function staffAt(role, x, z) {
   if (best) { best.on = true; if (best.p) best.p.wrap.visible = true; }
   return best;
 }
-function sellerGesture(role, x, z, clip) {
-  const c = staffAt(role, x, z);
-  return step(.1, () => {}, () => { if (c && c.p) c.p.emote(clip); });
-}
-const say2 = t => say(t, 3.2);
+const staffClip = (role, x, z, clip, dur = .1) => { const c = staffAt(role, x, z);
+  return step(dur, () => {}, () => { if (c && c.p) c.p.emote(clip); }); };
 
-/* --- the spots --- */
+/* --- live chairs: the builder records the chairs of the two hero tables in
+   LIVECHAIRS instead of baking them; here they are built to the exact chair()
+   spec (seat .46x.08x.46 at +.47, back at -.21, legs) so Frank can really
+   pull Sydney's chair out and it stays where he leaves it. --- */
+const CHAIRS = {};
+for (const c of LIVECHAIRS) {
+  const g = new THREE.Group();
+  g.add(dynBox(.46, .08, .46, c.seat, 0, .47, 0), dynBox(.46, .55, .06, c.wood, 0, .78, -.21));
+  for (const [a, b] of [[-.19, -.19], [.19, -.19], [-.19, .19], [.19, .19]])
+    g.add(dynBox(.05, .45, .05, c.wood, a, .22, b));
+  g.position.set(c.x, WALK, c.z); g.rotation.y = c.ry;
+  g.userData.home = [c.x, c.z, c.ry]; scene.add(g); CHAIRS[c.id] = g;
+}
+const SEAT_TOP = WALK + .51;                 // chair() seat cushion top
+const SIT_Y = { sydney: SEAT_TOP - .185 * 1.62, frank: SEAT_TOP - .165 * 1.78 };  // root height so hips rest on the cushion (EMOTES.md)
+function slideChair(id, to, dur = .9) {
+  const g = CHAIRS[id]; let from = null;
+  return step(dur, k => { const e = ease(k);
+    g.position.x = lerp(from[0], to[0], e); g.position.z = lerp(from[1], to[1], e);
+    g.rotation.y = from[2] + angDiff(from[2], to[2]) * e; },
+    () => { from = [g.position.x, g.position.z, g.rotation.y]; });
+}
+/* sit down on a chair that is already pulled out: root settles to cushion height */
+function sitDown(who, chairPos, faceV, yT = SIT_Y[who]) {
+  let from = null;
+  return step(1.15, k => { const e = ease(k);
+      const x = lerp(from[0], chairPos[0], e), z = lerp(from[1], chairPos[1], e), y = lerp(from[2], yT, e);
+      if (who === 'sydney') { P.x = x; P.z = z; Y = vy = y; } else { FR.x = x; FR.z = z; FR.y = y; } },
+    () => { from = who === 'sydney' ? [P.x, P.z, Y] : [FR.x, FR.z, FR.y];
+      if (who === 'sydney') face = faceV; else FR.face = faceV;
+      const p = who === 'sydney' ? PEOPLE.sydney : PEOPLE.frank;
+      ACT.suppress[who].add('prop_chair'); if (p) p.emote('sit'); });
+}
+function standUp(who, outPos, yT = WALK) {
+  let from = null;
+  return step(1.15, k => { const e = ease(k);
+      const x = lerp(from[0], outPos[0], e), z = lerp(from[1], outPos[1], e), y = lerp(from[2], yT, e);
+      if (who === 'sydney') { P.x = x; P.z = z; Y = vy = y; } else { FR.x = x; FR.z = z; FR.y = y; } },
+    () => { from = who === 'sydney' ? [P.x, P.z, Y] : [FR.x, FR.z, FR.y];
+      const p = who === 'sydney' ? PEOPLE.sydney : PEOPLE.frank;
+      if (p) p.emote('standup'); },
+    () => { ACT.suppress[who].delete('prop_chair'); });
+}
+
+/* --- staff movement: crew members walk their real lanes (barista behind the
+   counter, waiter through the reserved-room door) instead of gesturing in place --- */
+ACT.staffHold = new Set();
+function staffWalk(c, pts, speed = 1.35) {
+  let w = null, total = 1;
+  return { dyn: () => total,
+    start() { ACT.staffHold.add(c); c.on = true; if (c.p) { c.p.wrap.visible = true; c.p.emote('walk', true); }
+      w = { pts, i: 0 }; let [x, z] = [c.x, c.z], L = 0;
+      for (const [tx, tz] of pts) { L += Math.hypot(tx - x, tz - z); x = tx; z = tz; }
+      total = Math.max(.5, L / speed + .3); },
+    update(k, dt) { if (w.i >= w.pts.length) return;
+      const [tx, tz] = w.pts[w.i], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
+      if (d < .07) { w.i++; return; }
+      const st = Math.min(d, speed * dt); c.x += dx / d * st; c.z += dz / d * st;
+      c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 7); },
+    end() { if (c.p) c.p.emote('idle', true); } };
+}
+const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0; const t = Math.atan2(tx - c.x, tz - c.z);
+  return step(dur, k => { c.ry = r0 + angDiff(r0, t) * ease(k); }, () => { r0 = c.ry; ACT.staffHold.add(c); }); };
+const staffRelease = c => doStep(() => ACT.staffHold.delete(c));
+const staffReady = c => { let t = 0; return { dyn: () => (c.p || t > 8) ? 0 : 99,
+  start() { t = 0; ACT.staffHold.add(c); }, update(k, dt) { t += dt; } }; };
+
+/* --- persistent states + proximity spots --- */
 const SPOTS2 = [];
 const spot = (x, z, y, r, label, fn, when) => { const o = { x, z, y, r, label, fn, when }; SPOTS2.push(o); return o; };
-/* café */
-spot(-16.2, -5.4, WALK, 3.4, '☕ Hot cocoa', () => {
-  ACT.suppress.sydney.add('prop_cup');
-  runSeq([stage([-16.7, -5.15, -PI / 2], [-15.9, -4.3, -PI / 2], [PI / 2 + .5, .22, 4.2]),
-    sellerGesture('barista', -18.85, -5.7, 'pour'), wait(1.1),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('One hot cocoa · 熱可可來了'); }),
-    propTo(DYN.cafeCup, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.04, 0)), 1.0),
-    step(.1, () => {}, () => PEOPLE.sydney.emote('drink')),
-    propFollow(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.1, .02], 2.0),
-    propHome(DYN.cafeCup)]);
+function setState(s) { ACT.state = s; ACT.lock = !!(s && s.lockMove) || !!ACT.run; refreshAct(); }
+let actShown = '';
+function refreshAct() {
+  if (ACT.run) { if (actShown !== 'run') { actEl.innerHTML = ''; actShown = 'run'; } return; }
+  const btns = [];
+  if (ACT.state && ACT.state.buttons) btns.push(...ACT.state.buttons());
+  for (const prop of ACT.held.keys()) { const pb = prop.userData.putBack;
+    if (!pb || (ACT.state && ACT.state.prop === prop) || btns.some(b => b.fn === pb)) continue;
+    const m = pb.mark; if (m && Math.hypot(m[0] - P.x, m[1] - P.z) < 4.2 && Math.abs((m[2] ?? WALK) - Y) < 2.2)
+      btns.push({ label: '↩ Put back ' + (prop.userData.label || prop.userData.name || 'it'), fn: pb }); }
+  const near = SPOTS2.filter(s => Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && (!s.when || s.when()))
+    .sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+  for (const s of near) { if (btns.length >= 4) break;
+    btns.push({ label: s.label === '🤝 Hold hands' && ACT.handhold ? '🤝 Let go' : s.label, fn: s.fn }); }
+  const key = btns.map(b => b.label).join('|');
+  if (key === actShown) return; actShown = key;
+  actEl.innerHTML = '';
+  for (const b of btns) { const el = document.createElement('button'); el.className = 'actb';
+    el.textContent = b.label;
+    el.onclick = () => { hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; } b.fn(); };
+    actEl.appendChild(el); }
+}
+/* generic put-back: walk to the prop's home marks and place it exactly home */
+function putBack(prop, sydPath, frkPath, sydFace, frkFace, reachWho = 'sydney', pose = 'reach') {
+  const fn = () => runSeq([
+    walkTo({ syd: sydPath, frk: frkPath, sydFace, frkFace }),
+    procStep(reachWho, pose, 1.0),
+    doStep(() => { detach(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], prop.userData.homeRy);
+      if (ACT.state && ACT.state.prop === prop) setState(null); }),
+    wait(.35)], () => refreshAct());
+  fn.mark = sydPath[sydPath.length - 1]; return fn;
+}
+const sydFree = () => ![...ACT.held.values()].some(h => h.person === PEOPLE.sydney);
+const frkFree = () => ![...ACT.held.values()].some(h => h.person === PEOPLE.frank);
+function holdingState(prop, label, extra = []) { prop.userData.label = label;
+  return { kind: 'holding', prop, buttons: () => { const m = prop.userData.putBack && prop.userData.putBack.mark;
+    const near = m && Math.hypot(m[0] - P.x, m[1] - P.z) < 4.2 && Math.abs((m[2] ?? WALK) - Y) < 2.2;
+    return [...extra, ...(near ? [{ label: '↩ Put back ' + label, fn: prop.userData.putBack }] : [])]; } };
+}
+
+/* prop homes are on real surfaces: counter tops (y=1.21), cart counter, table
+   tops, the bouquet vase, the apparel rail, the ticket counter, the tree. */
+dynProp('cafeCup', cupBuild, [-17.85, WALK + 1.06, -2.7]);            // by the espresso machine
+dynProp('vendorCup', cupBuild, [-6.15, WALK + 1.36, -15.3]);          // cocoa cart counter
+dynProp('giftBox', giftBuild('#c41f2e', '#f2d27a'), [-17.75, WALK + 1.06, -14.45]);
+dynProp('bagA', bagBuild('#7a1622'), [-17.65, WALK + 1.06, -14.05]);
+dynProp('bagB', bagBuild('#1f5c45'), [-17.65, WALK + 1.06, -13.72]);
+dynProp('ticket', g => { g.add(dynBox(.3, .015, .13, '#f6e7c8', 0, 0, 0), dynBox(.3, .017, .035, '#c41f2e', 0, 0, -.04)); },
+  [-18.6, CF + 1.16, -83.0]);
+dynProp('ornament', g => { g.add(dynSph(.1, '#c41f2e', 0, .12, 0), dynCyl(.035, .035, .05, '#d4a640', 0, .245, 0)); },
+  [19.2, WALK + 1.16, -16.48]);                                        // a real back-shelf ornament slot
+{ const stand = new THREE.Group(); stand.position.set(-15.95, WALK, -42.6); scene.add(stand);
+  stand.add(dynCyl(.28, .28, .04, '#f4ead7', 0, .89, 0), dynCyl(.035, .05, .87, '#8a6a4a', 0, .435, 0), dynCyl(.2, .22, .04, '#8a6a4a', 0, .02, 0));
+  CIRC.push([-15.95, -42.6, .35]); }                                   // sample stand east of the glass case
+dynProp('sample', g => { g.add(dynCyl(.16, .13, .03, '#fbf6ef', 0, .015, 0), dynSph(.055, '#e8a0b4', -.05, .06, 0), dynSph(.05, '#c78a4a', .06, .055, .03)); },
+  [-15.95, WALK + .91, -42.6]);                                        // on the sample stand
+dynProp('popcorn', g => { g.add(dynCyl(.135, .095, .26, '#fbf6ef', 0, .13, 0), dynCyl(.14, .12, .07, '#c41f2e', 0, .225, 0));
+  for (let i = 0; i < 9; i++) g.add(dynSph(.042, '#f6e2b0', Math.cos(i * 2.4) * .07, .285 + (i % 3) * .02, Math.sin(i * 2.4) * .07)); },
+  [19.25, CF + 1.16, ZM - .9]);                                        // concessions counter
+dynProp('cake', g => { g.add(dynCyl(.17, .17, .13, '#f6e7d0', 0, .065, 0), dynCyl(.175, .175, .035, '#e86a7a', 0, .14, 0));
+  for (let i = 0; i < 6; i++) g.add(dynSph(.032, '#c0122a', Math.cos(i * 1.05) * .11, .175, Math.sin(i * 1.05) * .11)); },
+  [-18.5, WALK + 1.16, -52.7]);                                        // on the bar, until the waiter brings it
+dynProp('glassS', glassBuild, [-25.62, WALK + .77, -45.6]);            // Sydney's wine glass, reserved table
+dynProp('glassF', glassBuild, [-25.98, WALK + .77, -45.6]);            // Frank's
+/* auditorium door leaf, hinged in the real D1 opening (x=23, z -67.25..-65.45) */
+const doorPivot = new THREE.Group(); doorPivot.position.set(23, CF, -65.45); scene.add(doorPivot);
+{ const leaf = dynBox(.07, 2.9, 1.72, '#4a1622', 0, 1.45, -.88); doorPivot.add(leaf);
+  const win = dynBox(.09, .9, .5, '#c9d8e8', 0, 1.95, -.88); doorPivot.add(win);
+  const knob = dynSph(.055, '#d4a640', -.1, 1.05, -1.58); doorPivot.add(knob); }
+function doorSwing(to, dur = 1.2) { let from = 0;
+  return step(dur, k => { doorPivot.rotation.y = lerp(from, to, ease(k)); },
+    () => { from = doorPivot.rotation.y; }); }
+/* GLB scene props: rail garment, cap, plush, bouquet (one real instance each) */
+function loadDyn(name, file, home, h, ry = 0) {
+  const g = new THREE.Group(); g.position.set(...home); g.rotation.y = ry;
+  g.userData.home = new V3(...home); g.userData.homeRy = ry; g.userData.name = name;
+  scene.add(g); DYN[name] = g;
+  libs().then(l => l.loadAsync('assets/' + file)).then(gl => {
+    gl.scene.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = h / Math.max(sz.y, 1e-4);
+    gl.scene.scale.setScalar(k);
+    gl.scene.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
+    gl.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) if (m.color && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .2; } } });
+    g.add(gl.scene);
+  }).catch(e => console.warn(name, e.message));
+  return g;
+}
+loadDyn('garment', 'merch-hoodie-s3.glb', [-18.0, WALK + .98, -25.3], .8, PI / 2);
+{ const hook = new THREE.Mesh(new THREE.TorusGeometry(.07, .012, 6, 14, PI * 1.2), dynMat('#c9ccd2'));
+  hook.position.set(0, .86, 0); DYN.garment.add(hook);
+  const bar = dynCyl(.014, .014, .62, '#c9ccd2', 0, .8, 0); bar.rotation.z = PI / 2; DYN.garment.add(bar); }
+loadDyn('cap', 'merch-cap-s3.glb', [-16.325, WALK + 1.24, -36.123], .24, 1.07);
+loadDyn('plush', 'plush-Q1.glb', [-14.18, WALK + .75, -25.6], .42, PI / 2);
+loadDyn('bouquet', 'roses-bouquet.glb', [17.55, WALK + 1.08, -60.55], .58, .3);
+
+const par = steps => { let total = 1;
+  return { dyn: () => total,
+    start() { for (const s of steps) if (s.start) s.start();
+      total = Math.max(...steps.map(s => s.dyn ? s.dyn() : s.dur)); },
+    update(k, dt) { for (const s of steps) { const d = s.dyn ? s.dyn() : s.dur;
+      if (s.update) s.update(clamp(ACT.t / Math.max(d, .001), 0, 1), dt); } },
+    end() { for (const s of steps) if (s.end) s.end(); } }; };
+
+/* ================= café =================
+   Counter x=-18 (top y1.21, z-10.4..-1), barista (-18.85,-5.7) facing east,
+   register (-18,-5.1), espresso machine (-18.2,-2.0), menu on back wall.
+   Hero table (-14.1,-0.9) top y0.91, real chairs east/west. */
+const CAFE = { table: [-14.1, -0.9], cupSpot: [-13.82, WALK + .76, -0.68] };
+spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
+  const c = staffAt('barista', -18.85, -5.7);
+  runSeq([
+    staffReady(c),
+    walkTo({ syd: [[-15.6, -5.2], [-17.12, -5.85]], frk: [[-15.6, -4.2], [-17.12, -4.95]],
+      sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2 + .45, .22, 4.4] }),
+    par([procStep('sydney', 'order', 1.8), staffFace(c, -17.12, -5.85)]),
+    doStep(() => say2('One hot cocoa, please · 一杯熱可可')),
+    clipStep('frank', 'payphone', 2.2),
+    staffWalk(c, [[-18.85, -2.75]]), staffFace(c, -17.85, -2.7, .4),
+    staffClip('barista', -18.85, -2.75, 'pour', 1.6),
+    doStep(() => attach(DYN.cafeCup, c.p, 'R', [0, -.06, .04])),
+    staffWalk(c, [[-18.85, -5.85]]), staffFace(c, -17.12, -5.85, .4),
+    procStep('sydney', 'reach', .9),
+    doStep(() => { detach(DYN.cafeCup, [-17.62, WALK + 1.06, -5.85], 0);
+      DYN.cafeCup.userData.home.set(-17.62, WALK + 1.06, -5.85); }),
+    clipStep('sydney', 'receive', 1.4),
+    doStep(() => { attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup');
+      say2('Hot cocoa · 熱可可來了'); ACT.staffHold.delete(c); }),
+  ], () => { DYN.cafeCup.userData.putBack = putBack(DYN.cafeCup,
+      [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2);
+    setState(holdingState(DYN.cafeCup, 'the cocoa', [
+      { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); });
+}, () => P.x < -11.8 && sydFree());
+spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
+  const cup = ACT.held.has(DYN.cafeCup);
+  runSeq([
+    walkTo({ syd: [[-12.85, -0.9]], frk: [[-12.6, -1.9], [-12.4, -0.9]],
+      sydFace: -PI / 2, frkFace: -PI / 2, cam: [.75, .26, 3.4] }),
+    par([procStep('frank', 'pullchair', .9), slideChair('cafeE', [-12.9, -0.9, -PI / 2], .9)]),
+    walkTo({ syd: [[-12.85, -0.32], [-13.55, -0.32, WALK], [-13.55, -0.9, WALK]], sydFace: -PI / 2 }),
+    doStep(() => { if (cup) detach(DYN.cafeCup, CAFE.cupSpot, 0); }),
+    par([sitDown('sydney', [-13.54, -0.9], -PI / 2), slideChair('cafeE', [-13.47, -0.9, -PI / 2], 1.15),
+      procStep('frank', 'pullchair', 1.15)]),
+    walkTo({ frk: [[-13.2, -2.15], [-15.35, -2.15], [-15.35, -0.9]], frkFace: PI / 2 }),
+    sitDown('frank', [-14.66, -0.9], PI / 2),
+    doStep(() => say2('Warm hands, warm heart · 暖暖的')),
+  ], () => setState(cafeSeatedState(cup)));
+}, () => P.x < -11.8 && !(ACT.state && ACT.state.kind === 'seated'));
+function cafeSeatedState(cup) {
+  return { kind: 'seated', lockMove: true, buttons: () => [
+    { label: '🤲 Warm hands', fn: () => runSeq([par([procStep('sydney', 'warmhands', 2.4, true),
+        procStep('frank', 'warmhands', 2.4, true)])]) },
+    ...(cup ? [{ label: '☕ Sip cocoa', fn: () => runSeq([
+        doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup')),
+        procStep('sydney', 'seatedDrink', 2.2, true),
+        doStep(() => detach(DYN.cafeCup, CAFE.cupSpot, 0))]) }] : []),
+    { label: '🧍 Stand up', fn: () => runSeq([
+        ...(cup ? [procStep('sydney', 'reach', .8),
+          doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup'))] : []),
+        standUp('frank', [-15.35, -0.9]),
+        walkTo({ frk: [[-15.35, -2.15], [-12.4, -2.15], [-12.4, -0.9]], frkFace: -PI / 2 }),
+        par([procStep('frank', 'pullchair', .9), slideChair('cafeE', [-12.9, -0.9, -PI / 2], .9)]),
+        standUp('sydney', [-13.55, -0.9]),
+        walkTo({ syd: [[-13.55, -0.32, WALK], [-12.85, -0.32, WALK]], sydFace: -PI / 2 }),
+        par([procStep('frank', 'pullchair', .8), slideChair('cafeE', [-13.47, -0.9, -PI / 2], .8)]),
+      ], () => { if (cup) { DYN.cafeCup.userData.putBack = putBack(DYN.cafeCup,
+          [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2);
+          setState(holdingState(DYN.cafeCup, 'the cocoa', [
+            { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); }
+        else setState(null); }) },
+  ] };
+}
+
+/* ================= restaurant =================
+   Queue outside the door (x=-11.5, z-58.9..-56.5), host stand (-13.1,-60).
+   Reserved room through the hall: table (-25.8,-45.4) top y0.91, real chairs
+   east (-24.85) / west (-26.75), plates x-25.5/-26.1, glasses z-45.6. */
+spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
+  let adv = 0;
+  const st = { kind: 'queue', lockMove: true, buttons: () => [
+    ...(adv < 3 ? [{ label: '👣 Shuffle forward', fn: () => { adv++;
+        const inside = [[-12.4, -58.4], [-12.4, -59.2], [-12.4, -60.0]][adv - 1];
+        let movers = null;
+        const crowdStep = { dur: 2.1,
+          start() { const q = CROWD.filter(e => e.q === 'dine' && !e.qin).sort((a, b) => a.z - b.z);
+            movers = q.map((e, i) => ({ e, x0: e.x, z0: e.z, head: i === 0 })); },
+          update(k) { const t = ease(k); for (const m of movers) { const e = m.e;
+            if (m.head) { const pts = [[m.x0, m.z0], [-10.6, -56.6], [-11.5, -57.7], inside];
+              let L = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]); seg.push(l); L += l; }
+              let d = t * L; for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const u = seg[i] ? Math.min(1, d / seg[i]) : 1;
+                e.x = lerp(pts[i][0], pts[i+1][0], u); e.z = lerp(pts[i][1], pts[i+1][1], u);
+                e.ry = Math.atan2(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]); break; } d -= seg[i]; } }
+            else { e.z = m.z0 - .75 * t; e.ry = PI; }
+            if (e.obj) crowdPlace(e); } },
+          end() { for (const m of movers) if (m.head) { m.e.qin = adv; m.e.ry = PI / 2; if (m.e.obj) crowdPlace(m.e); } } };
+        runSeq([par([walkTo({ syd: [[-10.6, -51.45 - adv * .75]], frk: [[-10.6, -50.6 - adv * .75]],
+          sydFace: PI, frkFace: PI, speed: .5 }), crowdStep])]); } }] : []),
+    { label: '🚪 Head inside', fn: () => runSeq([
+        walkTo({ syd: [[-9.9, -56.6], [-11.5, -57.7], [-12.35, -59.0]], frk: [[-9.9, -55.8], [-11.2, -57.0], [-12.2, -58.0]],
+          sydFace: -PI / 2, frkFace: -PI / 2, cam: [-.4, .22, 3.8] }),
+        clipStep('frank', 'bow', 1.6),
+        doStep(() => say2('Table for two, reserved · 兩位，訂位')),
+      ], () => setState(null)) },
+    { label: '↩ Leave the queue', fn: () => setState(null) },
+  ] };
+  runSeq([walkTo({ syd: [[-10.6, -51.45]], frk: [[-10.6, -50.6]], sydFace: PI, frkFace: PI,
+      cam: [.45, .2, 5.2] }),
+    doStep(() => say2('Worth the wait · 值得等'))], () => setState(st));
+}, () => P.x > -11.8 && !(ACT.state && ACT.state.kind === 'queue'));
+const RSV = { served: false };
+spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
+  runSeq([
+    walkTo({ syd: [[-24.0, -44.55]], frk: [[-23.9, -46.25]], sydFace: -PI / 2, frkFace: -PI / 2,
+      cam: [2.15, .3, 5.4] }),
+    walkTo({ frk: [[-23.85, -45.4]], frkFace: -PI / 2 }),
+    par([procStep('frank', 'pullchair', .9), slideChair('rsvE', [-24.3, -45.4, -PI / 2], .9)]),
+    walkTo({ syd: [[-24.0, -44.65], [-24.78, -44.65, WALK], [-24.78, -45.4, WALK]], sydFace: -PI / 2 }),
+    par([sitDown('sydney', [-24.78, -45.4], -PI / 2), slideChair('rsvE', [-24.85, -45.4, -PI / 2], 1.15),
+      procStep('frank', 'pullchair', 1.15)]),
+    walkTo({ frk: [[-24.2, -43.85], [-25.8, -43.5], [-27.5, -44.5], [-27.45, -45.4]], frkFace: PI / 2 }),
+    sitDown('frank', [-26.68, -45.4], PI / 2),
+    doStep(() => say2('Just us · 只有我們')),
+  ], () => setState(rsvSeatedState()));
+}, () => P.x < -20 && P.z > -50.1 && !(ACT.state && ACT.state.kind === 'seated'));
+function rsvSeatedState() {
+  return { kind: 'seated', lockMove: true, buttons: () => [
+    ...(!RSV.served ? [{ label: '🧑‍🍳 Call the waiter', fn: () => {
+      const c = staffAt('waiter', -25.0, -58.4);
+      runSeq([
+        staffReady(c),
+        doStep(() => { if (c.p) attach(DYN.cake, c.p, 'R', [0, -.05, .06]); }),
+        staffWalk(c, [[-24.85, -55.0], [-24.85, -50.15], [-24.85, -48.4], [-25.8, -43.7]], 1.55),
+        staffFace(c, -25.8, -45.4, .45),
+        staffClip('waiter', -25.8, -43.7, 'placefood', 1.5),
+        doStep(() => { detach(DYN.cake, [-25.8, WALK + .76, -45.02], 0); RSV.served = true;
+          say2('Bon appétit · 請慢用'); }),
+        staffWalk(c, [[-24.85, -48.4], [-24.85, -50.15], [-24.85, -55.0], [-25.0, -58.4]], 1.55),
+        staffFace(c, -24.0, -58.4, .4), staffRelease(c),
+      ]); } }] : []),
+    { label: '🥂 Toast', fn: () => runSeq([
+        par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
+        doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.1, .04]);
+          attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.1, .04]); }),
+        par([procStep('sydney', 'toast', 2.0, true), procStep('frank', 'toast', 2.0, true)]),
+        doStep(() => say2('To us · 敬我們')),
+        par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
+        doStep(() => { detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);
+          detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); }),
+      ]) },
+    ...(RSV.served ? [{ label: '🍰 Eat cake', fn: () => runSeq([
+        par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) }] : []),
+    { label: '🧍 Stand up', fn: () => runSeq([
+        standUp('frank', [-27.45, -45.4]),
+        walkTo({ frk: [[-27.5, -44.5], [-25.8, -43.5], [-23.85, -45.4]], frkFace: -PI / 2 }),
+        par([procStep('frank', 'pullchair', .9), slideChair('rsvE', [-24.3, -45.4, -PI / 2], .9)]),
+        standUp('sydney', [-24.78, -45.4]),
+        walkTo({ syd: [[-24.78, -44.65, WALK], [-24.0, -44.55]], sydFace: -PI / 2 }),
+        par([procStep('frank', 'pullchair', .8), slideChair('rsvE', [-24.85, -45.4, -PI / 2], .8)]),
+      ], () => setState(null)) },
+  ] };
+}
+spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
+  ensurePianist();
+  runSeq([
+    walkTo({ syd: [[-20.15, -54.15]], frk: [[-21.3, -54.2]],
+      sydFace: faceTo(-20.15, -54.15, -20.4, -51.7), frkFace: faceTo(-21.3, -54.2, -20.4, -51.7),
+      cam: [PI - .25, .12, 6.4] }),
+    par([procStep('sydney', 'listen', 3.4), procStep('frank', 'listen', 3.4)]),
+    doStep(() => say2('Live piano · 現場鋼琴')),
+    clipStep('sydney', 'clap', 1.8),
+  ]);
+}, () => P.x < -19.8 && P.z < -49.8);
+
+/* ================= gift shop =================
+   Counter x=-17.8 (top y1.21, z-15.8..-12.8), clerk (-18.6,-14.2) facing east,
+   display table (-15.7,-17.6) top y0.90. */
+spot(-16.4, -14.2, WALK, 3.0, '🎁 Receive the gift', () => {
+  const c = staffAt('gift', -18.6, -14.2);
+  runSeq([
+    staffReady(c),
+    walkTo({ syd: [[-16.95, -14.45]], frk: [[-16.95, -13.85]], sydFace: -PI / 2, frkFace: -PI / 2,
+      cam: [PI / 2 - .5, .22, 4.4] }),
+    staffFace(c, -16.95, -14.45),
+    staffClip('gift', -18.6, -14.2, 'wrap', 1.8),
+    doStep(() => { if (c.p) attach(DYN.giftBox, c.p, 'R', [0, -.08, .05]); }),
+    staffClip('gift', -18.6, -14.2, 'present', 1.2),
+    clipStep('sydney', 'receive', 1.5),
+    doStep(() => { attach(DYN.giftBox, PEOPLE.sydney, 'R', [0, -.05, .07], 0, 'prop_gift');
+      say2('Wrapped with care · 包好了'); ACT.staffHold.delete(c); }),
+    turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+    clipStep('sydney', 'showitem', 1.8),
+  ], () => { DYN.giftBox.userData.putBack = putBack(DYN.giftBox,
+      [[-16.95, -14.45]], [[-16.95, -13.85]], -PI / 2, -PI / 2);
+    setState(holdingState(DYN.giftBox, 'the gift', [
+      { label: '🎀 Show Frank', fn: () => runSeq([
+          turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+          clipStep('sydney', 'showitem', 2.0)]) } ])); });
+}, () => P.x < -11.8 && sydFree());
+spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
+  runSeq([
+    walkTo({ frk: [[-16.95, -13.85]], syd: [[-16.6, -14.6]], frkFace: -PI / 2, sydFace: -PI / 2,
+      cam: [PI / 2 + .4, .22, 4.2] }),
+    procStep('frank', 'reach', .9),
+    doStep(() => { attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.42, .02], 0, 'prop_bagL');
+      attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.42, .02], 0, 'prop_bagR');
+      ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', true);
+      say2('I got these · 我來拿'); }),
+  ], () => { const pb = () => runSeq([
+        walkTo({ frk: [[-16.95, -13.85]], syd: [[-16.6, -14.6]], frkFace: -PI / 2, sydFace: -PI / 2 }),
+        procStep('frank', 'reach', .9),
+        doStep(() => { detach(DYN.bagA, [-17.65, WALK + 1.06, -14.05], 0);
+          detach(DYN.bagB, [-17.65, WALK + 1.06, -13.72], 0);
+          ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }),
+      ], () => setState(null)); pb.mark = [-16.95, -13.85]; DYN.bagA.userData.putBack = pb;
+    setState({ kind: 'holding', prop: DYN.bagA, buttons: () => [
+    { label: '↩ Put the bags back', fn: pb } ] }); });
+}, () => P.x < -11.8 && frkFree());
+spot(-14.3, -17.6, WALK, 2.8, '👀 Browse the gifts', () => {
+  runSeq([
+    walkTo({ syd: [[-14.15, -17.6]], frk: [[-14.15, -16.55]], sydFace: -PI / 2, frkFace: -PI / 2,
+      cam: [1.2, .24, 2.8] }),
+    par([procStep('sydney', 'browse', 2.6), procStep('frank', 'browse', 2.6)]),
+    doStep(() => say2('So many ribbons · 好多緞帶')),
+  ]);
+}, () => P.x < -11.8);
+
+/* ================= plush shop =================
+   Apparel rail x=-18 (bar y1.97, z-29.1..-24.7), counter x=-17.9 z-37.6..-35.2,
+   clerk (-18.7,-36.3), pyramid table (-14.6,-25.6) top y0.90. */
+spot(-16.2, -24.9, WALK, 3.0, '👕 Show the hoodie', () => {
+  runSeq([
+    walkTo({ syd: [[-17.05, -25.3]], frk: [[-15.9, -26.3]], sydFace: -PI / 2, frkFace: -.86,
+      cam: [PI / 2 + .8, .2, 4.0] }),
+    procStep('sydney', 'reach', .9),
+    doStep(() => attach(DYN.garment, PEOPLE.sydney, 'R', [0, -.8, .06], 0, 'prop_hanger')),
+    turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+    clipStep('sydney', 'showclothes', 2.4),
+    doStep(() => say2('This one? · 這件如何')),
+  ], () => { DYN.garment.userData.putBack = putBack(DYN.garment,
+      [[-17.05, -25.3]], [[-15.9, -26.3]], -PI / 2, -.86);
+    setState(holdingState(DYN.garment, 'the hoodie')); });
+}, () => P.x < -11.8 && sydFree());
+spot(-16.2, -37.0, WALK, 3.0, '🧢 Try the cap', () => {
+  runSeq([
+    walkTo({ syd: [[-15.75, -36.1]], frk: [[-15.6, -35.0]], sydFace: -1.61, frkFace: -3.0,
+      cam: [PI / 2 - .5, .2, 4.0] }),
+    procStep('sydney', 'reach', .9),
+    doStep(() => attach(DYN.cap, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_hat')),
+    turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+    clipStep('sydney', 'tryhat', 2.4),
+    doStep(() => say2('Cute? · 可愛嗎')),
+  ], () => { DYN.cap.userData.putBack = putBack(DYN.cap,
+      [[-15.75, -36.1]], [[-15.6, -35.0]], -1.61, -3.0);
+    setState(holdingState(DYN.cap, 'the cap')); });
+}, () => P.x < -11.8 && sydFree());
+spot(-13.4, -25.6, WALK, 2.8, '🧸 Hug Pochacco', () => {
+  runSeq([
+    walkTo({ syd: [[-13.35, -25.6]], frk: [[-13.35, -24.55]], sydFace: -PI / 2, frkFace: -2.85,
+      cam: [PI / 2 + .7, .2, 4.0] }),
+    procStep('sydney', 'reach', .9),
+    doStep(() => attach(DYN.plush, PEOPLE.sydney, 'R', [0, -.18, .1], 0, 'prop_plush')),
+    turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+    clipStep('sydney', 'holdplush', 2.6),
+    doStep(() => say2('He is coming home · 要帶他回家')),
+  ], () => { DYN.plush.userData.putBack = putBack(DYN.plush,
+      [[-13.35, -25.6]], [[-13.35, -24.55]], -PI / 2, -2.85);
+    setState(holdingState(DYN.plush, 'Pochacco')); });
+}, () => P.x < -11.8 && sydFree());
+spot(-16.4, -36.6, WALK, 2.8, '💳 Frank pays at the till', () => {
+  const c = staffAt('gift', -18.7, -36.3);
+  runSeq([
+    staffReady(c),
+    walkTo({ frk: [[-15.9, -37.45], [-17.05, -37.45], [-17.05, -37.15]], syd: [[-16.5, -35.95]], frkFace: -PI / 2, sydFace: -PI / 2,
+      cam: [PI / 2 - .4, .26, 3.8] }),
+    staffFace(c, -17.05, -37.15),
+    clipStep('frank', 'payphone', 2.2),
+    doStep(() => { say2('Tap · 嗶'); ACT.staffHold.delete(c); }),
+  ]);
+}, () => P.x < -11.8);
+
+/* ================= ornament / bakery / flowers / cart ================= */
+spot(18.2, -16.2, WALK, 2.8, '🔴 Pick an ornament', () => {
+  runSeq([
+    walkTo({ syd: [[18.55, -16.48]], frk: [[17.6, -15.6]], sydFace: PI / 2, frkFace: 2.33,
+      cam: [-PI / 2 - .5, .24, 4.2] }),
+    procStep('sydney', 'pick', 1.1),
+    doStep(() => { attach(DYN.ornament, PEOPLE.sydney, 'R', [0, -.16, .05]);
+      say2('This red one · 就這個紅的'); }),
+    turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+    clipStep('sydney', 'showitem', 2.0),
+  ], () => { DYN.ornament.userData.putBack = putBack(DYN.ornament,
+      [[18.55, -16.48]], [[17.6, -15.6]], PI / 2, 2.33);
+    setState(holdingState(DYN.ornament, 'the ornament', [
+      { label: '✨ Show Frank', fn: () => runSeq([
+          turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+          clipStep('sydney', 'showitem', 2.0)]) } ])); });
+}, () => P.x > 11.8 && sydFree());
+spot(-15.4, -42.6, WALK, 2.8, '🍰 Taste a sample', () => {
+  runSeq([
+    walkTo({ syd: [[-15.2, -42.6]], frk: [[-14.9, -41.8]], sydFace: -PI / 2, frkFace: -2.63,
+      cam: [2.2, .22, 4.0] }),
+    procStep('sydney', 'reachL', .9),
+    doStep(() => attach(DYN.sample, PEOPLE.sydney, 'L', [0, -.02, .06], 0, 'prop_plate')),
+    clipStep('sydney', 'eat', 2.6),
+    doStep(() => say2('Mmm · 好吃')),
+  ], () => { DYN.sample.userData.putBack = putBack(DYN.sample,
+      [[-15.2, -42.6]], [[-14.9, -41.8]], -PI / 2, -2.63, 'sydney', 'reachL');
+    setState(holdingState(DYN.sample, 'the sample plate')); });
+}, () => P.x < -11.8 && sydFree());
+spot(14.8, -61.5, WALK, 2.8, '🌹 Smell the roses', () => {
+  runSeq([
+    walkTo({ syd: [[14.95, -61.5]], frk: [[14.95, -60.45]], sydFace: PI / 2, frkFace: PI,
+      cam: [-.9, .22, 3.4] }),
+    par([procStep('sydney', 'smell', 2.4), procStep('frank', 'smell', 2.4)]),
+    doStep(() => say2('Fresh roses · 新鮮玫瑰')),
+  ]);
+}, () => P.x > 11.8);
+spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
+  runSeq([
+    walkTo({ frk: [[16.7, -60.55]], syd: [[16.35, -59.5]], frkFace: PI / 2, sydFace: 2.4,
+      cam: [-PI / 2 - .55, .22, 4.6] }),
+    procStep('frank', 'reach', .9),
+    doStep(() => attach(DYN.bouquet, PEOPLE.frank, 'R', [0, -.06, .06], 0, 'prop_bouquet')),
+    turnTo(faceTo(P.x, P.z, FR.x, FR.z), faceTo(FR.x, FR.z, P.x, P.z)),
+    par([clipStep('frank', 'present', 1.8), clipStep('sydney', 'receiveflowers', 1.8)]),
+    doStep(() => { attach(DYN.bouquet, PEOPLE.sydney, 'R', [0, -.06, .06], 0, 'prop_bouquet');
+      say2('For you · 給妳'); }),
+  ], () => { DYN.bouquet.userData.putBack = putBack(DYN.bouquet,
+      [[16.7, -60.55]], [[16.35, -59.5]], PI / 2, 2.4);
+    setState(holdingState(DYN.bouquet, 'the bouquet')); });
+}, () => P.x > 11.8 && sydFree() && frkFree());
+spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
+  runSeq([
+    walkTo({ syd: [[-5.15, -15.3]], frk: [[-5.15, -14.25]], sydFace: -PI / 2, frkFace: -2.6,
+      cam: [.65, .22, 3.8] }),
+    procStep('sydney', 'reach', .9),
+    doStep(() => { attach(DYN.vendorCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup');
+      say2('Warm cocoa · 熱可可'); }),
+  ], () => { DYN.vendorCup.userData.putBack = putBack(DYN.vendorCup,
+      [[-5.15, -15.3]], [[-5.15, -14.25]], -PI / 2, -2.6);
+    setState(holdingState(DYN.vendorCup, 'the cocoa', [
+      { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); });
+}, () => sydFree());
+
+/* ================= cinema =================
+   Ticket counter (-18.6,-83.35) top CF+1.16, clerk behind facing south.
+   Concessions counter x=19.5 top CF+1.16. Auditorium door D1 x=23 z-67.25..-65.45.
+   Seats row 2: x=27.87, floor hf=5.236, cushion top hf+.54, facing screen +x. */
+spot(-18.6, -81.7, CF, 3.0, '🎟️ Two tickets', () => {
+  const c = staffAt('cinema', -18.6, -84.15);
+  runSeq([
+    staffReady(c),
+    walkTo({ syd: [[-12.8, -80.6, CF], [-12.8, -81.95, CF], [-18.6, -81.95, CF]],
+      frk: [[-12.8, -79.9, CF], [-12.8, -81.2, CF], [-17.7, -81.95, CF]], sydFace: PI, frkFace: PI,
+      cam: [.35, .2, 4.6] }),
+    staffFace(c, -18.6, -81.95),
+    staffClip('cinema', -18.6, -84.15, 'usher', 1.2),
+    doStep(() => { if (c.p) attach(DYN.ticket, c.p, 'R', [0, -.03, .05]); }),
+    clipStep('sydney', 'receive', 1.4),
+    doStep(() => { attach(DYN.ticket, PEOPLE.sydney, 'R', [0, -.02, .05]);
+      say2('Two tickets · 兩張票'); ACT.staffHold.delete(c); }),
+  ], () => { DYN.ticket.userData.putBack = putBack(DYN.ticket,
+      [[-18.6, -81.95, CF]], [[-17.7, -81.95, CF]], PI, PI);
+    setState(holdingState(DYN.ticket, 'the tickets')); });
+}, () => sydFree());
+spot(20.9, ZM, CF, 2.8, '📲 Scan the tickets', () => {
+  const c = staffAt('cinema', 21.6, ZM);
+  runSeq([
+    staffReady(c),
+    walkTo({ syd: [[20.7, ZM, CF]], frk: [[20.7, ZM + 1.05, CF]], sydFace: PI / 2, frkFace: PI / 2,
+      cam: [-PI / 2 + .5, .22, 4.4] }),
+    staffFace(c, 20.7, ZM),
+    procStep('sydney', 'scan', 1.6),
+    staffClip('cinema', 21.6, ZM, 'usher', 1.2),
+    doStep(() => { say2('Enjoy the film · 觀影愉快'); ACT.staffHold.delete(c); }),
+  ]);
+}, () => ACT.held.has(DYN.ticket));
+spot(21.9, -66.35, CF, 3.2, '🚪 Frank holds the door', () => {
+  runSeq([
+    walkTo({ frk: [[22.3, -67.6, CF]], syd: [[21.9, -66.0, CF]], frkFace: PI / 2, sydFace: PI / 2,
+      cam: [-PI / 2 + .6, .22, 5.0] }),
+    par([clipStep('frank', 'opendoor', 1.6), doorSwing(-1.85, 1.4)]),
+    doStep(() => say2('After you · 請先')),
+    walkTo({ syd: [[23.9, -66.35, CF]], sydFace: PI / 2 }),
+    walkTo({ frk: [[23.9, -67.15, CF]], frkFace: PI / 2 }),
+    doorSwing(0, 1.1),
+  ]);
+}, () => P.x < 23.2);
+spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
+  runSeq([
+    walkTo({ syd: [[18.3, ZM - .9, CF]], frk: [[18.3, ZM + .15, CF]], sydFace: PI / 2, frkFace: PI / 2,
+      cam: [-PI / 2 + .5, .22, 4.2] }),
+    procStep('sydney', 'reach', .9),
+    doStep(() => { attach(DYN.popcorn, PEOPLE.sydney, 'L', [0, -.14, .07]);
+      say2('Popcorn for two · 爆米花'); }),
+  ], () => { DYN.popcorn.userData.putBack = putBack(DYN.popcorn,
+      [[18.3, ZM - .9, CF]], [[18.3, ZM + .15, CF]], PI / 2, PI / 2, 'sydney', 'reachL');
+    setState(holdingState(DYN.popcorn, 'the popcorn')); });
+}, () => ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney));
+const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.44, frkZ: -70.70 };
+spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
+  const seatTop = CINE.hf + .54;
+  runSeq([
+    walkTo({ syd: [[CINE.x, -69.575, CINE.hf], [CINE.x, CINE.sydZ, CINE.hf]],
+      frk: [[CINE.x - .9, -69.575, CINE.hf + .19], [CINE.x, CINE.frkZ, CINE.hf]],
+      sydFace: PI / 2, frkFace: PI / 2, cam: [-PI / 2 + .65, .3, 5.4] }),
+    par([sitDown('sydney', [CINE.x, CINE.sydZ], PI / 2, seatTop - .185 * 1.62),
+         sitDown('frank', [CINE.x, CINE.frkZ], PI / 2, seatTop - .165 * 1.78)]),
+    doStep(() => say2('Our movie night · 我們的電影之夜')),
+  ], () => setState({ kind: 'seated', lockMove: true, buttons: () => [
+    { label: '🍿 Eat popcorn', fn: () => runSeq([
+        par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) },
+    { label: '🧍 Stand up', fn: () => runSeq([
+        par([standUp('sydney', [CINE.x, CINE.sydZ], CINE.hf), standUp('frank', [CINE.x, CINE.frkZ], CINE.hf)]),
+        walkTo({ syd: [[CINE.x, -69.575, CINE.hf], [24.7, -69.575, CF]],
+                 frk: [[CINE.x - .9, -69.575, CINE.hf + .19], [24.7, -68.6, CF]],
+                 sydFace: -PI / 2, frkFace: -PI / 2 }),
+      ], () => setState(ACT.held.has(DYN.popcorn) ? holdingState(DYN.popcorn, 'the popcorn') : null)) },
+  ] }));
+}, () => P.x > 23.2 && !(ACT.state && ACT.state.kind === 'seated'));
+
+/* ================= escalator =================
+   Up escalator ESC: bottom flat x-31..-30, incline to x-42.2, top flat to -43.2,
+   z centre -81.2, belt .55 m/s. Sydney ahead (west), Frank one step (.4 m) lower.
+   Faces are set once per phase and never accumulated — no head spin. */
+function escalatorRide(hug) {
+  let phase = 0, t = 0;
+  const x0 = -30.35, xTop = -42.55, dur = (x0 - xTop) / ESC.belt;
+  return { dur,
+    start() { phase = 0; t = 0; face = FR.face = -PI / 2;
+      procHold(PEOPLE.sydney, 3.2, POSES.rail); procHold(PEOPLE.frank, dur, POSES.rail);
+      say2(hug ? 'One step lower, as always · 老樣子' : 'Hold the rail · 扶好扶手'); },
+    update(k, dt) { t += dt;
+      const sx = x0 - ESC.belt * t, fx = sx + .4;
+      P.x = sx; P.z = -81.2; Y = vy = ESC.h(sx);
+      FR.x = fx; FR.z = -81.2; FR.y = ESC.h(fx);
+      FR.face = -PI / 2;
+      if (hug && phase === 0 && sx < -33.2) { phase = 1;
+        PEOPLE.sydney.emote('escalatorhug_sydney'); PEOPLE.frank.emote('escalatorhug_frank'); }
+      if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
+        if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
+          PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); } }
+      else face += angDiff(face, -PI / 2) * Math.min(1, dt * 3.2);
+    },
+    end() { face = FR.face = -PI / 2; if (PEOPLE.sydney) PEOPLE.sydney.proc = null;
+      if (PEOPLE.frank) PEOPLE.frank.proc = null; } };
+}
+for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escalator', false]])
+  spot(-29.6, -81.2, WALK, 3.4, label, () => {
+    runSeq([
+      walkTo({ syd: [[-29.3, -81.2], [-30.35, -81.2, WALK]], frk: [[-28.6, -81.2], [-29.95, -81.2, WALK]],
+        sydFace: -PI / 2, frkFace: -PI / 2, cam: [.9, .14, 4.6] }),
+      escalatorRide(hug),
+      walkTo({ syd: [[-43.85, -81.2, CF]], frk: [[-43.05, -81.2, CF]],
+        sydFace: -PI / 2, frkFace: -PI / 2 }),
+      turnTo(PI / 2, PI / 2),
+      doStep(() => say2('Made it · 到囉')),
+    ]);
+  }, () => Math.abs(Y - WALK) < .6);
+
+/* ================= bridge / carousel / tree / street ================= */
+spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
+  runSeq([
+    walkTo({ syd: [[-.45, -75.65, CF]], frk: [[.45, -75.65, CF]], sydFace: 2.87, frkFace: 2.87,
+      cam: [-.35, -.08, 5.4] }),
+    par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2)]),
+    doStep(() => say2('Taipei 101 · 好美')),
+  ]);
+}, () => Math.abs(Y - CF) < .6);
+spot(0, -42.3, WALK, 3.6, '🎠 Carousel wave', () => {
+  runSeq([
+    walkTo({ syd: [[-1.1, -42.3]], frk: [[1.0, -42.3]], sydFace: PI, frkFace: PI,
+      cam: [.5, .22, 5.6] }),
+    par([clipStep('sydney', 'wave', 2.2), clipStep('frank', 'wave', 2.2)]),
+  ]);
+}, () => !(ACT.state && ACT.state.kind === 'riding'));
+spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel', () => {
+  const st = { kind: 'riding', lockMove: true, horse: 0, waveT: 0,
+    tick(dt) {
+      const h = CAR.horses[st.horse], wp = new V3();
+      h.getWorldPosition(wp);
+      P.x = wp.x; P.z = wp.z; Y = vy = wp.y + .32 - .185 * 1.62;
+      const a = st.horse / 6 * 2 * PI - CAR.ang;
+      face = Math.atan2(Math.sin(a), -Math.cos(a)) + PI;
+      FR.x = 1.6; FR.z = -42.3; FR.y = WALK; FR.face = PI;
+      if ((st.waveT -= dt) <= 0) { st.waveT = 3.4; if (PEOPLE.frank) PEOPLE.frank.emote('wave'); }
+    },
+    buttons: () => [{ label: '🎠 Get off', fn: () => {
+      const waitStop = { dur: 30, update(k, dt) { CAR.speedT = 0;
+          const a = ((st.horse / 6 * 2 * PI - CAR.ang) % (2 * PI) + 2 * PI) % (2 * PI);
+          if (Math.abs(angDiff(a, PI / 2)) < .12 && CAR.speed < .05) this.dur = 0; } };
+      runSeq([waitStop,
+        standUp('sydney', [0, -44.4], WALK + .35),
+        walkTo({ syd: [[0, -43.3, WALK + .35], [0, -42.3, WALK]], sydFace: PI }),
+        doStep(() => { CAR.speedT = .35; }),
+      ], () => setState(null)); } }] };
+  runSeq([
+    doStep(() => { CAR.speedT = 0; }),
+    walkTo({ syd: [[-1.1, -42.3]], frk: [[1.6, -42.3]], sydFace: PI, frkFace: PI,
+      cam: [.55, .35, 9.0] }),
+    { dur: 20, update() { const a = ((0 - CAR.ang) % (2 * PI) + 2 * PI) % (2 * PI);
+        if (Math.abs(angDiff(a, PI / 2)) < .1 && CAR.speed < .05) this.dur = 0; } },
+    walkTo({ syd: [[0, -43.6, WALK + .35], [0, -44.4, WALK + .35]], sydFace: -PI / 2 }),
+    sitDown('sydney', [0, -44.4], -PI / 2, WALK + .35 + 1.15 + .32 - .185 * 1.62),
+    doStep(() => { CAR.speedT = .35; say2('Hold on tight · 抓緊囉'); }),
+  ], () => setState(st));
+}, () => !(ACT.state && ACT.state.kind === 'riding'));
+const TREE_S = -56.35;
+spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
+  runSeq([
+    walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
+      cam: [.45, .16, 5.8] }),
+    par([clipStep('sydney', 'treehug_sydney', 2.6), clipStep('frank', 'treehug_frank', 2.6)]),
+    doStep(() => say2('Merry Christmas · 聖誕快樂')),
+  ]);
+}, () => !(ACT.state && ACT.state.kind === 'hug'));
+spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
+  runSeq([
+    walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,
+      cam: [.15, .2, 5.0] }),
+    par([clipStep('sydney', 'heart', 2.4), clipStep('frank', 'heart', 2.4)]),
+    doStep(() => say2('Say cheese · 笑一個')),
+  ]);
+}, () => !(ACT.state && ACT.state.kind === 'hug'));
+spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
+  runSeq([
+    walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
+      cam: [.4, -.25, 8.5] }),
+    par([clipStep('sydney', 'sidehug_sydney', 2.2), clipStep('frank', 'sidehug_frank', 2.2)]),
+    doStep(() => { firework(); say2('Fireworks · 煙火'); }),
+  ], () => setState({ kind: 'hug', lockMove: true, buttons: () => [
+    { label: '🎆 More fireworks', fn: () => firework() },
+    { label: '🤲 Let go', fn: () => setState(null) } ] }));
 });
-spot(-16.2, -5.4, WALK, 3.4, '📱 Frank pays', () => {
-  runSeq([stage([-15.9, -4.2, -PI / 2], [-16.75, -5.05, -PI / 2], [PI / 2 + .4, .25, 3.8]),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('payphone'); say2('Tap to pay · 嗶'); }), wait(2.4)]);
-});
-spot(-16.2, -5.4, WALK, 3.4, '🧾 Order & point', () => {
-  runSeq([stage([-16.55, -4.6, -PI / 2], [-15.8, -3.8, -PI / 2], [PI / 2 + .5, .22, 4.2]),
-    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.order); say2('Hot cocoa, please · 熱可可謝謝'); }),
-    sellerGesture('barista', -18.85, -5.7, 'pour'), wait(1.6)]);
-});
-spot(-14.1, -0.9, WALK, 3.0, '🪑 Sit & warm hands', () => {
-  runSeq([stage([-14.1, .55, PI], [-13.2, -1.9, -2.2], [.7, .25, 4.4]),
-    step(.7, k => { DYN.cafeChair.position.z = lerp(-0.05, .28, ease(k)); },
-      () => PEOPLE.frank.emote('pullchair')),
-    step(.1, () => {}, () => { P.x = -14.1; P.z = .16; face = PI; PEOPLE.sydney.emote('sit'); ACT.seated = 'cafe'; }),
-    wait(1.6),
-    step(2.6, () => {}, () => procEmote(PEOPLE.sydney, 2.6, POSES.warmhands)),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('standup'); ACT.seated = null; }),
-    wait(1.8), step(.6, k => { DYN.cafeChair.position.z = lerp(.28, -0.05, ease(k)); })]);
-});
-/* restaurant */
-spot(-23.6, -45.4, WALK, 3.6, '🍽️ Table for two', () => {
-  ACT.suppress.frank.add('prop_chair'); ACT.suppress.sydney.add('prop_chair');
-  runSeq([stage([-24.9, -43.8, -2.4], [-24.3, -44.1, -2.8], [2.2, .3, 5.2]),
-    step(.9, k => { DYN.chair.position.z = lerp(-44.5, -44.08, ease(k)); },
-      () => { PEOPLE.frank.emote('pullchair'); say2('Your chair · 請坐'); }),
-    step(.1, () => {}, () => { P.x = -25.8; P.z = -44.25; face = PI; PEOPLE.sydney.emote('sit'); }),
-    wait(1.7),
-    step(.1, () => {}, () => { FR.x = -26.62; FR.z = -45.4; FR.face = PI / 2; PEOPLE.frank.emote('sit'); }),
-    wait(1.7),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('feed_frank'); PEOPLE.sydney.emote('feed_sydney'); say2('Try this one · 吃一口'); }),
-    wait(2.2),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('standup'); PEOPLE.sydney.emote('standup'); }),
-    wait(1.8),
-    step(.7, k => { DYN.chair.position.z = lerp(-44.08, -44.5, ease(k)); })],
-    () => { P.x = -24.6; P.z = -43.9; FR.x = -25.4; FR.z = -43.4; });
-});
-spot(-23.6, -45.4, WALK, 3.6, '🥂 Toast & cake', () => {
-  runSeq([stage([-24.7, -44.3, -2.4], [-24.7, -46.5, 2.4], [2.0, .28, 4.6]),
-    step(2.2, () => {}, () => { procEmote(PEOPLE.frank, 2.2, POSES.toast); procEmote(PEOPLE.sydney, 2.2, POSES.toast); say2('Cheers · 乾杯'); }),
-    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.cutcake); }),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('eat'); PEOPLE.frank.emote('eat'); }),
-    wait(2.4)]);
-});
-spot(-18.6, -53.4, WALK, 3.4, '🧑‍🍳 Waiter serves', () => {
-  runSeq([stage([-17.6, -52.6, -PI / 2], [-16.9, -54.2, -PI / 2], [PI / 2 + .5, .22, 4.6]),
-    sellerGesture('waiter', -19.1, -53.3, 'placefood'), wait(.9),
-    propTo(DYN.plateFood, [-17.95, WALK + 1.18, -52.7], .9),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('eat'); say2('Bon appétit · 請慢用'); }),
-    wait(2.2), propHome(DYN.plateFood)]);
-});
-spot(-18.2, -51.7, WALK, 3.6, '🎹 Piano', () => {
-  runSeq([stage([-18.6, -50.6, -2.6], [-17.9, -52.8, -2.2], [0.2, .25, 3.4]),
-    step(.1, () => {}, () => { ensurePianist(); say2('♪ Live piano ♪'); }),
-    step(3.2, () => {}, () => { procEmote(PEOPLE.sydney, 3.2, POSES.listen); procEmote(PEOPLE.frank, 3.2, POSES.listen); }),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('clap'); PEOPLE.frank.emote('clap'); }),
-    wait(2.2)]);
-});
-spot(-10.6, -53.5, WALK, 3.2, '🧍 Join the queue', () => {
-  runSeq([stage([-10.6, -52.6, PI], [-10.6, -51.7, PI], [.4, .2, 5]),
-    step(3.0, k => { const z = -52.6 - ease(k) * 1.5; P.z = z; FR.z = z + .9;
-        PEOPLE.sydney.play(k < .92 ? 'walk' : 'idle'); PEOPLE.frank.play(k < .92 ? 'walk' : 'idle'); },
-      () => procEmote(PEOPLE.sydney, 3.0, POSES.queue)),
-    step(.1, () => {}, () => { PEOPLE.sydney.play('idle'); PEOPLE.frank.play('idle'); })]);
-});
-/* gift shop */
-spot(-16.3, -14.4, WALK, 3.4, '🎁 Receive gift', () => {
-  ACT.suppress.sydney.add('prop_gift'); ACT.suppress.frank.add('prop_bagL'); ACT.suppress.frank.add('prop_bagR');
-  runSeq([stage([-16.85, -14.5, -PI / 2], [-15.9, -13.4, -PI / 2], [PI / 2 + .5, .22, 4.4]),
-    sellerGesture('gift', -18.6, -14.2, 'wrap'), wait(1.2),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('Wrapped for you · 包好了'); }),
-    propTo(DYN.giftBox, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.16, 0)), 1.0),
-    propFollow(DYN.giftBox, PEOPLE.sydney, 'R', [0, -.18, .03], 1.4),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('carryboth'); }),
-    propTo(DYN.bagA, () => PEOPLE.frank.handPos('L', _av).add(_av2.set(0, -.48, 0)), .8),
-    propTo(DYN.bagB, () => PEOPLE.frank.handPos('R', _av).add(_av2.set(0, -.48, 0)), .8),
-    step(1.6, () => { PEOPLE.frank.handPos('L', _av); DYN.bagA.position.set(_av.x, _av.y - .48, _av.z);
-      PEOPLE.frank.handPos('R', _av); DYN.bagB.position.set(_av.x, _av.y - .48, _av.z); }),
-    propHome(DYN.giftBox), propHome(DYN.bagA), propHome(DYN.bagB)]);
-});
-spot(-16.3, -14.4, WALK, 3.4, '🎀 Watch wrapping', () => {
-  runSeq([stage([-16.8, -13.6, -PI / 2], [-15.9, -12.8, -PI / 2], [PI / 2 + .5, .22, 4.2]),
-    sellerGesture('gift', -18.6, -14.2, 'wrap'),
-    step(3.2, () => {}, () => { procEmote(PEOPLE.sydney, 3.2, POSES.listen); procEmote(PEOPLE.frank, 3.2, POSES.listen); say2('Ribbon, please · 緞帶謝謝'); })]);
-});
-spot(-15.5, -19.5, WALK, 3.2, '👀 Browse gifts', () => {
-  runSeq([stage([-15.2, -19.8, -PI / 2], [-14.6, -18.6, -2.4], [PI / 2 + .4, .22, 4.2]),
-    step(3.0, () => {}, () => { procEmote(PEOPLE.sydney, 3.0, POSES.browse); procEmote(PEOPLE.frank, 3.0, POSES.browse); })]);
-});
-/* plush shop */
-spot(-16.4, -25.2, WALK, 3.4, '👕 Show the hoodie', () => {
-  ACT.suppress.sydney.add('prop_hanger');
-  runSeq([stage([-16.9, -24.55, -PI / 2], [-15.7, -23.5, 2.6], [PI / 2 + .9, .2, 3.8]),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('showclothes'); say2('This one? · 這件如何'); }),
-    propTo(DYN.garment, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.92, 0)), 1.0),
-    propFollow(DYN.garment, PEOPLE.sydney, 'R', [0, -.94, .05], 2.2),
-    propHome(DYN.garment)]);
-});
-spot(-16.4, -34.9, WALK, 3.4, '🧢 Try the cap', () => {
-  ACT.suppress.sydney.add('prop_hat');
-  runSeq([stage([-16.85, -34.9, -PI / 2], [-15.8, -33.9, 2.7], [PI / 2 - .5, .2, 4.0]),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('tryhat'); }),
-    propTo(DYN.cap, [P.x, Y + 1.52, P.z], 1.1),
-    step(1.8, () => { DYN.cap.position.set(P.x, Y + 1.52, P.z); DYN.cap.rotation.y = face; }),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('photopose'); PEOPLE.sydney.emote('photopose'); }),
-    wait(1.8), propHome(DYN.cap)]);
-});
-spot(-16.3, -35.6, WALK, 3.4, '🧸 Hug Pochacco', () => {
-  ACT.suppress.sydney.add('prop_plush');
-  runSeq([stage([-16.85, -35.75, -PI / 2], [-15.8, -34.8, 2.7], [PI / 2 + .8, .2, 4.0]),
-    sellerGesture('gift', -18.7, -35.4, 'wrap'), wait(.8),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('holdplush'); say2('So cute · 好可愛'); }),
-    propTo(DYN.plush, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.2, 0)), 1.0),
-    propFollow(DYN.plush, PEOPLE.sydney, 'R', [0, -.22, .04], 2.4),
-    propHome(DYN.plush)]);
-});
-spot(-16.2, -36.9, WALK, 3.2, '💳 Swipe to pay', () => {
-  runSeq([stage([-15.9, -36.0, -PI / 2], [-16.8, -37.15, -PI / 2], [PI / 2 + .4, .28, 3.6]),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('payphone'); say2('Beep · 嗶'); }), wait(2.4)]);
-});
-/* ornament / bakery / flowers */
-spot(15.0, -15.7, WALK, 3.4, '🔴 Pick an ornament', () => {
-  runSeq([stage([15.5, -14.6, PI], [14.6, -16.6, 2.4], [-.6, .25, 4.2]),
-    step(2.4, () => {}, () => { procEmote(PEOPLE.sydney, 2.4, POSES.pick); procEmote(PEOPLE.frank, 2.4, POSES.browse); }),
-    propTo(DYN.ornament, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.2, 0)), .8),
-    propFollow(DYN.ornament, PEOPLE.sydney, 'R', [0, -.22, .02], 1.6),
-    propHome(DYN.ornament)]);
-});
-spot(-15.8, -43.2, WALK, 3.4, '🍰 Taste a sample', () => {
-  runSeq([stage([-16.15, -42.6, -PI / 2], [-15.2, -41.7, -2.4], [PI / 2 + .4, .22, 4.0]),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); }),
-    propTo(DYN.sample, () => PEOPLE.sydney.handPos('L', _av).add(_av2.set(0, -.05, 0)), .9),
-    step(2.6, () => { PEOPLE.sydney.handPos('L', _av); DYN.sample.position.set(_av.x, _av.y - .05, _av.z); },
-      () => procEmote(PEOPLE.sydney, 2.6, POSES.taste)),
-    propHome(DYN.sample)]);
-});
-spot(15.9, -61.2, WALK, 3.6, '🌹 Smell the roses', () => {
-  runSeq([stage([16.35, -61.7, PI / 2], [15.5, -60.4, 2.2], [-2.4, .22, 3.8]),
-    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.smell); say2('Smells lovely · 好香'); })]);
-});
-spot(15.9, -61.2, WALK, 3.6, '💐 Flowers for Sydney', () => {
-  ACT.suppress.frank.add('prop_bouquet'); ACT.suppress.sydney.add('prop_bouquet');
-  runSeq([stage([15.6, -60.2, 2.4], [16.45, -61.85, PI / 2], [-PI / 2 - .5, .22, 4.6]),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('flowers'); }),
-    propTo(DYN.bouquet, () => PEOPLE.frank.handPos('R', _av).add(_av2.set(0, -.18, 0)), 1.0),
-    step(.1, () => {}, () => { FR.face = Math.atan2(P.x - FR.x, P.z - FR.z); PEOPLE.frank.emote('present'); PEOPLE.sydney.emote('receiveflowers'); say2('For you · 給你'); }),
-    propTo(DYN.bouquet, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.18, 0)), 1.2),
-    propFollow(DYN.bouquet, PEOPLE.sydney, 'R', [0, -.2, .03], 2.2),
-    propHome(DYN.bouquet)]);
-});
-/* vendor cart */
-spot(-5.0, -15.2, WALK, 3.2, '🥤 Vendor cocoa', () => {
-  ACT.suppress.sydney.add('prop_cup');
-  runSeq([stage([-5.6, -15.3, -PI / 2], [-4.7, -14.2, -2.4], [0.6, .22, 3.6]),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('Thank you · 謝謝'); }),
-    propTo(DYN.vendorCup, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.04, 0)), 1.0),
-    step(.1, () => {}, () => PEOPLE.sydney.emote('drink')),
-    propFollow(DYN.vendorCup, PEOPLE.sydney, 'R', [0, -.1, .02], 2.0),
-    propHome(DYN.vendorCup)]);
-});
-/* cinema */
-spot(-18.6, -81.6, CF, 3.6, '🎟️ Two tickets', () => {
-  runSeq([stage([-18.6, -82.6, PI, CF], [-17.7, -82.4, PI, CF], [.3, .2, 4.6]),
-    sellerGesture('cinema', -18.6, -84.15, 'usher'), wait(1.0),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('Two tickets · 兩張票'); }),
-    propTo(DYN.ticket, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.02, 0)), 1.0),
-    propFollow(DYN.ticket, PEOPLE.sydney, 'R', [0, -.03, .03], 1.6),
-    propHome(DYN.ticket)]);
-});
-spot(20.6, ZM, CF, 3.8, '🚪 Open the door', () => {
-  ACT.suppress.frank.add('prop_door');
-  runSeq([stage([21.2, ZM + 1.1, PI / 2, CF], [22.15, ZM - .9, PI / 2, CF], [-PI / 2 + .6, .22, 5.0]),
-    step(1.8, k => { doorPivot.rotation.y = -ease(k) * 1.85; },
-      () => { PEOPLE.frank.emote('opendoor'); say2('After you · 請'); }),
-    step(1.4, k => { Y = vy = CF; P.x = lerp(21.2, 23.6, ease(k)); P.z = lerp(ZM + 1.1, ZM - .6, ease(k)); face = PI / 2;
-        PEOPLE.sydney.play('walk'); }),
-    step(.1, () => {}, () => { PEOPLE.sydney.play('idle'); PEOPLE.sydney.emote('bow'); }),
-    wait(1.6),
-    step(1.2, k => { doorPivot.rotation.y = -1.85 * (1 - ease(k)); })]);
-});
-spot(20.6, ZM, CF, 3.8, '📲 Scan ticket', () => {
-  runSeq([stage([21.3, ZM + .6, PI / 2, CF], [20.6, ZM + 1.7, PI / 2, CF], [-PI / 2 + .5, .22, 4.4]),
-    sellerGesture('cinema', 21.6, ZM, 'usher'),
-    step(2.2, () => {}, () => { procEmote(PEOPLE.sydney, 2.2, POSES.scan); say2('Beep · 驗票'); })]);
-});
-spot(25.6, -69.5, CF - .5, 4.2, '🍿 Sit & popcorn', () => {
-  ACT.suppress.sydney.add('prop_chair'); ACT.suppress.frank.add('prop_chair');
-  runSeq([stage([26.4, -68.6, PI / 2, CF - .85], [26.4, -69.7, PI / 2, CF - .85], [-PI / 2 + .7, .3, 5.2]),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('sit'); PEOPLE.frank.emote('sit'); }),
-    wait(1.8),
-    step(.1, () => {}, () => { DYN.popcorn.position.set(26.35, CF - .25, -69.15); }),
-    step(3.2, () => {}, () => { procEmote(PEOPLE.sydney, 3.2, POSES.popcorn); procEmote(PEOPLE.frank, 3.2, POSES.popcorn); say2('Our movie · 我們的電影'); }),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('standup'); PEOPLE.frank.emote('standup'); }),
-    wait(1.8), propHome(DYN.popcorn)],
-    () => { P.x = 25.4; P.z = -68.4; Y = vy = CF - .5; });
-});
-/* escalator */
-spot(-30.6, -81.2, WALK, 4.2, '🫂 Escalator hug', () => {
-  const ex = -34.6, ez = -81.2, ey = ESC.h(ex), sy = ESC.h(ex - .45);
-  runSeq([stage([ex - .45, ez, PI / 2, sy], [ex, ez, -PI / 2, ey], [PI / 2 + .55, .18, 4.6]),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('escalatorhug_frank'); PEOPLE.sydney.emote('escalatorhug_sydney'); say2('One step lower, as always · 老樣子'); }),
-    wait(2.3)],
-    () => { P.x = -30.8; P.z = -81.2; Y = vy = WALK; });
-});
-spot(-30.6, -81.2, WALK, 4.2, '🛗 Ride & hold rail', () => {
-  runSeq([stage([-30.4, -81.55, -PI / 2, WALK], [-29.7, -81.55, -PI / 2, WALK], [PI / 2 + .5, .18, 5.2]),
-    step(4.2, k => { const x = lerp(-30.4, -38.5, k); P.x = x; Y = vy = ESC.h(x); FR.x = x + .75; FR.y = ESC.h(x + .75);
-        face = FR.face = -PI / 2; },
-      () => { procEmote(PEOPLE.sydney, 4.2, POSES.rail); procEmote(PEOPLE.frank, 4.2, POSES.rail); })],
-    () => { P.x = -39.2; P.z = -81.2; Y = vy = CF; });
-});
-/* skybridge / carousel / tree / street */
-spot(0, -74.5, F1T, 4.4, '🌃 Look at 101', () => {
-  runSeq([stage([-.4, -74.5, PI, F1T], [.45, -74.5, PI, F1T], [.55, .12, 5.4]),
-    step(3.0, () => {}, () => { procEmote(PEOPLE.sydney, 3.0, POSES.lookout); PEOPLE.frank.emote('point'); say2('Taipei 101 · 好美'); })]);
-});
-spot(0, -42.6, WALK, 4.0, '🎠 Carousel wave', () => {
-  runSeq([stage([-1.1, -42.9, PI], [1.0, -42.9, PI], [.5, .22, 5.6]),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('wave'); PEOPLE.frank.emote('wave'); }),
-    wait(2.2)]);
-});
-spot(0, -42.6, WALK, 4.0, '🐴 Ride the carousel', () => {
-  runSeq([stage([2.6, -47, -PI / 2, WALK + .5], [4.6, -44.6, -2.4], [.6, .25, 6.4]),
-    step(4.4, k => { const a = -T * .35; P.x = Math.cos(a) * 2.6; P.z = -47 + Math.sin(a) * 2.6;
-        Y = vy = WALK + .5 + Math.abs(Math.sin(k * PI * 4)) * .18; face = -a - PI / 2; },
-      () => { procEmote(PEOPLE.sydney, 4.4, POSES.pole); PEOPLE.frank.emote('wave'); say2('Hold on tight · 抓緊'); })],
-    () => { P.x = 0; P.z = -42.7; Y = vy = WALK; });
-});
-spot(0, -55.8, WALK, 5.2, '🎄 Tree hug', () => {
-  runSeq([stage([.2, -56.2, PI], [-.2, -56.2, PI], [.45, .18, 5.8]),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('treehug_frank'); PEOPLE.sydney.emote('treehug_sydney'); say2('Merry Christmas · 聖誕快樂'); }),
-    wait(2.3)]);
-});
-spot(0, -55.8, WALK, 5.2, '📸 Photo & heart', () => {
-  runSeq([stage([.35, -56.0, 0], [-.35, -56.0, 0], [1.1, .2, 5.0]),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('selfie_frank'); PEOPLE.sydney.emote('selfie_sydney'); }),
-    wait(2.2),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('heart'); PEOPLE.sydney.emote('heart'); }),
-    wait(2.2)]);
-});
-spot(0, -55.8, WALK, 5.2, '✨ Hang an ornament', () => {
-  runSeq([stage([1.55, -56.35, -2.6], [.7, -55.5, -2.2], [.7, .2, 5.0]),
-    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.hang); }),
-    propTo(DYN.hangOrn, [2.35, WALK + 2.05, -57.6], .9),
-    step(1.4, () => {}, () => { PEOPLE.frank.emote('clap'); PEOPLE.sydney.emote('clap'); }),
-    propHome(DYN.hangOrn)]);
-});
-spot(0, -55.8, WALK, 5.2, '🎆 Fireworks hug', () => {
-  runSeq([stage([.2, -56.2, PI], [-.2, -56.2, PI], [.4, .05, 6.4]),
-    step(.1, () => {}, () => { firework(); procEmote(PEOPLE.sydney, 3.4, POSES.lookup); procEmote(PEOPLE.frank, 3.4, POSES.lookup); }),
-    wait(2.6),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('treehug_frank'); PEOPLE.sydney.emote('treehug_sydney'); }),
-    wait(2.3)]);
-});
-spot(0, -20, WALK, 4.6, '❄️ Snowball', () => {
-  runSeq([stage([.8, -19.9, -2.6], [-1.6, -21.2, .8], [.8, .22, 5.6]),
-    step(1.5, () => {}, () => { procEmote(PEOPLE.sydney, 1.5, POSES.snowball); }),
-    propTo(DYN.snowball, [-1.6, WALK + 1.25, -21.2], .55),
-    step(.1, () => {}, () => { PEOPLE.frank.emote('jump'); say2('Hey! · 偷襲'); }),
-    wait(1.4), propHome(DYN.snowball)]);
-});
-const santaSpot = spot(0, -30, WALK, 5.0, '🎅 Photo with Santa', () => {
-  const c = CREW.find(v => v.role === 'santa');
-  runSeq([stage([c.x + .55, c.z + .3, Math.atan2(c.x - (c.x + .55), c.z - (c.z + .3))],
-      [c.x - .55, c.z + .3, Math.atan2(c.x - (c.x - .55), c.z - (c.z + .3))], [.5, .2, 5.2]),
-    step(.1, () => {}, () => { if (c.p) c.p.emote('hoho'); PEOPLE.sydney.emote('photopose'); PEOPLE.frank.emote('photopose'); say2('Merry Christmas!'); }),
-    wait(2.4)]);
-}, () => { const c = CREW.find(v => v.role === 'santa'); if (c) { santaSpot.x = c.x; santaSpot.z = c.z; } return !!c; });
-spot(-5.4, -42.5, WALK, 5.0, '🎵 Caroler listen', () => {
-  runSeq([stage([-4.6, -44.2, -2.6], [-3.8, -44.8, -2.6], [.7, .2, 5.4]),
-    step(3.4, () => {}, () => { procEmote(PEOPLE.sydney, 3.4, POSES.listen); procEmote(PEOPLE.frank, 3.4, POSES.listen); say2('♪ Silent night ♪'); }),
-    step(.1, () => {}, () => { PEOPLE.sydney.emote('clap'); PEOPLE.frank.emote('clap'); }),
-    wait(2.0)]);
-});
-/* hand-holding toggle, available on the street */
+function roamerSpot(role, label, clip, say) {
+  const c = CREW.find(v => v.role === role);
+  spot(0, -30, WALK, 60, label, () => {
+    const tx = c.x, tz = c.z;
+    runSeq([
+      doStep(() => ACT.staffHold.add(c)),
+      walkTo({ syd: [[tx - .68, tz + .55]], frk: [[tx + .68, tz + .55]],
+        sydFace: 0, frkFace: 0, cam: [.12, .18, 5.2] }),
+      staffFace(c, tx, tz + 5, .5),
+      doStep(() => { if (c.p) c.p.emote(clip); say2(say); }),
+      par([clipStep('sydney', 'photopose', 2.4), clipStep('frank', 'photopose', 2.4)]),
+      doStep(() => ACT.staffHold.delete(c)),
+    ]);
+  }, () => Math.hypot(c.x - P.x, c.z - P.z) < 4.2 && Math.abs(Y - WALK) < .6);
+}
+roamerSpot('santa', '🎅 Photo with Santa', 'hoho', 'Ho ho ho · 聖誕快樂');
+roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night… ♪');
 spot(0, -26, WALK, 30, '🤝 Hold hands', () => {
   ACT.handhold = !ACT.handhold;
   say2(ACT.handhold ? 'Hand in hand · 牽手' : 'Let go · 放手');
   if (ACT.handhold) { PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true); }
-  refreshAct();
-}, () => Math.abs(P.x) < 8 && P.z < 4 && P.z > -54 && Math.abs(Y - WALK) < .6);
+  else { PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true); }
+  actShown = ''; refreshAct();
+}, () => Math.abs(P.x) < 8 && P.z < 4 && P.z > -54 && Math.abs(Y - WALK) < .6 && !ACT.state);
 
 /* pianist: lazy-load the real pianist Frank onto the bench, playing */
 let pianist = null, pianistLoading = false;
 function ensurePianist() {
   if (pianist || pianistLoading) return; pianistLoading = true;
   libs().then(l => withTimeout(l.loadAsync('../outfits/modeled/frank_pianist_3d.glb'), 20000, 'pianist'))
-    .then(g => { const s = { g, h: 1.0, y0: 0 };   // source unit: 1.0 = standing height, seated bbox is shorter
+    .then(g => { const s = { g, h: 1.0, y0: 0 };
       pianist = new Person(s, 1.78, 'frank');
-      pianist.wrap.position.set(PIANO_SEAT[0], WALK + STAGE_H, PIANO_SEAT[2]);
+      pianist.wrap.position.set(PIANO_SEAT[0], PIANO_SEAT[1] - .23, PIANO_SEAT[2]);
       pianist.wrap.rotation.y = PIANO_SEAT[3];
       scene.add(pianist.wrap); pianist.emote('play', true);
       ANIM.push((t2, dt2) => { if (pianist) pianist.update(dt2); });
@@ -4262,30 +4748,21 @@ function fireworkTick(dt) {
     p.needsUpdate = true; f.pts.material.opacity = clamp(1 - f.t / 2.6, 0, 1);
     if (f.t > 2.6) { scene.remove(f.pts); FW.splice(i, 1); } }
 }
-/* proximity buttons */
-let actShown = '';
-function refreshAct() {
-  if (ACT.run) { actEl.innerHTML = ''; actShown = 'run'; return; }
-  const near = SPOTS2.filter(s => Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && (!s.when || s.when()))
-    .sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, 4);
-  const key = near.map(s => s.label).join('|') + (ACT.handhold ? 'H' : '');
-  if (key === actShown) return; actShown = key;
-  actEl.innerHTML = '';
-  for (const s of near) { const b = document.createElement('button'); b.className = 'actb';
-    b.textContent = s.label === '🤝 Hold hands' && ACT.handhold ? '🤝 Let go' : s.label;
-    b.onclick = () => { hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; } s.fn(); };
-    actEl.appendChild(b); }
-}
 window.__spots = SPOTS2; window.__actTick = actTick; window.__refreshAct = refreshAct;
+window.__P = P; window.__dyn = DYN; window.__chairs = CHAIRS; window.__car = CAR; window.__esc = ESC;
 
 function peopleTick(dt, mag) {
-  actTick(dt); fireworkTick(dt); refreshAct();
+  actTick(dt); fireworkTick(dt);
+  if (ACT.state && ACT.state.tick && !ACT.run) ACT.state.tick(dt);
+  refreshAct();
   const s = PEOPLE.sydney;
-  if (s) { if (!ACT.lock && !ACT.handhold) { s.play(mag > .05 ? 'walk' : 'idle'); if (s.acts.walk) s.acts.walk.timeScale = .8 + mag * .9; } s.update(dt); }
+  if (s) { if (!ACT.lock && !ACT.handhold) { s.play(mag > .05 ? 'walk' : (ACT.base.sydney || 'idle'));
+      if (s.acts.walk) s.acts.walk.timeScale = .8 + mag * .9; } s.update(dt); }
   frankTick(dt); crewUpdate(dt); crowdTick(dt); finaleTick(); blinkTick(dt);
+  heldTick();
   if (sayT > 0 && (sayT -= dt) <= 0) sayEl.classList.remove('on');
 }
-window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;   // for testing
+window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;
 requestAnimationFrame(frame);
 }
 </script>
