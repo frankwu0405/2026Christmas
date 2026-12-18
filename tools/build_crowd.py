@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+"""Rebuild street/chars/crowd/*.glb at close-up quality from outfits/modeled/frank_*_3d.glb.
+
+Contract with street/index.html crowdMat():
+  - one skinned mesh, COLOR_0 RGBA: alpha 0 = clothes (hue-rotatable),
+    alpha 0.5 = fixed colours (skin/hair/props/shoes), alpha 1 = face region
+    sampled from shared chars/crowd/face.jpg via the head's original UVs.
+  - clips idle/walk/wave + the role's occupation clip, height ~1.0, feet at 0.
+Budget ~20-24k tris: head/hands/hats/props preserved, garments/body decimated.
+Run with the bpy venv python:
+  ~/workspace/tools/bpy-venv/bin/python -I tools/build_crowd.py businessman [--sheet out.png]
+  GLTFPACK=/path/to/gltfpack  (meshoptimizer) required for compression.
+"""
+import bpy, sys, os, math, json, subprocess, shutil
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROLES = {  # role -> clips kept (same names as the previous crowd files)
+ 'barista':['idle','pour','walk','wave'], 'bobavendor':['idle','serve','walk','wave'],
+ 'businessman':['commute','idle','walk','wave'], 'chef':['idle','stir','walk','wave'],
+ 'cinema':['idle','usher','walk','wave'], 'fashionclerk':['fold','idle','walk','wave'],
+ 'giftclerk':['idle','walk','wave','wrap'], 'hipster':['coffee','idle','walk','wave'],
+ 'performer':['idle','strum','walk','wave'], 'photographer':['idle','shoot','walk','wave'],
+ 'security':['idle','patrol','walk','wave'], 'streetwearclerk':['idle','show','walk','wave'],
+ 'student':['idle','sip','walk','wave'], 'vendor':['idle','sell','walk','wave'],
+ 'waiter':['bow','idle','order','placefood','serve','walk','wave'],
+}
+OCC = {r:[c for c in cs if c not in ('idle','walk','wave')] for r,cs in ROLES.items()}
+
+def classify(name, tris, role_objs):
+    """-> (alpha, target_tris, rigid, offset)  offset = normal inflate (+) / shrink (-)"""
+    n = name.lower()
+    base = n.split('.')[0]
+    if name == 'Frank':            return (1.0, 7600, False, 0.0)
+    if name == 'Hands':            return (0.5, 4200 if tris > 20000 else 3400, False, 0.0)
+    if name == 'UniversalBody':
+        return (0.5, 1200 if 'Hands' in role_objs else 1500, False, -0.0032)  # +split hands 3200
+    if name == 'NeckCore':         return (0.5, 300, False, 0.0)
+    if n.startswith('prop_'):
+        return (0.5, tris if tris <= 240 else min(650, max(220, int(tris*0.26))), True, 0.0)
+    # hats: inflate so decimated hair cannot poke through
+    if any(k in n for k in ('cap_','beanie','toque','flat_cap','hood_')):
+        t = 700 if any(k in n for k in ('dome','mass','puff','flat_cap')) and 'brim' not in n else \
+            420 if any(k in n for k in ('brim','visor','band','rim')) else \
+            tris if tris <= 200 else min(320, max(140, int(tris*0.25)))
+        return (0.0, t, True, 0.0024)
+    if n.startswith('glasses'):    return (0.5, max(tris,0) if tris<=260 else 260, True, 0.0006)
+    if any(k in n for k in ('shoe_','sneaker_','loafer_','boot_')):
+        t = 400 if 'upper' in n or 'shaft' in n else 280 if 'toe' in n else \
+            tris if tris <= 200 else min(300, max(140, int(tris*0.25)))
+        return (0.5, t, 'shaft' not in n, 0.0)
+    if any(k in n for k in ('backpack','tote_')):
+        return (0.5, tris if tris<=260 else min(620, max(260,int(tris*0.45))), False, 0.0012)
+    if n.startswith(('tag_','badge','watch','cufflink','holly')):
+        return (0.5, tris if tris<=220 else min(300,max(140,int(tris*0.2))), True, 0.0)
+    if 'graphic' in n or 'emblem' in n or '_logo' in n or 'patch' in n and 'cargo' not in n:
+        return (0.5, tris if tris<=260 else min(360,max(160,int(tris*0.3))), False, 0.0012)
+    if 'button' in n or '_btn' in n or 'buckle' in n or 'rivet' in n or 'aglet' in n or 'drawstring' in n:
+        return (0.5, tris if tris<=200 else 150, 'button' in n or '_btn' in n, 0.0)
+    if 'sleeve' in n:              return (0.0, 760, False, 0.0014)
+    if 'trouser_leg' in n:         return (0.0, 980, False, 0.0012)
+    if 'trouser_hips' in n:        return (0.0, 560, False, 0.0022)
+    if 'bib_apron' in n or 'waist_apron' in n: return (0.0, 1100, False, 0.0016)
+    main = ('jacket','blazer','hoodie','flannel','polo','shirt','tee','turtleneck',
+            'sweater','vest','coat','chef_coat','striped_shirt','uniform')
+    if any(base == m or base.startswith(m+'_') and not any(k in n for k in
+           ('collar','hem','cuff','pocket','lapel','shoulder','yoke','button','seam','placket','piping','flap','welt','crease','fly','strap','bow','tail','edge','armhole','epaulette','zip','badge','pen','film'))
+           for m in main):
+        inner = any(k in base for k in ('shirt','tee','turtleneck')) and \
+                any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest')) for o in role_objs)
+        return (0.5 if inner else 0.0, 820 if inner else 1400, False, -0.0016 if inner else 0.0014)
+    if 'apron' in n:               return (0.0, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0016)
+    if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0012)
+    if 'tie_' in n or 'bowtie' in n or 'neckerchief' in n or 'lanyard' in n:
+        return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0012)
+    if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0008)
+    if 'strap' in n:               return (0.5 if 'apron' not in n else 0.0, tris if tris<=300 else 420, False, 0.0012)
+    # garment details / everything else
+    if tris <= 240:                return (0.0, tris, False, 0.0008)
+    return (0.0, min(300, max(160, int(tris*0.26))), False, 0.0008)
+
+# ---------- material colour ----------
+_img_cache = {}
+def image_array(img, blur):
+    key = (img.name, blur)
+    if key in _img_cache: return _img_cache[key]
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[:, :, :3]
+    px = np.where(px <= 0.04045, px / 12.92, ((px + 0.055) / 1.055) ** 2.4)  # bpy byte images are sRGB-encoded
+    if blur > 1:  # box-downsample: pattern textures bake as clean average tone, no aliasing noise
+        bh, bw = max(1, h//blur), max(1, w//blur)
+        px = px[:bh*blur, :bw*blur].reshape(bh, blur, bw, blur, 3).mean(axis=(1, 3))
+    _img_cache[key] = px
+    return px
+
+PATTERN = ('pinstripe','plaid','check','knit','fleece','denim','canvas','tweed','vcol','stripe','corduroy')
+def mat_source(mat):
+    """-> ('color', rgb) | ('image', img, blur) | ('vcol', None)"""
+    if mat is None or not mat.use_nodes: return ('color', (0.8, 0.8, 0.8))
+    bsdf = next((nd for nd in mat.node_tree.nodes if nd.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf is None: return ('color', (0.8, 0.8, 0.8))
+    inp = bsdf.inputs['Base Color']
+    if inp.links:
+        src = inp.links[0].from_node
+        if src.type == 'TEX_IMAGE' and src.image:
+            blur = 16 if any(k in mat.name.lower() for k in PATTERN) else 1
+            if 'tie' in mat.name.lower(): blur = 4
+            return ('image', src.image, blur)
+        if src.type in ('VERTEX_COLOR', 'ATTRIBUTE'): return ('vcol', None)
+        print('  WARN unhandled base-colour node', mat.name, src.type)
+    return ('color', tuple(inp.default_value)[:3])
+
+def sample_img(px, u, v):
+    h, w = px.shape[:2]
+    x = (u % 1.0) * w - 0.5; y = (v % 1.0) * h - 0.5
+    x0, y0 = math.floor(x), math.floor(y); fx, fy = x - x0, y - y0
+    c = np.zeros(3, dtype=np.float32)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            c += px[(y0+dy) % h, (x0+dx) % w] * ((fx if dx else 1-fx) * (fy if dy else 1-fy))
+    return c
+
+def bake_colors(obj, alpha):
+    me = obj.data
+    if obj.name == 'UniversalBody':
+        skin = np.zeros(len(me.vertices))
+        for gn in ('hand.L','hand.R','forearm_twist.L','forearm_twist.R','foot.L','foot.R','neck','head'):
+            g = obj.vertex_groups.get(gn)
+            if g:
+                for v in me.vertices:
+                    for ge in v.groups:
+                        if ge.group == g.index: skin[v.index] = max(skin[v.index], ge.weight)
+        alpha = np.where(skin > 0.35, 0.5, 0.0)
+        obj['_body_alpha'] = alpha
+    src_vcol = None
+    if me.color_attributes:
+        ca = me.color_attributes.active_color or me.color_attributes[0]
+        if ca.domain == 'POINT':
+            src_vcol = np.array([tuple(d.color)[:3] for d in ca.data], dtype=np.float32)
+            if ca.data_type == 'BYTE_COLOR':
+                src_vcol = np.where(src_vcol <= 0.04045, src_vcol / 12.92, ((src_vcol + 0.055) / 1.055) ** 2.4)
+        else:
+            acc = np.zeros((len(me.vertices), 3), np.float32); cnt = np.zeros(len(me.vertices))
+            for loop in me.loops:
+                acc[loop.vertex_index] += tuple(ca.data[loop.index].color)[:3]; cnt[loop.vertex_index] += 1
+            src_vcol = acc / np.maximum(cnt, 1)[:, None]
+            if ca.data_type == 'BYTE_COLOR':
+                src_vcol = np.where(src_vcol <= 0.04045, src_vcol / 12.92, ((src_vcol + 0.055) / 1.055) ** 2.4)
+    uv = me.uv_layers.active.data if me.uv_layers else None
+    mats = [mat_source(m) for m in me.materials] or [('color', (0.8, 0.8, 0.8))]
+    if (not hasattr(alpha, '__len__') and alpha > 0.75) or all(k[0] != 'image' for k in mats):
+        if not hasattr(alpha, '__len__') and alpha > 0.75: rgb = np.ones((len(me.vertices), 3))
+        elif mats[0][0] == 'vcol' and src_vcol is not None:
+            rgb = src_vcol.astype(np.float64)
+            if obj.name == 'UniversalBody':
+                cloth = alpha == 0
+                rgb[cloth] = np.maximum(rgb[cloth], [0.035, 0.045, 0.085])
+                rgb[~cloth] = rgb[~cloth] * 0.5 + np.array([0.91, 0.71, 0.59]) * 0.5  # match face.jpg skin
+            if obj.name in ('Hands', 'NeckCore'):
+                rgb = rgb * 0.5 + np.array([0.91, 0.71, 0.59]) * 0.5
+        elif mats[0][0] == 'color':
+            rgb = np.tile(np.array(mats[0][1], float), (len(me.vertices), 1))
+            if not hasattr(alpha, '__len__') and alpha == 0 and rgb[0] @ [0.2126, 0.7152, 0.0722] < 0.025:
+                rgb *= 2.2
+        else: rgb = np.tile([0.8, 0.8, 0.8], (len(me.vertices), 1))
+        for ca in list(me.color_attributes): me.color_attributes.remove(ca)
+        ca = me.color_attributes.new(name='Color', type='FLOAT_COLOR', domain='POINT')
+        for i, d in enumerate(ca.data):
+            d.color = (float(rgb[i,0]), float(rgb[i,1]), float(rgb[i,2]),
+                       float(alpha[i]) if hasattr(alpha, '__len__') else alpha)
+        me.color_attributes.active_color = ca
+        if not me.uv_layers: me.uv_layers.new(name='UVMap')
+        return
+    acc = np.zeros((len(me.vertices), 3), np.float64); cnt = np.zeros(len(me.vertices))
+    for poly in me.polygons:
+        kind = mats[min(poly.material_index, len(mats)-1)]
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            if kind[0] == 'image' and uv is not None:
+                c = sample_img(image_array(kind[1], kind[2]), *uv[li].uv)
+            elif kind[0] == 'vcol' and src_vcol is not None:
+                c = src_vcol[vi]
+            elif kind[0] == 'color':
+                c = np.array(kind[1], dtype=np.float32)
+            else:
+                c = src_vcol[vi] if src_vcol is not None else np.array((0.8, 0.8, 0.8), np.float32)
+            acc[vi] += c; cnt[vi] += 1
+    rgb = acc / np.maximum(cnt, 1)[:, None]
+    if not hasattr(alpha, '__len__') and alpha == 0:
+        lum = rgb @ [0.2126, 0.7152, 0.0722]
+        rgb[lum < 0.025] *= 2.2
+    if not hasattr(alpha, '__len__') and alpha > 0.75: rgb[:] = 1.0
+    for ca in list(me.color_attributes): me.color_attributes.remove(ca)
+    ca = me.color_attributes.new(name='Color', type='FLOAT_COLOR', domain='POINT')
+    for i, d in enumerate(ca.data):
+        d.color = (float(rgb[i,0]), float(rgb[i,1]), float(rgb[i,2]), alpha)
+    me.color_attributes.active_color = ca
+    if not me.uv_layers: me.uv_layers.new(name='UVMap')
+
+def vertex_normals(me):
+    n = np.zeros((len(me.vertices), 3))
+    for p in me.polygons:
+        for vi in p.vertices: n[vi] += np.array(p.normal) * p.area
+    ln = np.linalg.norm(n, axis=1, keepdims=True); ln[ln == 0] = 1
+    return n / ln
+
+def offset_verts(obj, amount, protect_groups=()):
+    if amount == 0: return
+    me = obj.data; normals = vertex_normals(me)
+    prot = np.zeros(len(me.vertices))
+    for gname in protect_groups:
+        g = obj.vertex_groups.get(gname)
+        if g:
+            for v in me.vertices:
+                for ge in v.groups:
+                    if ge.group == g.index: prot[v.index] = max(prot[v.index], ge.weight)
+    for v in me.vertices:
+        a = amount * (1.0 - min(1.0, prot[v.index] * 2))
+        v.co = tuple(np.array(v.co) + normals[v.index] * a)
+
+def rigidify(obj):
+    totals = {}
+    for v in obj.data.vertices:
+        for ge in v.groups: totals[ge.group] = totals.get(ge.group, 0) + ge.weight
+    if not totals: return None
+    best = max(totals, key=totals.get)
+    for v in obj.data.vertices:
+        for ge in list(v.groups): obj.vertex_groups[ge.group].remove([v.index])
+    obj.vertex_groups[best].add([v.index for v in obj.data.vertices], 1.0, 'REPLACE')
+    return obj.vertex_groups[best].name
+
+def decimate(obj, target, protect=None):
+    me = obj.data; me.calc_loop_triangles()
+    tris = len(me.loop_triangles)
+    if target >= tris: return tris
+    mod = obj.modifiers.new('crowd_dec', 'DECIMATE')
+    mod.decimate_type = 'COLLAPSE'; mod.ratio = max(0.004, target / tris)
+    mod.use_collapse_triangulate = True
+    if protect:
+        mod.vertex_group = protect; mod.vertex_group_factor = 1.0
+    bpy.context.view_layer.objects.active = obj
+    for o in bpy.context.scene.objects: o.select_set(o == obj)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(me)
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS')
+    bm.to_mesh(me); bm.free()
+    me.calc_loop_triangles()
+    return len(me.loop_triangles)
+
+def protect_group(obj, name, weight_fn):
+    g = obj.vertex_groups.new(name=name)
+    for v in obj.data.vertices:
+        w = weight_fn(v)
+        if w > 0.001: g.add([v.index], min(1.0, w), 'REPLACE')
+    return name
+
+def meshopt_simplify(obj, arm, target, aggressive=False):
+    import tempfile
+    obj.data.calc_loop_triangles(); tris0 = len(obj.data.loop_triangles)
+    if target >= tris0: return obj
+    gltfpack = os.environ.get('GLTFPACK') or shutil.which('gltfpack')
+    tmp = tempfile.mkdtemp()
+    src = os.path.join(tmp, 'in.glb'); out = os.path.join(tmp, 'out.glb')
+    for o in bpy.context.scene.objects: o.select_set(o == obj or o == arm)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.export_scene.gltf(filepath=src, export_format='GLB', use_selection=True,
+        export_animations=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False)
+    args = [gltfpack, '-si', str(target / tris0)] + (['-sa'] if aggressive else ['-sv', '-se', '0.06']) + \
+           ['-kv', '-kn', '-vtf', '-i', src, '-o', out]
+    subprocess.run(args, check=True, capture_output=True)
+    before = set(bpy.context.scene.objects)
+    bpy.ops.import_scene.gltf(filepath=out)
+    added = [o for o in bpy.context.scene.objects if o not in before]
+    mesh = next(o for o in added if o.type == 'MESH')
+    for o in added:
+        if o is not mesh: bpy.data.objects.remove(o, do_unlink=True)
+    name = obj.name
+    bpy.data.objects.remove(obj, do_unlink=True)
+    mesh.name = name; mesh.parent = arm
+    for m in mesh.modifiers:
+        if m.type == 'ARMATURE': m.object = arm
+    shutil.rmtree(tmp, ignore_errors=True)
+    return mesh
+
+def build(role, out_dir):
+    src = os.path.join(REPO, 'outfits/modeled', f'frank_{role}_3d.glb')
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=src)
+    arm = next(o for o in bpy.context.scene.objects if o.type == 'ARMATURE')
+    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH'
+              and any(m.type == 'ARMATURE' for m in o.modifiers) and o.vertex_groups]
+    for o in list(bpy.context.scene.objects):
+        if o.type == 'MESH' and o not in meshes: bpy.data.objects.remove(o, do_unlink=True)
+    names = [o.name for o in meshes]
+    if 'Hands' not in names and 'UniversalBody' in names:
+        body = next(o for o in meshes if o.name == 'UniversalBody')
+        hw = {}
+        for gn in ('hand.L', 'hand.R'):
+            g = body.vertex_groups.get(gn)
+            if g:
+                for v in body.data.vertices:
+                    for ge in v.groups:
+                        if ge.group == g.index: hw[v.index] = max(hw.get(v.index, 0), ge.weight)
+        bpy.context.view_layer.objects.active = body
+        for o in bpy.context.scene.objects: o.select_set(o == body)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        for v in body.data.vertices: v.select = hw.get(v.index, 0) > 0.35
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.separate(type='SELECTED')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        hands = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and o not in meshes)
+        hands.name = 'Hands'
+        meshes.append(hands); names.append('Hands')
+        print('split Hands from UniversalBody:', len(hands.data.vertices), 'verts')
+    DELETE = ('cufflink','pearl','fret','peg','eyelet','keys_tooth','cam_btn','cam_dial',
+              'cam_lug','cam_af','red_dot','lens_tick','vest_film','vest_pen','_zip_l','_zip_r',
+              'prop_guitar_dot','label_dot','badge_star','cap_star','cap_seam','seam_0','seam_-')
+    kept = []
+    for obj in meshes:
+        if any(k in obj.name.lower() for k in DELETE):
+            bpy.data.objects.remove(obj, do_unlink=True)
+        else: kept.append(obj)
+    print(f'deleted {len(meshes)-len(kept)} micro parts')
+    meshes = kept
+    total = 0; report = []
+    for mi, obj in enumerate(list(meshes)):
+        if obj.name == 'Frank':  # source UVs are a whole-body atlas; face.jpg needs cylindrical head UVs
+            me = obj.data
+            if not me.uv_layers: me.uv_layers.new(name='UVMap')
+            uv = me.uv_layers.active.data
+            for loop in me.loops:
+                co = me.vertices[loop.vertex_index].co
+                ang = math.degrees(math.atan2(co.x, -co.y))
+                uv[loop.index].uv = (0.506 + 0.002684 * ang, max(2.228 * co.z - 1.380, 0.16))
+        obj.data.calc_loop_triangles(); tris0 = len(obj.data.loop_triangles)
+        alpha, target, rigid, off = classify(obj.name, tris0, names)
+        if obj.name in ('Frank', 'Hands'):
+            obj = meshopt_simplify(obj, arm, target, aggressive=(obj.name == 'Hands'))
+            meshes[mi] = obj
+            bake_colors(obj, alpha)
+            obj.data.calc_loop_triangles(); tris = len(obj.data.loop_triangles)
+        else:
+            bake_colors(obj, alpha)
+            tris = decimate(obj, target)
+        bone = rigidify(obj) if rigid else None
+        offset_verts(obj, off, ('hand.L', 'hand.R') if obj.name == 'UniversalBody' else ())
+        total += tris
+        report.append((obj.name, tris0, tris, alpha, bone))
+    # one material, join into a single skinned mesh
+    mat = bpy.data.materials.new('crowd'); mat.use_nodes = True
+    mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (1, 1, 1, 1)
+    for obj in meshes:
+        obj.data.materials.clear(); obj.data.materials.append(mat)
+    for o in bpy.context.scene.objects: o.select_set(o in meshes)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.join()
+    joined = bpy.context.view_layer.objects.active
+    joined.name = f'crowd_{role}'; joined.data.name = f'crowd_{role}'
+    me = joined.data; ca = me.color_attributes.active_color; uv = me.uv_layers.active.data
+    for poly in me.polygons:
+        if all(ca.data[me.loops[li].vertex_index].color[3] > 0.75 for li in poly.loop_indices):
+            us = [uv[li].uv[0] for li in poly.loop_indices]
+            if max(us) - min(us) > 0.5:
+                for li in poly.loop_indices:
+                    if uv[li].uv[0] < 0.5: uv[li].uv = (uv[li].uv[0] + 1.0, uv[li].uv[1])
+    try: bpy.ops.object.shade_smooth_by_angle(angle=math.radians(42))
+    except Exception as e: print('shade_smooth_by_angle failed', e)
+    # clean weights: top-4, drop dust, renormalise
+    gnames = [g.name for g in joined.vertex_groups]
+    for v in joined.data.vertices:
+        gs = sorted(((ge.weight, ge.group) for ge in v.groups if ge.weight > 0.004), reverse=True)[:4]
+        for ge in list(v.groups): joined.vertex_groups[ge.group].remove([v.index])
+        s = sum(w for w, _ in gs) or 1.0
+        for w, gi in gs: joined.vertex_groups[gi].add([v.index], w / s, 'REPLACE')
+    # keep only the contract clips
+    keep = ROLES[role]
+    for act in list(bpy.data.actions):
+        if act.name not in keep: bpy.data.actions.remove(act)
+    if arm.animation_data:
+        arm.animation_data.action = bpy.data.actions.get('idle')
+        for t in list(arm.animation_data.nla_tracks): arm.animation_data.nla_tracks.remove(t)
+    joined.data.calc_loop_triangles()
+    print(f'== {role}: {total} tris joined={len(joined.data.loop_triangles)} verts={len(joined.data.vertices)}')
+    for r in sorted(report, key=lambda r: -r[2])[:14]: print('   ', r)
+    for o in list(bpy.context.scene.objects):
+        if o is not arm and o is not joined: bpy.data.objects.remove(o, do_unlink=True)
+    os.makedirs(out_dir, exist_ok=True)
+    tmp = os.path.join(out_dir, f'{role}.raw.glb')
+    bpy.ops.export_scene.gltf(filepath=tmp, export_format='GLB', export_yup=True,
+        export_apply=False, export_animations=True, export_animation_mode='ACTIONS',
+        export_skins=True, export_materials='EXPORT', export_texcoords=True,
+        export_normals=True, export_tangents=False,
+        export_vertex_color='ACTIVE', export_all_vertex_colors=False)
+    final = os.path.join(out_dir, f'{role}.glb')
+    gltfpack = os.environ.get('GLTFPACK') or shutil.which('gltfpack')
+    if not gltfpack: raise SystemExit('gltfpack not found: set GLTFPACK=/path/to/gltfpack (meshoptimizer)')
+    # -kv keep UVs (face shader needs them though material is untextured), -kn keep bone names,
+    # -vpf float positions (quantised positions put a transform on the skinned node,
+    # which three.js skinning then applies twice; meshopt still compresses them well),
+    # -vtf float UVs (quantised UVs would need a texture transform the shader cannot see)
+    subprocess.run([gltfpack, '-c', '-cc', '-kv', '-kn', '-vtf', '-vpf', '-i', tmp, '-o', final], check=True)
+    os.remove(tmp)
+    print(f'   {final} {os.path.getsize(final)//1024} KB')
+    return arm, joined, total
+
+# ---------- sheet render (software rasteriser, mirrors crowdMat) ----------
+def pose_mesh(arm, joined, clip, frac):
+    act = bpy.data.actions[clip]
+    arm.animation_data.action = act
+    try: arm.animation_data.action_slot = act.slots[0]
+    except Exception: pass
+    f0, f1 = act.frame_range
+    bpy.context.scene.frame_set(int(round(f0 + (f1 - f0) * frac)))
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = joined.evaluated_get(dg); me = ev.to_mesh()
+    me.calc_loop_triangles()
+    verts = np.array([tuple(ev.matrix_world @ v.co) for v in me.vertices])
+    ca = me.color_attributes.active_color
+    cols = np.array([tuple(d.color) for d in ca.data]) if ca and ca.domain == 'POINT' \
+        else np.tile([0.8, 0.8, 0.8, 0.5], (len(me.vertices), 1))
+    uvdata = me.uv_layers.active.data if me.uv_layers else None
+    tris, tcol, tuv, tnorm = [], [], [], []
+    me.calc_loop_triangles()
+    # loop normals
+    cn = np.zeros((len(me.loops), 3))
+    try:
+        me.corner_normals.foreach_get('vector', cn.ravel())
+    except Exception:
+        for p in me.polygons:
+            for li in p.loop_indices: cn[li] = p.normal
+    for tri in me.loop_triangles:
+        tris.append([me.loops[li].vertex_index for li in tri.loops])
+        tcol.append([cols[me.loops[li].vertex_index] for li in tri.loops])
+        tuv.append([tuple(uvdata[li].uv) if uvdata else (0, 0) for li in tri.loops])
+        tnorm.append([cn[li] for li in tri.loops])
+    ev.to_mesh_clear()
+    return verts, np.array(tris), np.array(tcol), np.array(tuv), np.array(tnorm)
+
+
+C_RASTER = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+static float *rd(FILE*f,size_t n){float*b=malloc(n*4);if(fread(b,4,n,f)!=n){fprintf(stderr,"short read\n");exit(1);}return b;}
+int main(int argc,char**argv){
+  // dump face.ppm-out camx camy camz tx ty tz frame_h size hue
+  FILE*f=fopen(argv[1],"rb"); int nv,nt; fread(&nv,4,1,f); fread(&nt,4,1,f);
+  float*verts=rd(f,nv*3); unsigned*tris=malloc(nt*12); fread(tris,4,nt*3,f);
+  float*cols=rd(f,nt*12); float*uvs=rd(f,nt*6); float*norms=rd(f,nt*9); fclose(f);
+  FILE*ff=fopen(argv[2],"rb"); int fw,fh; fread(&fw,4,1,ff); fread(&fh,4,1,ff);
+  float*face=rd(ff,fw*fh*3); fclose(ff);
+  double cam[3],tgt[3]; for(int i=0;i<3;i++){cam[i]=atof(argv[4+i]);tgt[i]=atof(argv[7+i]);}
+  double frame_h=atof(argv[10]); int S=atoi(argv[11]); double hue=atof(argv[12]);
+  double fwd[3],right[3],up[3];
+  for(int i=0;i<3;i++)fwd[i]=tgt[i]-cam[i];
+  double dist=sqrt(fwd[0]*fwd[0]+fwd[1]*fwd[1]+fwd[2]*fwd[2]);
+  for(int i=0;i<3;i++)fwd[i]/=dist;
+  right[0]=fwd[1]*1-fwd[2]*0; right[1]=fwd[2]*0-fwd[0]*1; right[2]=fwd[0]*0-fwd[1]*0;
+  double rl=sqrt(right[0]*right[0]+right[1]*right[1]+right[2]*right[2]);
+  for(int i=0;i<3;i++)right[i]/=rl;
+  up[0]=right[1]*fwd[2]-right[2]*fwd[1]; up[1]=right[2]*fwd[0]-right[0]*fwd[2]; up[2]=right[0]*fwd[1]-right[1]*fwd[0];
+  double focal=dist/(frame_h/2);
+  float*px=malloc(nv*4),*py=malloc(nv*4),*dep=malloc(nv*4);
+  for(int i=0;i<nv;i++){
+    double rel[3]; for(int k=0;k<3;k++)rel[k]=verts[i*3+k]-tgt[k];
+    double x=rel[0]*right[0]+rel[1]*right[1]+rel[2]*right[2];
+    double y=rel[0]*up[0]+rel[1]*up[1]+rel[2]*up[2];
+    double z=rel[0]*fwd[0]+rel[1]*fwd[1]+rel[2]*fwd[2];
+    double d=dist+z; dep[i]=d;
+    px[i]=(x/d*focal*0.5+0.5)*S; py[i]=(0.5-y/d*focal*0.5)*S;
+  }
+  float*img=malloc(S*S*12); float*zb=malloc(S*S*4);
+  for(int i=0;i<S*S;i++){img[i*3]=0.82;img[i*3+1]=0.86;img[i*3+2]=0.90;zb[i]=1e9;}
+  double light[3]={-0.45,-0.55,0.75}; double ll=sqrt(0.45*0.45+0.55*0.55+0.75*0.75);
+  for(int i=0;i<3;i++)light[i]/=ll;
+  double ch=cos(hue),sh=sin(hue);
+  for(int t=0;t<nt;t++){
+    double p[3][2],dd[3];
+    for(int k=0;k<3;k++){int vi=tris[t*3+k];p[k][0]=px[vi];p[k][1]=py[vi];dd[k]=dep[vi];}
+    double mnx=fmin(p[0][0],fmin(p[1][0],p[2][0])),mxx=fmax(p[0][0],fmax(p[1][0],p[2][0]));
+    double mny=fmin(p[0][1],fmin(p[1][1],p[2][1])),mxy=fmax(p[0][1],fmax(p[1][1],p[2][1]));
+    int x0=fmax(0,floor(mnx)),x1=fmin(S-1,ceil(mxx)),y0=fmax(0,floor(mny)),y1=fmin(S-1,ceil(mxy));
+    double den=(p[1][1]-p[2][1])*(p[0][0]-p[2][0])+(p[2][0]-p[1][0])*(p[0][1]-p[2][1]);
+    if(fabs(den)<1e-9)continue;
+    for(int yy=y0;yy<=y1;yy++)for(int xx=x0;xx<=x1;xx++){
+      double w0=((p[1][1]-p[2][1])*(xx-p[2][0])+(p[2][0]-p[1][0])*(yy-p[2][1]))/den;
+      double w1=((p[2][1]-p[0][1])*(xx-p[2][0])+(p[0][0]-p[2][0])*(yy-p[2][1]))/den;
+      double w2=1-w0-w1;
+      if(w0<-0.001||w1<-0.001||w2<-0.001)continue;
+      double iw0=w0/dd[0],iw1=w1/dd[1],iw2=w2/dd[2],is=iw0+iw1+iw2;
+      double d=1.0/is; int idx=yy*S+xx;
+      if(d>=zb[idx])continue;
+      double W[3]={iw0/is,iw1/is,iw2/is};
+      double col[4]={0,0,0,0},uv[2]={0,0},nor[3]={0,0,0};
+      for(int k=0;k<3;k++){
+        for(int c=0;c<4;c++)col[c]+=W[k]*cols[(t*3+k)*4+c];
+        for(int c=0;c<2;c++)uv[c]+=W[k]*uvs[(t*3+k)*2+c];
+        for(int c=0;c<3;c++)nor[c]+=W[k]*norms[(t*3+k)*3+c];
+      }
+      double nl=sqrt(nor[0]*nor[0]+nor[1]*nor[1]+nor[2]*nor[2]); if(nl<1e-9)nl=1;
+      double lam=(nor[0]*light[0]+nor[1]*light[1]+nor[2]*light[2])/nl; if(lam<0)lam=-lam*0.25;
+      double base[3]={col[0],col[1],col[2]};
+      if(col[3]>0.75){
+        double u=uv[0]-floor(uv[0]),v=uv[1]-floor(uv[1]);
+        int fu=fmin(fw-1,(int)(u*fw)),fv=fmin(fh-1,(int)(v*fh));
+        for(int c=0;c<3;c++)base[c]=face[(fv*fw+fu)*3+c];
+      }else if(col[3]<0.25&&hue!=0){
+        double k=0.57735,dot=k*(base[0]+base[1]+base[2]);
+        double cx=k*(base[2]-base[1]),cy=k*(base[0]-base[2]),cz=k*(base[1]-base[0]);
+        double r=base[0]*ch+cx*sh+k*dot*(1-ch),g=base[1]*ch+cy*sh+k*dot*(1-ch),b=base[2]*ch+cz*sh+k*dot*(1-ch);
+        base[0]=fmax(r,0);base[1]=fmax(g,0);base[2]=fmax(b,0);
+      }
+      double shade=0.42+0.78*lam+0.24;
+      zb[idx]=d;
+      for(int c=0;c<3;c++){
+        double v=base[c]*shade; if(v>1)v=1; if(v<0)v=0;
+        img[idx*3+c]=v<=0.0031308?v*12.92:1.055*pow(v,1/2.4)-0.055;
+      }
+    }
+  }
+  FILE*o=fopen(argv[3],"wb"); fprintf(o,"P6\n%d %d\n255\n",S,S);
+  for(int i=0;i<S*S*3;i++){unsigned char b=img[i]*255;fwrite(&b,1,1,o);}
+  fclose(o); return 0;
+}
+"""
+_raster_bin = None
+def raster(verts, tris, cols, uvs, norms, cam, target, frame_h, size=560, face=None, hue=0.0):
+    global _raster_bin
+    import tempfile, struct
+    from PIL import Image
+    if _raster_bin is None:
+        import hashlib
+        tag = hashlib.md5(C_RASTER.encode()).hexdigest()[:8]
+        src = os.path.join(tempfile.gettempdir(), f'crowd_raster_{tag}.c')
+        _raster_bin = os.path.join(tempfile.gettempdir(), f'crowd_raster_{tag}')
+        if not os.path.exists(_raster_bin):
+            open(src, 'w').write(C_RASTER)
+            subprocess.run(['cc', '-O2', '-o', _raster_bin, src, '-lm'], check=True)
+    tmp = tempfile.mkdtemp()
+    dump = os.path.join(tmp, 'mesh.bin')
+    with open(dump, 'wb') as f:
+        f.write(struct.pack('<ii', len(verts), len(tris)))
+        f.write(verts.astype('<f4').tobytes()); f.write(tris.astype('<u4').tobytes())
+        f.write(cols.astype('<f4').tobytes()); f.write(uvs.astype('<f4').tobytes())
+        f.write(norms.astype('<f4').tobytes())
+    face_bin = os.path.join(tmp, 'face.bin')
+    with open(face_bin, 'wb') as f:
+        f.write(struct.pack('<ii', face.shape[1], face.shape[0]))
+        f.write(face.astype('<f4').tobytes())
+    out = os.path.join(tmp, 'view.ppm')
+    subprocess.run([_raster_bin, dump, face_bin, out] +
+                   [str(x) for x in cam] + [str(x) for x in target] +
+                   [str(frame_h), str(size), str(hue)], check=True)
+    img = np.asarray(Image.open(out).convert('RGB'))
+    shutil.rmtree(tmp, ignore_errors=True)
+    return img
+
+def sheet(role, arm, joined, out_png):
+    from PIL import Image, ImageDraw
+    face_path = os.path.join(REPO, 'street/chars/crowd/face.jpg')
+    face = np.asarray(Image.open(face_path).convert('RGB'), dtype=np.float64) / 255.0
+    face = np.where(face <= 0.04045, face / 12.92, ((face + 0.055) / 1.055) ** 2.4)
+    face = face[::-1]  # uv v=0 at bottom
+    occ = OCC[role][0]
+    views = []
+    def add(label, clip, frac, cam, target, fh):
+        v, t, c, u, n = pose_mesh(arm, joined, clip, frac)
+        views.append((label, raster(v, t, c, u, n, cam, target, fh, face=face)))
+    add('front idle', 'idle', 0.2, (0, -2.6, 0.55), (0, 0, 0.5), 1.18)
+    add('side idle', 'idle', 0.2, (2.6, 0, 0.55), (0, 0, 0.5), 1.18)
+    add('back idle', 'idle', 0.2, (0, 2.6, 0.55), (0, 0, 0.5), 1.18)
+    add('walk', 'walk', 0.3, (-1.6, -2.1, 0.6), (0, 0, 0.5), 1.18)
+    add('wave', 'wave', 0.45, (0.5, -2.5, 0.65), (0, 0, 0.52), 1.18)
+    add(occ, occ, 0.5, (-1.1, -2.3, 0.65), (0, 0, 0.5), 1.18)
+    v, t, c, u, n = pose_mesh(arm, joined, occ, 0.5)
+    views.append(('hue-rotated ' + occ, raster(v, t, c, u, n, (0, -2.6, 0.55), (0, 0, 0.5), 1.18, face=face, hue=2.2)))
+    add('face close', 'idle', 0.2, (0.12, -0.95, 0.86), (0, 0, 0.82), 0.46)
+    add('hands/prop ' + occ, occ, 0.5, (-0.55, -1.15, 0.55), (0, -0.05, 0.42), 0.62)
+    S = views[0][1].shape[0]; cols_n = 4; rows = math.ceil(len(views) / cols_n)
+    sheet_img = Image.new('RGB', (cols_n * S, rows * (S + 26)), (24, 26, 32))
+    dr = ImageDraw.Draw(sheet_img)
+    for i, (label, im) in enumerate(views):
+        x, y = (i % cols_n) * S, (i // cols_n) * (S + 26)
+        sheet_img.paste(Image.fromarray(im), (x, y + 26))
+        dr.text((x + 8, y + 6), f'{role}  {label}', fill=(240, 240, 240))
+    sheet_img.save(out_png)
+    print('sheet', out_png)
+
+if __name__ == '__main__':
+    sheet_path = sys.argv[sys.argv.index('--sheet') + 1] if '--sheet' in sys.argv else None
+    out_dir = sys.argv[sys.argv.index('--out') + 1] if '--out' in sys.argv else os.path.join(REPO, 'street/chars/crowd')
+    skip = {sheet_path, out_dir}
+    args = [a for a in sys.argv[1:] if not a.startswith('--') and a not in skip]
+    for role in (args or list(ROLES)):
+        arm, joined, total = build(role, out_dir)
+        if sheet_path:
+            p = sheet_path if len(args) == 1 else os.path.join(sheet_path, f'{role}.png')
+            sheet(role, arm, joined, p)

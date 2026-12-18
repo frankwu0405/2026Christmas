@@ -160,3 +160,40 @@ Trigger style: proximity/zone entry for ambient beats (`lookaround`,
 Return to `idle` (0.25 s crossfade) when a beat ends and nothing follows —
 remember the prop reset above runs on that switch too, which is what
 clears the plate/bouquet.
+
+## Paired couple interactions (synced)
+
+Ten paired beats, one clip per character, all **48 frames @ 24 fps (2.0 s)**,
+same phase: start both clips on the same frame (`reset()` both, same
+crossfade) and the contact beats land together. Play `LoopOnce` +
+clamp, except `handhold_*` / `bags_*` which loop cleanly as walk cycles.
+Preview: `outfits/?outfit=couple` (Frank + Sydney 💑 button) shows both
+models in one frame, one button per beat, placed per the table below and
+started in sync; drag to orbit, pinch to zoom. Deep link a beat with
+`outfits/?outfit=couple&clip=escalatorhug`.
+
+Placement convention (character height 1.0, local front = -Y in Blender
+coords / +Z in three.js; yaw 0 = facing the street's -Y):
+
+- **Facing pair**: Frank at (0, +d/2), yaw 0; Sydney at (0, -d/2), yaw 180°.
+- **Side pair**: Frank at (-d/2, 0), Sydney at (+d/2, 0), both yaw 0
+  (Frank on Sydney's right when viewed from the front).
+
+| Beat | Clips | Placement | Contact / notes |
+|---|---|---|---|
+| Escalator hug | `escalatorhug_frank` / `escalatorhug_sydney` | Frank (0, 0, 0) yaw 0; Sydney (0, -0.24, **+0.15**) yaw 180° — one step higher, in front | She starts turned away (hands on rails), turns in f0–20, arms round his neck; Frank's palms on her waist/back, heads close, hold + sway to f48. Step rise 0.15, tread depth ~0.27. |
+| Hold hands walking | `handhold_*` | Side pair, d = 0.34 | Frank L + Sydney R palms meet centre, walk sway/bob, loops. |
+| Side hug photo | `sidehug_*` | Side pair, d = 0.34 | Frank L arm round her shoulders, Sydney R round his waist, outer peace, heads tilt together. |
+| Forehead / nose boop | `forehead_*` | Facing pair, d = 0.36 | Hands cup partner's cheeks, lean in, boop bob f22/f40, giggle sway. |
+| High five → fist bump | `highfive_*` | Facing pair, d = 0.38 | Frank L meets Sydney R: slap f18, fist bump f36–42. |
+| Dance twirl | `twirl_*` | Facing pair, d = 0.46 | Joined hands raised centre (Frank L / Sydney R); Sydney spins 360° under them f14–38 (hips yaw in clip — do not add root rotation), Frank's arm arcs. |
+| Feed each other | `feed_*` | Facing pair, d = 0.42 | Both fork-feed partner (props `prop_fork` + `prop_plate` both), bite beats f22/f40. |
+| Selfie | `selfie_*` | Side pair, d = 0.34 | Frank R phone extended front-up (`prop_phone`), L round her shoulder; Sydney peace, heads together. Camera spot ~0.55 in front of Frank's phone hand. |
+| Shopping bags | `bags_*` | Side pair, d = 0.40 | Frank carries both bags (`prop_bagL/R`, hers included), Sydney's R hand rests on his forearm, walk sway, loops. |
+| Tree finale hug | `treehug_*` | Side pair, d = 0.36, both facing the tree | Inner arms round waist/shoulder, outer hands point up at the tree, heads up, end squeezed looking at each other. |
+
+Hand-contact audit: palm targets IK-solved per character and verified in
+paired renders (palms meet on highfive/handhold, waist/neck/cheek contact
+on hugs/forehead, fork tips at partner mouths, phone/bag handles in
+palms). No finger bones, so grips are rigid-hand placement. Twirl
+mid-spin joined-hand reach is the weakest contact (~2–3 cm at f24–30).
