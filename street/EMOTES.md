@@ -167,8 +167,10 @@ Ten paired beats, one clip per character, all **48 frames @ 24 fps (2.0 s)**,
 same phase: start both clips on the same frame (`reset()` both, same
 crossfade) and the contact beats land together. Play `LoopOnce` +
 clamp, except `handhold_*` / `bags_*` which loop cleanly as walk cycles.
-Preview: the paired clips appear in the Original+hands / Her+hands clip
-lists in `outfits/` (individual view; place per the table to see contact).
+Preview: `outfits/?outfit=couple` (Frank + Sydney 💑 button) shows both
+models in one frame, one button per beat, placed per the table below and
+started in sync; drag to orbit, pinch to zoom. Deep link a beat with
+`outfits/?outfit=couple&clip=escalatorhug`.
 
 Placement convention (character height 1.0, local front = -Y in Blender
 coords / +Z in three.js; yaw 0 = facing the street's -Y):
