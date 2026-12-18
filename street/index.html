@@ -3524,7 +3524,13 @@ const UNIFORM = { waiter: 1, chef: 1, cinema: 1, security: 1, barista: 1, vendor
 const LIFE = { businessman: 'commute', student: 'sip', hipster: 'coffee', photographer: 'shoot', streetwearclerk: 'show', fashionclerk: 'fold', performer: 'strum' };
 const GUEST = ['businessman', 'student', 'hipster', 'photographer', 'streetwearclerk', 'fashionclerk'];
 const CREW_FILE = { barista: 'barista', gift: 'giftclerk', chef: 'chef', waiter: 'waiter', vendor: 'vendor', cinema: 'cinema' };
-const STAND_HIP = .642 / 1.78;   // thigh pivot height for a standing person, per metre of height
+const STAND_HIP = .642 / 1.78;
+// seated: thighs level over the seat, shins straight down; diners rest their forearms forward on the table
+const SIT_BONES = ['thighL', 'thighR', 'shinL', 'shinR', 'upper_armL', 'upper_armR', 'forearmL', 'forearmR'];
+const SIT_ANG = { thighL: PI / 2, thighR: PI / 2, shinL: -PI / 2, shinR: -PI / 2, upper_armL: .3, upper_armR: .3, forearmL: .9, forearmR: .9 };   // hands in the lap, clear of armrests
+const EAT_ANG = { upper_armL: .15, upper_armR: .15, forearmL: .2, forearmR: .2 };   // on top of the lap pose: forearms forward on the table
+const REACH_ANG = { upper_armL: .75, upper_armR: .75, forearmL: .5, forearmR: .5 };   // hands resting on a counter in front
+const _crQ = new THREE.Quaternion(), _crX = new V3(1, 0, 0);   // thigh pivot height for a standing person, per metre of height
 // e: { m model, x, z, y floor, ry, mode stand|work|walk|queue|sit|eat, clip, seat (seat top y), path, sp, zone, crew }
 function extra(m, x, z, o = {}) {
   const e = Object.assign({ m, x, z, y: WALK, ry: 0, mode: 'stand', clip: null, h: R(1.66, 1.86), zone: null, obj: null, acc: 0, k: CROWD.length, t: R(0, 6), ph: R(0, 6.3), d: 99 }, o);
@@ -3558,18 +3564,22 @@ function crowdMake(e, s) {
   const mat = crowdMat(e.hue, e.val); root.traverse(o => { if (o.isMesh) o.material = mat; });
   e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj);
   e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c);
-  e.b = {}; for (const n of ['thighL', 'thighR', 'shinL', 'shinR', 'upper_armR', 'forearmR']) e.b[n] = root.getObjectByName(n);
+  e.b = {}; for (const n of SIT_BONES) e.b[n] = root.getObjectByName(n);
   e.cur = null; crowdPlay(e, e.mode === 'walk' ? 'walk' : e.mode === 'work' && e.clip ? e.clip : 'idle'); e.mixer.update(R(0, 4));
+  // a seated pose is set outright (not added on top), so the legs can never wind round when the idle clip leaves them alone
+  if (e.seat !== undefined || e.reach) { e.q = {}; for (const n of SIT_BONES) if (e.b[n] && (e.seat !== undefined || n[0] !== 't' && n[0] !== 's'))
+    e.q[n] = e.b[n].quaternion.clone().multiply(_crQ.setFromAxisAngle(_crX, (e.seat !== undefined ? SIT_ANG[n] : 0) + (e.mode === 'eat' ? EAT_ANG[n] || 0 : 0) + (e.reach ? REACH_ANG[n] || 0 : 0))); }
   crowdPlace(e); crowdPose(e); e.obj.visible = e.on;
 }
 function crowdPlace(e) {
-  if (e.seat !== undefined) e.obj.position.set(e.x, e.seat + .06 - STAND_HIP * e.h, e.z); else e.obj.position.set(e.x, e.y, e.z);
+  // seated: thighs rest on the seat top, not in it
+  if (e.seat !== undefined) e.obj.position.set(e.x, e.seat + .1 - STAND_HIP * e.h, e.z); else e.obj.position.set(e.x, e.y, e.z);
   e.obj.rotation.y = e.ry;
 }
-function crowdPose(e) {   // seated legs, and a fork on the way up now and then
-  if (e.seat === undefined) return; const b = e.b;
-  for (const n of ['thighL', 'thighR']) b[n]?.rotateX(PI / 2); for (const n of ['shinL', 'shinR']) b[n]?.rotateX(-PI / 2);
-  if (e.mode === 'eat') { const w = Math.max(0, Math.sin(e.t * 1.1 + e.ph)) ** 3; if (w > .01) { b.upper_armR?.rotateX(.7 * w); b.forearmR?.rotateX(1.8 * w); } }
+function crowdPose(e) {   // seated legs and arms, and a fork on the way up now and then
+  if (!e.q) return; const b = e.b;
+  for (const n in e.q) b[n].quaternion.copy(e.q[n]);
+  if (e.mode === 'eat') { const w = Math.max(0, Math.sin(e.t * 1.1 + e.ph)) ** 3; if (w > .01) { b.upper_armR?.rotateX(.35 * w); b.forearmR?.rotateX(.7 * w); } }
 }
 const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9; const crowdCam = new V3(1e9, 0, 0);
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
@@ -3634,7 +3644,7 @@ if (!NOCROWD) {
   extra('photographer', 2.8, -53.2, { face: [0, -63.5], mode: 'work', clip: 'shoot' }); extra(G(), 1.9, -55.4, { face: [2.6, -53.4] });
   // people on the benches by the tree, with something warm to drink
   for (const [bx, bz, ry, us] of [[-6.4, -44.5, PI / 2, [-.45, .45]], [6.4, -44.5, -PI / 2, [.4]], [-6.4, -50, PI / 2, [.3]], [6.4, -50, -PI / 2, [-.5, .4]]])
-    for (const u of us) sitAt(pick(['student', 'hipster', 'businessman']), bx + Math.cos(ry) * u, bz - Math.sin(ry) * u, ry, groundY(bx, bz) + .6);
+    for (const u of us) sitAt(pick(['student', 'hipster', 'businessman']), bx + Math.cos(ry) * u, bz - Math.sin(ry) * u, ry, groundY(bx, bz) + .66);   // on top of the snow cushion
   // the restaurant: a queue out of the door, and dinner at most tables
   const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
   extra(G(), -10.6, -56.0, { face: [-11.6, -57.7], mode: 'queue' });
@@ -3647,7 +3657,7 @@ if (!NOCROWD) {
   for (const [cz, n] of [[-60.9, 5], [-56.325, 4]]) for (let i = 0; i < n; i++) { const a = i / 6 * 2 * PI + .3; diner(-33.175 + Math.sin(a) * 1.1, cz + Math.cos(a) * 1.1, a + PI); }
   // the cinema: a switchback queue at the box office and two couples waiting in the lobby
   const lobby = ZONES.find(z => z.cx === -19), theatre = ZONES.find(z => z.cx === 23), kz = az0 + .65 + 1.0;
-  for (const x of [-20.2, -16.6]) extra(G(), x, kz + 1.1, { y: CF, ry: PI, mode: 'queue', zone: lobby });
+  for (const x of [-20.2, -16.6]) extra(G(), x, kz + .82, { y: CF, ry: PI, mode: 'queue', clip: '', reach: 1, force: 1, zone: lobby });   // at the window, hands on the counter
   for (const x of [-23.2, -22.4]) extra(G(), x, kz + 1.25, { y: CF, ry: PI / 2 + R(-.2, .2), mode: 'queue', zone: lobby });
   for (let i = 0; i < 8; i++) extra(G(), -14.0 - i * .8, kz + 2.78 + R(-.08, .08), { y: CF, ry: -PI / 2 + R(-.25, .25), mode: 'queue', zone: lobby });
   for (const [x, z, fx, fz] of [[-19.4, -69.0, -18.8, -69.4]]) { extra(G(), x, z, { y: CF, face: [fx, fz], zone: lobby }); extra(G(), fx, fz, { y: CF, face: [x, z], zone: lobby }); }
