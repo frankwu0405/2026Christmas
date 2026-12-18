@@ -20,7 +20,7 @@ node names, which the prop logic below depends on. Don't rename or delete
 
 ## Clips
 
-Base clips (both): `idle`, `walk` (loop these), `wave`, `jump`.
+Base clips (both): `idle`, `walk`, `run` (loop these), `wave`, `jump`. `run` is a 0.62 s cycle (lean, bent-elbow arm pump, knee lift, bounce) crafted from the walk keys; in the street it blends in by ground speed (walk ≤ ~1.5 m/s, run ≥ ~2.35 m/s, full stick 3.2 m/s) with stride phase driven by distance travelled, so feet don't skate. Cycle lengths: Sydney walk 0.70 m / run 1.30 m, Frank walk 0.83 m / run 1.53 m.
 All emotes are authored as one-shots: play `LoopOnce` with
 `clampWhenFinished = true` so the end pose holds (seated, holding the
 bouquet, …) until the next clip is triggered.
@@ -111,7 +111,7 @@ function playEmote(entry, name) {
 
 - **Crossfade 0.25 s** between clips (matches the outfits preview and the
   staff clips). Shorter pops; longer makes props ghost through each other.
-- Loop only `idle` / `walk`. Everything else one-shot + clamp, then let
+- Loop only `idle` / `walk` / `run`. Everything else one-shot + clamp, then let
   the area script decide the next beat (e.g. `pullchair` → `sit` →
   `standup`, or `receive` → `clap` → `idle`).
 - `eat` / `drink` are **standing** clips (held plate / cup, hips at

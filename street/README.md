@@ -10,8 +10,8 @@ A mobile-first three.js free-roam scene, laid out after the VieShow pedestrian s
 
 ## Controls
 
-- Phone: the left half of the screen is a joystick; drag anywhere else to look around.
-- Computer: WASD or the arrow keys to walk, drag to look.
+- Phone: the left half of the screen is a joystick (push further to run, up to 3.2 m/s); drag anywhere else to look around.
+- Computer: WASD or the arrow keys to walk, Shift to run, drag to look.
 - **Tour** (top button): a guided route with Next; it jumps from stop to stop and ends at the tree. Captions are placeholders. Free roam keeps working the whole time.
 - Walk near a shop worker, Santa or the caroler and they greet you. Reach the tree and Frank says Merry Christmas.
 - Add `?fps` to the address to show the frame counter (hidden by default).
