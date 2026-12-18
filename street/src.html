@@ -39,6 +39,9 @@ button.pill{font:inherit;font-weight:800;font-size:13px;min-height:34px;cursor:p
 .tnext{background:rgba(212,166,64,.85);color:#2a1408}
 #say{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:3;pointer-events:none;background:rgba(255,248,236,.92);color:#3a1a14;border-radius:14px;padding:8px 13px;font-weight:800;font-size:14px;opacity:0;transition:opacity .35s;white-space:nowrap}
 #say.on{opacity:1}
+#act{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(96px,calc(env(safe-area-inset-bottom) + 84px));z-index:4;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.actb{font:inherit;font-weight:800;font-size:15px;min-height:52px;padding:12px 18px;border-radius:999px;border:1px solid rgba(255,230,190,.35);background:rgba(122,22,34,.88);color:#fff6e8;box-shadow:0 6px 22px rgba(0,0,0,.45);cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.actb:active{transform:scale(.96)}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -3347,7 +3350,7 @@ function frame() {
   if (keys.KeyW || keys.ArrowUp) jy = -1; if (keys.KeyS || keys.ArrowDown) jy = 1; if (keys.KeyA || keys.ArrowLeft) jx = -1; if (keys.KeyD || keys.ArrowRight) jx = 1;
   const mag = Math.min(1, Math.hypot(jx, jy));
   let moving = false;
-  if (mag > .08) {
+  if (mag > .08 && !(window.__act && window.__act.lock)) {
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
     let mx = fx * -jy + rx * jx, mz = fz * -jy + rz * jx; const ml = Math.hypot(mx, mz); mx /= ml; mz /= ml;
     const e = edgeNear(P.x, P.z, Y, mx, mz), sp = 4.3 * mag * dt * (e === .55 ? .4 : e === .9 ? .7 : 1), nx = P.x + mx * sp, nz = P.z + mz * sp; let h;
@@ -3355,7 +3358,7 @@ function frame() {
     face += angDiff(face, Math.atan2(mx, mz)) * Math.min(1, dt * 10); moving = true;
     if (-jy > .35 && performance.now() - lastLook > 900) yaw += angDiff(yaw, Math.atan2(-mx, -mz)) * Math.min(1, dt * 1.6 * Math.abs(jx) + dt * .5);
   }
-  for (const A of ESC_ANIMS) { A.tick(T); if (A.on(P.x, P.z, Y)) { const h = support(P.x + A.v * dt, P.z, Y); if (h !== null) { P.x += A.v * dt; Y = h; } } }
+  for (const A of ESC_ANIMS) { A.tick(T); if (!(window.__act && window.__act.lock) && A.on(P.x, P.z, Y)) { const h = support(P.x + A.v * dt, P.z, Y); if (h !== null) { P.x += A.v * dt; Y = h; } } }
   vy += (Y - vy) * Math.min(1, dt * 14);
   player.position.set(P.x, vy + (moving && !PEOPLE.sydney ? Math.abs(Math.sin(T * 9)) * .05 : 0), P.z); player.rotation.y = face;
   player.userData.boots.forEach((b, i) => b.position.z = .04 + (moving ? Math.sin(T * 9 + i * PI) * .12 : 0));
@@ -3498,6 +3501,11 @@ PEOPLE.snap = () => { const [x, z] = frankSpot(), h = support(x, z, Y); FR.x = x
 person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); }).catch(e => console.warn('Frank not loaded:', e.message));
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
+  if (window.__act && window.__act.lock) { p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
+  if (window.__act && window.__act.handhold) { const rx = Math.cos(face), rz = -Math.sin(face);
+    FR.x += (P.x + rx * .66 - FR.x) * Math.min(1, dt * 6); FR.z += (P.z + rz * .66 - FR.z) * Math.min(1, dt * 6);
+    FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += angDiff(FR.face, face) * Math.min(1, dt * 6);
+    p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
   for (const A of ESC_ANIMS) if (A.on(FR.x, FR.z, FR.y)) { const h = support(FR.x + A.v * dt, FR.z, FR.y); if (h !== null) { FR.x += A.v * dt; FR.y = h; } }
   const [tx, tz] = frankSpot(); let dx = tx - FR.x, dz = tz - FR.z; const d = Math.hypot(dx, dz);
   if (d > 11 || (Math.abs(FR.y - Y) > 1.2 && d > 3) || FR.stuck > 1.4) PEOPLE.snap();
@@ -3727,13 +3735,557 @@ if (!NOCROWD) {
       const n0 = CR_SKIP.length; extra(G(), x, z, { ry: faceIn(sh.s) + PI + R(-.9, .9), zone: sh.zone }); if (CR_SKIP.length === n0) got.push([x, z]); else CR_SKIP.pop(); } }
 }
 
+
+/* ================= contextual emote spots =================
+   Buttons appear near the matching place. Actors are staged to authored marks,
+   the matching clip (or a crafted procedural pose) plays, and a real scene prop
+   travels environment -> seller hands -> hero hands -> back. Hero prop_* nodes
+   that would duplicate the scene prop are suppressed while it is in use. */
+const ACT = { lock: false, run: null, t: 0, steps: [], frankPose: null, handhold: false, seated: null, suppress: { frank: new Set(), sydney: new Set() } };
+window.__act = ACT;
+const actEl = document.createElement('div'); actEl.id = 'act'; document.body.appendChild(actEl);
+const _av = new V3(), _av2 = new V3(), _aq = new THREE.Quaternion();
+const ease = t => t * t * (3 - 2 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/* --- Person extensions: forced emote, prop suppression, procedural pose layer --- */
+Person.prototype.emote = function (n, loop = false) {
+  const a = this.acts[n]; if (!a) return 0;
+  if (this.cur && this.acts[this.cur] !== a) this.acts[this.cur].fadeOut(.22);
+  a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+  a.clampWhenFinished = !loop; a.timeScale = 1; a.fadeIn(.22).play();
+  this.cur = n; this.busy = loop ? 0 : Math.max(.6, a.getClip().duration - .2);
+  return a.getClip().duration;
+};
+Person.prototype.bone = function (n) { return this.wrap.getObjectByName(n); };
+Person.prototype.handPos = function (side, out) {
+  const h = this.bone('hand.' + side) || this.bone('Hand' + side);
+  return h ? h.getWorldPosition(out) : out.set(0, -9, 0);
+};
+const _personUpdate = Person.prototype.update;
+Person.prototype.update = function (dt) {
+  _personUpdate.call(this, dt);
+  const who = this === PEOPLE.frank ? 'frank' : this === PEOPLE.sydney ? 'sydney' : null;
+  if (who) for (const n of ACT.suppress[who]) { const p = this.wrap.getObjectByName(n); if (p) p.scale.set(0, 0, 0); }
+  if (this.proc) {
+    this.proc.t += dt; const k = clamp(this.proc.t / this.proc.dur, 0, 1);
+    const env = Math.min(1, Math.min(k, 1 - k) * 5 + .15);
+    for (const [bone, x, y, z] of this.proc.pose(k)) {
+      const b = this.bone(bone); if (!b) continue;
+      _aq.setFromEuler(new THREE.Euler(x * env, y * env, z * env));
+      b.quaternion.multiply(_aq);
+    }
+    if (k >= 1) this.proc = null;
+  }
+};
+function procEmote(p, dur, pose) { if (p) { p.emote('idle'); p.proc = { t: 0, dur, pose }; } }
+/* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
+const POSES = {
+  browse: k => [['upper_arm.R', .55 + Math.sin(k * 9) * .12, 0, -.15], ['forearm.R', .5, 0, 0], ['head', .28, Math.sin(k * 4) * .3, 0], ['chest', .12, 0, 0]],
+  pick: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI); return [['upper_arm.R', .95 * r, 0, -.2 * r], ['forearm.R', .25 * r, 0, 0], ['head', .15 * r - .1 * Math.max(0, k - .7), 0, 0], ['chest', .1 * r, 0, 0]]; },
+  smell: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', .7 * r, 0, -.3 * r], ['forearm.R', 1.15 * r, 0, 0], ['head', .3 * r, 0, .08 * r], ['chest', .08 * r, 0, 0]]; },
+  taste: k => { const r = Math.sin(k * PI * 2) * .5 + .5; return [['upper_arm.R', .45, 0, -.2], ['forearm.R', .5 + r * .85, 0, 0], ['head', .18 * r, 0, 0], ['upper_arm.L', .4, 0, .25], ['forearm.L', .7, 0, 0]]; },
+  queue: k => [['head', .05, Math.sin(k * 6) * .35, 0], ['upper_arm.R', .25, 0, -.1], ['forearm.R', .8, 0, 0], ['upper_arm.L', .25, 0, .1], ['forearm.L', .8, 0, 0], ['chest', 0, Math.sin(k * 6) * .06, 0]],
+  order: k => [['upper_arm.R', .85, 0, -.1], ['forearm.R', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, .15, 0], ['upper_arm.L', .3, 0, .2], ['forearm.L', .6, 0, 0]],
+  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .8 * r, 0, -.35 * r], ['forearm.R', .35 * r, 0, 0], ['head', -.12 * r, 0, .06 * r]]; },
+  cutcake: k => [['upper_arm.R', .65, 0, -.15], ['forearm.R', .45 + Math.sin(k * 14) * .22, 0, 0], ['upper_arm.L', .6, 0, .2], ['forearm.L', .5, 0, 0], ['head', .3, 0, 0], ['chest', .15, 0, 0]],
+  popcorn: k => { const r = Math.sin(k * PI * 4) * .5 + .5; return [['upper_arm.L', .5, 0, .3], ['forearm.L', .85, 0, 0], ['upper_arm.R', .35 + r * .3, 0, -.25], ['forearm.R', .6 + r * .95, 0, 0], ['head', .1 + .12 * r, 0, 0]]; },
+  scan: k => { const r = Math.sin(Math.min(1, k * 1.3) * PI); return [['upper_arm.R', .75 * r, 0, -.15 * r], ['forearm.R', .2 * r + Math.sin(k * 12) * .06, 0, 0], ['head', .12 * r, 0, 0]]; },
+  rail: k => [['upper_arm.R', .55, 0, -.55], ['forearm.R', .15, 0, 0], ['head', -.05, Math.sin(k * 3) * .2, 0]],
+  lookout: k => [['upper_arm.R', 1.25, 0, -.2], ['forearm.R', .05, 0, 0], ['head', -.32, .1, 0], ['chest', -.06, 0, 0]],
+  pole: k => [['upper_arm.R', .9, 0, -.45], ['forearm.R', .3, 0, 0], ['upper_arm.L', .2, 0, .5], ['head', -.1, Math.sin(k * 5) * .25, 0]],
+  snowball: k => { const w = k < .35 ? k / .35 : 1, th = k < .55 ? 0 : Math.sin((k - .55) / .45 * PI);
+    return [['chest', .55 * w * (1 - th), 0, 0], ['upper_arm.R', .8 * w + 1.5 * th, 0, -.3], ['forearm.R', .6 * w * (1 - th) + .1 * th, 0, 0], ['upper_arm.L', .7 * w, 0, .3], ['forearm.L', .8 * w, 0, 0], ['head', .35 * w * (1 - th) - .1 * th, 0, 0]]; },
+  warmhands: k => [['upper_arm.R', .55, 0, -.45], ['forearm.R', .75, 0, 0], ['upper_arm.L', .55, 0, .45], ['forearm.L', .75, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],
+  hang: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', 1.45 * r, 0, -.25 * r], ['forearm.R', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['upper_arm.L', .5 * r, 0, .3 * r], ['forearm.L', .6 * r, 0, 0], ['head', -.3 * r, 0, 0]]; },
+  lookup: k => [['head', -.42, Math.sin(k * 4) * .18, 0], ['upper_arm.R', .35, 0, -.5], ['upper_arm.L', .35, 0, .5], ['chest', -.08, 0, 0]],
+  listen: k => [['head', .06, Math.sin(k * 3.2) * .16, Math.sin(k * 3.2) * .07], ['chest', 0, 0, Math.sin(k * 3.2) * .035], ['upper_arm.R', .3, 0, -.15], ['forearm.R', .65, 0, 0], ['upper_arm.L', .3, 0, .15], ['forearm.L', .65, 0, 0]],
+};
+
+/* --- dynamic scene props (the real objects that change hands) --- */
+const dynMat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .65, emissive: new THREE.Color(c), emissiveIntensity: .18 });
+function dynBox(w, h, d, c, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), dynMat(c)); m.position.set(x, y, z); return m; }
+function dynCyl(rt, rb, h, c, x = 0, y = 0, z = 0, seg = 14) { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), dynMat(c)); m.position.set(x, y, z); return m; }
+function dynSph(r, c, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), dynMat(c)); m.position.set(x, y, z); return m; }
+const DYN = {};
+function dynProp(name, build, home, ry = 0) {
+  const g = new THREE.Group(); build(g); g.position.set(...home); g.rotation.y = ry;
+  g.userData.home = new V3(...home); g.userData.homeRy = ry; scene.add(g); DYN[name] = g; return g;
+}
+const giftBuild = (c1, c2) => g => { g.add(dynBox(.34, .26, .3, c1, 0, .13, 0), dynBox(.36, .05, .32, c2, 0, .28, 0),
+  dynBox(.07, .28, .32, c2, 0, .14, 0), dynBox(.36, .28, .07, c2, 0, .14, 0)); };
+const bagBuild = c => g => { g.add(dynBox(.34, .42, .16, c, 0, .21, 0));
+  for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(.09, .014, 6, 14, PI), dynMat('#f4ead7')); h.position.set(s * .08, .42, 0); g.add(h); } };
+const cupBuild = g => { g.add(dynCyl(.055, .042, .13, '#fbf6ef', 0, .065, 0), dynCyl(.058, .058, .025, '#7a2430', 0, .14, 0),
+  dynCyl(.048, .048, .012, '#4a2a16', 0, .128, 0)); };
+dynProp('cafeCup', cupBuild, [-17.55, WALK + 1.06, -5.05]);
+dynProp('vendorCup', cupBuild, [-6.85, WALK + 1.02, -15.35]);
+dynProp('giftBox', giftBuild('#c41f2e', '#f2d27a'), [-17.75, WALK + 1.06, -14.55]);
+dynProp('bagA', bagBuild('#7a1622'), [-17.7, WALK + 1.06, -13.85]);
+dynProp('bagB', bagBuild('#1f5c45'), [-17.7, WALK + 1.06, -13.35]);
+dynProp('ticket', g => { g.add(dynBox(.3, .015, .13, '#f6e7c8', 0, 0, 0), dynBox(.3, .017, .035, '#c41f2e', 0, 0, -.04)); }, [-18.6, CF + 1.12, -83.9]);
+dynProp('ornament', g => { g.add(dynSph(.11, '#c41f2e', 0, .12, 0), dynCyl(.035, .035, .05, '#d4a640', 0, .25, 0)); }, [15.5, WALK + .86, -15.7]);
+dynProp('sample', g => { g.add(dynCyl(.16, .13, .03, '#fbf6ef', 0, .015, 0), dynSph(.055, '#e8a0b4', -.05, .06, 0), dynSph(.05, '#c78a4a', .06, .055, .03)); }, [-16.75, WALK + 1.06, -42.6]);
+dynProp('popcorn', g => { g.add(dynCyl(.17, .12, .3, '#fbf6ef', 0, .15, 0), dynCyl(.175, .15, .08, '#c41f2e', 0, .26, 0));
+  for (let i = 0; i < 9; i++) g.add(dynSph(.05, '#f6e2b0', Math.cos(i * 2.4) * .09, .33 + (i % 3) * .025, Math.sin(i * 2.4) * .09)); }, [19.6, CF + 1.16, ZM + .4]);
+dynProp('cake', g => { g.add(dynCyl(.3, .3, .16, '#f6e7d0', 0, .08, 0), dynCyl(.31, .31, .04, '#e86a7a', 0, .17, 0));
+  for (let i = 0; i < 7; i++) g.add(dynSph(.04, '#c0122a', Math.cos(i * .9) * .2, .21, Math.sin(i * .9) * .2)); }, [-25.8, WALK + .78, -45.05]);
+dynProp('plateFood', g => { g.add(dynCyl(.2, .15, .03, '#ffffff', 0, .015, 0), dynSph(.11, '#c47a3a', 0, .07, 0), dynSph(.06, '#2f5a45', .1, .05, .06)); }, [-18.45, WALK + 1.18, -52.55]);
+dynProp('snowball', g => g.add(dynSph(.09, '#ffffff', 0, .09, 0)), [.8, WALK, -19.2]);
+dynProp('hangOrn', g => { g.add(dynSph(.13, '#d4a640', 0, -.13, 0), dynCyl(.008, .008, .16, '#f4ead7', 0, .06, 0)); }, [1.8, WALK + 1.0, -56.2]);
+/* the chair Frank pulls out: a real chair at the reserved table, starts tucked in */
+dynProp('chair', g => {
+  g.add(dynBox(.52, .07, .52, '#a01c2c', 0, .5, 0), dynBox(.52, .62, .06, '#2e1a14', 0, .86, -.24));
+  for (const [x, z] of [[-.22, -.22], [.22, -.22], [-.22, .22], [.22, .22]]) g.add(dynBox(.055, .5, .055, '#2e1a14', x, .25, z));
+}, [-25.8, WALK, -44.5], PI);
+dynProp('cafeChair', g => {
+  g.add(dynBox(.48, .07, .48, '#7a2430', 0, .48, 0), dynBox(.48, .55, .06, '#4a2e1f', 0, .8, -.22));
+  for (const [x, z] of [[-.2, -.2], [.2, -.2], [-.2, .2], [.2, .2]]) g.add(dynBox(.05, .48, .05, '#4a2e1f', x, .24, z));
+}, [-14.1, WALK, -0.05], PI);
+/* cinema door leaf at the auditorium entrance, hinged, really opens */
+const doorPivot = new THREE.Group(); doorPivot.position.set(22.95, CF, ZM - 1.7); scene.add(doorPivot);
+{ const leaf = dynBox(.07, 2.7, 1.65, '#4a1622', 0, 1.35, .85); doorPivot.add(leaf);
+  const win = dynBox(.09, .8, .5, '#c9d8e8', 0, 1.8, .85); doorPivot.add(win);
+  const knob = dynSph(.055, '#d4a640', -.09, 1.05, 1.55); doorPivot.add(knob); }
+/* GLB scene props: rail garment, cap, plush, bouquet (loaded lazily, one real instance each) */
+const dynGLB = {};
+function loadDyn(name, file, home, h, ry = 0) {
+  const g = new THREE.Group(); g.position.set(...home); g.rotation.y = ry;
+  g.userData.home = new V3(...home); g.userData.homeRy = ry; scene.add(g); DYN[name] = g;
+  libs().then(l => l.loadAsync('assets/' + file)).then(gl => {
+    gl.scene.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = h / Math.max(sz.y, 1e-4);
+    gl.scene.scale.setScalar(k);
+    gl.scene.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
+    gl.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) if (m.color && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .2; } } });
+    g.add(gl.scene); dynGLB[name] = g;
+  }).catch(e => console.warn(name, e.message));
+  return g;
+}
+loadDyn('garment', 'merch-hoodie-s3.glb', [-18.0, WALK + 1.02, -24.55], .8, PI / 2);
+{ const hook = new THREE.Mesh(new THREE.TorusGeometry(.07, .012, 6, 14, PI * 1.2), dynMat('#c9ccd2'));
+  hook.position.set(0, .86, 0); DYN.garment.add(hook);
+  const bar = dynCyl(.014, .014, .62, '#c9ccd2', 0, .8, 0); bar.rotation.z = PI / 2; DYN.garment.add(bar); }
+loadDyn('cap', 'merch-cap-s3.glb', [-17.55, WALK + 1.06, -34.9], .3, PI / 2);
+loadDyn('plush', 'plush-Q1.glb', [-17.55, WALK + 1.06, -35.75], .42, PI / 2);
+loadDyn('bouquet', 'roses-bouquet.glb', [17.0, WALK + .86, -62.6], .62, .3);
+{ const vase = dynCyl(.13, .1, .3, '#f4efe6', 17.0, WALK + .71, -62.6); scene.add(vase); }
+
+/* --- staging + timeline runner --- */
+function stage(syd, frk, cam) {
+  // syd/frk: [x, z, face, y?]; actors glide to their marks over the first step
+  const from = { px: P.x, pz: P.z, py: Y, pf: face, fx: FR.x, fz: FR.z, fy: FR.y, ff: FR.face, yaw, pitch, zoomT };
+  return { dur: .9, update(k) {
+    const e = ease(k);
+    if (syd) { P.x = lerp(from.px, syd[0], e); P.z = lerp(from.pz, syd[1], e); Y = vy = lerp(from.py, syd[3] ?? WALK, e);
+      face = from.pf + angDiff(from.pf, syd[2]) * e; }
+    if (frk) { FR.x = lerp(from.fx, frk[0], e); FR.z = lerp(from.fz, frk[1], e); FR.y = lerp(from.fy, frk[3] ?? WALK, e);
+      FR.face = from.ff + angDiff(from.ff, frk[2]) * e; }
+    if (cam) { yaw = from.yaw + angDiff(from.yaw, cam[0]) * e; pitch = lerp(from.pitch, cam[1], e); zoomT = lerp(from.zoomT, cam[2], e);
+      if (k >= 1) camera.position.set(P.x + Math.sin(yaw) * Math.cos(pitch) * zoomT, Y + 1.5 + Math.sin(pitch) * zoomT, P.z + Math.cos(yaw) * Math.cos(pitch) * zoomT); }
+  } };
+}
+const wait = dur => ({ dur, update() {} });
+const step = (dur, update, start) => ({ dur, update, start });
+function runSeq(steps, done) {
+  if (ACT.run) return; ACT.lock = true; ACT.steps = steps; ACT.t = 0; ACT.done = done;
+  ACT.run = steps[0]; if (steps[0].start) steps[0].start();
+  refreshAct();
+}
+function actTick(dt) {
+  if (!ACT.run) return;
+  ACT.t += dt; const s = ACT.run, k = clamp(ACT.t / s.dur, 0, 1);
+  if (s.update) s.update(k, dt);
+  if (k >= 1) {
+    ACT.steps.shift(); ACT.t = 0; ACT.run = ACT.steps[0] || null;
+    if (ACT.run) { if (ACT.run.start) ACT.run.start(); }
+    else { ACT.lock = false; ACT.suppress.frank.clear(); ACT.suppress.sydney.clear();
+      if (ACT.done) { const d = ACT.done; ACT.done = null; d(); } refreshAct(); }
+  }
+}
+function propTo(prop, target, dur = .8) {
+  const from = prop.position.clone(), fromRy = prop.rotation.y;
+  const to = typeof target === 'function' ? null : new V3(...target);
+  return step(dur, k => { const e = ease(k), t = to || target();
+    prop.position.lerpVectors(from, t, e); prop.position.y += Math.sin(e * PI) * .12;
+    prop.rotation.y = fromRy + angDiff(fromRy, prop.userData.targetRy ?? fromRy) * e; });
+}
+function propHome(prop, dur = .7) { prop.userData.targetRy = prop.userData.homeRy;
+  return propTo(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], dur); }
+function propFollow(prop, person, side, off = [0, -.05, .05], dur = 1.6) {
+  return step(dur, () => { person.handPos(side, _av); prop.position.set(_av.x + off[0], _av.y + off[1], _av.z + off[2]);
+    prop.rotation.y = person === PEOPLE.frank ? FR.face : face; });
+}
+function staffAt(role, x, z) {
+  let best = null, bd = 1e9;
+  for (const c of CREW) if (c.role === role) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
+  if (best && !best.p && !best.loading) { best.loading = true;
+    person(role, 1.78).then(p => { best.p = p; scene.add(p.wrap); p.wrap.visible = true; best.on = true; }).catch(() => {}); }
+  if (best) { best.on = true; if (best.p) best.p.wrap.visible = true; }
+  return best;
+}
+function sellerGesture(role, x, z, clip) {
+  const c = staffAt(role, x, z);
+  return step(.1, () => {}, () => { if (c && c.p) c.p.emote(clip); });
+}
+const say2 = t => say(t, 3.2);
+
+/* --- the spots --- */
+const SPOTS2 = [];
+const spot = (x, z, y, r, label, fn, when) => { const o = { x, z, y, r, label, fn, when }; SPOTS2.push(o); return o; };
+/* café */
+spot(-16.2, -5.4, WALK, 3.4, '☕ Hot cocoa', () => {
+  ACT.suppress.sydney.add('prop_cup');
+  runSeq([stage([-16.7, -5.15, -PI / 2], [-15.9, -4.3, -PI / 2], [PI / 2 + .5, .22, 4.2]),
+    sellerGesture('barista', -18.85, -5.7, 'pour'), wait(1.1),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('One hot cocoa · 熱可可來了'); }),
+    propTo(DYN.cafeCup, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.04, 0)), 1.0),
+    step(.1, () => {}, () => PEOPLE.sydney.emote('drink')),
+    propFollow(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.1, .02], 2.0),
+    propHome(DYN.cafeCup)]);
+});
+spot(-16.2, -5.4, WALK, 3.4, '📱 Frank pays', () => {
+  runSeq([stage([-15.9, -4.2, -PI / 2], [-16.75, -5.05, -PI / 2], [PI / 2 + .4, .25, 3.8]),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('payphone'); say2('Tap to pay · 嗶'); }), wait(2.4)]);
+});
+spot(-16.2, -5.4, WALK, 3.4, '🧾 Order & point', () => {
+  runSeq([stage([-16.55, -4.6, -PI / 2], [-15.8, -3.8, -PI / 2], [PI / 2 + .5, .22, 4.2]),
+    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.order); say2('Hot cocoa, please · 熱可可謝謝'); }),
+    sellerGesture('barista', -18.85, -5.7, 'pour'), wait(1.6)]);
+});
+spot(-14.1, -0.9, WALK, 3.0, '🪑 Sit & warm hands', () => {
+  runSeq([stage([-14.1, .55, PI], [-13.2, -1.9, -2.2], [.7, .25, 4.4]),
+    step(.7, k => { DYN.cafeChair.position.z = lerp(-0.05, .28, ease(k)); },
+      () => PEOPLE.frank.emote('pullchair')),
+    step(.1, () => {}, () => { P.x = -14.1; P.z = .16; face = PI; PEOPLE.sydney.emote('sit'); ACT.seated = 'cafe'; }),
+    wait(1.6),
+    step(2.6, () => {}, () => procEmote(PEOPLE.sydney, 2.6, POSES.warmhands)),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('standup'); ACT.seated = null; }),
+    wait(1.8), step(.6, k => { DYN.cafeChair.position.z = lerp(.28, -0.05, ease(k)); })]);
+});
+/* restaurant */
+spot(-23.6, -45.4, WALK, 3.6, '🍽️ Table for two', () => {
+  ACT.suppress.frank.add('prop_chair'); ACT.suppress.sydney.add('prop_chair');
+  runSeq([stage([-24.9, -43.8, -2.4], [-24.3, -44.1, -2.8], [2.2, .3, 5.2]),
+    step(.9, k => { DYN.chair.position.z = lerp(-44.5, -44.08, ease(k)); },
+      () => { PEOPLE.frank.emote('pullchair'); say2('Your chair · 請坐'); }),
+    step(.1, () => {}, () => { P.x = -25.8; P.z = -44.25; face = PI; PEOPLE.sydney.emote('sit'); }),
+    wait(1.7),
+    step(.1, () => {}, () => { FR.x = -26.62; FR.z = -45.4; FR.face = PI / 2; PEOPLE.frank.emote('sit'); }),
+    wait(1.7),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('feed_frank'); PEOPLE.sydney.emote('feed_sydney'); say2('Try this one · 吃一口'); }),
+    wait(2.2),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('standup'); PEOPLE.sydney.emote('standup'); }),
+    wait(1.8),
+    step(.7, k => { DYN.chair.position.z = lerp(-44.08, -44.5, ease(k)); })],
+    () => { P.x = -24.6; P.z = -43.9; FR.x = -25.4; FR.z = -43.4; });
+});
+spot(-23.6, -45.4, WALK, 3.6, '🥂 Toast & cake', () => {
+  runSeq([stage([-24.7, -44.3, -2.4], [-24.7, -46.5, 2.4], [2.0, .28, 4.6]),
+    step(2.2, () => {}, () => { procEmote(PEOPLE.frank, 2.2, POSES.toast); procEmote(PEOPLE.sydney, 2.2, POSES.toast); say2('Cheers · 乾杯'); }),
+    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.cutcake); }),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('eat'); PEOPLE.frank.emote('eat'); }),
+    wait(2.4)]);
+});
+spot(-18.6, -53.4, WALK, 3.4, '🧑‍🍳 Waiter serves', () => {
+  runSeq([stage([-17.6, -52.6, -PI / 2], [-16.9, -54.2, -PI / 2], [PI / 2 + .5, .22, 4.6]),
+    sellerGesture('waiter', -19.1, -53.3, 'placefood'), wait(.9),
+    propTo(DYN.plateFood, [-17.95, WALK + 1.18, -52.7], .9),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('eat'); say2('Bon appétit · 請慢用'); }),
+    wait(2.2), propHome(DYN.plateFood)]);
+});
+spot(-18.2, -51.7, WALK, 3.6, '🎹 Piano', () => {
+  runSeq([stage([-18.6, -50.6, -2.6], [-17.9, -52.8, -2.2], [0.2, .25, 3.4]),
+    step(.1, () => {}, () => { ensurePianist(); say2('♪ Live piano ♪'); }),
+    step(3.2, () => {}, () => { procEmote(PEOPLE.sydney, 3.2, POSES.listen); procEmote(PEOPLE.frank, 3.2, POSES.listen); }),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('clap'); PEOPLE.frank.emote('clap'); }),
+    wait(2.2)]);
+});
+spot(-10.6, -53.5, WALK, 3.2, '🧍 Join the queue', () => {
+  runSeq([stage([-10.6, -52.6, PI], [-10.6, -51.7, PI], [.4, .2, 5]),
+    step(3.0, k => { const z = -52.6 - ease(k) * 1.5; P.z = z; FR.z = z + .9;
+        PEOPLE.sydney.play(k < .92 ? 'walk' : 'idle'); PEOPLE.frank.play(k < .92 ? 'walk' : 'idle'); },
+      () => procEmote(PEOPLE.sydney, 3.0, POSES.queue)),
+    step(.1, () => {}, () => { PEOPLE.sydney.play('idle'); PEOPLE.frank.play('idle'); })]);
+});
+/* gift shop */
+spot(-16.3, -14.4, WALK, 3.4, '🎁 Receive gift', () => {
+  ACT.suppress.sydney.add('prop_gift'); ACT.suppress.frank.add('prop_bagL'); ACT.suppress.frank.add('prop_bagR');
+  runSeq([stage([-16.85, -14.5, -PI / 2], [-15.9, -13.4, -PI / 2], [PI / 2 + .5, .22, 4.4]),
+    sellerGesture('gift', -18.6, -14.2, 'wrap'), wait(1.2),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('Wrapped for you · 包好了'); }),
+    propTo(DYN.giftBox, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.16, 0)), 1.0),
+    propFollow(DYN.giftBox, PEOPLE.sydney, 'R', [0, -.18, .03], 1.4),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('carryboth'); }),
+    propTo(DYN.bagA, () => PEOPLE.frank.handPos('L', _av).add(_av2.set(0, -.48, 0)), .8),
+    propTo(DYN.bagB, () => PEOPLE.frank.handPos('R', _av).add(_av2.set(0, -.48, 0)), .8),
+    step(1.6, () => { PEOPLE.frank.handPos('L', _av); DYN.bagA.position.set(_av.x, _av.y - .48, _av.z);
+      PEOPLE.frank.handPos('R', _av); DYN.bagB.position.set(_av.x, _av.y - .48, _av.z); }),
+    propHome(DYN.giftBox), propHome(DYN.bagA), propHome(DYN.bagB)]);
+});
+spot(-16.3, -14.4, WALK, 3.4, '🎀 Watch wrapping', () => {
+  runSeq([stage([-16.8, -13.6, -PI / 2], [-15.9, -12.8, -PI / 2], [PI / 2 + .5, .22, 4.2]),
+    sellerGesture('gift', -18.6, -14.2, 'wrap'),
+    step(3.2, () => {}, () => { procEmote(PEOPLE.sydney, 3.2, POSES.listen); procEmote(PEOPLE.frank, 3.2, POSES.listen); say2('Ribbon, please · 緞帶謝謝'); })]);
+});
+spot(-15.5, -19.5, WALK, 3.2, '👀 Browse gifts', () => {
+  runSeq([stage([-15.2, -19.8, -PI / 2], [-14.6, -18.6, -2.4], [PI / 2 + .4, .22, 4.2]),
+    step(3.0, () => {}, () => { procEmote(PEOPLE.sydney, 3.0, POSES.browse); procEmote(PEOPLE.frank, 3.0, POSES.browse); })]);
+});
+/* plush shop */
+spot(-16.4, -25.2, WALK, 3.4, '👕 Show the hoodie', () => {
+  ACT.suppress.sydney.add('prop_hanger');
+  runSeq([stage([-16.9, -24.55, -PI / 2], [-15.7, -23.5, 2.6], [PI / 2 + .9, .2, 3.8]),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('showclothes'); say2('This one? · 這件如何'); }),
+    propTo(DYN.garment, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.92, 0)), 1.0),
+    propFollow(DYN.garment, PEOPLE.sydney, 'R', [0, -.94, .05], 2.2),
+    propHome(DYN.garment)]);
+});
+spot(-16.4, -34.9, WALK, 3.4, '🧢 Try the cap', () => {
+  ACT.suppress.sydney.add('prop_hat');
+  runSeq([stage([-16.85, -34.9, -PI / 2], [-15.8, -33.9, 2.7], [PI / 2 - .5, .2, 4.0]),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('tryhat'); }),
+    propTo(DYN.cap, [P.x, Y + 1.52, P.z], 1.1),
+    step(1.8, () => { DYN.cap.position.set(P.x, Y + 1.52, P.z); DYN.cap.rotation.y = face; }),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('photopose'); PEOPLE.sydney.emote('photopose'); }),
+    wait(1.8), propHome(DYN.cap)]);
+});
+spot(-16.3, -35.6, WALK, 3.4, '🧸 Hug Pochacco', () => {
+  ACT.suppress.sydney.add('prop_plush');
+  runSeq([stage([-16.85, -35.75, -PI / 2], [-15.8, -34.8, 2.7], [PI / 2 + .8, .2, 4.0]),
+    sellerGesture('gift', -18.7, -35.4, 'wrap'), wait(.8),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('holdplush'); say2('So cute · 好可愛'); }),
+    propTo(DYN.plush, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.2, 0)), 1.0),
+    propFollow(DYN.plush, PEOPLE.sydney, 'R', [0, -.22, .04], 2.4),
+    propHome(DYN.plush)]);
+});
+spot(-16.2, -36.9, WALK, 3.2, '💳 Swipe to pay', () => {
+  runSeq([stage([-15.9, -36.0, -PI / 2], [-16.8, -37.15, -PI / 2], [PI / 2 + .4, .28, 3.6]),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('payphone'); say2('Beep · 嗶'); }), wait(2.4)]);
+});
+/* ornament / bakery / flowers */
+spot(15.0, -15.7, WALK, 3.4, '🔴 Pick an ornament', () => {
+  runSeq([stage([15.5, -14.6, PI], [14.6, -16.6, 2.4], [-.6, .25, 4.2]),
+    step(2.4, () => {}, () => { procEmote(PEOPLE.sydney, 2.4, POSES.pick); procEmote(PEOPLE.frank, 2.4, POSES.browse); }),
+    propTo(DYN.ornament, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.2, 0)), .8),
+    propFollow(DYN.ornament, PEOPLE.sydney, 'R', [0, -.22, .02], 1.6),
+    propHome(DYN.ornament)]);
+});
+spot(-15.8, -43.2, WALK, 3.4, '🍰 Taste a sample', () => {
+  runSeq([stage([-16.15, -42.6, -PI / 2], [-15.2, -41.7, -2.4], [PI / 2 + .4, .22, 4.0]),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); }),
+    propTo(DYN.sample, () => PEOPLE.sydney.handPos('L', _av).add(_av2.set(0, -.05, 0)), .9),
+    step(2.6, () => { PEOPLE.sydney.handPos('L', _av); DYN.sample.position.set(_av.x, _av.y - .05, _av.z); },
+      () => procEmote(PEOPLE.sydney, 2.6, POSES.taste)),
+    propHome(DYN.sample)]);
+});
+spot(15.9, -61.2, WALK, 3.6, '🌹 Smell the roses', () => {
+  runSeq([stage([16.35, -61.7, PI / 2], [15.5, -60.4, 2.2], [-2.4, .22, 3.8]),
+    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.smell); say2('Smells lovely · 好香'); })]);
+});
+spot(15.9, -61.2, WALK, 3.6, '💐 Flowers for Sydney', () => {
+  ACT.suppress.frank.add('prop_bouquet'); ACT.suppress.sydney.add('prop_bouquet');
+  runSeq([stage([15.6, -60.2, 2.4], [16.45, -61.85, PI / 2], [-PI / 2 - .5, .22, 4.6]),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('flowers'); }),
+    propTo(DYN.bouquet, () => PEOPLE.frank.handPos('R', _av).add(_av2.set(0, -.18, 0)), 1.0),
+    step(.1, () => {}, () => { FR.face = Math.atan2(P.x - FR.x, P.z - FR.z); PEOPLE.frank.emote('present'); PEOPLE.sydney.emote('receiveflowers'); say2('For you · 給你'); }),
+    propTo(DYN.bouquet, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.18, 0)), 1.2),
+    propFollow(DYN.bouquet, PEOPLE.sydney, 'R', [0, -.2, .03], 2.2),
+    propHome(DYN.bouquet)]);
+});
+/* vendor cart */
+spot(-5.0, -15.2, WALK, 3.2, '🥤 Vendor cocoa', () => {
+  ACT.suppress.sydney.add('prop_cup');
+  runSeq([stage([-5.6, -15.3, -PI / 2], [-4.7, -14.2, -2.4], [0.6, .22, 3.6]),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('Thank you · 謝謝'); }),
+    propTo(DYN.vendorCup, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.04, 0)), 1.0),
+    step(.1, () => {}, () => PEOPLE.sydney.emote('drink')),
+    propFollow(DYN.vendorCup, PEOPLE.sydney, 'R', [0, -.1, .02], 2.0),
+    propHome(DYN.vendorCup)]);
+});
+/* cinema */
+spot(-18.6, -81.6, CF, 3.6, '🎟️ Two tickets', () => {
+  runSeq([stage([-18.6, -82.6, PI, CF], [-17.7, -82.4, PI, CF], [.3, .2, 4.6]),
+    sellerGesture('cinema', -18.6, -84.15, 'usher'), wait(1.0),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('receive'); say2('Two tickets · 兩張票'); }),
+    propTo(DYN.ticket, () => PEOPLE.sydney.handPos('R', _av).add(_av2.set(0, -.02, 0)), 1.0),
+    propFollow(DYN.ticket, PEOPLE.sydney, 'R', [0, -.03, .03], 1.6),
+    propHome(DYN.ticket)]);
+});
+spot(20.6, ZM, CF, 3.8, '🚪 Open the door', () => {
+  ACT.suppress.frank.add('prop_door');
+  runSeq([stage([21.2, ZM + 1.1, PI / 2, CF], [22.15, ZM - .9, PI / 2, CF], [-PI / 2 + .6, .22, 5.0]),
+    step(1.8, k => { doorPivot.rotation.y = -ease(k) * 1.85; },
+      () => { PEOPLE.frank.emote('opendoor'); say2('After you · 請'); }),
+    step(1.4, k => { Y = vy = CF; P.x = lerp(21.2, 23.6, ease(k)); P.z = lerp(ZM + 1.1, ZM - .6, ease(k)); face = PI / 2;
+        PEOPLE.sydney.play('walk'); }),
+    step(.1, () => {}, () => { PEOPLE.sydney.play('idle'); PEOPLE.sydney.emote('bow'); }),
+    wait(1.6),
+    step(1.2, k => { doorPivot.rotation.y = -1.85 * (1 - ease(k)); })]);
+});
+spot(20.6, ZM, CF, 3.8, '📲 Scan ticket', () => {
+  runSeq([stage([21.3, ZM + .6, PI / 2, CF], [20.6, ZM + 1.7, PI / 2, CF], [-PI / 2 + .5, .22, 4.4]),
+    sellerGesture('cinema', 21.6, ZM, 'usher'),
+    step(2.2, () => {}, () => { procEmote(PEOPLE.sydney, 2.2, POSES.scan); say2('Beep · 驗票'); })]);
+});
+spot(25.6, -69.5, CF - .5, 4.2, '🍿 Sit & popcorn', () => {
+  ACT.suppress.sydney.add('prop_chair'); ACT.suppress.frank.add('prop_chair');
+  runSeq([stage([26.4, -68.6, PI / 2, CF - .85], [26.4, -69.7, PI / 2, CF - .85], [-PI / 2 + .7, .3, 5.2]),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('sit'); PEOPLE.frank.emote('sit'); }),
+    wait(1.8),
+    step(.1, () => {}, () => { DYN.popcorn.position.set(26.35, CF - .25, -69.15); }),
+    step(3.2, () => {}, () => { procEmote(PEOPLE.sydney, 3.2, POSES.popcorn); procEmote(PEOPLE.frank, 3.2, POSES.popcorn); say2('Our movie · 我們的電影'); }),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('standup'); PEOPLE.frank.emote('standup'); }),
+    wait(1.8), propHome(DYN.popcorn)],
+    () => { P.x = 25.4; P.z = -68.4; Y = vy = CF - .5; });
+});
+/* escalator */
+spot(-30.6, -81.2, WALK, 4.2, '🫂 Escalator hug', () => {
+  const ex = -34.6, ez = -81.2, ey = ESC.h(ex), sy = ESC.h(ex - .45);
+  runSeq([stage([ex - .45, ez, PI / 2, sy], [ex, ez, -PI / 2, ey], [PI / 2 + .55, .18, 4.6]),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('escalatorhug_frank'); PEOPLE.sydney.emote('escalatorhug_sydney'); say2('One step lower, as always · 老樣子'); }),
+    wait(2.3)],
+    () => { P.x = -30.8; P.z = -81.2; Y = vy = WALK; });
+});
+spot(-30.6, -81.2, WALK, 4.2, '🛗 Ride & hold rail', () => {
+  runSeq([stage([-30.4, -81.55, -PI / 2, WALK], [-29.7, -81.55, -PI / 2, WALK], [PI / 2 + .5, .18, 5.2]),
+    step(4.2, k => { const x = lerp(-30.4, -38.5, k); P.x = x; Y = vy = ESC.h(x); FR.x = x + .75; FR.y = ESC.h(x + .75);
+        face = FR.face = -PI / 2; },
+      () => { procEmote(PEOPLE.sydney, 4.2, POSES.rail); procEmote(PEOPLE.frank, 4.2, POSES.rail); })],
+    () => { P.x = -39.2; P.z = -81.2; Y = vy = CF; });
+});
+/* skybridge / carousel / tree / street */
+spot(0, -74.5, F1T, 4.4, '🌃 Look at 101', () => {
+  runSeq([stage([-.4, -74.5, PI, F1T], [.45, -74.5, PI, F1T], [.55, .12, 5.4]),
+    step(3.0, () => {}, () => { procEmote(PEOPLE.sydney, 3.0, POSES.lookout); PEOPLE.frank.emote('point'); say2('Taipei 101 · 好美'); })]);
+});
+spot(0, -42.6, WALK, 4.0, '🎠 Carousel wave', () => {
+  runSeq([stage([-1.1, -42.9, PI], [1.0, -42.9, PI], [.5, .22, 5.6]),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('wave'); PEOPLE.frank.emote('wave'); }),
+    wait(2.2)]);
+});
+spot(0, -42.6, WALK, 4.0, '🐴 Ride the carousel', () => {
+  runSeq([stage([2.6, -47, -PI / 2, WALK + .5], [4.6, -44.6, -2.4], [.6, .25, 6.4]),
+    step(4.4, k => { const a = -T * .35; P.x = Math.cos(a) * 2.6; P.z = -47 + Math.sin(a) * 2.6;
+        Y = vy = WALK + .5 + Math.abs(Math.sin(k * PI * 4)) * .18; face = -a - PI / 2; },
+      () => { procEmote(PEOPLE.sydney, 4.4, POSES.pole); PEOPLE.frank.emote('wave'); say2('Hold on tight · 抓緊'); })],
+    () => { P.x = 0; P.z = -42.7; Y = vy = WALK; });
+});
+spot(0, -55.8, WALK, 5.2, '🎄 Tree hug', () => {
+  runSeq([stage([.2, -56.2, PI], [-.2, -56.2, PI], [.45, .18, 5.8]),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('treehug_frank'); PEOPLE.sydney.emote('treehug_sydney'); say2('Merry Christmas · 聖誕快樂'); }),
+    wait(2.3)]);
+});
+spot(0, -55.8, WALK, 5.2, '📸 Photo & heart', () => {
+  runSeq([stage([.35, -56.0, 0], [-.35, -56.0, 0], [1.1, .2, 5.0]),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('selfie_frank'); PEOPLE.sydney.emote('selfie_sydney'); }),
+    wait(2.2),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('heart'); PEOPLE.sydney.emote('heart'); }),
+    wait(2.2)]);
+});
+spot(0, -55.8, WALK, 5.2, '✨ Hang an ornament', () => {
+  runSeq([stage([1.55, -56.35, -2.6], [.7, -55.5, -2.2], [.7, .2, 5.0]),
+    step(2.6, () => {}, () => { procEmote(PEOPLE.sydney, 2.6, POSES.hang); }),
+    propTo(DYN.hangOrn, [2.35, WALK + 2.05, -57.6], .9),
+    step(1.4, () => {}, () => { PEOPLE.frank.emote('clap'); PEOPLE.sydney.emote('clap'); }),
+    propHome(DYN.hangOrn)]);
+});
+spot(0, -55.8, WALK, 5.2, '🎆 Fireworks hug', () => {
+  runSeq([stage([.2, -56.2, PI], [-.2, -56.2, PI], [.4, .05, 6.4]),
+    step(.1, () => {}, () => { firework(); procEmote(PEOPLE.sydney, 3.4, POSES.lookup); procEmote(PEOPLE.frank, 3.4, POSES.lookup); }),
+    wait(2.6),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('treehug_frank'); PEOPLE.sydney.emote('treehug_sydney'); }),
+    wait(2.3)]);
+});
+spot(0, -20, WALK, 4.6, '❄️ Snowball', () => {
+  runSeq([stage([.8, -19.9, -2.6], [-1.6, -21.2, .8], [.8, .22, 5.6]),
+    step(1.5, () => {}, () => { procEmote(PEOPLE.sydney, 1.5, POSES.snowball); }),
+    propTo(DYN.snowball, [-1.6, WALK + 1.25, -21.2], .55),
+    step(.1, () => {}, () => { PEOPLE.frank.emote('jump'); say2('Hey! · 偷襲'); }),
+    wait(1.4), propHome(DYN.snowball)]);
+});
+const santaSpot = spot(0, -30, WALK, 5.0, '🎅 Photo with Santa', () => {
+  const c = CREW.find(v => v.role === 'santa');
+  runSeq([stage([c.x + .55, c.z + .3, Math.atan2(c.x - (c.x + .55), c.z - (c.z + .3))],
+      [c.x - .55, c.z + .3, Math.atan2(c.x - (c.x - .55), c.z - (c.z + .3))], [.5, .2, 5.2]),
+    step(.1, () => {}, () => { if (c.p) c.p.emote('hoho'); PEOPLE.sydney.emote('photopose'); PEOPLE.frank.emote('photopose'); say2('Merry Christmas!'); }),
+    wait(2.4)]);
+}, () => { const c = CREW.find(v => v.role === 'santa'); if (c) { santaSpot.x = c.x; santaSpot.z = c.z; } return !!c; });
+spot(-5.4, -42.5, WALK, 5.0, '🎵 Caroler listen', () => {
+  runSeq([stage([-4.6, -44.2, -2.6], [-3.8, -44.8, -2.6], [.7, .2, 5.4]),
+    step(3.4, () => {}, () => { procEmote(PEOPLE.sydney, 3.4, POSES.listen); procEmote(PEOPLE.frank, 3.4, POSES.listen); say2('♪ Silent night ♪'); }),
+    step(.1, () => {}, () => { PEOPLE.sydney.emote('clap'); PEOPLE.frank.emote('clap'); }),
+    wait(2.0)]);
+});
+/* hand-holding toggle, available on the street */
+spot(0, -26, WALK, 30, '🤝 Hold hands', () => {
+  ACT.handhold = !ACT.handhold;
+  say2(ACT.handhold ? 'Hand in hand · 牽手' : 'Let go · 放手');
+  if (ACT.handhold) { PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true); }
+  refreshAct();
+}, () => Math.abs(P.x) < 8 && P.z < 4 && P.z > -54 && Math.abs(Y - WALK) < .6);
+
+/* pianist: lazy-load the real pianist Frank onto the bench, playing */
+let pianist = null, pianistLoading = false;
+function ensurePianist() {
+  if (pianist || pianistLoading) return; pianistLoading = true;
+  libs().then(l => withTimeout(l.loadAsync('../outfits/modeled/frank_pianist_3d.glb'), 20000, 'pianist'))
+    .then(g => { const s = { g, h: 1.0, y0: 0 };   // source unit: 1.0 = standing height, seated bbox is shorter
+      pianist = new Person(s, 1.78, 'frank');
+      pianist.wrap.position.set(PIANO_SEAT[0], WALK + STAGE_H, PIANO_SEAT[2]);
+      pianist.wrap.rotation.y = PIANO_SEAT[3];
+      scene.add(pianist.wrap); pianist.emote('play', true);
+      ANIM.push((t2, dt2) => { if (pianist) pianist.update(dt2); });
+    }).catch(e => { pianistLoading = false; console.warn('pianist', e.message); });
+}
+/* fireworks burst over the tree */
+const FW = [];
+function firework() {
+  for (let b = 0; b < 3; b++) {
+    const n = 160, pos = new Float32Array(n * 3), vel = [];
+    const cx = (b - 1) * 7, cy = 15.5 + b * 2.2, cz = -66;
+    for (let i = 0; i < n; i++) { const th = Math.random() * PI * 2, ph = Math.acos(2 * Math.random() - 1), sp = 3.2 + Math.random() * 2.4;
+      vel.push([Math.sin(ph) * Math.cos(th) * sp, Math.cos(ph) * sp, Math.sin(ph) * Math.sin(th) * sp]);
+      pos.set([cx, cy, cz], i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.PointsMaterial({ color: [0xffd27a, 0xff8ab0, 0x9ad8ff][b], size: .3, transparent: true, opacity: 1, depthWrite: false });
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
+    FW.push({ pts, vel, t: -b * .45 });
+  }
+}
+function fireworkTick(dt) {
+  for (let i = FW.length - 1; i >= 0; i--) { const f = FW[i]; f.t += dt; if (f.t < 0) continue;
+    const p = f.pts.geometry.attributes.position;
+    for (let j = 0; j < f.vel.length; j++) { const v = f.vel[j]; v[1] -= 2.2 * dt;
+      p.setXYZ(j, p.getX(j) + v[0] * dt, p.getY(j) + v[1] * dt, p.getZ(j) + v[2] * dt); }
+    p.needsUpdate = true; f.pts.material.opacity = clamp(1 - f.t / 2.6, 0, 1);
+    if (f.t > 2.6) { scene.remove(f.pts); FW.splice(i, 1); } }
+}
+/* proximity buttons */
+let actShown = '';
+function refreshAct() {
+  if (ACT.run) { actEl.innerHTML = ''; actShown = 'run'; return; }
+  const near = SPOTS2.filter(s => Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && (!s.when || s.when()))
+    .sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, 4);
+  const key = near.map(s => s.label).join('|') + (ACT.handhold ? 'H' : '');
+  if (key === actShown) return; actShown = key;
+  actEl.innerHTML = '';
+  for (const s of near) { const b = document.createElement('button'); b.className = 'actb';
+    b.textContent = s.label === '🤝 Hold hands' && ACT.handhold ? '🤝 Let go' : s.label;
+    b.onclick = () => { hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; } s.fn(); };
+    actEl.appendChild(b); }
+}
+window.__spots = SPOTS2; window.__actTick = actTick; window.__refreshAct = refreshAct;
+
 function peopleTick(dt, mag) {
+  actTick(dt); fireworkTick(dt); refreshAct();
   const s = PEOPLE.sydney;
-  if (s) { s.play(mag > .05 ? 'walk' : 'idle'); if (s.acts.walk) s.acts.walk.timeScale = .8 + mag * .9; s.update(dt); }
+  if (s) { if (!ACT.lock && !ACT.handhold) { s.play(mag > .05 ? 'walk' : 'idle'); if (s.acts.walk) s.acts.walk.timeScale = .8 + mag * .9; } s.update(dt); }
   frankTick(dt); crewUpdate(dt); crowdTick(dt); finaleTick(); blinkTick(dt);
   if (sayT > 0 && (sayT -= dt) <= 0) sayEl.classList.remove('on');
 }
-window.__people = { CREW, FR, PEOPLE };   // for testing
+window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;   // for testing
 requestAnimationFrame(frame);
 }
 </script>
