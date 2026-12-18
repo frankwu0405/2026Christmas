@@ -343,6 +343,56 @@ function playModeled(name, loop){
   next.play(); entry.cur = next;
 }
 
+const BLINK_EMISSIVE = 0;
+
+/* ---------- eye blinking ----------
+   Eyes are painted into the face texture (no eyelid geometry, no morphs in the GLBs),
+   so each eye gets a skin-toned lid patch riding the head bone: anchored at the top
+   of the eye, it scales down over the painted eye with a dark lash arc at its lower
+   edge. Every character runs its own clock: a blink every 2-6 s at a random offset
+   (never in sync), 120 ms per blink, about one in five is a double blink. */
+const BLINKERS = []; window.__blinkers = BLINKERS;  // debug/testing hook
+const BLINK_CFG = {
+  frank: { ex: .059, ey: .777, ez: .124, ew: .080, eh: .046, skin: 0xf0c8ae },
+  her:   { ex: .058, ey: .798, ez: .148, ew: .078, eh: .042, skin: 0xf6d7c4 } };
+function addBlink(root, kind) {
+  const head = root.getObjectByName('head');
+  if (!head || head.userData.blink) return;
+  head.userData.blink = 1;
+  const c = BLINK_CFG[kind] || BLINK_CFG.frank;
+  root.updateMatrixWorld(true);
+  const lidGeo = new THREE.SphereGeometry(1, 24, 16);
+  lidGeo.scale(c.ew / 2, c.eh / 2, .009); lidGeo.translate(0, -c.eh / 2, 0);
+  const lashGeo = new THREE.TorusGeometry(c.ew * .44, .0016, 6, 32, Math.PI);
+  lashGeo.rotateZ(Math.PI); lashGeo.scale(1, .5, 1);
+  const skinMat = new THREE.MeshStandardMaterial({ color: c.skin, roughness: .85, emissive: c.skin, emissiveIntensity: BLINK_EMISSIVE });
+  const lashMat = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: .8 });
+  const lids = [];
+  for (const sx of [-1, 1]) {
+    const g = new THREE.Group();
+    g.position.copy(head.worldToLocal(root.localToWorld(new THREE.Vector3(sx * c.ex, c.ey + c.eh / 2, c.ez))));
+    g.rotation.y = sx * .42;
+    const lid = new THREE.Mesh(lidGeo, skinMat); lid.renderOrder = 5;
+    const lash = new THREE.Mesh(lashGeo, lashMat); lash.position.set(0, -c.eh, .007); lash.renderOrder = 6;
+    g.add(lid, lash); g.scale.y = .03; g.visible = false; head.add(g); lids.push(g);
+  }
+  BLINKERS.push({ lids, wait: .3 + Math.random() * 5.7, t: -1, again: false });
+}
+function blinkTick(dt) {
+  for (const b of BLINKERS) {
+    if (b.t < 0) { if ((b.wait -= dt) > 0) continue; b.t = 0; b.again = Math.random() < .18; }
+    b.t += dt;
+    const t = b.t; let a;
+    if (t < .045) a = t / .045;                    // close, 45 ms
+    else if (t < .075) a = 1;                      // hold shut, 30 ms
+    else if (t < .12) a = 1 - (t - .075) / .045;   // open, 45 ms (120 ms total)
+    else if (b.again) { a = 0; if (t >= .16) { b.t = 0; b.again = false; } }  // double blink
+    else { a = 0; b.t = -1; b.wait = 2 + Math.random() * 4; }
+    a = a * a * (3 - 2 * a);
+    for (const g of b.lids) { g.visible = a > .02; g.scale.y = .03 + .97 * a; }
+  }
+}
+
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 loader.load('../characters/frank/frank.glb' + MODEL_V, g => {
   g.scene.traverse(o => {
@@ -350,7 +400,7 @@ loader.load('../characters/frank/frank.glb' + MODEL_V, g => {
       if (o.material.map){ frankMat = o.material; origTex = o.material.map; } }
     if (o.isBone && o.name === 'head') headBone = o;
   });
-  sceneP.add(g.scene);
+  sceneP.add(g.scene); addBlink(g.scene, 'frank');
   if (headBone) for (const [k, make] of Object.entries(HATS)){
     const h = make(); h.visible = false; headBone.add(h); hatObjs[k] = h;
   }
@@ -365,7 +415,7 @@ loader.load('../characters/frank/frank.glb' + MODEL_V, g => {
 /* ---------- modeled (right) ---------- */
 const modeledCache = {};
 let modeledCurrent = null;
-function makeEntry(g){
+function makeEntry(g, name){ addBlink(g.scene, name === 'herhands' ? 'her' : 'frank');
   g.scene.traverse(o => { if (o.isMesh){ o.castShadow = true;
     if (o.material){ o.material.roughness = Math.max(o.material.roughness ?? 0.85, 0.8); o.material.metalness = 0; } } });
   const entry = {scene: g.scene, mixer: new THREE.AnimationMixer(g.scene), actions: {}, cur: null, props: [], clipProps: {}};
@@ -380,7 +430,7 @@ function makeEntry(g){
 function loadEntry(name, cb){
   if (modeledCache[name]){ cb(modeledCache[name]); return; }
   loader.load((SINGLE[name] || `modeled/frank_${name}_3d.glb`) + MODEL_V, g => {
-    modeledCache[name] = makeEntry(g); cb(modeledCache[name]);
+    modeledCache[name] = makeEntry(g, name); cb(modeledCache[name]);
   }, undefined, err => console.error(err));
 }
 /* Escalator steps, only for the escalator-hug beat: Sydney's tread top is
@@ -460,7 +510,7 @@ function resize(){
 }
 new ResizeObserver(resize).observe(stage); resize();
 renderer.setAnimationLoop(() => {
-  const d = clock.getDelta();
+  const d = clock.getDelta(); blinkTick(d);
   if (mixer) mixer.update(d);
   if (currentOutfit === 'couple'){
     for (const k of ['frankhands','herhands']){
