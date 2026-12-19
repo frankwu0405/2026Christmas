@@ -52,7 +52,7 @@ export class ChristmasTown extends Server<Env> {
     }
     conn.serializeAttachment({ role } satisfies Attachment);
     const peers = others.filter((p) => p.att.role !== role && p.att.last).map((p) => p.att.last);
-    conn.send(JSON.stringify({ t: "welcome", role, room: this.name, peers }));
+    conn.send(JSON.stringify({ t: "welcome", role, room: this.name, peers, srv: "act1" }));
     this.broadcast(JSON.stringify({ t: "peer-join", role }), [conn.id]);
     // Ask the waiting partner to re-send state immediately so the joiner's
     // companion swaps to the real partner without waiting for movement.
@@ -60,6 +60,7 @@ export class ChristmasTown extends Server<Env> {
   }
 
   onMessage(sender: Connection, raw: string) {
+    if (typeof raw !== "string" || raw.length > 1024) return; // size cap: state/act envelopes are tiny
     let msg: any;
     try { msg = JSON.parse(raw); } catch { return; }
     let me = this.att(sender);
@@ -79,6 +80,8 @@ export class ChristmasTown extends Server<Env> {
         if (typeof msg[k] !== "number" || !isFinite(msg[k])) return;
       }
       if (Math.abs(msg.x) > 200 || Math.abs(msg.z) > 200 || msg.y < -5 || msg.y > 60) return;
+      if (msg.act !== null && msg.act !== undefined &&
+          (typeof msg.act !== "string" || !/^[a-z0-9-]{1,40}$/.test(msg.act))) msg.act = null;
       // Persist last state at most 1/sec for welcome snapshots.
       const now = Date.now();
       if (!me.savedAt || now - me.savedAt > 1000) {
@@ -88,12 +91,22 @@ export class ChristmasTown extends Server<Env> {
       if (typeof msg.name !== "string" || msg.name.length > 32) return;
     } else if (msg.t === "handhold") {
       msg.on = !!msg.on;
+    } else if (msg.t === "act") {
+      // Shared-interaction orchestration: flat whitelisted envelope only,
+      // reconstructed below so no free text / nested payload crosses.
+      const phases = ["propose", "ack", "refuse", "start", "cancel", "skip", "end", "clear"];
+      const reasons = ["busy", "far", "hands", "state", "unknown", "timeout"];
+      if (!phases.includes(msg.phase) || typeof msg.id !== "string" ||
+          !/^[a-z0-9-]{1,40}$/.test(msg.id) || typeof msg.nonce !== "string" ||
+          !/^[a-z0-9]{4,16}$/.test(msg.nonce) || raw.length > 512) return;
+      msg = { t: "act", role: me.role, phase: msg.phase, id: msg.id, nonce: msg.nonce,
+              ...(reasons.includes(msg.reason) ? { reason: msg.reason } : {}) };
     } else if (msg.t === "midnight") {
       // no payload: partner runs their own midnight (deduped client-side).
       // This branch was missing, so the real relay silently dropped every
       // midnight sync while the fake-relay protocol test forwarded it.
     } else if (msg.t === "ping") {
-      sender.send(JSON.stringify({ t: "pong" }));
+      sender.send(JSON.stringify({ t: "pong", srv: "act1" }));
       return;
     } else {
       return;

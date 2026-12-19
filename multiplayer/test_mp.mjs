@@ -33,7 +33,16 @@ function relayJoin(ws, room, want) {
 }
 function relayMessage(ws, raw) {
   const msg = JSON.parse(raw);
-  if (!['state', 'emote', 'handhold', 'midnight', 'ping'].includes(msg.t)) return; // mirror worker whitelist
+  if (!['state', 'emote', 'handhold', 'midnight', 'ping', 'act'].includes(msg.t)) return; // mirror worker whitelist
+  if (msg.t === 'act') { // mirror worker act validation + reconstruction
+    const phases = ['propose','ack','refuse','start','cancel','skip','end','clear'];
+    const reasons = ['busy','far','hands','state','unknown','timeout'];
+    if (!phases.includes(msg.phase) || !/^[a-z0-9-]{1,40}$/.test(msg.id || '') ||
+        !/^[a-z0-9]{4,16}$/.test(msg.nonce || '') || raw.length > 512) return;
+    const clean = { t: 'act', phase: msg.phase, id: msg.id, nonce: msg.nonce };
+    if (reasons.includes(msg.reason)) clean.reason = msg.reason;
+    Object.assign(msg, clean); for (const k of Object.keys(msg)) if (!(k in clean) && k !== 'role') delete msg[k];
+  }
   const conns = [...rooms.values()].find((cs) => cs.includes(ws.conn)) || [];
   msg.role = ws.conn.role; // server-authoritative
   if (msg.t === 'state') ws.conn.last = msg;
@@ -272,6 +281,49 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   await sleep(10);
   ok(b.events.filter((e) => e.t === 'handhold' && e.on === false).length === falseBefore + 1,
      'pending handhold flushed on welcome');
+  a.MP.close(); b.MP.close();
+}
+
+// 8. shared-interaction act channel: propose/ack/start, dedupe, validation,
+// terminal cancel queued while down and flushed on welcome.
+{
+  const a = makeClient({ role: 'frank', room: 'act1' });
+  const b = makeClient({ role: 'sydney', room: 'act1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  a.MP.sendAct('propose', 'tree-hug', 'nonce123');
+  a.MP.sendAct('propose', 'tree-hug', 'nonce123'); // exact duplicate
+  await sleep(10);
+  ok(b.events.filter((e) => e.t === 'act' && e.phase === 'propose').length === 1,
+     'act propose relayed once (exact duplicate dropped)');
+  b.MP.sendAct('ack', 'tree-hug', 'nonce123');
+  a.MP.sendAct('start', 'tree-hug', 'nonce123');
+  await sleep(10);
+  ok(a.events.some((e) => e.t === 'act' && e.phase === 'ack'), 'act ack relayed');
+  ok(b.events.some((e) => e.t === 'act' && e.phase === 'start'), 'act start relayed (phase flip not spam-dropped)');
+  const before = a.MP.invalid;
+  a.MP.sendAct('propose', '<script>', 'nonce999');
+  a.MP._ws.deliver({ t: 'act', role: 'frank', phase: 'explode', id: 'tree-hug', nonce: 'nonce999' });
+  a.MP._ws.deliver({ t: 'act', role: 'frank', phase: 'start', id: 'tree-hug', nonce: 'nonce999' });
+  await sleep(10);
+  ok(b.events.filter((e) => e.t === 'act').length === 2 && a.MP.invalid >= before + 2,
+     'invalid act phase/id/own-role dropped');
+  ok(a.MP.sendAct('bogus', 'tree-hug', 'nonce123') === false, 'sendAct refuses unknown phase locally');
+  // state carries act key for missed-start reconciliation
+  a.MP.sendState({ ...state(0, 20), act: 'tree-hug' }, true);
+  await sleep(10);
+  for (let i = 0; i < 20; i++) b.tick();
+  ok(b.remotes.at(-1) && b.remotes.at(-1).act === 'tree-hug', 'state act key relayed for reconciliation');
+  // terminal cancel while socket down queues and flushes on welcome
+  a.MP._ws.readyState = 0;
+  a.MP.sendAct('cancel', 'tree-hug', 'nonce123');
+  await sleep(10);
+  ok(!b.events.some((e) => e.t === 'act' && e.phase === 'cancel'), 'act cancel held while socket down');
+  a.MP._ws.readyState = 1;
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [] });
+  await sleep(10);
+  ok(b.events.some((e) => e.t === 'act' && e.phase === 'cancel'), 'act cancel flushed on welcome');
   a.MP.close(); b.MP.close();
 }
 

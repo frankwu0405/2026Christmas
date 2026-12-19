@@ -9,6 +9,9 @@
 //   ChristmasMP.sendState({ x, y, z, ry, speed, state, lean });
 //   ChristmasMP.sendEmote('wave'); ChristmasMP.setHandhold(true);
 //   ChristmasMP.sendMidnight(); // local midnight reached: partner runs theirs
+//   ChristmasMP.sendAct('propose', 'tree-hug', nonce); // shared interaction
+//     phases: propose|ack|refuse|start|cancel|skip|end|clear (glue owns
+//     the propose->ack->start barrier; both clients run the authored beat)
 //   ChristmasMP.onRemote = r => { /* interpolated {x,y,z,ry,speed,lean,role} */ };
 //   ChristmasMP.onEvent  = ev => { /* welcome|peer-join|peer-leave|peer-stale|
 //                                     emote|handhold|midnight|error|role-mismatch|build-mismatch */ };
@@ -34,6 +37,8 @@
     (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
   const sanitiseRoom = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 16);
   const EMOTES = new Set(['wave', 'heart', 'clap']);
+  const ACT_PHASES = new Set(['propose', 'ack', 'refuse', 'start', 'cancel', 'skip', 'end', 'clear']);
+  const ACT_REASONS = new Set(['busy', 'far', 'hands', 'state', 'unknown', 'timeout']);
   const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 
   const MP = {
@@ -49,6 +54,7 @@
     _backoff: 500, _closed: false, _suspended: false, _server: null,
     _pendingEmote: null, _pendingHandhold: null, _lastEmoteAt: 0, _lastEmoteName: null,
     _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
+    _pendingAct: null, _lastActKey: '', _lastActAt: 0,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -91,6 +97,7 @@
       lean: fin(m.lean) ? Math.max(-.3, Math.min(.3, m.lean)) : 0,
       state: ['idle', 'walk', 'run'].includes(m.state) ? m.state : 'idle',
       role: m.role, handhold: !!m.handhold,
+      act: typeof m.act === 'string' && /^[a-z0-9-]{1,40}$/.test(m.act) ? m.act : null,
       build: typeof m.build === 'string' ? m.build.slice(0, 32) : null,
       seq: Number.isInteger(m.seq) ? m.seq : null,
     };
@@ -171,6 +178,7 @@
         sendRaw({ t: 'handhold', role: MP.role, on: MP._pendingHandhold });   // a lost let-go left the partner holding one-sided (state:false never releases)
         MP._pendingHandhold = null;
       }
+      if (MP._pendingAct) { sendRaw(MP._pendingAct); MP._pendingAct = null; }   // terminal cancel/clear queued while down: partner must not stay locked in the beat
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
       return;
     }
@@ -227,6 +235,15 @@
       if (!!msg.on === MP._lastHandholdOn && now - MP._lastHandholdAt < 60) return; // duplicate only: a refusal/let-go flip is machine-fast and must never be dropped
       MP._lastHandholdAt = now; MP._lastHandholdOn = !!msg.on;
       emit({ t: 'handhold', role: other(), on: !!msg.on });
+    } else if (msg.t === 'act') {
+      if (!ACT_PHASES.has(msg.phase) || typeof msg.id !== 'string' ||
+          !/^[a-z0-9-]{1,40}$/.test(msg.id) || typeof msg.nonce !== 'string' ||
+          !/^[a-z0-9]{4,16}$/.test(msg.nonce)) { MP.invalid++; return; }
+      const now = performance.now(), key = msg.phase + ':' + msg.id + ':' + msg.nonce;
+      if (key === MP._lastActKey && now - MP._lastActAt < 350) return; // exact duplicate only: phase flips are real
+      MP._lastActKey = key; MP._lastActAt = now;
+      emit({ t: 'act', role: other(), phase: msg.phase, id: msg.id, nonce: msg.nonce,
+             reason: ACT_REASONS.has(msg.reason) ? msg.reason : null });
     } else if (msg.t === 'midnight') {
       const now = performance.now();
       if (now - MP._lastMidnightAt < 1000) return; // spam guard, same shape as handhold
@@ -262,6 +279,7 @@
       t: 'state', role: MP.role, seq: ++MP._seq, build: MP.build,
       x: st.x, y: st.y, z: st.z, ry: st.ry, speed: st.speed,
       state: st.state, lean: st.lean || 0, handhold: !!st.handhold,
+      act: typeof st.act === 'string' ? st.act : null,
     });
   };
   MP.sendEmote = function (name) {
@@ -274,6 +292,19 @@
     if (!sendRaw({ t: 'handhold', role: MP.role, on: !!on })) MP._pendingHandhold = !!on; // flush on welcome
   };
   MP.sendMidnight = () => sendRaw({ t: 'midnight', role: MP.role });
+  MP.sendAct = function (phase, id, nonce, reason) {
+    if (!ACT_PHASES.has(phase) || !/^[a-z0-9-]{1,40}$/.test(id || '') ||
+        !/^[a-z0-9]{4,16}$/.test(nonce || '')) return false;
+    const msg = { t: 'act', role: MP.role, phase, id, nonce };
+    if (ACT_REASONS.has(reason)) msg.reason = reason;
+    if (!sendRaw(msg)) {
+      // Ephemeral phases expire with the moment; terminal cancel/clear/end
+      // queue latest-wins (handhold pattern) so a reconnect converges.
+      if (phase === 'cancel' || phase === 'clear' || phase === 'end') MP._pendingAct = msg;
+      return false;
+    }
+    return true;
+  };
 
   // Snapshot interpolation, called once per render frame by the page glue
   // (there is deliberately no self-running rAF here: double-ticking halved
@@ -325,7 +356,7 @@
     if (now - MP._lastRemoteAt > 1500) speed = 0; // freeze-frame: stop run-in-place
     MP._remote = {
       x, y, z, ry, speed, lean: b.lean || 0, state: b.state,
-      role: b.role, build: b.build, handhold: !!b.handhold,
+      role: b.role, build: b.build, handhold: !!b.handhold, act: b.act || null,
     };
     MP.onRemote(MP._remote);
   };

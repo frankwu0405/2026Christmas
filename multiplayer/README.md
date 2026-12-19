@@ -28,7 +28,7 @@ untouched by this route** — everything here lives in `multiplayer/` plus
   --device`). The committed source is the deployed logic; the client also
   tolerates it as-is (see role flip below).
 - `test_mp.mjs` — two-client protocol test with a fake relay mirroring the
-  worker: `node multiplayer/test_mp.mjs` (20 checks). Mock mode for two tabs
+  worker: `node multiplayer/test_mp.mjs` (35 checks). Mock mode for two tabs
   on one device: append `&mock=1` (BroadcastChannel; cannot reproduce
   room-full/role-flip).
 
@@ -37,12 +37,22 @@ untouched by this route** — everything here lives in `multiplayer/` plus
 - Walk/run, emotes (wave/heart/clap, queued if busy) and handhold are synced.
   Handhold needs both people standing beside each other, caps both at a
   stroll, and auto-releases if they drift apart.
-- Contextual couple interactions (café, gifts, escalator, …), prop put-backs
-  and the guided tour are **solo-only while a partner is present** — they
-  puppet the companion avatar in single-player, so together they are gated
-  with a "Together mode: interactions are solo for now" note instead of
-  desyncing. Waiting alone keeps the full AI-companion interactions; a
-  sequence already running when the partner joins may finish/stand up first.
+- **Shared couple moments run together**: tree/arch/selfie photos, tree &
+  fireworks hug, make a wish, twirl, high five, forehead boop, feed each
+  other, carousel wave, look at the tower. Either person taps; the partner
+  must be standing together nearby and free, then both clients run the same
+  authored sequence at once (propose→ack→start over `t:'act'`, each player
+  on their own identity mark/clip). ✕/⏭ and hug/wish exits broadcast to both;
+  a dropped start reconciles from the partner's state. Refusals say why
+  (stand together / partner busy) instead of a dead button.
+- Everything not yet audited for mirroring (café, gifts, escalator, prop
+  put-backs, checkout, guided tour, …) stays **solo-only while a partner is
+  present**, gated with an honest note instead of desyncing. Waiting alone
+  keeps the full AI-companion interactions; a sequence already running when
+  the partner joins may finish/stand up first.
+- The `act` channel needs the current worker deployed (`srv:"act1"` in
+  welcome/pong): an old relay silently drops unknown types, so redeploy the
+  worker before relying on shared moments.
 - Music, memories, crowd/staff ambient life are per-client (not synced).
 - If the requested role is taken, the relay assigns the free role and the
   client reloads with the corrected `?role=` so the avatar matches. A third
@@ -57,6 +67,8 @@ untouched by this route** — everything here lives in `multiplayer/` plus
 Join late, refresh each side, airplane mode ~10 s each side, same-role link,
 third phone with the invite, background app 30 s, side-by-side walk/run +
 handhold palm contact at phone zoom, emote spam, tapping a café spot with
-partner near/far, room-full, worker redeploy mid-session. The local test
+partner near/far, every shared couple moment initiated from each phone
+(contact at phone zoom on both screens), ✕/⏭ from each side, hug exit from
+each side, room-full, worker redeploy mid-session. The local test
 covers protocol logic only — not Safari backgrounding, real latency, or
 handhold visuals.

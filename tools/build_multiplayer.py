@@ -19,10 +19,12 @@ What the anchors do:
     with identity-correct heights, load priority, stride and handhold clips.
   * remote branch in frankTick + reconnect grace (companion holds still for
     5 s instead of teleporting into AI-follow on a refresh blip).
-  * couple interactions gated while a partner is present (option A in the
-    2026-12-19 multiplayer inspection): proximity spots, put-backs, held-prop
-    extras (Drink/Show), runSeq and the tour are solo-only together;
-    emotes + handhold stay live.
+  * shared interactions orchestrated with the existing playmode: allowlisted
+    couple beats run MIRRORED on both clients (same authored sequence, identity
+    marks/clips per role) behind a propose->ack->start barrier over t:'act',
+    with cancel/skip/end/clear broadcast and state-act reconciliation.
+    Everything not allowlisted stays gated together (put-backs, held extras,
+    general spots, tour) until audited in later phases.
     Solo/waiting mode keeps the full AI-companion interactions.
   * handhold: broadcast both ways, proximity-gated start, auto-release on
     separation (glue), identity clips, companion steers to the correct side.
@@ -117,7 +119,7 @@ GLUE = r'''
       return;
     }
     var who = 'You are ' + nameOf(MP.role) + ' · room ' + MP.room;
-    var tail = MP.peerPresent ? ' · partner here 💛 Together mode: interactions are solo for now'
+    var tail = MP.peerPresent ? ' · partner here 💛 Couple moments are shared together'
       : ' · waiting for partner (solo interactions on)';
     var head = { connecting: 'Connecting… ', reconnecting: 'Reconnecting… ',
       offline: 'Offline — will reconnect… ', suspended: 'Paused in background… ',
@@ -139,7 +141,7 @@ GLUE = r'''
   }
   function peerGone(kind) {
     buildWarn = '';
-    pendingHoldUntil = 0; holdSuppress = false; emoteQ.remote = null;   // a queued partner emote must not play on the AI companion after they leave
+    pendingHoldUntil = 0; holdSuppress = false; emoteQ.remote = null; actPending = null; actActive = null; actArmed = null;   // a queued partner emote must not play on the AI companion after they leave
     window.__MP_PEER = false;
     window.__MP_REMOTE = null;
     window.__MP_GRACE = performance.now() + 5000; // companion holds still, no teleport into AI-follow
@@ -188,6 +190,7 @@ GLUE = r'''
     } else if (ev.t === 'peer-leave') peerGone('leave');
     else if (ev.t === 'peer-stale') peerGone('stale');
     else if (ev.t === 'emote') emoteQ.remote = { name: ev.name, at: performance.now() };
+    else if (ev.t === 'act') onAct(ev);
     else if (ev.t === 'handhold') {
       if (!sc) return;
       if (ev.on && (sc.ACT.lock || sc.ACT.state || companionBlocked(sc))) {
@@ -240,6 +243,124 @@ GLUE = r'''
     }
   };
 
+
+  /* ---- shared interactions: mirrored authored beats, propose->ack->start ----
+     Allowlist = identity-normalised couple beats only (marks/clips, no prop
+     attach, no money, no staff mutation). Both clients run the SAME spot fn;
+     identity anchors give each player their own mark/clip half, frankTick
+     yields during ACT.lock, and both end on authored marks so remote drive
+     resumes without a snap. Everything else stays gated together. */
+  var ACT_ALLOW = [
+    ['tower', '🌃 Look at the tower', 0, -74.5], ['carousel-wave', '🎠 Carousel wave', 0, -42.3],
+    ['tree-hug', '🎄 Tree hug', 0, null], ['tree-photo', '📸 Photo & heart', 0, null],
+    ['fireworks-hug', '🎆 Fireworks hug', 0, null], ['arch-photo', '📸 Photo under the arch', 0, 4.2],
+    ['twirl', '💃 Twirl under the arch', 0, 1.2], ['highfive', '🙌 High five', 0, -44.8],
+    ['forehead', '💗 Forehead boop', 22, -125.6], ['feed', '🍰 Feed each other', -13.5, -5.2],
+    ['selfie', '🤳 Selfie by the tree', 0, -53.8], ['wish', '✨ Make a wish at the tree', 0, null],
+  ];
+  var actByKey = {}, actPending = null, actArmed = null, actActive = null, actSuppress = '';
+  var actNonce = function () { return Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, 'x'); };
+  function actSpot(key) { return actByKey[key] || null; }
+  function actFree(sc) { return sc && !sc.ACT.run && !sc.ACT.state && !sc.ACT.handhold; }
+  function actNear(sc, spot) {
+    var r = window.__MP_REMOTE; if (!r) return false;
+    return Math.hypot(r.x - spot.x, r.z - spot.z) < spot.r + 2.5 && Math.abs(r.y - spot.y) < 2.2 &&
+      Math.hypot(r.x - sc.P.x, r.z - sc.P.z) < 7 && Math.abs(r.y - sc.Y) < 2.2;
+  }
+  function actRun(key, nonce) {
+    var sc = scene(), spot = actSpot(key); if (!sc || !spot) return false;
+    actActive = { key: key, nonce: nonce, started: performance.now(), sawRun: false };
+    window.__mpActAllow = nonce;
+    try { sc.bagsAsideNow(); spot._mpOrig(); } finally { window.__mpActAllow = null; }
+    if (!sc.ACT.run && !sc.ACT.state) {   // fn refused locally (gate inside): do not strand the partner
+      actActive = null; MP.sendAct('end', key, nonce); return false;
+    }
+    return true;
+  }
+  function actPropose(key) {
+    var sc = scene(), spot = actSpot(key); if (!sc || !spot) return;
+    if (!MP.peerPresent) { spot._mpOrig(); return; }   // solo/waiting: full AI-companion beat
+    if (actPending || actActive || actArmed) { sc.say('One moment together first · 先把這個做完'); return; }
+    if (!actFree(sc)) { sc.say(sc.ACT.handhold ? 'Let go first · 先放手' : 'Finish this first · 先把手上的事做完'); return; }
+    if (!actNear(sc, spot)) { sc.say('Stand together first · 先站到一起再開始'); return; }
+    var nonce = actNonce();
+    actPending = { key: key, nonce: nonce, at: performance.now() };
+    MP.sendAct('propose', key, nonce);
+    sc.say('Asking your partner… · 等對方一起');
+    setTimeout(function () {
+      if (actPending && actPending.nonce === nonce) {
+        actPending = null; MP.sendAct('cancel', key, nonce);
+        var s2 = scene(); if (s2) s2.say('Partner did not join — try again together · 再試一次');
+      }
+    }, 3000);
+  }
+  function actRefuse(key, nonce, reason) { MP.sendAct('refuse', key, nonce, reason); }
+  function onAct(ev) {
+    var sc = scene(), spot = actSpot(ev.id);
+    if (ev.phase === 'propose') {
+      if (!spot) return actRefuse(ev.id, ev.nonce, 'unknown');
+      if (actActive || actArmed) return actRefuse(ev.id, ev.nonce, 'busy');
+      if (actPending) {   // simultaneous propose: lower nonce wins, loser joins
+        if (ev.nonce > actPending.nonce) return actRefuse(ev.id, ev.nonce, 'busy');
+        actPending = null;
+      }
+      if (!sc || !actFree(sc)) return actRefuse(ev.id, ev.nonce, sc && sc.ACT.state ? 'state' : 'busy');
+      if (!actNear(sc, spot)) return actRefuse(ev.id, ev.nonce, 'far');
+      if (spot.when && !spot.when()) return actRefuse(ev.id, ev.nonce, 'state');
+      actArmed = { key: ev.id, nonce: ev.nonce, at: performance.now() };
+      MP.sendAct('ack', ev.id, ev.nonce);
+      sc.say('Together 💛 ' + spot.label.replace(/^\S+\s/, ''));
+      setTimeout(function () { if (actArmed && actArmed.nonce === ev.nonce) actArmed = null; }, 4000);
+    } else if (ev.phase === 'ack') {
+      if (!actPending || actPending.nonce !== ev.nonce) return;
+      var key = actPending.key; actPending = null;
+      MP.sendAct('start', key, ev.nonce);
+      actRun(key, ev.nonce);
+    } else if (ev.phase === 'refuse') {
+      if (actPending && actPending.nonce === ev.nonce) {
+        actPending = null;
+        if (sc) sc.say(ev.reason === 'far' ? 'Stand together first · 先站到一起'
+          : ev.reason === 'hands' ? 'Partner hands full first · 等對方手空下來'
+          : 'Partner is busy — try again in a moment · 等一下再試');
+      }
+    } else if (ev.phase === 'start') {
+      if (actArmed && actArmed.nonce === ev.nonce) { actArmed = null; actRun(ev.id, ev.nonce); }
+      else if (!actActive && actFree(sc) && spot && actNear(sc, spot)) actRun(ev.id, ev.nonce);   // ack raced our timeout: still join
+    } else if (ev.phase === 'cancel') {
+      if (actPending && actPending.nonce === ev.nonce) actPending = null;
+      if (actArmed && actArmed.nonce === ev.nonce) actArmed = null;
+      if (actActive && actActive.nonce === ev.nonce) {
+        actSuppress = ev.nonce;
+        if (sc && sc.ACT.run) sc.cancelSeq();
+      }
+    } else if (ev.phase === 'skip') {
+      if (actActive && actActive.nonce === ev.nonce && sc && sc.ACT.run) sc.setSkip(true);
+    } else if (ev.phase === 'end') {
+      if (actActive && actActive.nonce === ev.nonce) actSuppress = ev.nonce;
+      if (actArmed && actArmed.nonce === ev.nonce) actArmed = null;
+    } else if (ev.phase === 'clear') {
+      // Partner left the hug/wish hold state: leave ours too, never frozen.
+      if (sc && sc.ACT.state && (sc.ACT.state.kind === 'hug' || sc.ACT.state.kind === 'wish' || sc.ACT.state.kind === 'photo')) {
+        sc.heroesIdle(); sc.setState(null); sc.forceRefresh();
+      }
+      if (actActive && actActive.key === ev.id) actActive = null;
+    }
+  }
+  window.__mpSeqControl = function (kind) {
+    if (actActive && MP.peerPresent) MP.sendAct(kind, actActive.key, actActive.nonce);
+  };
+  function actWrapSpots() {
+    var sc = scene(); if (!sc || !sc.spots || actWrapSpots.done) return;
+    actWrapSpots.done = true;
+    ACT_ALLOW.forEach(function (e) {
+      var spot = sc.spots.find(function (s) { return s.label === e[1] && Math.abs(s.x - e[2]) < .6 && (e[3] === null || Math.abs(s.z - e[3]) < .6); });
+      if (!spot) return;   // street renamed/moved it: stays gated, never ungated unaudited
+      spot._mpOrig = spot.fn; spot._mpKey = e[0]; actByKey[e[0]] = spot;
+      spot.fn = function () { actPropose(e[0]); };
+    });
+    if (sc.forceRefresh) sc.forceRefresh();
+  }
+
   /* ---- handhold: broadcast, proximity-gated, auto-release ---- */
   function companionBlocked(sc) {   // companion avatar holding a non-bag prop locally: palms are not free either
     for (var e of sc.ACT.held.entries()) if (e[1].person === sc.PEOPLE.frank &&
@@ -283,9 +404,29 @@ GLUE = r'''
 
   /* ---- per-frame: single tick source, effective-speed state, queues ---- */
   var prevPos = null, effSp = 0, sepT = 0;
+  var lastStateKind = null;
   window.__mpFrame = function (dt) {
     MP.tick(dt);
     var sc = scene(); if (!sc) return;
+    actWrapSpots();
+    // Exit sync: hug/wish/photo hold state left locally -> partner leaves too.
+    var kindNow = sc.ACT.state ? sc.ACT.state.kind : null;
+    if (MP.peerPresent && lastStateKind && !kindNow &&
+        (lastStateKind === 'hug' || lastStateKind === 'wish' || lastStateKind === 'photo'))
+      MP.sendAct('clear', actActive ? actActive.key : 'tree-hug', actActive ? actActive.nonce : 'clear000');
+    if (kindNow) lastStateKind = kindNow; else if (!actActive) lastStateKind = null;
+    // End detection + missed-start reconciliation from partner state.
+    if (actActive) {
+      if (sc.ACT.run) actActive.sawRun = true;
+      else if (actActive.sawRun && !sc.ACT.state) {
+        MP.sendAct('end', actActive.key, actActive.nonce);
+        actSuppress = actActive.nonce; actActive = null; lastStateKind = null;
+      } else if (!actActive.sawRun && performance.now() - actActive.started > 4000 && !sc.ACT.state) actActive = null;
+    } else if (MP.peerPresent && window.__MP_REMOTE && window.__MP_REMOTE.act && !actPending && !actArmed &&
+        actFree(sc)) {
+      var rk = window.__MP_REMOTE.act, rsp = actSpot(rk);
+      if (rsp && actNear(sc, rsp)) actRun(rk, 'recon000');   // start event dropped: join from state, handhold-style
+    }
     if (prevPos && dt > 0) {
       var inst = Math.hypot(sc.P.x - prevPos[0], sc.P.z - prevPos[1]) / dt;
       effSp += (Math.min(inst, 5) - effSp) * Math.min(1, dt * 10);
@@ -320,7 +461,7 @@ GLUE = r'''
     MP.sendState({
       x: sc.P.x, y: sc.Y, z: sc.P.z, ry: sc.face, speed: effSp,
       state: effSp > 2 ? 'run' : effSp > .14 ? 'walk' : 'idle',
-      lean: sc.lean, handhold: sc.ACT.handhold,
+      lean: sc.lean, handhold: sc.ACT.handhold, act: actActive ? actActive.key : null,
     });
     if (sc.ACT.handhold) {
       // An emote gesture returns to idle base; re-apply the hold clip after it.
@@ -513,7 +654,7 @@ def main():
         "  // exit (stand up / get off / let go) may still sequence, so nobody is\n"
         "  // trapped seated by a join; a holding state's sequences (put-back,\n"
         "  // Show Frank) puppet the partner and stay gated like the rest.\n"
-        "  if (window.__MP_PEER && !(ACT.state && ACT.state.lockMove)) { say2('Together mode: interactions are solo for now · 一起逛逛吧'); return false; }\n"
+        "  if (window.__MP_PEER && !window.__mpActAllow && !(ACT.state && ACT.state.lockMove)) { say2('Together mode: this one is solo for now · 這個先自己來'); return false; }\n"
         "  if (!opts.checkpoint && !opts.cancel)\n"
         "    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕ kept in MP regen (was dropped: solo/waiting sequences had no cancel at all)\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
@@ -543,7 +684,7 @@ def main():
     html = replace(
         html, "proximity spots gated together (handhold stays)",
         "  const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&",
-        "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands') &&"
+        "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands' || s._mpKey) &&"
         " !(ACT.handhold && s.label === '🤝 Hold hands') &&")
     html = replace(html, "walkTo stride by identity (local slot)",
                    "PEOPLE.sydney.loco(fwdOf(P.x, P.z, 0, face), dt, { walkL: .432, runL: 1.16 }, 'idle');",
@@ -784,7 +925,7 @@ def main():
     html = replace(
         html, "hold hands bag-exempt in MP",
         "Ride down|Stand up|Get off|Let go|Shuffle|",
-        "Ride down|Stand up|Get off|Hold hands|Let go|Shuffle|")
+        "Ride down|Stand up|Get off|Hold hands|Let go|Shuffle|Tree hug|Photo & heart|Fireworks hug|Make a wish|Photo under|Selfie|Twirl|High five|Forehead|Feed each|Carousel wave|Look at the tower|")
     # Bags together: pickup is the partner walking back to them, then an
     # instant attach within reach — never a puppet walk, never stranded by
     # the gated runSeq (watch interval used to clear itself on the refusal).
@@ -814,7 +955,7 @@ def main():
         html, "scene hooks for glue",
         "window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;",
         """window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;
-window.__mpScene = { P, FR, PEOPLE, ACT, toggleHandhold, get Y() { return vy; }, get face() { return face; },
+window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSkip, setState, heroesIdle, toggleHandhold, get Y() { return vy; }, get face() { return face; },
   get lean() { return PV.lean; }, say: say2,
   forceRefresh() { actShown = ''; refreshAct(); },
   bagsAsideNow() { if (frkBagsOnly()) { setBagsDown(); ACT.bagsAside = true; watchBagsPickup(); } },   // bags beside the companion for a handhold; watch defers through the hold, partner-return attach together
@@ -828,6 +969,14 @@ window.__mpScene = { P, FR, PEOPLE, ACT, toggleHandhold, get Y() { return vy; },
       if (PEOPLE.frank) PEOPLE.frank.emote(on ? 'handhold_' + them : 'idle', true);
       say2(on ? 'Hand in hand · 牽手' : 'Let go · 放手'); }
     actShown = ''; refreshAct(); } };""")
+    html = replace(
+        html, "seqctl cancel/skip broadcast together",
+        "seqCancelEl.onclick = () => { SFX.ui(); cancelSeq(); }; }",
+        "seqCancelEl.onclick = () => { SFX.ui(); if (window.__mpSeqControl) window.__mpSeqControl('cancel'); cancelSeq(); }; }")
+    html = replace(
+        html, "seqctl skip broadcast together",
+        "seqSkipEl.onclick = () => { SFX.ui(); setSkip(!ACT.skip); }; }",
+        "seqSkipEl.onclick = () => { SFX.ui(); if (window.__mpSeqControl && !ACT.skip) window.__mpSeqControl('skip'); setSkip(!ACT.skip); }; }")
     html = replace(html, "glue before </body>", "</script>\n</body>\n</html>",
                    "</script>\n" + GLUE.strip() + "\n</body>\n</html>")
 
