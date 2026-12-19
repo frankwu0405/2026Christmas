@@ -1,0 +1,215 @@
+/* Christmas Town · memories layer
+   A classic script loaded before the town's module. It owns everything personal:
+   - the unlock at the arch (their anniversary, six digits), which decrypts vault.json in the browser
+   - the memory cards (plush shop, café, dinner, the steps photo, midnight)
+   - the menus (the pistachio café and Étoile's Christmas dinner)
+   - the midnight moment
+   The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
+   Nothing personal is in this file: the words and photos live encrypted in vault.json. */
+(() => {
+  const VAULT = 'memories/vault.json', KEEP = 'xt-unlock-v1';
+  const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
+
+  /* ---------------- look ---------------- */
+  const SERIF = '"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif', SANS = '"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
+  const css = `
+  .mem-veil{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:18px;background:rgba(14,8,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .45s}
+  .mem-veil.on{opacity:1}
+  .mem-paper{position:relative;width:min(92vw,400px);max-height:86vh;overflow:auto;background:#f7efe1;color:#2b1c14;font-family:${SERIF};
+    padding:26px 24px 22px;box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 0 0 1px rgba(120,80,40,.18),inset 0 0 60px rgba(160,110,60,.12);
+    background-image:radial-gradient(circle at 20% 10%,rgba(255,255,255,.55),transparent 40%),repeating-linear-gradient(0deg,rgba(120,80,40,.025) 0 1px,transparent 1px 3px);
+    transform:rotate(-1.2deg) translateY(14px);transition:transform .55s cubic-bezier(.2,.9,.3,1.2)}
+  .mem-veil.on .mem-paper{transform:rotate(-1.2deg) translateY(0)}
+  .mem-paper.tilt-r{transform:rotate(1.4deg) translateY(14px)} .mem-veil.on .mem-paper.tilt-r{transform:rotate(1.4deg)}
+  .mem-tape{position:absolute;top:-12px;left:50%;width:96px;height:26px;margin-left:-48px;background:rgba(222,196,140,.72);transform:rotate(-3deg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+  .mem-kicker{font:700 11px/1 ${SANS};letter-spacing:.22em;color:#8c1d2a;text-transform:uppercase;margin-bottom:10px}
+  .mem-title{font-size:26px;font-weight:700;line-height:1.25;margin:0 0 14px}
+  .mem-body{font-size:16.5px;line-height:1.95;white-space:pre-line;background-image:repeating-linear-gradient(transparent 0 31px,rgba(140,29,42,.13) 31px 32px);padding-top:1px}
+  .mem-sign{text-align:right;font-style:italic;font-size:17px;margin-top:10px;color:#5a2a1e}
+  .mem-photo{background:#fffdf8;padding:10px 10px 34px;margin:4px 2px 18px;box-shadow:0 8px 22px rgba(40,20,10,.28);transform:rotate(1.6deg);position:relative}
+  .mem-photo img{display:block;width:100%;height:auto}
+  .mem-photo span{position:absolute;left:0;right:0;bottom:9px;text-align:center;font-size:14px;color:#5a2a1e;font-style:italic}
+  .mem-btn{display:block;margin:20px auto 0;font:800 15px ${SANS};color:#fff6e8;background:#8c1d2a;border:0;padding:12px 26px;border-radius:999px;box-shadow:0 6px 16px rgba(110,20,30,.35)}
+  .mem-btn.ghost{background:none;color:#8c1d2a;box-shadow:none;font-weight:700;padding:8px 10px;margin-top:6px}
+  .mem-lock .mem-title{text-align:center} .mem-lock p{text-align:center;margin:0 0 16px;font-size:15px;color:#5a3a2a}
+  .mem-digits{display:flex;gap:7px;justify-content:center;margin:6px 0 4px}
+  .mem-digits input{width:40px;height:52px;text-align:center;font:700 24px ${SERIF};color:#2b1c14;background:#fffaf1;border:0;border-bottom:2px solid #8c1d2a;border-radius:4px 4px 0 0;outline:none}
+  .mem-digits input:focus{background:#fff;box-shadow:0 0 0 2px rgba(140,29,42,.25)}
+  .mem-err{min-height:20px;text-align:center;font:700 13px ${SANS};color:#b3202c;margin-top:6px}
+  .mem-shake{animation:mem-shake .4s} @keyframes mem-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+  .mem-menu{padding:24px 22px 20px}
+  .mem-menu h2{font:700 28px/1.15 ${SERIF};text-align:center;margin:2px 0 2px;letter-spacing:.04em}
+  .mem-menu .sub{text-align:center;font-size:13px;color:#7a5a3a;letter-spacing:.12em;margin-bottom:6px}
+  .mem-rule{display:flex;align-items:center;gap:10px;color:#b08a4a;margin:12px 0}
+  .mem-rule:before,.mem-rule:after{content:"";flex:1;border-top:1px solid #c9a66a} .mem-rule svg{flex:none}
+  .mem-course{display:grid;grid-template-columns:52px 1fr;gap:4px 10px;padding:9px 0;border-bottom:1px dotted rgba(120,80,40,.35)}
+  .mem-course:last-of-type{border-bottom:0}
+  .mem-course .k{font:700 12px/1.9 ${SANS};color:#8c1d2a;letter-spacing:.08em}
+  .mem-course .n{font-size:17px;font-weight:700;line-height:1.5} .mem-course .d{font-size:13.5px;color:#6a4a34;line-height:1.55}
+  .mem-course .f{grid-column:2;font-size:13px;color:#2f5a45;line-height:1.5}
+  .mem-opts{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .mem-opts button{font:700 13px ${SANS};color:#5a2a1e;background:transparent;border:1px solid rgba(140,29,42,.35);border-radius:999px;padding:5px 11px}
+  .mem-opts button.on{background:#8c1d2a;color:#fff6e8;border-color:#8c1d2a}
+  .mem-item{display:grid;grid-template-columns:58px 1fr;gap:12px;align-items:center;padding:11px 6px;border-radius:6px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .mem-item:active,.mem-item.on{background:rgba(122,150,74,.14)}
+  .mem-item svg{width:58px;height:58px} .mem-item .n{font-size:17px;font-weight:700} .mem-item .d{font-size:13.5px;color:#6a4a34;line-height:1.5}
+  .mem-foot{text-align:center;font-size:13px;color:#7a5a3a;margin-top:12px;font-style:italic}
+  .mem-pist{background:#f3f0de;background-image:radial-gradient(circle at 80% 0%,rgba(150,180,90,.18),transparent 45%),repeating-linear-gradient(0deg,rgba(80,100,40,.03) 0 1px,transparent 1px 3px)}
+  .mem-pist h2{color:#3f5a26} .mem-pist .mem-rule{color:#7a9a4a} .mem-pist .mem-rule:before,.mem-pist .mem-rule:after{border-color:#9ab46a}
+  .mem-clock{text-align:center;color:#ffe9c8;font-family:${SERIF}}
+  .mem-clock .t{font:700 clamp(56px,20vw,104px)/1 Georgia,serif;letter-spacing:.04em;text-shadow:0 0 30px rgba(255,190,110,.55)}
+  .mem-clock .d{font:700 18px ${SANS};letter-spacing:.3em;margin-top:14px;opacity:0;transition:opacity 1s}
+  .mem-clock.done .d{opacity:1}
+  `;
+  const style = $('style'); style.textContent = css; document.head.appendChild(style);
+
+  const doodle = {
+    pistachio: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a6a2a" stroke-width="2" stroke-linecap="round"><path d="M18 40c-6-10 2-26 14-26s16 14 10 24-18 12-24 2z" fill="#cfdca0"/><path d="M30 18c-5 6-6 16-2 24" /><path d="M26 22c2 2 3 6 2 9" stroke="#7a9a4a"/><path d="M41 21c4 1 7 4 8 8" stroke="#b08a4a"/></svg>',
+    cup: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a3020" stroke-width="2" stroke-linecap="round"><path d="M14 26h28v8c0 9-6 15-14 15s-14-6-14-15z" fill="#e9dcc2"/><path d="M42 29h4c4 0 5 7 0 8h-4"/><path d="M18 26c3-2 6 2 10 0s7 2 10 0" stroke="#7a9a4a"/><path d="M24 18c-2-3 2-5 0-8M32 18c-2-3 2-5 0-8" stroke="#b08a4a"/></svg>',
+    cone: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a3020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 30h20l-6 20h-8z" fill="#e8c98a"/><path d="M17 30c0-9 6-15 13-15s13 6 13 15z" fill="#d7e4b0"/><path d="M24 22l2 1M33 20l1 2M29 26l2-1" stroke="#4a6a2a"/></svg>',
+    croissant: '<svg viewBox="0 0 60 60" fill="none" stroke="#6a4020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 38c6-14 18-20 22-20s16 6 22 20c-6 0-10-3-12-6-2 5-6 8-10 8s-8-3-10-8c-2 3-6 6-12 6z" fill="#e7b874"/><path d="M24 24l3 12M36 24l-3 12M30 21v15"/></svg>',
+    bar: '<svg viewBox="0 0 60 60" fill="none" stroke="#3a2014" stroke-width="2" stroke-linejoin="round"><rect x="10" y="20" width="40" height="22" rx="3" fill="#6a3a22"/><path d="M10 32c8 3 14-3 20 0s12 3 20 0v10H10z" fill="#bcd08a"/><path d="M18 20v22M26 20v22M34 20v22M42 20v22" stroke="#4a2414" stroke-width="1"/></svg>',
+    holly: '<svg width="38" height="14" viewBox="0 0 38 14" fill="none"><path d="M6 7c4-5 9-5 12 0-4 5-9 5-12 0zM32 7c-4-5-9-5-12 0 4 5 9 5 12 0z" fill="#2f5a45"/><circle cx="19" cy="7" r="2.6" fill="#b3202c"/></svg>',
+    leaf: '<svg width="38" height="14" viewBox="0 0 38 14" fill="none"><path d="M5 7c6-6 12-6 14 0-2 6-8 6-14 0z" fill="#7a9a4a"/><path d="M33 7c-6-6-12-6-14 0 2 6 8 6 14 0z" fill="#9ab46a"/></svg>'
+  };
+
+  /* ---------------- overlay plumbing ---------------- */
+  let open = null;
+  function show(node, onClose) {
+    if (open) open.close(true);
+    const veil = $('div', 'mem-veil'); veil.appendChild(node); document.body.appendChild(veil);
+    requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.add('on')));
+    const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on');
+      setTimeout(() => veil.remove(), quick ? 0 : 450); if (!quick && onClose) onClose(); } };
+    // events inside the paper must not reach the town's joystick and look handlers
+    for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel', 'keydown'])
+      veil.addEventListener(ev, e => e.stopPropagation());
+    open = h; return h;
+  }
+
+  /* ---------------- the vault ---------------- */
+  let DATA = null, vaultP = null;
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const getVault = () => vaultP || (vaultP = fetch(VAULT, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null));
+  async function tryCode(code) {
+    const v = await getVault(); if (!v || !crypto.subtle) return 'missing';
+    try {
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.ct));
+      DATA = JSON.parse(new TextDecoder().decode(pt));
+      try { localStorage.setItem(KEEP, code); } catch (e) {}
+      return 'ok';
+    } catch (e) { return 'wrong'; }
+  }
+
+  /* ---------------- the unlock at the arch ---------------- */
+  let lockShown = false, skipped = false, pending = null;
+  function lock(after) {
+    if (DATA) { after && after(); return; }
+    pending = after || pending;
+    const p = $('div', 'mem-paper mem-lock');
+    p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Christmas Town</div>
+      <div class="mem-title">給 Sydney</div><p>進小鎮之前，先回答一個問題：<br>我們的交往紀念日是？</p>
+      <div class="mem-digits">${'<input inputmode="numeric" maxlength="1" autocomplete="off">'.repeat(6)}</div><div class="mem-err"></div>
+      <button class="mem-btn">打開</button><button class="mem-btn ghost">先逛逛</button>`;
+    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), [go, later] = p.querySelectorAll('button');
+    ins.forEach((el, i) => {
+      el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(-1); if (el.value && i < 5) ins[i + 1].focus(); if (ins.every(x => x.value)) submit(); });
+      el.addEventListener('keydown', e => { if (e.key === 'Backspace' && !el.value && i) ins[i - 1].focus(); if (e.key === 'Enter') submit(); });
+      el.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6); if (t.length) { e.preventDefault(); t.split('').forEach((d, k) => ins[k] && (ins[k].value = d)); if (t.length === 6) submit(); } });
+    });
+    let busy = false;
+    async function submit() {
+      const code = ins.map(x => x.value).join(''); if (busy || code.length < 6) return; busy = true; err.textContent = '打開中…';
+      const r = await tryCode(code); busy = false;
+      if (r === 'ok') { h.close(); const f = pending; pending = null; setTimeout(() => { say('歡迎來到聖誕小鎮 · Merry Christmas'); f && f(); }, 500); return; }
+      err.textContent = r === 'missing' ? '回憶還在路上，等一下再試試' : '不是這個喔，再想想';
+      p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins.forEach(x => x.value = ''); ins[0].focus();
+    }
+    go.onclick = submit; later.onclick = () => { skipped = true; pending = null; h.close(); };
+    const h = show(p); setTimeout(() => ins[0].focus(), 500);
+  }
+
+  /* ---------------- memory cards ---------------- */
+  const seen = new Set();
+  function card(id, then, force) {
+    if (!DATA) { if (!skipped || force) lock(() => card(id, then, force)); else then && then(); return; }
+    const m = DATA[id]; if (!m || (seen.has(id) && !force)) { then && then(); return; }
+    seen.add(id);
+    const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
+    p.innerHTML = `<div class="mem-tape"></div>` +
+      (m.photo ? `<div class="mem-photo"><img alt="" src="${m.photo}"><span>${esc(m.caption || '')}</span></div>` : '') +
+      `<div class="mem-title">${esc(m.title)}</div><div class="mem-body">${esc(m.body)}</div><div class="mem-sign">— Frank</div><button class="mem-btn">收下</button>`;
+    const h = show(p, then); p.querySelector('button').onclick = () => h.close();
+  }
+
+  /* ---------------- menus ---------------- */
+  const CAFE = [
+    ['bar', '開心果杜拜巧克力', '外層是軟軟的棉花糖，裡面是酥脆的卡達伊菲和開心果醬'],
+    ['cone', '開心果暴風雪', '冰淇淋拌進滿滿的開心果碎，倒過來也不會掉'],
+    ['cup', '開心果拿鐵', '熱的，奶泡上撒一點開心果碎'],
+    ['croissant', '開心果可頌', '剛出爐，切開是滿滿的開心果奶油']];
+  function cafeMenu() {
+    const p = $('div', 'mem-paper mem-menu mem-pist');
+    p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center;color:#4a6a2a">Menu · 菜單</div><h2>開心果咖啡</h2>
+      <div class="sub">PISTACHIO CAFÉ</div><div class="mem-rule">${doodle.leaf}</div>` +
+      CAFE.map(([d, n, t], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t}</div></div></div>`).join('') +
+      `<div class="mem-foot">點一樣吧，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
+    const h = show(p);
+    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { el.classList.add('on'); const n = CAFE[+el.dataset.i][1];
+      setTimeout(() => { h.close(true); say(n + '，馬上來 · Coming right up'); }, 260); });
+    p.querySelector('.mem-btn').onclick = () => h.close();
+  }
+  function dineMenu() {
+    const p = $('div', 'mem-paper mem-menu tilt-r'), pick = { starter: '煙燻鮭魚', done: '五分熟' };
+    p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Étoile · 星光餐廳</div><h2>聖誕晚宴</h2>
+      <div class="sub">CHRISTMAS EVE · 為 Sydney 準備</div><div class="mem-rule">${doodle.holly}</div>
+      <div class="mem-course"><div class="k">餐前</div><div><div class="n">熱麵包</div><div class="d">配松露奶油</div></div></div>
+      <div class="mem-course"><div class="k">前菜</div><div><div class="n">選一道</div></div><div class="mem-opts" data-k="starter"><button class="on">煙燻鮭魚</button><button>布拉塔起司配番茄</button></div></div>
+      <div class="mem-course"><div class="k">湯</div><div><div class="n">南瓜濃湯</div></div></div>
+      <div class="mem-course"><div class="k">主菜</div><div><div class="n">菲力牛排</div><div class="d">熟度你決定</div></div><div class="mem-opts" data-k="done"><button>三分熟</button><button class="on">五分熟</button><button>七分熟</button></div></div>
+      <div class="mem-course"><div class="k">甜點</div><div><div class="n">開心果提拉米蘇</div><div class="d">你愛的開心果，晚餐也要有</div></div></div>
+      <div class="mem-course"><div class="k">飲品</div><div><div class="n">熱紅酒，或氣泡葡萄汁</div></div><div class="mem-opts" data-k="drink"><button class="on">熱紅酒</button><button>氣泡葡萄汁</button></div></div>
+      <div class="mem-rule">${doodle.holly}</div>
+      <div class="mem-course"><div class="k">Frank</div><div><div class="n">同一套，素食版</div><div class="f">布拉塔起司配番茄 · 南瓜濃湯 · 蘑菇威靈頓 · 開心果提拉米蘇</div></div></div>
+      <button class="mem-btn">就這樣點</button><button class="mem-btn ghost">再看看</button>`;
+    pick.drink = '熱紅酒';
+    p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
+      g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pick[g.dataset.k] = b.textContent; }));
+    const h = show(p), [ok, later] = p.querySelectorAll('.mem-btn');
+    ok.onclick = () => { h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
+    later.onclick = () => h.close();
+  }
+
+  /* ---------------- midnight ---------------- */
+  let midnight = false;
+  function goMidnight(after) {
+    if (midnight) { after && after(); return; }
+    const w = $('div', 'mem-clock'); w.innerHTML = '<div class="t">23:59:55</div><div class="d">12 月 25 日 · 聖誕快樂</div>';
+    const h = show(w), t = w.querySelector('.t'); let s = 55;
+    const tick = setInterval(() => { s++; if (s < 60) { t.textContent = '23:59:' + s; return; }
+      clearInterval(tick); t.textContent = '00:00'; w.classList.add('done'); midnight = true;
+      document.dispatchEvent(new CustomEvent('xt-midnight'));
+      setTimeout(() => { h.close(true); after && after(); card('midnight', () => say('午夜場要開始了 · The midnight show')); }, 2600); }, 1000);
+  }
+
+  /* ---------------- watching where she walks ---------------- */
+  setInterval(() => {
+    const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
+    // crossing into the arch: ask once, unless she chose to look around first
+    if (!DATA && !lockShown && !open && z < 6 && z > -4 && Math.abs(x) < 8) { lockShown = true; lock(); }
+    // into the plush shop (left side, third shop)
+    if (DATA && !open && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
+  }, 500);
+
+  // a returning visit on the same phone opens by itself
+  try { const k = localStorage.getItem(KEEP); if (k) tryCode(k); } catch (e) {}
+
+  window.MEM = {
+    lock, card, menu: k => (k === 'cafe' ? cafeMenu() : dineMenu()), midnight: goMidnight,
+    get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }
+  };
+})();
