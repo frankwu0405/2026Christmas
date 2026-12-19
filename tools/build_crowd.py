@@ -461,6 +461,12 @@ def build(role, out_dir):
         export_skins=True, export_materials='EXPORT', export_texcoords=True,
         export_normals=True, export_tangents=False,
         export_vertex_color='ACTIVE', export_all_vertex_colors=False)
+    # round-13: subdivide arm spike tris in the joined crowd mesh before
+    # packing (decimation collapses cuff/armpit rings into fringe tris;
+    # source-side subdivision is decimated away, so it must happen here)
+    subprocess.run([sys.executable,
+                    os.path.join(REPO, 'tools', 'subdivide_arm_spikes.py'),
+                    tmp], check=True)
     final = os.path.join(out_dir, f'{role}.glb')
     gltfpack = os.environ.get('GLTFPACK') or shutil.which('gltfpack')
     if not gltfpack: raise SystemExit('gltfpack not found: set GLTFPACK=/path/to/gltfpack (meshoptimizer)')
