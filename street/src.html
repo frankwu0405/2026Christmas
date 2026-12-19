@@ -3884,6 +3884,9 @@ function frankTick(dt) {
     if (FR.stuck > 1.3) { FR.detour = -sgn; FR.stuck = .45; } }
   const hx0 = FR.x - P.x, hz0 = FR.z - P.z, hd0 = Math.hypot(hx0, hz0);
   if (hd0 < .8 && hd0 > 1e-3) { dvx += hx0 / hd0 * (.8 - hd0) * 2.2; dvz += hz0 / hd0 * (.8 - hd0) * 2.2; }
+  crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, o => { if (o.hero) return;   // Frank steers round the crowd on his way to her side
+    const ox = FR.x - o.x, oz = FR.z - o.z, od = Math.hypot(ox, oz);
+    if (od < 1.15 && od > .01) { const w = (1.15 - od) / 1.15; dvx += ox / od * w * 1.6; dvz += oz / od * w * 1.6; } });
   const dvLen = Math.hypot(dvx - FR.vx, dvz - FR.vz);
   if (dvLen > 1e-4) { const k = Math.min(1, (d > 2 ? 9 : 6.2) * dt / dvLen); FR.vx += (dvx - FR.vx) * k; FR.vz += (dvz - FR.vz) * k; }
   const ox = FR.x, oz = FR.z, nx = FR.x + FR.vx * dt, nz = FR.z + FR.vz * dt; let h;
@@ -3900,6 +3903,10 @@ function frankTick(dt) {
   else { FR.face += angDiff(FR.face, face) * Math.min(1, dt * 2.5); FR.lean += (0 - FR.lean) * Math.min(1, dt * 7); }
   // keep a little space from her
   const hx = FR.x - P.x, hz = FR.z - P.z, hd = Math.hypot(hx, hz); if (hd < .75 && hd > 1e-3) { const nx = P.x + hx / hd * .75, nz = P.z + hz / hd * .75; if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz; } }
+  crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, o => { if (o.hero) return;   // and never ends a step inside someone
+    const ox = FR.x - o.x, oz = FR.z - o.z, od = Math.hypot(ox, oz);
+    if (od < .57 && od > .01) { const nx = o.x + ox / od * .57, nz = o.z + oz / od * .57;
+      if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz; } } });
   p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, FR.lean, 'YXZ');
   p.loco(FR.sp, dt, { walkL: .83, runL: 1.53 }, (window.__act && window.__act.base && window.__act.base.frank) || 'idle');
   p.update(dt);
@@ -3907,8 +3914,8 @@ function frankTick(dt) {
 
 /* staff at their counters: only the nearest few are drawn and animated */
 const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz: e[1], ry: e[2], homeRy: e[2], look: 0, role: e[3], y: e[4], zone: e.zone || null, post: e.post || null, hiText: e.hi || null, clip: e.clip, p: null, loading: false, next: R(3, 9), hi: -99 }));
-CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, path: [[-3.6, -4], [-3.6, -36], [3.6, -36], [3.6, -4]], seg: 0, sp: 1.05 },
-  { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, ring: [0, -47, 5.6], a: PI, sp: .45 });
+CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, vel: 0, moving: 0, k: -10, turnUsed: 0, noProbe: true, path: [[-3.6, -4], [-3.6, -36], [3.6, -36], [3.6, -4]], seg: 0, sp: 1.05 },
+  { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, vel: 0, moving: 0, k: -11, turnUsed: 0, noProbe: true, ring: [0, -47, 5.6], a: PI, sp: .45 });
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
 /* one loader for every crew path (ambient, staffAt, staffReady): failure resets loading and backs
    off, so the next time she nears the counter the hero model really is fetched again */
@@ -3942,9 +3949,12 @@ function crewUpdate(dt) {
     // the two who roam the carnival
     if (c.path || c.ring) {
       const near = Math.hypot(c.x - P.x, c.z - P.z) < 4.0, held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
-      if (held) { /* staged by an interaction */ } else if (!near) { if (c.path) { const [tx, tz] = c.path[c.seg], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz); if (d < .3) c.seg = (c.seg + 1) % c.path.length; else { c.x += dx / d * c.sp * dt; c.z += dz / d * c.sp * dt; c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 4); mv = 1; } }
-        else { c.a += c.sp * dt / c.ring[2]; const nx = c.ring[0] + Math.cos(c.a) * c.ring[2], nz = c.ring[1] + Math.sin(c.a) * c.ring[2]; c.ry += angDiff(c.ry, Math.atan2(nx - c.x, nz - c.z)) * Math.min(1, dt * 4); c.x = nx; c.z = nz; mv = 1; } }
-      else c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4);
+      if (held) { /* staged by an interaction */ } else if (!near) { c.turnUsed = 0;   // same people-aware steering as the crowd: round heroes and walkers, never through them
+        if (c.path) { const [tx, tz] = c.path[c.seg]; if (crMove(c, tx, tz, dt, c.sp, .3)) c.seg = (c.seg + 1) % c.path.length; }
+        else { const look = c.a + .28; crMove(c, c.ring[0] + Math.cos(look) * c.ring[2], c.ring[1] + Math.sin(look) * c.ring[2], dt, c.sp, .18);
+          c.a = Math.atan2(c.z - c.ring[1], c.x - c.ring[0]); }   // ring angle follows where he actually is, avoidance included
+        mv = c.moving > .14 ? 1 : 0; }
+      else { c.moving = 0; c.vel = 0; c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4); }
       if (c.p) c.p.play(mv ? 'walk' : 'idle');
     }
     if (!c.p || !c.on) continue;
@@ -4323,45 +4333,170 @@ function crSolid(x, z, y, p) {
   }
   return false;
 }
+/* NPC-AWARENESS-BEGIN -------------------------------------------------------
+   People are solid to each other. A spatial hash (1.6 m cells, rebuilt once
+   per crowd tick, ~200 entries) gives every mover its neighbours in O(1)
+   buckets instead of scanning the whole crowd. Steering is predictive:
+   closest-approach over the next ~0.95 s against each neighbour's tracked
+   velocity, a sticky pass side (no left-right jitter), yield rules (queue
+   members follow the person ahead and never overtake; in a head-on pair one
+   eases off while both steer; a hero crossing close ahead is let past), and
+   candidate headings scored for progress + person clearance + furniture.
+   Underneath the steering sits a hard body boundary: a step may slide along
+   it or stop at it, but never enter it — so a hero (or anyone) standing
+   dead ahead in the open is walked around, and one blocking a narrow lane
+   is stopped for, never phased through. Blocked movers try a lateral
+   detour (flipping side on retry); queue members just wait their turn.
+   Authored marks beside a stationary person (chat/photo/queue spacing)
+   relax the personal-space radius to the mark itself, never below body
+   width, so routines still settle exactly where they were staged. */
+const CR_CELL = 1.6, CR_HASH = new Map(); let CR_FRAME = 0;
+const CR_HEROES = [{ x: P.x, z: P.z, y: Y, avx: 0, avz: 0, hero: 1, k: -1 },
+                   { x: FR.x, z: FR.z, y: FR.y, avx: 0, avz: 0, hero: 1, k: -2 }];
+function crVelTrack(o, dt) {   // measured velocity, teleport-proof (tour fades, queue-inside)
+  if (o._px === undefined || dt <= 0) { o._px = o.x; o._pz = o.z; o.avx ??= 0; o.avz ??= 0; return; }
+  let vx = (o.x - o._px) / dt, vz = (o.z - o._pz) / dt;
+  if (Math.hypot(vx, vz) > 3.6) { vx = 0; vz = 0; }
+  const a = clamp(dt * 7, 0, 1);
+  o.avx = (o.avx || 0) + (vx - (o.avx || 0)) * a; o.avz = (o.avz || 0) + (vz - (o.avz || 0)) * a;
+  if (Math.hypot(vx, vz) < .02) { o.avx *= .55; o.avz *= .55; }
+  o._px = o.x; o._pz = o.z;
+}
+function crHashBuild(dt = 1 / 60) {
+  CR_FRAME++; CR_HASH.clear();
+  const put = o => { const key = (Math.floor(o.x / CR_CELL) + 512) * 2048 + (Math.floor(o.z / CR_CELL) + 512);
+    let a = CR_HASH.get(key); if (!a) CR_HASH.set(key, a = []); a.push(o); };
+  for (const e of CROWD) { crVelTrack(e, dt); put(e); }   // seated included: a diner is as solid as a walker
+  if (typeof CREW !== 'undefined') for (const c of CREW) if (c.path || c.ring) { crVelTrack(c, dt); put(c); }   // Santa + caroler (other crew have slim copies in CROWD)
+  CR_HEROES[0].x = P.x; CR_HEROES[0].z = P.z; CR_HEROES[0].y = Y;
+  CR_HEROES[1].x = FR.x; CR_HEROES[1].z = FR.z; CR_HEROES[1].y = FR.y;
+  for (const h of CR_HEROES) crVelTrack(h, dt);
+}
+function crNeighbors(e, cb) {   // 3x3 cells cover >= 1.6 m in every direction; heroes always checked
+  const gx = Math.floor(e.x / CR_CELL), gz = Math.floor(e.z / CR_CELL);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const a = CR_HASH.get((gx + i + 512) * 2048 + (gz + j + 512)); if (!a) continue;
+    for (const o of a) if (o !== e && Math.abs(o.y - e.y) < 2) cb(o);
+  }
+  for (const h of CR_HEROES) if (Math.abs(h.y - e.y) < 2.5) cb(h);
+}
+function crBlocked(e, mx, mz) {   // deadlock watchdog: sidestep detour, side flips per retry; queues wait
+  if (e.qname || e.detourT > 0 || e.blockedT <= 1.15) return;
+  e.blockedT = 0; e.avSideT = 1.6;
+  const rx = mz, rz = -mx; let bestSide = 0, bestScore = 1e9;
+  for (const side of [-(e.avSide || 1), e.avSide || 1]) {   // detour to the clearer side, not blindly alternating
+    const ddx = e.x + rx * side * 1.15 + mx * .3, ddz = e.z + rz * side * 1.15 + mz * .3;
+    if (crSolid(ddx, ddz, e.y + .45, .05)) continue;
+    let score = side === (e.avSide || 1) ? .15 : 0;   // slight bias to flip, breaks symmetric stand-offs
+    crNeighbors({ x: ddx, z: ddz, y: e.y }, o => { const d = Math.hypot(o.x - ddx, o.z - ddz); if (d < 1.1) score += 1.1 - d; });
+    if (score < bestScore) { bestScore = score; bestSide = side; e.detourX = ddx; e.detourZ = ddz; }
+  }
+  if (bestSide) { e.avSide = bestSide; e.detourT = 1.8; }
+}
 // steered walking: arrive exactly, face travel, keep clear of heroes, each other and furniture
 function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
-  if (d < arr) { if (arr < .2) { e.x = tx; e.z = tz; } e.moving = 0; e.vel = 0; e._ptT = 0; return true; }
+  if (d < arr) { if (arr < .2) { e.x = tx; e.z = tz; } e.moving = 0; e.vel = 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; return true; }
   // progress watchdog: veering round furniture must never orbit/trap forever (queue
   // leave lanes, rope gaps) — after 2.5s without closing on the target, take the
-  // authored heading straight for a moment, then probe again
+  // authored heading straight for a moment, then probe again. People stay solid throughout.
   if (!e._pt || Math.abs(e._pt[0] - tx) > .01 || Math.abs(e._pt[1] - tz) > .01) { e._pt = [tx, tz]; e._pd = d; e._ptT = 0; }
   if (d < e._pd - .05) { e._pd = d; e._ptT = 0; } else if ((e._ptT += dt) > 2.5) { e._probeOff = 1.2; e._ptT = 0; e._pd = d; }
   if (e._probeOff > 0) e._probeOff -= dt;
   let mx = dx / d, mz = dz / d;
-  // separation: heroes first, then other crowd. Mostly lateral, so people steer
-  // round each other instead of pushing straight back into a stand-off.
-  const sep = (ax, az, ad, qr, w0) => { if (ad >= qr || ad < .01) return;
-    const w = (qr - ad) / qr * w0, ux = ax / ad, uz = az / ad, par = ux * mx + uz * mz;
-    mx += (ux - par * mx) * w + ux * w * .22; mz += (uz - par * mz) * w + uz * w * .22; };
-  for (const [qx, qz] of [[P.x, P.z], [FR.x, FR.z]])
-    if (Math.abs(e.y - Y) < 2.5) sep(e.x - qx, e.z - qz, Math.hypot(e.x - qx, e.z - qz), .95, 1.6);
-  for (const o of CROWD) { if (o === e || o.seat !== undefined || Math.abs(o.y - e.y) > 2) continue;
-    if (e.qname && e.qname === o.qname) continue;   // one queue shuffles in order, no elbowing
-    const ax = e.x - o.x, az = e.z - o.z; if (ax > .58 || ax < -.58 || az > .58 || az < -.58) continue;
-    sep(ax, az, Math.hypot(ax, az), .58, 1.05); }
-  let ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
-  // furniture probe: try the desired heading, then veer either way round the obstacle
-  let hx = mx, hz = mz, clear = !!e.noProbe || e._probeOff > 0;
-  for (const a of clear ? [] : [0, .7, -.7, 1.25, -1.25, 1.9, -1.9]) { const c = Math.cos(a), s = Math.sin(a);
-    hx = mx * c - mz * s; hz = mx * s + mz * c;
-    if (!crSolid(e.x + hx * .23, e.z + hz * .23, e.y + .45, .03)) { clear = true; break; } }
-  if (!clear) { hx = mx; hz = mz;
-    if (crSolid(e.x + hx * .18, e.z + hz * .18, e.y + .45, 0)) {
-      e.moving = 0; e.vel = Math.max(0, e.vel - dt * 3); crTurn(e, Math.atan2(mx, mz), dt, 2.6); return false; } }
+  if (e.detourT > 0) { e.detourT -= dt; const ddx = e.detourX - e.x, ddz = e.detourZ - e.z, dl = Math.hypot(ddx, ddz);
+    if (dl < .25) e.detourT = 0; else { mx = ddx / dl; mz = ddz / dl; } }
+  const rx = mz, rz = -mx;   // lateral; a shared relative pass side sends a head-on pair to opposite world sides
+  const nb = []; let speedCap = sp, yieldF = 1, threatSide = 0, threatW = 0;
+  crNeighbors(e, o => {
+    const ox = o.x - e.x, oz = o.z - e.z, od = Math.sqrt(ox * ox + oz * oz); if (od > 1.75) return;
+    const ovx = o.avx || 0, ovz = o.avz || 0, osp = Math.sqrt(ovx * ovx + ovz * ovz);
+    const hero = !!o.hero, sameQ = !!(e.qname && o.qname && e.qname === o.qname);
+    let sep = hero ? .92 : sameQ ? .66 : o.seat !== undefined ? .68
+      : (o.mode === 'chat' || o.mode === 'photo' || o.mode === 'aud' || o.mode === 'perf' || o.mode === 'queue' || o.mode === 'work') ? .78 : .76;
+    const hard = hero ? .66 : sameQ ? .60 : .58;
+    const td = Math.hypot(tx - o.x, tz - o.z);   // authored mark beside someone: settle at the mark, never inside the body
+    if (!hero && !sameQ && osp < .16 && td < sep) sep = Math.max(hard, Math.min(sep, td + .02));
+    if (hero && td < sep) sep = Math.max(.80, Math.min(sep, td + .05));   // hero on the mark: stop short and wait
+    const rvx = ovx - mx * sp, rvz = ovz - mz * sp, vv = rvx * rvx + rvz * rvz;
+    const tca = vv > 1e-4 ? clamp(-(ox * rvx + oz * rvz) / vv, 0, .95) : 0;
+    const cx = ox + rvx * tca, cz = oz + rvz * tca, closest = Math.sqrt(cx * cx + cz * cz);
+    const ahead = od > .01 ? (ox * mx + oz * mz) / od : 0;
+    if (od < 1.35 || nb.length < 8) nb.push({ o, ox, oz, od, ovx, ovz, osp, hero, sameQ, sep, hard, ahead });   // far neighbours beyond the nearest few cannot matter this step
+    if (closest < sep && (ahead > -.15 || od < sep)) {
+      const urg = (sep - closest) / sep * (1 - tca / 1.4) + Math.max(0, sep - od) / sep;
+      let side = -(cx * rx + cz * rz) >= 0 ? 1 : -1;   // pass on the side away from where they will be
+      if (Math.abs(cx * rx + cz * rz) < .12) side = e.avSide || 1;   // dead ahead: shared relative side, no mirror dance
+      if (e.avSideT > 0 && e.avSide && urg < .55) side = e.avSide;   // hysteresis: commit to a side
+      threatSide += side * urg; threatW += urg;
+      if (sameQ && ahead > .45) speedCap = Math.min(speedCap, sp * clamp((od - .60) / .38, 0, 1));   // follow, never pile in
+      else if (hero && ahead > .55 && od < 1.05 && osp > .35) yieldF = Math.min(yieldF, clamp((od - .62) / .5, .12, 1));   // let a crossing hero past
+      else if (!hero && osp > .25 && ahead > .5 && ovx * mx + ovz * mz < -.25 && (e.k || 0) > (o.k || 0)) yieldF = Math.min(yieldF, .62);   // head-on: one eases off
+    }
+  });
+  if (threatW > 0) { e.avSide = threatSide >= 0 ? 1 : -1; e.avSideT = .9; }
+  else if (e.avSideT > 0) e.avSideT -= dt;
+  // candidate headings scored: progress, person clearance at a lookahead, furniture.
+  // Fast paths keep this cheap at ~200 crowd: no threat + clear straight line = go
+  // straight; far-off movers re-score on alternate ticks (brake/hard boundary still run).
+  const baseA = Math.atan2(mx, mz); let best = null;
+  if (threatW === 0 && !crSolid(e.x + mx * .24, e.z + mz * .24, e.y + .45, .03)) best = { hx: mx, hz: mz, score: 9, solid: false };
+  else if (e.d > 18 && e.avHx !== undefined && ((CR_FRAME + (e.k || 0)) & 1)) best = { hx: e.avHx, hz: e.avHz, score: 9, solid: false };
+  for (const a of best ? [] : e.qname ? [0, .38, -.38, .75, -.75] : [0, .4, -.4, .75, -.75, 1.15, -1.15, 1.65, -1.65]) {
+    const hx = Math.sin(baseA + a), hz = Math.cos(baseA + a), lat = hx * rx + hz * rz;
+    let score = Math.cos(a) * 1.15 - Math.abs(a) * .10
+      + (e.avSide && Math.sign(lat) === e.avSide ? Math.min(Math.abs(lat), 1) * .3 : 0);
+    let minClear = 9, hardHit = false;
+    for (const n of nb) { const lt = n.hero ? .9 : n.osp < .16 ? .75 : .5;   // longer lookahead past heroes / standing people: go round the pair, not between them
+      const px = e.x + hx * sp * lt - (n.o.x + n.ovx * lt), pz = e.z + hz * sp * lt - (n.o.z + n.ovz * lt);
+      const pd = Math.sqrt(px * px + pz * pz), clear = pd - n.sep;
+      if (clear < minClear) minClear = clear; if (pd < n.hard) hardHit = true; }
+    score += clamp(minClear, -.6, .5) * 2.1; if (hardHit) score -= 2.5;
+    const solid = crSolid(e.x + hx * .24, e.z + hz * .24, e.y + .45, .03);
+    if (solid) score -= (e.noProbe || e._probeOff > 0) ? (e._probeOff > 0 ? .35 : 1.2) : 3;   // authored lanes: penalise, never forbid
+    if (!best || score > best.score) best = { hx, hz, score, solid: solid && !e.noProbe && !(e._probeOff > 0) };
+  }
+  let hx = best.hx, hz = best.hz;
+  if (e.avHx !== undefined && e.vel > .05) {   // velocity-direction turn limit: no frame-to-frame heading flips
+    const pa = Math.atan2(e.avHx, e.avHz), da = angDiff(pa, Math.atan2(hx, hz)), maxDa = 4.6 * dt + .02;
+    if (Math.abs(da) > maxDa) { const a = pa + Math.sign(da) * maxDa; hx = Math.sin(a); hz = Math.cos(a); }
+  }
   const want = Math.atan2(hx, hz), diff = Math.abs(angDiff(e.ry, want));
   crTurn(e, want, dt, 3.4);
-  const target = sp * clamp(d / .55, .32, 1) * clamp(Math.cos(diff), .12, 1);
-  e.vel += clamp(target - e.vel, -dt * 2.6, dt * 1.9);
-  const step = Math.min(e.vel * dt, d);
-  e.x += hx * step; e.z += hz * step; e.moving = step / Math.max(dt, 1e-4);
-  return d - step < arr;
+  let target = sp * clamp(d / .55, .32, 1) * clamp(Math.cos(diff), .12, 1) * yieldF;
+  if (e.qname) target = Math.min(target, speedCap);
+  let brake = 1;   // chosen heading still runs into a body: brake to a stop before contact
+  for (const n of nb) { const aheadD = n.ox * hx + n.oz * hz;
+    if (aheadD > 0 && aheadD < .95 && Math.abs(-n.ox * hz + n.oz * hx) < n.hard * .92)
+      brake = Math.min(brake, clamp((n.od - n.hard - (n.sameQ ? .02 : .10)) / .42, 0, 1)); }   // stop short of the body, not on it
+  target *= brake;
+  e.vel = (e.vel || 0) + clamp(target - (e.vel || 0), -dt * 3.2, dt * 1.9);
+  if (target < .03) e.vel = Math.max(0, e.vel - dt * 3.2);
+  const step = Math.min(e.vel * dt, d), ox0 = e.x, oz0 = e.z;
+  let nx = e.x + hx * step, nz = e.z + hz * step, blocked = false;
+  for (let iter = 0; iter < 2; iter++) { let adj = false;   // hard body boundary: slide along it or stop at it
+    for (const n of nb) { const px = n.o.x + n.ovx * dt, pz = n.o.z + n.ovz * dt;
+      let vx = nx - px, vz = nz - pz; const vd = Math.hypot(vx, vz);
+      if (vd >= n.hard) continue;
+      const curD = Math.hypot(e.x - n.o.x, e.z - n.o.z);
+      if (curD < n.hard - .01) {   // already too close (someone stepped in): ease out, never shove
+        const ux = vd > .01 ? vx / vd : -hx, uz = vd > .01 ? vz / vd : -hz, push = Math.min(n.hard - vd, .55 * dt + step * .5);
+        nx += ux * push; nz += uz * push; adj = true;
+      } else { const ux = vd > .01 ? vx / vd : -hx, uz = vd > .01 ? vz / vd : -hz;
+        nx = px + ux * n.hard; nz = pz + uz * n.hard; adj = true; blocked = true; }
+    }
+    if (!adj) break;
+  }
+  if (best.solid && crSolid(nx, nz, e.y + .45, 0)) {   // every heading is furniture: wait, then detour
+    e.moving = 0; e.vel = Math.max(0, e.vel - dt * 3); e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); return false; }
+  e.x = nx; e.z = nz; e.moving = Math.hypot(nx - ox0, nz - oz0) / Math.max(dt, 1e-4);
+  if (dt > 0) { e.avx = (nx - ox0) / dt; e.avz = (nz - oz0) / dt; }
+  if (step > 1e-4) { e.avHx = hx; e.avHz = hz; }
+  if (target > .18 && e.moving < .09) { e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); }
+  else e.blockedT = Math.max(0, (e.blockedT || 0) - dt * 2);
+  return d - step < arr && !blocked;
 }
+/* NPC-AWARENESS-END */
 /* routine sequencer: steps are
    ['go',x,z,sp] ['face',x,z,minDur,clip,pose] ['clip',name,dur,pose] ['pose',name,dur,clip]
    ['wait',dur,clip,pose] ['fn',f] ['sit',seatY,x,z,ry] ['stand',x,z]  (loops by default) */
@@ -4589,11 +4724,24 @@ function crReactTick(e, dt) {
   if (e.crew || Math.abs(e.y - Y) > 2.5) return false;
   // step aside: a hero bearing down on a standing person
   const standing = !e.seq && !e.path && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud' && e.mode !== 'chat';
+  const asideTo = (away, pref) => {   // step to the clearer side: never aside into another person or furniture
+    let best = null;
+    for (const side of [pref, -pref]) { const ax = e.hx + Math.sin(away + side * 1.15) * .62, az = e.hz + Math.cos(away + side * 1.15) * .62;
+      let score = side === pref ? 0 : .2; if (crSolid(ax, az, e.y + .45, .05)) score += 3;
+      crNeighbors({ x: ax, z: az, y: e.y }, o => { if (o === e) return; const d = Math.hypot(o.x - ax, o.z - az); if (d < 1) score += 1 - d; });
+      if (!best || score < best.score) best = { ax, az, score }; }
+    e.asideX = best.ax; e.asideZ = best.az; e.asideT = 2.6;
+  };
   if (standing && dh < 1.45 && dh > .01) {
-    const hx = nearHero.x, hz = nearHero.z, away = Math.atan2(e.x - hx, e.z - hz);
-    const side = angDiff(away, e.homeRy) > 0 ? 1 : -1;
-    e.asideX = e.hx + Math.sin(away + side * 1.15) * .62; e.asideZ = e.hz + Math.cos(away + side * 1.15) * .62;
-    e.asideT = 2.6;
+    const away = Math.atan2(e.x - nearHero.x, e.z - nearHero.z);
+    asideTo(away, angDiff(away, e.homeRy) > 0 ? 1 : -1);
+  } else if (standing && e.asideT <= 0) {   // a walker bearing down on a standing person: make room the same way
+    crNeighbors(e, o => { if (o.hero || e.asideT > 0) return;
+      const ovx = o.avx || 0, ovz = o.avz || 0, osp = Math.hypot(ovx, ovz); if (osp < .45) return;
+      const ox = e.x - o.x, oz = e.z - o.z, od = Math.hypot(ox, oz); if (od > 1.3 || od < .01) return;
+      if ((ovx * ox + ovz * oz) / (osp * od) > .6 && Math.abs(ox * ovz - oz * ovx) / osp < .55)
+        asideTo(Math.atan2(ox, oz), 1);
+    });
   }
   if (e.asideT > 0 && standing) { e.asideT -= dt; e.pose = null; e.clipNow = null;
     crMove(e, e.asideX, e.asideZ, dt, .95); return true; }
@@ -4634,7 +4782,7 @@ const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9, crSim = false;
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
 function crowdTick(dt) {
   if (NOCROWD || !CROWD.length) return; const f = crowdF++;
-  crWaveCd -= dt; for (const e of CROWD) e.turnUsed = 0; crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
+  crWaveCd -= dt; for (const e of CROWD) e.turnUsed = 0; crHashBuild(dt); crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
   // everyone's loop keeps running whether drawn or not, so nobody freezes mid-gesture off-screen
   for (const e of CROWD) { e.t += dt;
     e.poseAmt = clamp(e.poseAmt + (e.pose ? dt * 3.2 : -dt * 3.2), 0, 1);
@@ -4710,6 +4858,7 @@ function crowdTick(dt) {
     crowdPose(e); }
 }
 window.__crowd = { CROWD, CR_SKIP, QUEUES, CHATS, PHOTOS, PERF,
+  avoid: () => ({ cells: CR_HASH.size, blocked: CROWD.filter(e => (e.blockedT || 0) > .2).length, detouring: CROWD.filter(e => e.detourT > 0).length }),
   solid: (x, z, y = WALK + .45) => crSolid(x, z, y, .07),
   step: (sec, dt = 1 / 20) => { crSim = true; try { for (let t = 0; t < sec; t += dt) crowdTick(dt); } finally { crSim = false; } }, live: () => crowdLive.filter(e => e.obj && e.obj.visible).length, made: () => CROWD.filter(e => e.obj).length,
   stats: () => { const kinds = {}; for (const e of CROWD) kinds[e.kind || e.mode] = (kinds[e.kind || e.mode] || 0) + 1;
@@ -4968,6 +5117,8 @@ if (!NOCROWD) {
 }
 
 
+
+if (CROWD.length) crHashBuild(1 / 60);   // hash ready before the first frame's Frank/crew steering
 
 /* ================= sound design =================
    A four-track Christmas playlist seems to play from speakers along Main
