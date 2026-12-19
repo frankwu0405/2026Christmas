@@ -11,6 +11,10 @@
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
+  // a veil must never land on the tour card or a hand-in-hand walk: both
+  // keep running behind it (tour Next teleports, handhold steering steers)
+  const busy = () => !!(window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove)))
+    || !!document.querySelector('#tour.on');
 
   /* ---------------- look ---------------- */
   const SERIF = '"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif', SANS = '"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
@@ -160,7 +164,7 @@
       if (shouldCommit && !shouldCommit()) return 'stale';   // skipped/displaced mid-submit: never unlock behind her back
       DATA = JSON.parse(new TextDecoder().decode(pt));
       document.dispatchEvent(new CustomEvent('xt-unlocked'));
-      hideRelock();
+      hideRelock(); payMidnightCard();
       return 'ok';
     } catch (e) { return 'wrong'; }
   }
@@ -230,8 +234,8 @@
     relockBtn = $('button', null, '💌');
     relockBtn.setAttribute('aria-label', '打開回憶');
     relockBtn.style.cssText = 'position:fixed;top:max(52px,calc(env(safe-area-inset-top) + 52px));right:12px;z-index:15;width:48px;height:48px;border-radius:999px;border:1px solid rgba(255,220,170,.5);background:rgba(40,18,28,.72);font-size:22px';
-    relockBtn.onclick = () => {   // never land the lock on a running sequence (it would run on behind the veil)
-      if (window.__act && (__act.run || (__act.state && __act.state.lockMove))) { say('等一下 · One moment'); return; }
+    relockBtn.onclick = () => {   // never land the lock on a running sequence, the tour, or handhold (they run on behind the veil)
+      if (busy()) { say('等一下 · One moment'); return; }
       lock(); };
     document.body.appendChild(relockBtn);
   }
@@ -261,7 +265,8 @@
       (m.photo ? `<div class="mem-photo"><img alt="" src="${m.photo}"><span>${esc(m.caption || '')}</span></div>` : '') +
       `<div class="mem-title">${esc(m.title)}</div><div class="mem-body">${esc(m.body)}</div><div class="mem-sign">— Frank</div><button class="mem-btn">收下</button>`;
     const h = show(p, presented => { if (presented) seen.add(id); then && then(); },
-      null, id === 'steps' || id === 'midnight' ? 20 : 10, 'card:' + id);   // seen only once actually shown + closed; dedupe while queued/open
+      null, id === 'steps' || id === 'midnight' ? 20 : 10, 'card:' + id,
+      id === 'midnight' ? () => seen.add(id) : null);   // midnight seen on PRESENT: a reload at 00:00 must not skip it forever (midnight itself persists first); other cards seen on close, dedupe while queued/open
     p.querySelector('button').onclick = () => h.close();
   }
 
@@ -311,18 +316,26 @@
   }
 
   /* ---------------- midnight ---------------- */
-  let midnight = false, midnightBusy = false; const midnightPending = [];
+  let midnight = false, midnightBusy = false, midnightCardOwed = false; const midnightPending = [];
   // after = at the 00:00 flip (fireworks, visible around the translucent clock);
   // done = after the midnight card closes (tour teleports only then, never under the veil)
   function goMidnight(after, done) {
-    if (midnight) { after && after(); done && done(); return; }
+    if (midnight) { after && after();
+      if (midnightCardOwed && DATA && DATA.midnight && !seen.has('midnight')) { midnightCardOwed = false; card('midnight', done); }
+      else done && done(); return; }
     if (midnightBusy) { midnightPending.push([after, done]); return; }   // never drop a caller's done (tour would hang)
     midnightBusy = true;
-    document.dispatchEvent(new CustomEvent('xt-countdown'));   // town: music hush + night phase
     const w = $('div', 'mem-clock'); w.innerHTML = '<div class="t">23:59:55</div><div class="d">12 月 25 日 · 聖誕快樂</div>';
-    const t = w.querySelector('.t'); let s = 55, h = null;
+    const t = w.querySelector('.t'); let h = null;
     h = show(w, null, 'clock', 25, 'midnight-clock', () => {
-    const tick = setInterval(() => { s++; if (s < 60) { t.textContent = '23:59:' + s; return; }
+    // hush + night phase only once the clock is actually on screen, not
+    // while it queues behind a steps/lock card she is still reading.
+    // Deadline-based tick: a backgrounded/locked phone throttles intervals,
+    // so count from Date.now(), never by incrementing per tick.
+    document.dispatchEvent(new CustomEvent('xt-countdown'));
+    const t0 = Date.now();
+    const tick = setInterval(() => { const s = 55 + Math.floor((Date.now() - t0) / 1000);
+      if (s < 60) { t.textContent = '23:59:' + s; return; }
       clearInterval(tick); t.textContent = '00:00:00'; w.classList.add('done'); midnight = true;
       document.dispatchEvent(new CustomEvent('xt-midnight'));
       after && after();   // bursts NOW, around the clock
@@ -332,25 +345,33 @@
           for (const [, d] of midnightPending.splice(0)) d && d(); };
         if (DATA && DATA.midnight && !seen.has('midnight')) { card('midnight', afterCard); h.close(true); }   // queued at prio 20 before the clock closes: presented next, ahead of any queued menu
         else { h.close(true); card('midnight', afterCard); }   // locked/already-seen: callback fires now, not under the clock
-      }, 3000); }, 1000); });   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
+      }, 3000); }, 200); });   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
+  }
+  // reload at/after 00:00 before the card was presented: midnight persisted
+  // but seen did not, so the card is owed once the vault opens and she is
+  // free (never over tour/handhold/a sequence)
+  function payMidnightCard() {
+    if (!midnightCardOwed || !DATA || !DATA.midnight || seen.has('midnight')) return;
+    const iv = setInterval(() => { const l = document.getElementById('load');
+      if (seen.has('midnight')) { midnightCardOwed = false; clearInterval(iv); return; }
+      if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy() && !open) {
+        clearInterval(iv); midnightCardOwed = false; card('midnight'); } }, 600);
   }
 
   /* ---------------- watching where she walks ---------------- */
   setInterval(() => {
     const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
-    const busy = !!(window.__act && (__act.run || (__act.state && __act.state.lockMove)));
-    // into the plush shop (left side, third shop)
-    if (DATA && !open && !busy && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
+    // into the plush shop (left side, third shop); never over tour/handhold
+    if (DATA && !open && !busy() && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
   }, 500);
 
   // ask once, as soon as the town has loaded; a returning visit on the same phone opens by itself
   (async () => {
     if ((await tryStoredKey()) === 'ok') return;
     try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {} // legacy plaintext migrates to CryptoKey + is deleted in tryCode
-    const wait = setInterval(() => { const l = document.getElementById('load'); const busy = window.__act && (__act.run || (__act.state && __act.state.lockMove)); if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy) { clearInterval(wait);
-      setTimeout(function retry() {   // recheck at fire time: anything started in the 2.6 s must not get the veil on top of it
-        const b2 = window.__act && (__act.run || (__act.state && __act.state.lockMove));
-        if (b2 || open) { setTimeout(retry, 600); return; }
+    const wait = setInterval(() => { const l = document.getElementById('load'); if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy()) { clearInterval(wait);
+      setTimeout(function retry() {   // recheck at fire time: anything started in the 2.6 s (tour tap, handhold) must not get the veil on top of it
+        if (busy() || open) { setTimeout(retry, 600); return; }
         lock(); }, 2600); } }, 300); // let the spawn vista land first
   })();
 
@@ -362,6 +383,7 @@
     restore: s => { if (!s) return;
       for (const id of s.seen || []) seen.add(id);
       if (s.midnight && !midnight) { midnight = true;
+        if (!seen.has('midnight')) { midnightCardOwed = true; payMidnightCard(); }   // card never presented before the reload: still owed
         document.dispatchEvent(new CustomEvent('xt-midnight')); } },
     get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }, get order() { return lastOrder; }
   };

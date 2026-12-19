@@ -2584,7 +2584,7 @@ for (let z = -2.5; z > -78; z -= 8) { const a = new V3(-8.3, F2T + 1.1, z), b = 
   for (const ry of [0, PI / 2]) add('glow', sg.clone().rotateY(ry).translate(tx, y0 + TH + .5, tz), [3.2, 2.5, 1.1]);
   halo(tx, y0 + TH + .5, tz, [1.6, 1.25, .5], 5, 0); halo(tx, y0 + TH + .5, tz, [1.5, 1.4, 1.0], 1.8, 0);
   for (let i = 0; i < 18; i++) { const a = i / 18 * 2 * PI + R(-.1, .1), r = R(5.5, 6.4), [c1, c2] = pick(GC); gift(tx + Math.cos(a) * r, tz + Math.sin(a) * r, R(.5, 1.1), c1, c2, R(0, 3)); }
-  CIRC.push([tx, tz, 6.9, 17]);
+  CIRC.push([tx, tz, 6.35, 17]);   // planter r5.2 + body clearance: 6.9 kept the hug 1.9 m off the planter rim
 }
 
 // past the tree the walkway runs on between the arcades, then opens onto the mall plaza (built further down)
@@ -4147,7 +4147,10 @@ function findPath(x0, z0, x1, z1, y, margin = 3, cs = .35) {
    cached grid path, recomputed as she moves */
 function steerPoint(tx, tz, dt) {
   const d = Math.hypot(tx - FR.x, tz - FR.z);
-  if (d < 1.3) { FR.path = null; return [tx, tz]; }
+  if (d < 1.3) {   // straight only when the segment itself is standable, not through a counter corner
+    let clear = true;
+    for (let t = .25; t < 1; t += .25) if (support(FR.x + (tx - FR.x) * t, FR.z + (tz - FR.z) * t, FR.y) === null) { clear = false; break; }
+    if (clear) { FR.path = null; return [tx, tz]; } }
   FR.pathT = (FR.pathT || 0) - dt;
   if (!FR.path || FR.pathT <= 0 || Math.hypot(tx - FR.pathEnd[0], tz - FR.pathEnd[1]) > 1.6) {
     FR.path = findPath(FR.x, FR.z, tx, tz, FR.y);
@@ -4156,14 +4159,22 @@ function steerPoint(tx, tz, dt) {
       for (const [m, cs] of [[6, .35], [10, .5], [15, .65]]) {
         FR.path = findPath(FR.x, FR.z, tx, tz, FR.y, m, cs);
         if (FR.path) break; } }
-    FR.pathEnd = [tx, tz]; FR.pathT = .9; }
+    FR.pathEnd = [tx, tz]; FR.pathT = .9; FR.pathI = 0; }
   if (!FR.path) return [tx, tz];
-  for (const pt of FR.path) if (Math.hypot(pt[0] - FR.x, pt[1] - FR.z) > 1.0) return pt;
-  return [tx, tz];
+  // follow the grid path in order (advance inside .35 m, never skip ahead):
+  // jumping to the first point >1 m away beelined across the very corner
+  // the path routed around, then collision-slid along the furniture.
+  // (findPath cells already carry body radius: support() probes +-0.3 m.)
+  FR.pathI = FR.pathI || 0;
+  while (FR.pathI < FR.path.length - 1 &&
+      Math.hypot(FR.path[FR.pathI][0] - FR.x, FR.path[FR.pathI][1] - FR.z) < .35) FR.pathI++;
+  return FR.path[FR.pathI] || [tx, tz];
 }
 PEOPLE.snap = mark => { const [x, z] = mark || frankSpot(), h = support(x, z, Y); FR.x = x; FR.z = z; FR.y = h ?? Y; FR.face = face; FR.stuck = 0; FR.stuckTotal = 0; FR.bestD = 1e9; FR.vx = FR.vz = FR.sp = 0;
   FR.spotI = 0; FR.spotT = 0; FR.path = null; FR.detour = 0; };   // no stale follow-offset/path from free roam
-loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); });
+loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);
+  if (typeof tourOn === 'function' && tourOn() && tourI >= 0 && !tourWander) PEOPLE.snap(TOUR[tourI].frank);   // a late Frank lands on the tour mark, not the follow offset
+  else PEOPLE.snap(); });
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
   if (window.__act && window.__act.lock) { p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
@@ -4188,6 +4199,8 @@ function frankTick(dt) {
       if (Math.abs((e.y || 0) - FR.y) > 2) continue;
       const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
       if (ed > .01 && ed < .9) { dvx += ex / ed * (.9 - ed) * 3.2; dvz += ez / ed * (.9 - ed) * 3.2; } }
+    { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // Sydney is a body too: a 180 turn flips the side mark through her
+      if (ed > .01 && ed < .9) { dvx += ex / ed * (.9 - ed) * 3.2; dvz += ez / ed * (.9 - ed) * 3.2; } }
     if (FR.stuck > .4 && d > .05) { const sgn = FR.detour || 1;   // sidestep round a heater / table corner
       dvx += -dz / d * 1.5 * sgn; dvz += dx / d * 1.5 * sgn;
       if (FR.stuck > 1.3) { FR.detour = -sgn; FR.stuck = .45; } }
@@ -4208,7 +4221,18 @@ function frankTick(dt) {
       const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
       if (ed > .01 && ed < .57) { const px = e.x + ex / ed * .57, pz = e.z + ez / ed * .57;
         if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
+    { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // hard partner boundary, mirroring the crowd ring (mark is .58, ring .57)
+      if (ed > .01 && ed < .57) { const px = P.x + ex / ed * .57, pz = P.z + ez / ed * .57;
+        if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
     FR.sp += ((dt > 0 ? Math.hypot(FR.vx, FR.vz) : 0) - FR.sp) * Math.min(1, dt * 14);
+    // honest hands: target >1.2 m away for >1 s (balustrade fallback, sealed
+    // lane) drops both to locomotion instead of holding air metres apart
+    FR.hhFarT = hd > 1.2 ? (FR.hhFarT || 0) + dt : 0;
+    const hhFar = FR.hhFarT > 1;
+    if (hhFar !== !!FR.hhFar) { FR.hhFar = hhFar;
+      if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }
+      else { p.emote('handhold_frank', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('handhold_sydney', true); } }
+    if (FR.hhFar) p.loco(FR.sp, dt, { walkL: .83, runL: 1.53 }, 'idle');
     FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += angDiff(FR.face, face) * Math.min(1, dt * 6);
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
   if (window.__tourHold && window.__tourHold()) { FR.face += angDiff(FR.face, face) * Math.min(1, dt * 4); FR.sp = 0;
@@ -4346,7 +4370,8 @@ function finaleTick() { if (tourOn()) return;   // tree/steps bubbles wait until
   const rd = Math.hypot(P.x - TREE[0], P.z - TREE[1]);
   if (rd > 14) finaleDone = false;   // latch per visit, not a 30 s repeat from any direction
   if (Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) > 10) stepsDone = false;
-  if (!stepsDone && Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) < 4)
+  if (!stepsDone && Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) < 4 && !memLock &&
+      !(window.__act && (__act.lock || __act.state || __act.handhold)))   // same gate as the tree bubble: never over a boop/hug/veil, latch unburned until it can show
     { stepsDone = true; say('Right here, last Christmas · 去年聖誕就在這裡', 4); }
   if (rd < 9.5 && P.z > -63.5 && !finaleDone &&   // south approach only, never the instant a hug ends
       !(window.__act && (window.__act.lock || window.__act.state || window.__act.handhold)))
@@ -4397,7 +4422,12 @@ function tourRender() {
   else { $('ttitle').textContent = st.t; $('tcap').textContent = st.cap; }   // leaving the corner runs midnight before stop 9, so a pre-midnight cap for mid stops could never be acted on
   $('tprev').disabled = tourI <= 0;
   $('tnext').textContent = tourI === TOUR.length - 1 ? '完成 ✓' : '下一站 ›'; }
-function tourBlocked() {   // never teleport out of a seated/riding/hug state, mid-sequence, or hand-in-hand
+function tourFrame(st, instant = false) {   // the authored framing contract, restored whole: crowd-hold, lift, duck, Frank's mark
+  tourHoldCrowd(st.hold); camLiftT = st.lift || 0; if (instant) camLift = camLiftT;
+  SFX.duck(st.corner ? .3 : SFX.bed());
+  if (st.frank && Math.hypot(FR.x - st.frank[0], FR.z - st.frank[1]) > 2.5) PEOPLE.snap(st.frank); }   // snap only when he is clearly off-mark: no pop when she walks back with him trailing
+function tourBlocked() {   // never teleport out of a seated/riding/hug state, mid-sequence, hand-in-hand, or under a memory veil
+  if (memLock) { say('等一下 · One moment'); return true; }
   if (!window.__act) return false;
   if (__act.bagsDown) { say('先拿袋子再逛 · Pick the bags up first'); return true; }
   if (__act.handhold) { say('先放手再逛 · Let go first, then tour'); return true; }
@@ -4405,7 +4435,7 @@ function tourBlocked() {   // never teleport out of a seated/riding/hug state, m
   if (__act.state && __act.state.lockMove) { say('先站起來再逛 · Stand up first, then tour'); return true; }
   return false; }
 let tourGen = 0;
-function tourGo(i) { if (tourBusy) return; const gen = ++tourGen;
+function tourGo(i) { if (tourBusy) return; const gen = ++tourGen, prevI = tourI;
   if (tourBusy || tourBlocked()) return;
   tourI = clamp(i, 0, TOUR.length - 1);   // no modulo wrap: the last Next finishes instead
   const st = TOUR[tourI];
@@ -4413,13 +4443,14 @@ function tourGo(i) { if (tourBusy) return; const gen = ++tourGen;
   joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on');
   for (const k in keys) keys[k] = false;   // a held stick/key must not walk her straight off the stop
   $('fade').style.opacity = 1;   // honest fade teleport, never a sweep through glass/props/crowd
-  setTimeout(() => { if (gen !== tourGen || !tourOn()) { $('fade').style.opacity = 0; tourBusy = false; return; }   // closed during fade: no teleport after exit
+  setTimeout(() => { if (gen !== tourGen || !tourOn()) { $('fade').style.opacity = 0; tourBusy = false;
+      if (!tourOn()) tourI = prevI;   // closed during fade: resume at the stop she actually reached, not the one she never arrived at
+      return; }   // closed during fade: no teleport after exit
     window.__town.place(st.at[0], st.at[1], st.at[2], st.at[3], st.at[4] ?? null, st.frank, st.zoom, st.lift || 0);   // position, yaw, pitch, zoom, Frank mark, lift: atomic
-    if (st.corner) { setNight(2); SFX.duck(.3); }   // intimacy duck at their corner
-    tourHoldCrowd(st.hold); tourRender(); refreshAct();
+    if (st.corner) setNight(2);
+    tourFrame(st); tourRender(); refreshAct();   // hold/lift/duck/mark in one place (place() already snapped Frank)
     $('fade').style.opacity = 0; tourBusy = false;
-  }, 190);
-  tourRender();
+  }, 190);   // caption renders inside the fade: the next stop's text never sits over the current scene
 }
 function tourClose() { tourGen++; tourBusy = false; $('fade').style.opacity = 0; camLiftT = 0; SFX.duck(MIDNIGHT ? .72 : 1);
   $('tour').classList.remove('on'); document.body.classList.remove('touring');
@@ -4429,7 +4460,7 @@ function tourTick(dt) {
   if (!tourOn() || tourI < 0 || tourBusy) return;
   const st = TOUR[tourI], d = Math.hypot(P.x - st.at[0], P.z - st.at[1]);
   const away = d > 2.5 || Math.abs(Y - (st.at[4] ?? WALK)) > 2.2;
-  if (away !== tourWander) { tourWander = away; if (away) { tourHoldCrowd(null); camLiftT = 0; SFX.duck(SFX.bed()); } else tourHoldCrowd(st.hold); tourRender(); }
+  if (away !== tourWander) { tourWander = away; if (away) { tourHoldCrowd(null); camLiftT = 0; SFX.duck(SFX.bed()); } else tourFrame(st); tourRender(); }   // wander-return restores lift/duck/mark too, not just crowd-hold
 }
 $('tourb').onclick = () => {
   if (tourOn()) { tourClose(); return; }
@@ -6127,7 +6158,9 @@ Person.prototype.update = function (dt) {
       showclothes:['prop_hanger'], tryhat:['prop_hat'], holdplush:['prop_plush'],
       receiveflowers:['prop_bouquet'], flowers:['prop_bouquet'], carrybag:['prop_bagR','prop_bag'],
       carryboth:['prop_bagL','prop_bagR'], bags_frank:['prop_bagL','prop_bagR'], bags_sydney:['prop_bag'],
-      umbrella:['prop_umbrella'], payphone:['prop_phone'], opendoor:['prop_door'] };
+      umbrella:['prop_umbrella'], payphone:['prop_phone'], opendoor:['prop_door'],
+      feed_sydney:['prop_plate','prop_fork'], feed_frank:['prop_plate','prop_fork'],
+      selfie_frank:['prop_phone'] };   // selfie_sydney is the peace hand: no phone node, none shown
     const allow = new Set(HERO_PROP_CLIP[this.cur] || []);
     if (this.proc && this.proc.name === 'seatedEat') allow.add('prop_fork');   // fork in hand for the seated courses, plate stays the DYN one on the table
     for (const g of this.propGroups) { const on = allow.has(g.name) && !ACT.suppress[who].has(g.name);
@@ -6349,7 +6382,7 @@ function runSeq(steps, done, opts = {}) {
   if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever
   if (!opts.checkpoint && !opts.cancel)
     opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)
-  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }   // a sequence ends the hold: say so, never silently
+  if (ACT.handhold) { ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }   // a sequence ends the hold: say so, never silently
   ACT.lock = true; ACT.skip = false; ACT.steps = steps.slice(); ACT.t = 0; ACT.done = done || null;
   ACT.seqGen = (ACT.seqGen || 0) + 1;   // generation: a force-cancel inside update()/end() invalidates the old frame
   ACT.cancelFn = opts.cancel || null; ACT.seqLabel = opts.label || '';
@@ -6755,11 +6788,12 @@ const actRelease = e => { actPtrs.delete(e.pointerId);
 addEventListener('pointerup', actRelease); addEventListener('pointercancel', actRelease);
 function toggleHandhold() {
   if (ACT.handhold) {   // letting go stays instant, anywhere
-    ACT.handhold = false; say2('Let go · 放手');
+    ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say2('Let go · 放手');
+    if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags set aside for the hold come back to Frank now
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
   const begin = cancelled => { if (cancelled) { refreshAct(); return; }   // ✕ on the approach never starts the hold
-    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
+    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');
     PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
     actShown = ''; refreshAct(); };
   // approach first: palms only meet once Frank is at her right side (.58 m, the
@@ -6986,7 +7020,7 @@ function watchBagsPickup() {   // generic action done (+ hold state let go) -> b
   if (ACT.bagsWatch) clearInterval(ACT.bagsWatch);
   ACT.bagsWatch = setInterval(() => {
     if (!ACT.bagsDown) { clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; return; }
-    if (!ACT.run && !(ACT.state && ACT.state.lockMove) &&
+    if (!ACT.run && !ACT.handhold && !(ACT.state && ACT.state.lockMove) &&   // handhold is neither run nor lockMove: without this the watcher reclaimed the bags 500 ms into the hold and runSeq ended it
         Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6) {
       clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }
     // far bags (lead-out cancel): keep watching — clearing bagsAside stranded them with only a 7 m manual button
@@ -8346,32 +8380,113 @@ function hangBoothStrips() {
   });
 }
 document.addEventListener('xt-unlocked', hangBoothStrips); hangBoothStrips();
-spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => runSeq([
-  walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),
+/* booth transaction props: bunny ears really leave the counter, ride on
+   Frank's head into the booth, and come off on exit (or after 60 s); the
+   curtain really closes over the open doorway half; a strip really prints
+   out of the slot and Sydney takes it in hand. */
+dynProp('boothEars', g => {   // sized in hero-model units when worn (head-child), counter display scaled down at home
+  const band = new THREE.Mesh(new THREE.TorusGeometry(.105, .014, 6, 20, PI), dynMat('#fbe3e8')); g.add(band);
+  for (const k of [-1, 1]) { const ear = dynSph(.034, '#fff4f6', k * .068, .13, 0); ear.scale.set(.62, 2.3, .42); ear.rotation.z = -k * .14; g.add(ear);
+    const inner = dynSph(.02, '#f2a7bb', k * .068, .125, .012); inner.scale.set(.55, 2.1, .3); inner.rotation.z = -k * .14; g.add(inner); }
+}, [17.0, WALK + 1.03, -0.3], PI / 2);
+DYN.boothEars.scale.setScalar(.55);   // counter scale; wearBoothEars restores model scale on his head
+let boothEarsTimer = null;
+function wearBoothEars() {
+  const p = PEOPLE.frank, head = p && p.bone('head'); if (!head) return false;
+  if (ACT.held.has(DYN.boothEars)) detach(DYN.boothEars);
+  const root = p.wrap.children[0]; p.wrap.updateMatrixWorld(true);
+  DYN.boothEars.scale.setScalar(1); DYN.boothEars.rotation.set(0, 0, 0);
+  DYN.boothEars.position.copy(head.worldToLocal(root.localToWorld(new V3(0, .865, -.005))));
+  head.add(DYN.boothEars); DYN.boothEars.visible = true; DYN.boothEars.userData.worn = true;
+  clearTimeout(boothEarsTimer);
+  boothEarsTimer = setTimeout(() => removeBoothEars(), 60000);   // never a permanent costume
+  return true; }
+function removeBoothEars() {
+  clearTimeout(boothEarsTimer);
+  if (!DYN.boothEars.userData.worn && !ACT.held.has(DYN.boothEars)) return;
+  if (ACT.held.has(DYN.boothEars)) detach(DYN.boothEars);
+  DYN.boothEars.userData.worn = false; scene.add(DYN.boothEars);
+  DYN.boothEars.scale.setScalar(.55);
+  DYN.boothEars.position.set(17.0, WALK + 1.03, -0.3); DYN.boothEars.rotation.set(0, PI / 2, 0);
+  DYN.boothEars.visible = true; }
+dynProp('boothStrip', g => {   // the printed strip: white card, three frames, pink header
+  g.add(dynBox(.17, .5, .012, '#fffdf8', 0, 0, 0), dynBox(.17, .06, .014, '#f2c4cf', 0, .22, 0));
+  for (let i = 0; i < 3; i++) g.add(dynBox(.13, .11, .014, ['#bcd8ec', '#f6d6de', '#d8ecd8'][i], 0, .12 - i * .14, 0));
+}, [17.46, WALK + 1.08, -8.38], -PI / 2);
+DYN.boothStrip.visible = false;   // inside the machine until it prints
+const boothStripPutBack = () => runSeq([   // put-back = hang it by the strip wall, not back into the machine
+    walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI }),
+    procStep('sydney', 'reach', .7, false, 1.0),
+    doStep(() => { detach(DYN.boothStrip, [14.9, WALK + .68, -9.2], 0);   // below the framed strips, in front of her reach
+      if (ACT.state && ACT.state.prop === DYN.boothStrip) setState(null); }),
+    wait(.4)], () => refreshAct());
+boothStripPutBack.mark = [14.9, -8.15];
+registerHolding(DYN.boothStrip, 'the photo strip',
+  [{ label: '📸 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
+  boothStripPutBack);
+const boothCurtain = dynBox(.04, 1.95, 1.05, '#c2405a', 17.44, WALK + 1.05, -7.52);
+boothCurtain.name = 'booth-curtain'; scene.add(boothCurtain);
+boothCurtain.scale.z = .04;   // bunched at the centre edge, over the baked half's seam
+const curtainStep = (closed, dur = .7) => { let from = null;
+  return step(dur, k => { const e = ease(k), t = lerp(from, closed ? 1 : 0, e);
+      boothCurtain.scale.z = .04 + .96 * t;
+      boothCurtain.position.z = -7.52 - .525 * t; },   // grows south across the open half, anchored at the seam
+    () => { from = (boothCurtain.scale.z - .04) / .96; }); };
+const boothReset = () => { boothCurtain.scale.z = .04; boothCurtain.position.z = -7.52;
+  if (!ACT.held.has(DYN.boothStrip)) { DYN.boothStrip.visible = false;
+    DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0); } };
+spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false; runSeq([
+  doStep(() => { boothReset(); if (ACT.held.has(DYN.boothStrip)) detach(DYN.boothStrip); DYN.boothStrip.visible = false; }),
+  walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera
+  doStep(() => say2('站在長椅前 · Stand by the bench')),
+  curtainStep(true), doStep(() => say2('拉上簾子 · Curtain closed')),
   par([clipStep('sydney', 'heart', 1.8), clipStep('frank', 'heart', 1.8),
     (() => { let n = 0; return step(1.8, k => { const m = k < 1 / 3 ? 3 : k < 2 / 3 ? 2 : 1;
       if (m !== n) { n = m; say('看鏡頭 · ' + m + '…', .65); } }); })()]),   // real 3/2/1 beats while they hold the heart, then the shutter
   doStep(() => { SFX.label('📸 Photo'); say2('喀嚓 · 好看'); }),
-  wait(.7),
+  wait(.5),
+  doStep(() => say2('照片印出來了 · Printing…')),
+  step(1.1, k => { DYN.boothStrip.visible = true;   // slides west out of the slot beside the doorway
+    DYN.boothStrip.position.x = lerp(17.46, 17.28, ease(k)); }),
+  doStep(() => { printed = true; }),
+  curtainStep(false),
   walkTo({ syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),
-]), () => P.x > 11.8 && sydFree() && frkObserver());   // heart: bags set beside his legs first for both
+  walkTo({ syd: [[16.95, -8.38]], frk: [[16.9, -7.1]], sydFace: PI / 2, cam: [-.4, .2, 3.4] }),
+  ...heroTake('sydney', DYN.boothStrip, 'R', [0, -.12, .06]),
+  doStep(() => { say2('拿到了 · Got the strip'); removeBoothEars(); }),   // ears come off with the booth, back to the counter
+], () => printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney
+    ? setState(holdingState(DYN.boothStrip, 'the photo strip')) : refreshAct(),
+  { label: 'photo-booth', checkpoint: true,
+    cleanup: () => [curtainStep(false, .4), doStep(() => { if (!ACT.held.has(DYN.boothStrip)) boothReset(); })] });
+}, () => P.x > 11.8 && frkObserver() && (sydFree() || ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney),
+  { hands: () => frkObserver() && (sydFree() || ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney) });   // heart: bags aside first; a strip already in hand goes back in the machine
 spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   runSeq([
     walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it
     doStep(() => { if (!(window.MEM && typeof MEM.gallery === 'function' && MEM.gallery('booth')))
-      say2('拍貼還鎖著 · Still locked'); }),
+      say2('拍貼還鎖著 · 點右上角 💌'); }),
   ]);
 }, () => P.x > 11.8, { hands: 'any' });   // viewing strips needs no free hand
 spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
-  const c = staffAt('vendor', 18, 0);
+  const c = staffAt('vendor', 18, 0), worn = !!DYN.boothEars.userData.worn;
   runSeq([
     staffReady(c),
     walkTo({ syd: [[16.35, -.35]], frk: [[16.35, .55]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.5, .22, 3.8] }),
     ...staffGreet(c, 16.35, -.35, 'Props for the booth? · 挑個道具拍照？', 'More props? · 再挑一個？'),
     par([procStep('sydney', 'browse', 1.8, true), staffEmote(c, 'sell', 1.8)]),
-    doStep(() => { say2('These would suit Frank · 這副很適合 Frank'); ACT.staffHold.delete(c); }),   // no ears prop exists: do not promise one
-    faceEachOther(), clipStep('frank', 'wave', 1.6),
-  ]);
+    ...(worn ? [doStep(() => { say2('耳朵還戴著呢 · Still wearing them'); ACT.staffHold.delete(c); }),
+        faceEachOther(), clipStep('frank', 'wave', 1.6)]
+      : [doStep(() => say2('These would suit Frank · 這副很適合 Frank')),
+        ...staffFetch(c, DYN.boothEars, 'R', [0, -.02, .05]),          // vendor takes the ears off the counter…
+        ...staffPlace(c, DYN.boothEars, [16.78, WALK + 1.03, .28], PI / 2),   // …sets them at the counter edge for Frank
+        clipStep('frank', 'payphone', 1.6),                            // Frank pays
+        doStep(() => say2('Frank 請客 · On Frank')),
+        ...heroTake('frank', DYN.boothEars, 'R', [0, -.02, .05]),      // Frank picks them up…
+        procStep('frank', 'pick', .7, false, 1.0),
+        doStep(() => { wearBoothEars(); ACT.staffHold.delete(c); say2('戴好了 · Bunny ears on'); }),   // …and puts them on
+        faceEachOther(), clipStep('frank', 'wave', 1.6)]),
+  ], null, { label: 'booth-props', checkpoint: true,
+    cleanup: () => [doStep(() => { if (!DYN.boothEars.userData.worn) removeBoothEars(); })] });   // ✕ mid-handover: ears back to the counter, never stranded in a hand
 }, () => P.x > 11.8 && sydFree() && frkObserver());   // browse + wave need empty hands
 spot(14.6, -40.7, WALK, 3.0, '📖 Pick a book', () => {
   const item = spawnShopItem('book'), side = freeHand(PEOPLE.sydney) || 'R';
@@ -9007,7 +9122,7 @@ spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel', () => {
 const TREE_S = -56.2;
 spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
   let held = false; runSeq([
-    walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
+    walkTo({ syd: [[-.32, -56.8, WALK]], frk: [[.32, -56.8, WALK]], sydFace: PI, frkFace: PI,   // at the planter rim, outer hands to the foliage
       cam: [.45, .16, 5.8] }),
     par([clipStep('sydney', 'treehug_sydney', 2.6, 'pingpong'), clipStep('frank', 'treehug_frank', 2.6, 'pingpong')]),
     doStep(() => { held = true; say2('Merry Christmas · 聖誕快樂'); }),
@@ -9045,7 +9160,7 @@ spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
   const sx = SPOT[0]; let held = false;
   runSeq([
     doStep(() => { setNight(2); SFX.duck(.3); }),   // she may arrive without the tree beat; intimacy duck
-    walkTo({ syd: [[sx + .32, -127.1, WALK]], frk: [[sx - .32, -127.1, WALK]], sydFace: 0, frkFace: 0,
+    walkTo({ syd: [[sx + .32, -128.6, .47]], frk: [[sx - .32, -128.6, .47]], sydFace: 0, frkFace: 0,   // on the second tread by the blanket/cocoa, where the tour stop stands
       cam: [.06, -.20, 8.5, 1.2] }),   // portrait: facade bursts (-12.2,+15.1)/(-0.1,+18.4)/(+11.7,+23.3), feet v-18.4
     par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => { held = true; say2('Same corner, same us · 一樣的角落'); }),
@@ -9172,7 +9287,7 @@ spot(0, -53.8, WALK, 3.6, '🤳 Selfie by the tree', () => runSeq([
   doStep(() => say2('Cheese · 茄子')),
 ]), () => sydFree() && frkObserver() && !ACT.state);
 spot(0, -14, WALK, 42, '🤝 Hold hands', toggleHandhold,
-  () => !ACT.handhold && Math.abs(P.x) < 8 && P.z < 27 && P.z > -54 && Math.abs(Y - WALK) < .6 && !(ACT.state && ACT.state.lockMove) && sydFree() && frkFree());   // starting keeps the street band; letting go is in refreshAct, anywhere
+  () => !ACT.handhold && Math.abs(P.x) < 8 && P.z < 27 && P.z > -54 && Math.abs(Y - WALK) < .6 && !(ACT.state && ACT.state.lockMove) && sydFree() && frkObserver());   // bags aside-able like every other couple spot; starting keeps the street band, letting go is in refreshAct, anywhere
 
 /* pianist: lazy-load the real pianist Frank onto the bench, playing */
 let pianist = null, pianistLoading = false, pianistRetryAt = 0, pianistFails = 0;
@@ -9237,8 +9352,8 @@ function peopleTick(dt, mag) {
   if (ACT.state && ACT.state.tick && !ACT.run) ACT.state.tick(dt);
   if ((peopleTick._ra = (peopleTick._ra || 0) + dt) > .12) { peopleTick._ra = 0; refreshAct(); }
   const s = PEOPLE.sydney;
-  if (s) { if (!ACT.lock && !ACT.handhold) s.loco(mag, dt, { walkL: .70, runL: 1.30 }, ACT.base.sydney || 'idle');
-    if (ACT.handhold && PEOPLE.frank) {   // one stride rate for both, from real ground speed:
+  if (s) { if (!ACT.lock && (!ACT.handhold || FR.hhFar)) s.loco(mag, dt, { walkL: .70, runL: 1.30 }, ACT.base.sydney || 'idle');
+    if (ACT.handhold && !FR.hhFar && PEOPLE.frank) {   // one stride rate for both, from real ground speed:
       const ts = PV.sp < .08 ? 0 : clamp(PV.sp / .95, 0, 1.75), sa = s.acts.handhold_sydney, fa = PEOPLE.frank.acts.handhold_frank;   // ground speed, so standing/blocked freezes the hold
       if (sa && fa) { sa.timeScale = fa.timeScale = ts; fa.time = sa.time; } }   // standing still freezes the hold instead of marching in place
     s.update(dt); }
@@ -9299,7 +9414,11 @@ if (XT_PERSIST) {
         (ACT.purchases ??= []); if (!ACT.purchases.includes(item)) ACT.purchases.push(item); }
       if (s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
         if (s.tourOn) { $('tour').classList.add('on'); document.body.classList.add('touring');
-          $('tourb').setAttribute('aria-pressed', 'true'); tourRender(); } }   // tourTick re-derives wander/hold; no teleport
+          $('tourb').setAttribute('aria-pressed', 'true');
+          const st = TOUR[tourI];
+          tourWander = Math.hypot(P.x - st.at[0], P.z - st.at[1]) > 2.5 || Math.abs(Y - (st.at[4] ?? WALK)) > 2.2;
+          if (!tourWander) tourFrame(st, true);   // restored at the stop: crowd-hold/lift/duck/Frank mark now, not on an away-transition that never comes
+          tourRender(); } }   // no teleport: position is wherever she left it
       refreshAct();
     }
   } catch (e) { console.warn('state restore', e); }
