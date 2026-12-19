@@ -7746,7 +7746,9 @@ function concPutBack(prop) {
     { label: 'conc-putback', checkpoint: true, homeStaff: false,
       cleanup: () => concReturnSteps(c, prop),
       onCancel: () => { if (ACT.held.get(prop)?.person === PEOPLE.sydney)
-        setState(holdingState(prop, prop.userData.label || 'it')); } }); };
+          setState(holdingState(prop, prop.userData.label || 'it'));
+        else restoreHeldState();   // force-cancel after the counter detach: no phantom holding state for a prop already home
+        if (Math.hypot(c.x - 20.65, c.z - (ZM - .9)) > .6) staffHome(c); } }); };
   fn.mark = [18.55, ZM - .9, CF]; return fn;
 }
 for (const [prop, label, verb] of [[DYN.hotdog, 'the hot dog', '🌭 Eat'], [DYN.cola, 'the cola', '🥤 Drink'],
@@ -7945,6 +7947,28 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
   const cup = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney,
     cupF = ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank, hadBags = frkBagsOnly();
   let seated = false, sydSeated = false;   // cancel must not install seated state while standing
+  const physSat = () => [PEOPLE.sydney?.base === 'sit', PEOPLE.frank?.base === 'sit'];
+  const sitCleanup = () => { if (seated) return [];   // both seated: cancel completes the seating, done installs the state
+      const sydSat = sydSeated || (PEOPLE.sydney && PEOPLE.sydney.base === 'sit');   // ✕ during the no-cancel sit step: physically seated, flag not landed
+      const frkSat = PEOPLE.frank && PEOPLE.frank.base === 'sit';
+      const atSpot = (prop, spotAt) => !ACT.held.has(prop) &&
+        Math.hypot(prop.position.x - spotAt[0], prop.position.z - spotAt[2]) < .4;
+      // cups set down on the table go back in their owners' hands before anyone stands/leaves: never stranded with no holding state
+      const cupBackS = cup && atSpot(DYN.cafeCup, CAFE.cupSpot)
+        ? [procStep('sydney', 'reach', .8, false, 1.0),
+           doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];
+      const cupBackF = cupF && atSpot(DYN.cafeCupF, CAFE.cupSpotF)
+        ? [procStep('frank', 'reach', .8, false, 1.0),
+           doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];
+      const steps = [...cupBackF];
+      if (frkSat) steps.push(par([standUp('frank', [-15.38, -0.9]), slideChair('cafeW', [-15.38, -0.9, PI / 2], 1.15)]));
+      steps.push(...cupBackS);
+      if (sydSat) steps.push(   // Sydney seated, Frank not: stand her back up, chairs slide home (never teleport under her)
+        par([procStep('frank', 'pullchair', 1.15), slideChair('cafeE', [-12.65, -0.9, -PI / 2], 1.15),
+          standUp('sydney', [-12.95, -0.9])]),
+        walkTo({ syd: [[-12.6, -1.9]], sydFace: -PI / 2 }));
+      steps.push(par([slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8), slideChair('cafeW', [-14.83, -0.9, PI / 2], .8)]));
+      return steps; };
   runSeq([
     walkTo({ syd: [[-12.6, -1.9]], frk: [[-12.6, -2.6], [-12.35, -0.9]],
       sydFace: -PI / 2, frkFace: -PI / 2, cam: [.75, .26, 3.4] }),
@@ -7965,32 +7989,26 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
       doStep(() => detach(DYN.cafeCupF, CAFE.cupSpotF, 0))] : []),
     par([sitDown('frank', [-14.76, -0.9], PI / 2), slideChair('cafeW', [-14.83, -0.9, PI / 2], 1.15)]),   // scoot in together
     doStep(() => { seated = true; say2('Warm hands, warm heart · 暖暖的'); window.MEM && MEM.card('cafe'); }),
-  ], () => seated ? setState(cafeSeatedState(cup, cupF)) : refreshAct(),
+  ], () => { const [sydPhys, frkPhys] = physSat();
+      if (!seated && sydPhys && frkPhys) seated = true;   // force-cancel in Frank's sit par: both down, flag lagging
+      if (seated) { setState(cafeSeatedState(cup, cupF)); return; }
+      if (sydPhys || frkPhys) {   // force-cancel mid-sit bypassed cleanup steps: run them now, never free-roam a seated body
+        runSeq(sitCleanup(), () => { if (ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney)
+            setState(holdingState(DYN.cafeCup, 'the cocoa'));
+          else if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
+            setState(holdingState(DYN.cafeCupF, "Frank's cocoa"));   // Frank-only cup: put-back must survive
+          else setState(null); },
+          { label: 'cafe-sit-recover', checkpoint: true, homeStaff: false, cleanup: () => [] });
+        return; }
+      refreshAct(); },
   { label: 'cafe-sit', checkpoint: true, homeStaff: false,
-    cleanup: () => { if (seated) return [];   // both seated: cancel completes the seating, done installs the state
-      const sydSat = sydSeated || (PEOPLE.sydney && PEOPLE.sydney.base === 'sit');   // ✕ during the no-cancel sit step: physically seated, flag not landed
-      const frkSat = PEOPLE.frank && PEOPLE.frank.base === 'sit';
-      const atSpot = (prop, spotAt) => !ACT.held.has(prop) &&
-        Math.hypot(prop.position.x - spotAt[0], prop.position.z - spotAt[2]) < .4;
-      // cups set down on the table go back in their owners' hands before anyone stands/leaves: never stranded with no holding state
-      const cupBackS = cup && atSpot(DYN.cafeCup, CAFE.cupSpot)
-        ? [procStep('sydney', 'reach', .8, false, 1.0),
-           doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];
-      const cupBackF = cupF && atSpot(DYN.cafeCupF, CAFE.cupSpotF)
-        ? [procStep('frank', 'reach', .8, false, 1.0),
-           doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];
-      const steps = [...cupBackF];
-      if (frkSat) steps.push(par([standUp('frank', [-15.38, -0.9]), slideChair('cafeW', [-15.38, -0.9, PI / 2], 1.15)]));
-      steps.push(...cupBackS);
-      if (sydSat) steps.push(   // Sydney seated, Frank not: stand her back up, chairs slide home (never teleport under her)
-        par([procStep('frank', 'pullchair', 1.15), slideChair('cafeE', [-12.65, -0.9, -PI / 2], 1.15),
-          standUp('sydney', [-12.95, -0.9])]),
-        walkTo({ syd: [[-12.6, -1.9]], sydFace: -PI / 2 }));
-      steps.push(par([slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8), slideChair('cafeW', [-14.83, -0.9, PI / 2], .8)]));
-      return steps; },
-    onCancel: () => { if (!seated) {
-      if (ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) setState(holdingState(DYN.cafeCup, 'the cocoa'));
-      else setState(null); } } });
+    cleanup: sitCleanup,
+    onCancel: () => { const [sydPhys, frkPhys] = physSat();
+      if (!seated && !sydPhys && !frkPhys) {
+        if (ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) setState(holdingState(DYN.cafeCup, 'the cocoa'));
+        else if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
+          setState(holdingState(DYN.cafeCupF, "Frank's cocoa"));
+        else setState(null); } } });   // seated/recovering bodies keep their lock; done already installed the state
   // bags stay down with their Pick-up button
 }, () => P.x < -11.8 && heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) && !(ACT.state && ACT.state.kind === 'seated'),
   { hands: () => heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) });   // only the café cups come to the table
@@ -8037,7 +8055,9 @@ function deliverCafe(item, cup, cupF) {
     onCancel: () => { if (!treat.delivered && !ACT.held.has(prop) &&
         Math.hypot(prop.position.x - CAFE.treatSpot[0], prop.position.z - CAFE.treatSpot[2]) < .4)
         treat.delivered = true;   // placed, flag step not reached: physical truth, retry must not re-deliver
-      if (paid && !treat.delivered) refundCaption(); } });   // paid at the scan, treat went back to the case: money back
+      if (paid && !treat.delivered) refundCaption();
+      if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)   // force-cancel bypassed cleanup routing: home by the north-end lane, never straight through the counter
+        staffHome(c, [], c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]]); } });   // paid at the scan, treat went back to the case: money back
   if (ok) setState(cafeSeatedState(cup, cupF, treat));   // one order per sit from the tap; a refused runSeq installs nothing
 }
 function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
@@ -8050,6 +8070,9 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
     treat && !phase.treatCleared   // cleared to the case on a cancelled stand-up: Enjoy must not arc it back across the café; the menu returns instead
       ? { label: '🍽️ Enjoy ' + treat.name, fn: () => {
           if (phase.treatCleared) { refreshAct(); return; }   // stale button after clearing: never fetch from the case
+          if (treat.delivered && !ACT.held.has(treat.prop) &&
+              Math.hypot(treat.prop.position.x - CAFE.treatSpot[0], treat.prop.position.z - CAFE.treatSpot[2]) >= .4) {
+            phase.treatCleared = true; refreshAct(); return; }   // force-cancelled clear left it in the case: menu returns, Enjoy must not arc it back
           if (!treat.delivered) { deliverCafe({ key: Object.keys(CAFE_TREATS).find(k => DYN[CAFE_TREATS[k]] === treat.prop), name: treat.name }, cup, cupF); return; }
           const drink = treat.prop === DYN.cafeLatte || treat.prop === DYN.cafeCocoa;
           runSeq([procStep('sydney', 'reach', .8, false, 1.0),
@@ -8057,7 +8080,9 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
             procStep('sydney', drink ? 'seatedDrink' : 'seatedEat', 2.4, true),
             doStep(() => detach(treat.prop, CAFE.treatSpot, 0))], null,
             { checkpoint: true, cleanup: () => [doStep(() => {   // ✕ after attach: treat back on the table, not stuck in her hand
-              if (ACT.held.get(treat.prop)?.person === PEOPLE.sydney) detach(treat.prop, CAFE.treatSpot, 0); })] }); } }
+              if (ACT.held.get(treat.prop)?.person === PEOPLE.sydney) detach(treat.prop, CAFE.treatSpot, 0); })],
+              onCancel: () => { if (ACT.held.get(treat.prop)?.person === PEOPLE.sydney)   // force-cancel bypasses cleanup steps
+                detach(treat.prop, CAFE.treatSpot, 0); } }); } }
       : { label: '📖 看菜單', fn: () => { if (window.MEM) MEM.menu('cafe', item => deliverCafe(item, cup, cupF));
           else say2('菜單還沒準備好 · The menu is not ready yet'); } },   // no menu will arrive without MEM: do not promise one
     { label: '🤲 Warm hands', fn: () => runSeq(cupF && !phase.cupFTaken
@@ -8066,13 +8091,19 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
            doStep(() => detach(DYN.cafeCupF, CAFE.cupSpotF, 0))]
         : [par([procStep('sydney', 'warmhands', 2.4, true), procStep('frank', 'warmhands', 2.4, true)])], null,
         { checkpoint: true, cleanup: () => [doStep(() => {
-          if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })] }) },
+          if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })],
+          onCancel: () => { if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
+            detach(DYN.cafeCupF, CAFE.cupSpotF, 0); } }) },
     ...((cup && !phase.cupTaken) || (cupF && !phase.cupFTaken) ? [{ label: '☕ Sip cocoa', fn: () => runSeq([
         ...(cup && !phase.cupTaken ? sip('sydney', DYN.cafeCup, CAFE.cupSpot) : []),
         ...(cupF && !phase.cupFTaken ? sip('frank', DYN.cafeCupF, CAFE.cupSpotF) : [])], null,
         { checkpoint: true, cleanup: () => [doStep(() => {   // ✕ mid-sip: cups back on their spots
           if (ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) detach(DYN.cafeCup, CAFE.cupSpot, 0);
-          if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })] }) }] : []),
+          if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })],
+          onCancel: () => { if (ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney)
+              detach(DYN.cafeCup, CAFE.cupSpot, 0);
+            if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
+              detach(DYN.cafeCupF, CAFE.cupSpotF, 0); } }) }] : []),
     { label: '🧍 Stand up', fn: () => { let stood = false;
         const c = staffAt('barista', -18.85, -5.7);
         runSeq([
@@ -8106,7 +8137,11 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           doStep(() => phase.sydUp = true)] : []),
         doStep(() => stood = true),
       ], () => { if (!stood) refreshAct();   // cancel mid-stand: stay seated, Stand up can be retried
-        else if (cup) finishHolding(DYN.cafeCup, 'the cocoa')(); else setState(null); },
+        else if (cup && ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney)
+          setState(holdingState(DYN.cafeCup, 'the cocoa'));
+        else if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
+          setState(holdingState(DYN.cafeCupF, "Frank's cocoa"));   // Sydney put hers back, Frank still holds his: put-back survives the stand
+        else setState(null); },
       { label: 'cafe-stand', checkpoint: true, homeStaff: false,
         cleanup: () => {   // chairs slide home only once their hero is physically up — never teleport under a seated hero
           const sydUp = phase.sydUp || (PEOPLE.sydney && PEOPLE.sydney.base !== 'sit');
@@ -8130,10 +8165,19 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           return steps; },
         onCancel: () => { const sydUp = phase.sydUp || (PEOPLE.sydney && PEOPLE.sydney.base !== 'sit');
           const frkUp = phase.frankUp || (PEOPLE.frank && PEOPLE.frank.base !== 'sit');
+          if (treat && !phase.treatCleared && !ACT.held.has(treat.prop) &&
+              Math.hypot(treat.prop.position.x - treat.prop.userData.home.x,
+                         treat.prop.position.z - treat.prop.userData.home.z) < .4)
+            phase.treatCleared = true;   // force-cancelled clear: treat already in the case, Enjoy must not arc it back
+          if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)   // force-cancel bypassed cleanup routing
+            staffHome(c, [], c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]]);
           if (!sydUp && PEOPLE.sydney) { PEOPLE.sydney.busy = Infinity; PEOPLE.sydney.base = 'sit'; }
           if (!frkUp && PEOPLE.frank) { PEOPLE.frank.busy = Infinity; PEOPLE.frank.base = 'sit'; }   // both heroes, not only Sydney
           if (sydUp && frkUp) { heroesIdle();   // stand physically finished: exit the seated state instead of re-seating her
-            if (cup && ACT.held.has(DYN.cafeCup)) setState(holdingState(DYN.cafeCup, 'the cocoa')); else setState(null); } } }); } },
+            if (cup && ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) setState(holdingState(DYN.cafeCup, 'the cocoa'));
+            else if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
+              setState(holdingState(DYN.cafeCupF, "Frank's cocoa"));
+            else setState(null); } } }); } },
   ] };
 }
 
@@ -8285,7 +8329,11 @@ function rsvCleanup(c, entries = []) {
   return steps;
 }
 const rsvOpts = (c, entries, onCancel) => ({ checkpoint: true, homeStaff: false, keepStaffHold: true,
-  cleanup: () => rsvCleanup(c, entries), cancelSay: '稍等一下 · One moment', onCancel });
+  cleanup: () => rsvCleanup(c, entries), cancelSay: '稍等一下 · One moment',
+  onCancel: () => { for (const e of entries)   // force-cancel bypasses cleanup steps: a prop already at its put (backstop-homed) still lands its flag/onTable truth
+      if (e.after && !ACT.held.has(e.prop) &&
+          Math.hypot(e.prop.position.x - e.put[0], e.prop.position.z - e.put[2]) < .4) e.after();
+    if (onCancel) onCancel(); } });
 /* lead the heroes along the waiter's own lane: he walks the polyline, Sydney
    follows 1.15 m of arc behind him, Frank 2.15 m, each offset a step to the
    side; facing turns are rate-limited so nobody spins, and a blocked follow
@@ -8703,15 +8751,28 @@ function rsvSeatedState() {
           react: isPass(prop) ? chefReact(WT.pass[0], WT.pass[1]) : bartenderReact(-19.1, prop.userData.home.z),
           after: () => { RSV.onTable = RSV.onTable.filter(pr => pr !== prop); } }))];
       runSeq([staffWalk(c, FROM_WAIT, 1.4), staffFace(c, -25.8, -45.4, .45), ...clear, ...tail],
-        () => setState(null),   // cleanup always runs the exit tail: seated lockMove state must not survive at the host stand
+        cancelled => { if (cancelled && (PEOPLE.sydney?.base === 'sit' || PEOPLE.frank?.base === 'sit'))
+            setState(rsvSeatedState());   // force-cancel mid-clear bypassed the exit tail: seated lock + farewell exit restored, never free-roam seated
+          else { if (cancelled && RSV.stage === 'farewell') {   // force-cancel in the tail after standing: reset like the tail doStep, never strand stage='farewell'
+              RSV.stage = 'arrive'; RSV.wine = RSV.food = RSV.menus = false; RSV.order = null; RSV.course = null;
+              RSV.toast = RSV.refilled = RSV.paid = false; RSV.onTable = []; setGlass(false); }
+            setState(null); } },
         { checkpoint: true, homeStaff: false, keepStaffHold: true, cancelSay: '稍等一下 · One moment',
           cleanup: () => { const t2 = makeTail(); for (const st of t2) st.noCancel = true;   // fresh steps, never re-run half-used tail closures
-            return [...rsvCleanup(c, clearEntries).slice(0, -2), ...t2]; } });   // ✕ during clear: finish clearing honestly, then leave
+            return [...rsvCleanup(c, clearEntries).slice(0, -2), ...t2]; },   // ✕ during clear: finish clearing honestly, then leave
+          onCancel: () => { for (const e of clearEntries)   // force-cancel: props already home land their onTable/menus truth before any retry
+            if (e.after && !ACT.held.has(e.prop) &&
+                Math.hypot(e.prop.position.x - e.put[0], e.prop.position.z - e.put[2]) < .4) e.after(); } });
       } },
   };
   const refillBtn = { get label() { return RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '🍾 Refill the glasses · 氣泡葡萄汁' : '🍾 Refill the glasses'; }, fn: () => runSeq([
-      staffWalk(c, FROM_WAIT, 1.4), staffFace(c, -25.8, -44.95, .45),
-      wGrab(c, DYN.bottle, 'R', [0, -.16, .05], ['prop_bottle', 'prop_glass', 'prop_pot', 'prop_stream_coffee', 'prop_tray']),
+      ...(Math.hypot(DYN.bottle.position.x + 25.8, DYN.bottle.position.z + 44.95) < .4 || ACT.held.has(DYN.bottle)
+        ? [staffWalk(c, FROM_WAIT, 1.4), staffFace(c, -25.8, -44.95, .45),
+           wGrab(c, DYN.bottle, 'R', [0, -.16, .05], ['prop_bottle', 'prop_glass', 'prop_pot', 'prop_stream_coffee', 'prop_tray'])]
+        : [staffWalk(c, [...TO_BAR, [-19.1, -55.15]], 1.55), staffFace(c, -18.5, -55.15, .45),   // force-cancelled refill left the bottle at the bar: fetch it, never arc it to the table
+           bartenderReact(-19.1, -55.15),
+           wGrab(c, DYN.bottle, 'R', [0, -.16, .05], ['prop_bottle', 'prop_glass', 'prop_pot', 'prop_stream_coffee', 'prop_tray']),
+           staffWalk(c, FROM_BAR, 1.5)]),
       staffFace(c, -25.62, -45.6, .5), wClip(c, 'refill', 1.7),
       doStep(() => setGlass(true, 'glassS')),
       staffFace(c, -25.98, -45.6, .55), wClip(c, 'refill', 1.7),
@@ -8735,7 +8796,9 @@ function rsvSeatedState() {
       ], null, { checkpoint: true, cancelSay: '稍等一下 · One moment',
         cleanup: () => [doStep(() => {   // detach inside cleanup, before done: onCancel detach could hit a sequence done started
           if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);
-          if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); })] }) }] : []),
+          if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); })],
+        onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);   // force-cancel bypasses cleanup: glasses never ride out in hand
+          if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); } }) }] : []),
     ...(RSV.course ? [{ label: eatLabel[RSV.course], fn: () => runSeq([
         par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])],
         null, { checkpoint: true, cleanup: () => [], cancelSay: '稍等一下 · One moment' }) }] : []),
@@ -9182,7 +9245,9 @@ function hotpotSeatedState(phase = {}) {
         return steps; },
       onCancel: () => { if (!HP.served && !ACT.held.has(DYN.hpTray) &&
           Math.hypot(DYN.hpTray.position.x - 14.1, DYN.hpTray.position.z + 71.2) < .4) {
-          HP.served = true; HP.stage = 'pay'; } } }); };   // tray placed, flag step not reached
+          HP.served = true; HP.stage = 'pay'; }   // tray placed, flag step not reached
+        if (Math.hypot(c.x - 19.0, c.z + 74.8) > .6)   // force-cancel bypassed cleanup routing: home round the counter, never straight through it
+          staffHome(c, [], chefHomeRoute(c)); } }); };
   const payFn = done => { const c = chef(); runSeq([   // done: bill-style continuation (Stand up chains pay -> stand)
       staffReady(c),
       staffWalk(c, LANE, 1.3), staffFace(c, 14.66, -71.2, .45),
@@ -9195,7 +9260,8 @@ function hotpotSeatedState(phase = {}) {
     { label: 'hotpot-pay', checkpoint: true, homeStaff: false,
       cleanup: () => Math.hypot(c.x - 19.0, c.z + 74.8) > .6
         ? [staffWalk(c, chefHomeRoute(c), 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c)] : [],   // pay ✕ from the south/east lane goes straight home, not via the table
-      onCancel: () => staffHome(c) }); };
+      onCancel: () => { if (Math.hypot(c.x - 19.0, c.z + 74.8) > .6)   // force-cancel: authored lane home, not staffHome's straight line through the counter
+          staffHome(c, [], chefHomeRoute(c)); } }); };
   const standFn = () => { const c = chef(); let stood = false; runSeq([
         ...(HP.served && !phase.trayCleared &&
             Math.hypot(DYN.hpTray.position.x - 14.1, DYN.hpTray.position.z + 71.2) < .4 ? [   // only a tray physically on the table is cleared: never fetched from the fridge
@@ -9241,6 +9307,10 @@ function hotpotSeatedState(phase = {}) {
           return steps; },
         onCancel: () => { const sydUp = phase.sydUp || (PEOPLE.sydney && PEOPLE.sydney.base !== 'sit');
           const frkUp = phase.frankUp || (PEOPLE.frank && PEOPLE.frank.base !== 'sit');
+          if (!phase.trayCleared && !ACT.held.has(DYN.hpTray) &&
+              Math.hypot(DYN.hpTray.position.x - 18.72, DYN.hpTray.position.z + 72.5) < .4) {
+            HP.served = false; phase.trayCleared = true; }   // force-cancelled clear: tray already in the fridge, eat/stand must not pretend it is on the table
+          if (Math.hypot(c.x - 19.0, c.z + 74.8) > .6) staffHome(c, [], chefHomeRoute(c));
           if (!sydUp && PEOPLE.sydney) { PEOPLE.sydney.busy = Infinity; PEOPLE.sydney.base = 'sit'; }
           if (!frkUp && PEOPLE.frank) { PEOPLE.frank.busy = Infinity; PEOPLE.frank.base = 'sit'; }
           if (sydUp && frkUp) { SFX.duck(.72); heroesIdle(); setState(null); } } }); };
@@ -9255,7 +9325,9 @@ function hotpotSeatedState(phase = {}) {
           detach(DYN.chopS, [13.82, WALK + .8, -70.98], 0); detach(DYN.chopF, [14.38, WALK + .8, -71.42], 0); })], null,
         { checkpoint: true, cleanup: () => [doStep(() => {   // chopsticks have no put-back: ✕ must not occupy both hands forever
           if (ACT.held.has(DYN.chopS)) detach(DYN.chopS, [13.82, WALK + .8, -70.98], 0);
-          if (ACT.held.has(DYN.chopF)) detach(DYN.chopF, [14.38, WALK + .8, -71.42], 0); })] }) }] : []),
+          if (ACT.held.has(DYN.chopF)) detach(DYN.chopF, [14.38, WALK + .8, -71.42], 0); })],
+          onCancel: () => { if (ACT.held.has(DYN.chopS)) detach(DYN.chopS, [13.82, WALK + .8, -70.98], 0);   // force-cancel bypasses cleanup steps
+            if (ACT.held.has(DYN.chopF)) detach(DYN.chopF, [14.38, WALK + .8, -71.42], 0); } }) }] : []),
     { label: '🧍 Stand up', fn: () => {
         if (HP.served && !HP.paid) { say2('先結帳 · The bill first'); payFn(() => standFn()); return; }   // no unpaid stand-up; paid bill chains straight into standing, no second tap
         standFn(); } },
@@ -9354,7 +9426,8 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
   { label: 'tickets', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => { staffHome(c, [DYN.ticket]);
       if (ACT.held.get(DYN.ticket)?.person === PEOPLE.sydney || DYN.ticket.userData.pocketed)
-        setState(DYN.ticket.userData.pocketed ? null : holdingState(DYN.ticket, 'the tickets'));
+        { if (DYN.ticket.userData.pocketed) restoreHeldState();   // both hands full of concessions: their holding state survives the pocketed ticket
+          else setState(holdingState(DYN.ticket, 'the tickets')); }
       else { DYN.ticket.userData.scanned = false; DYN.ticket.userData.show = null;
         if (paid) refundCaption();   // paid at the tap, no ticket taken: money back, said out loud
         setState(ACT.held.has(DYN.popcorn) ? holdingState(DYN.popcorn, 'the popcorn') : null); } } });
@@ -9393,12 +9466,15 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
         const side = freeHand(PEOPLE.sydney);
         if (side) attach(DYN.ticket, PEOPLE.sydney, side, [0, -.02, .05]); else pocketTicket(); }
       staffHome(c, [], [[22.25, -70], [20.65, -71.0], [20.65, ZM], [21.6, ZM]]);
-      setState(DYN.ticket.userData.pocketed ? null : holdingState(DYN.ticket, 'the tickets')); } });
+      if (DYN.ticket.userData.pocketed) restoreHeldState();   // combo in both hands: concessions keep their holding state past the pocketed stub
+      else setState(holdingState(DYN.ticket, 'the tickets')); } });
 }, () => (ACT.held.has(DYN.ticket) || DYN.ticket.userData.pocketed) && !DYN.ticket.userData.scanned && P.x < 20.1 && P.z > -72.6,
   { hands: () => cineHands() });   // ticket + any concession scan fine, foyer side
-const doorCancel = (bagR, exiting) => () => { doorPivot.rotation.y = 0; doorBlk[4] = CF - .2; doorBlk[5] = CF + 2.9;   // leaf shut + collider restored together
+const doorCancel = (bagR, exiting) => () => { const split = (P.x > 23.2) !== (FR.x > 23.2);
+  if (split) { doorPivot.rotation.y = -1.85; doorBlk[4] = CF + 9; doorBlk[5] = CF + 9; }   // force-cancel with heroes either side: leaf stays open, never shut between them
+  else { doorPivot.rotation.y = 0; doorBlk[4] = CF - .2; doorBlk[5] = CF + 2.9; }   // leaf shut + collider restored together
   if (bagR && !ACT.held.has(bagR)) attach(bagR, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']);   // detached beside the door for the swing: back in his hand, every baked bag name off (single shopBag + carrybag regrew prop_bag)
-  if (exiting && P.x <= 23.2) { DYN.ticket.userData.scanned = false;   // already out when cancelled: stub must not stay scanned+pocketed outside
+  if (exiting && P.x <= 23.2 && FR.x <= 23.2) { DYN.ticket.userData.scanned = false;   // already out when cancelled: stub must not stay scanned+pocketed outside
     if (DYN.ticket.userData.pocketed) unpocketTicket(); }
   heroesIdle(); };
 spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
@@ -9555,7 +9631,9 @@ function buyConcession(prop, sayLine, price) {   // concessions menu item, not i
       ? setState(holdingState(prop, prop.userData.label)) : refreshAct(),
     { checkpoint: true, homeStaff: false, cleanup: () => concReturnSteps(c, prop),
       onCancel: () => { if (paid && ACT.held.get(prop)?.person !== PEOPLE.sydney) refundCaption();
-        if (ACT.held.get(prop)?.person === PEOPLE.sydney) setState(holdingState(prop, prop.userData.label)); } });
+        if (ACT.held.get(prop)?.person === PEOPLE.sydney) setState(holdingState(prop, prop.userData.label));
+        else restoreHeldState();
+        if (Math.hypot(c.x - 20.65, c.z - (ZM - .9)) > .6) staffHome(c); } });   // force-cancel: seller back to post behind the counter
   }
 }
 function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions menu item
@@ -9600,7 +9678,9 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
       if (paid && got.length === 0) refundCaption();
       else if (paid && got.length === 1)   // one item landed, the other never did: refund only the missing half, named
         say2(got[0] === DYN.popcorn ? 'Cola refunded · 可樂那份已退款' : 'Popcorn refunded · 爆米花那份已退款');
-      if (got.length) setState(holdingState(got[0], got[0].userData.label || 'the popcorn')); } });
+      if (got.length) setState(holdingState(got[0], got[0].userData.label || 'the popcorn'));
+      else restoreHeldState();   // ticket pocketed pre-pay: its phantom holding state clears, other hand survives
+      if (Math.hypot(c.x - 20.65, c.z - (ZM - .9)) > .6) staffHome(c); } });
 }
 /* concessions: ONE spot, one menu paper (six proximity pills at the counter
    reordered under her thumb and buried the exits). Items keep their exact
@@ -9773,7 +9853,9 @@ for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escala
         sydFace: PI / 2, frkFace: PI / 2 }),
       unfoldBagStep(fold),
       doStep(() => say2('Made it · 到囉')),
-    ], null, { checkpoint: true, cleanup: () => [unfoldBagStep(fold)] });   // ✕ after the fold: bagB must not stay invisible/detached for the session
+    ], null, { checkpoint: true, cleanup: () => [unfoldBagStep(fold)],
+      onCancel: () => { if (fold.folded) { DYN.bagB.visible = true;   // force-cancel bypasses cleanup steps
+        attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']); fold.folded = false; } } });   // ✕ after the fold: bagB must not stay invisible/detached for the session
   }, () => Math.abs(Y - WALK) < .6,
   { hands: () => hug ? sydFree() && frkFree() : rideHands() });   // hug needs both pairs; plain ride needs one free rail hand each (either side, bags fold)
 spot(-29.6, -81.2, WALK, 3.4, '✋ Hands full for the rail', () => {
@@ -9794,7 +9876,9 @@ spot(-44.8, -67.8, CF, 3.4, '🛗 Ride down', () => {
       sydFace: PI / 2, frkFace: PI / 2 }),
     unfoldBagStep(fold),
     doStep(() => say2('Back down · 下來囉')),
-  ], null, { checkpoint: true, cleanup: () => [unfoldBagStep(fold)] });
+  ], null, { checkpoint: true, cleanup: () => [unfoldBagStep(fold)],
+    onCancel: () => { if (fold.folded) { DYN.bagB.visible = true;
+      attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']); fold.folded = false; } } });
 }, () => Math.abs(Y - CF) < .6 && P.x < -40.5,
   { hands: () => rideHands() });   // ticket pocketed + either rail hand: the return ride is there after the film
 spot(-44.8, -67.8, CF, 3.4, '✋ Hands full for the rail', () => {
