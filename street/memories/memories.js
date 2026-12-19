@@ -206,20 +206,22 @@
   }
 
   /* ---------------- menus ---------------- */
-  const CAFE = [
-    ['bar', '開心果杜拜巧克力', '外層是軟軟的棉花糖，裡面是酥脆的卡達伊菲和開心果醬'],
-    ['cone', '開心果暴風雪', '冰淇淋拌進滿滿的開心果碎，倒過來也不會掉'],
-    ['cup', '開心果拿鐵', '熱的，奶泡上撒一點開心果碎'],
-    ['croissant', '開心果可頌', '剛出爐，切開是滿滿的開心果奶油']];
-  function cafeMenu() {
+  const CAFE = [   // prices match the café wall board in street/src.html — keep the two in sync
+    ['bar', '開心果杜拜巧克力', '外層是軟軟的棉花糖，裡面是酥脆的卡達伊菲和開心果醬', 'NT$180', 'bar'],
+    ['cone', '開心果暴風雪', '冰淇淋拌進滿滿的開心果碎，倒過來也不會掉', 'NT$160', 'cone'],
+    ['cup', '開心果拿鐵', '熱的，奶泡上撒一點開心果碎', 'NT$150', 'latte'],
+    ['croissant', '開心果可頌', '剛出爐，切開是滿滿的開心果奶油', 'NT$120', 'croissant'],
+    ['cup', '熱可可', '冬天就是要熱熱的', 'NT$110', 'cocoa']];
+  function cafeMenu(onPick) {
     const p = $('div', 'mem-paper mem-menu mem-pist');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center;color:#4a6a2a">Menu · 菜單</div><h2>開心果咖啡</h2>
       <div class="sub">PISTACHIO CAFÉ</div><div class="mem-rule">${doodle.leaf}</div>` +
-      CAFE.map(([d, n, t], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t}</div></div></div>`).join('') +
+      CAFE.map(([d, n, t, price], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t} · ${price}</div></div></div>`).join('') +
       `<div class="mem-foot">點一樣吧，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
     const h = show(p);
-    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { el.classList.add('on'); const n = CAFE[+el.dataset.i][1];
-      setTimeout(() => { h.close(true); say(n + '，馬上來 · Coming right up'); }, 260); });
+    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { el.classList.add('on'); const [, n, , price, key] = CAFE[+el.dataset.i];
+      setTimeout(() => { h.close(true); say(n + '，馬上來 · Coming right up');
+        if (onPick) onPick({ key, name: n, price }); }, 260); });   // the town delivers the tapped item; no callback = browse only
     p.querySelector('.mem-btn').onclick = () => h.close();
   }
   let lastOrder = null;
@@ -232,16 +234,17 @@
       <div class="mem-course"><div class="k">湯</div><div><div class="n">南瓜濃湯</div></div></div>
       <div class="mem-course"><div class="k">主菜</div><div><div class="n">菲力牛排</div><div class="d">熟度你決定</div></div><div class="mem-opts" data-k="done"><button>三分熟</button><button class="on">五分熟</button><button>七分熟</button></div></div>
       <div class="mem-course"><div class="k">甜點</div><div><div class="n">開心果提拉米蘇</div><div class="d">你愛的開心果，晚餐也要有</div></div></div>
-      <div class="mem-course"><div class="k">飲品</div><div><div class="n">熱紅酒，或氣泡葡萄汁</div></div><div class="mem-opts" data-k="drink"><button class="on">熱紅酒</button><button>氣泡葡萄汁</button></div></div>
+      <div class="mem-course"><div class="k">飲品</div><div><div class="n">熱紅酒，或氣泡葡萄汁（兩人份）</div></div><div class="mem-opts" data-k="drink"><button class="on">熱紅酒</button><button>氣泡葡萄汁</button></div></div>
       <div class="mem-rule">${doodle.holly}</div>
       <div class="mem-course"><div class="k">Frank</div><div><div class="n">同一套，素食版</div><div class="f">布拉塔起司配番茄 · 南瓜濃湯 · 蘑菇威靈頓 · 開心果提拉米蘇</div></div></div>
+      <div class="mem-foot">雙人套餐 NT$2,880 · Frank 請客</div>
       <button class="mem-btn">就這樣點</button><button class="mem-btn ghost">再看看</button>`;
     pick.drink = '熱紅酒';
     p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
       g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pick[g.dataset.k] = b.textContent; }));
     const h = show(p), [ok, later] = p.querySelectorAll('.mem-btn');
     ok.onclick = () => { lastOrder = { ...pick }; h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
-    later.onclick = () => h.close();
+    later.onclick = () => { lastOrder = null; h.close(); };   // 再看看 cancels any earlier pick: a stale order is never served
   }
 
   /* ---------------- midnight ---------------- */
@@ -274,7 +277,8 @@
   })();
 
   window.MEM = {
-    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, menu: k => (k === 'cafe' ? cafeMenu() : dineMenu()), midnight: goMidnight,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
+    clearOrder() { lastOrder = null; },   // the waiter consumes the pick at the order beat
     get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }, get order() { return lastOrder; }
   };
 })();
