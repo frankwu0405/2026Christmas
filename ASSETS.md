@@ -22,7 +22,6 @@ and the no-endorsement line; this ledger is the per-file record behind them.
 | rose.glb | Single Red Rose (stem) | Erbay ÇELIK | https://poly.pizza/m/4UQ29NSK0ir | CC-BY 3.0 | | welded 24 → 2 meshes, normalised, leaves recoloured; `asset.copyright` stamped | Yes, with attribution |
 | folded-t-shirts.glb | Folded T-Shirts, 2 Piles | sirkitree | https://poly.pizza/m/25zQhboZIxa | CC-BY 3.0 | | meshopt-packed 217 KB → 45 KB, triangles kept | Yes, with attribution |
 | popcorn-cart.glb | Popcorn Cart | Don Carson | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | meshopt-packed 911 KB → 175 KB | Not until source URL recorded |
-| baseball-cap.glb | Baseball Cap | Poly by Google | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | recoloured variants | Not until source URL recorded |
 | pos-machine.glb | POS Machine | J-Toastie | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | normalised | Not until source URL recorded |
 | card-reader.glb | Card Reader | J-Toastie | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | normalised | Not until source URL recorded |
 | sunflower.glb | Sunflower (single stem) | Poly by Google | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | normalised | Not until source URL recorded |
