@@ -3767,8 +3767,11 @@ const REACH_ANG = { upper_armL: .75, upper_armR: .75, forearmL: .5, forearmR: .5
 const _crQ = new THREE.Quaternion(), _crX = new V3(1, 0, 0);   // thigh pivot height for a standing person, per metre of height
 // e: { m model, x, z, y floor, ry, mode stand|work|walk|queue|sit|eat, clip, seat (seat top y), path, sp, zone, crew }
 function extra(m, x, z, o = {}) {
-  const e = Object.assign({ m, x, z, y: WALK, ry: 0, mode: 'stand', clip: null, h: R(1.66, 1.86), zone: null, obj: null, acc: 0, k: CROWD.length, t: R(0, 6), ph: R(0, 6.3), d: 99 }, o);
+  const e = Object.assign({ m, x, z, y: WALK, ry: 0, mode: 'stand', clip: null, h: R(1.66, 1.86), zone: null, obj: null, acc: 0, k: CROWD.length, t: R(0, 6), ph: R(0, 6.3), d: 99,
+    hx: x, hz: z, homeRy: 0, vel: 0, moving: 0, pose: null, poseAmt: 0, clipNow: null, holding: false, sitAmt: 0,
+    sociable: rand() < .55, reactCd: R(2, 30), reactT: 0, asideT: 0, seatAct: null, kind: '' }, o);
   if (o.face) e.ry = Math.atan2(o.face[0] - x, o.face[1] - z);
+  e.homeRy = e.ry; if (e.seat !== undefined) e.sitAmt = 1;
   if (e.hue === undefined) e.hue = UNIFORM[m] ? 0 : (R(0, 1) < .75 ? R(0, 2 * PI) : 0);
   if (e.val === undefined) e.val = UNIFORM[m] ? R(.92, 1.04) : R(.72, 1.12);
   if (e.clip === null && e.mode !== 'walk') e.clip = LIFE[m] || null;
@@ -3799,115 +3802,602 @@ function crowdMake(e, s) {
   const mat = crowdMat(e.hue, e.val); root.traverse(o => { if (o.isMesh) o.material = mat; });
   e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj); addBlink(root, 'frank');
   e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 30, 30) : c);
-  e.b = {}; for (const n of SIT_BONES) e.b[n] = root.getObjectByName(n);
+  e.b = {}; for (const n of [...SIT_BONES, 'head', 'chest', 'spine', 'neck', 'handL', 'handR']) e.b[n] = root.getObjectByName(n);
   e.cur = null; crowdPlay(e, e.mode === 'walk' ? 'walk' : e.mode === 'work' && e.clip ? e.clip : 'idle'); e.mixer.update(R(0, 4));
-  // a seated pose is set outright (not added on top), so the legs can never wind round when the idle clip leaves them alone
-  if (e.seat !== undefined || e.reach) { e.q = {}; for (const n of SIT_BONES) if (e.b[n] && (e.seat !== undefined || n[0] !== 't' && n[0] !== 's'))
-    e.q[n] = e.b[n].quaternion.clone().multiply(_crQ.setFromAxisAngle(_crX, (e.seat !== undefined ? SIT_ANG[n] : 0) + (e.mode === 'eat' ? EAT_ANG[n] || 0 : 0) + (e.reach ? REACH_ANG[n] || 0 : 0))); }
+  // a seated pose is set outright (not added on top), so the legs can never wind round when the idle clip leaves them alone;
+  // the base quaternions are kept so anyone can sit down / stand up later by blending toward them
+  e.qBase = {}; for (const n of SIT_BONES) if (e.b[n]) e.qBase[n] = e.b[n].quaternion.clone();
+  crSeatPose(e);
+  if (e.itemKind && e.b.handR) { e.itemMesh = crItem(e.itemKind); e.itemMesh.scale.setScalar(1 / k);
+    e.itemMesh.position.set(0, -.04 / k, .05 / k); e.b.handR.add(e.itemMesh); }
   crowdPlace(e); crowdPose(e); e.obj.visible = e.on;
 }
+function crSeatPose(e) {
+  if (!e.qBase) return; e.q = {};
+  for (const n of SIT_BONES) if (e.qBase[n])
+    e.q[n] = e.qBase[n].clone().multiply(_crQ.setFromAxisAngle(_crX, SIT_ANG[n] + (e.mode === 'eat' ? EAT_ANG[n] || 0 : 0) + (e.reach ? REACH_ANG[n] || 0 : 0)));
+}
 function crowdPlace(e) {
-  // seated: thighs rest on the seat top, not in it
-  if (e.seat !== undefined) e.obj.position.set(e.x, e.seat + .1 - STAND_HIP * e.h, e.z); else e.obj.position.set(e.x, e.y, e.z);
+  // seated: thighs rest on the seat top, not in it (blended while sitting down / standing up)
+  const seatY = e.seat !== undefined ? e.seat + .1 - STAND_HIP * e.h : e.y;
+  e.obj.position.set(e.x, e.y + (seatY - e.y) * e.sitAmt, e.z);
   e.obj.rotation.y = e.ry;
 }
-function crowdPose(e) {   // seated legs and arms, and a fork on the way up now and then
-  if (!e.q) return; const b = e.b;
-  for (const n in e.q) if (b[n]) b[n].quaternion.copy(e.q[n]);
-  if (e.mode === 'eat') { const w = Math.max(0, Math.sin(e.t * 1.1 + e.ph)) ** 3; if (w > .01) { b.upper_armR?.rotateX(.35 * w); b.forearmR?.rotateX(.7 * w); } }
+function crowdPose(e) {   // seated blend, then the procedural overlay for whatever they are doing
+  const b = e.b; if (!b) return;
+  if (e.q && e.sitAmt > 0) { const waving = e.reactT > 0 || e.cur === 'wave';
+    for (const n in e.q) { if (!b[n]) continue;
+      if (waving && (n[0] === 'u' || n[0] === 'f')) continue;   // a seated wave still waves
+      b[n].quaternion.slerp(e.q[n], e.sitAmt); } }
+  if (e.pose && e.poseAmt > .01 && CR_POSE[e.pose]) CR_POSE[e.pose](b, e.poseAmt, e.t, e);
+  if (e.itemMesh) e.itemMesh.visible = e.holding;
 }
-const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9; const crowdCam = new V3(1e9, 0, 0);
+/* ---------- crowd intelligence: routines, queues, reactions ----------
+   Everyone has a believable loop: walk somewhere real, face the thing they are
+   using, do the thing (browse and pick an item up and put it back, order and
+   be served, sit and sip, pose while the photographer shoots), then move on.
+   Movement is steered, never teleported: they turn at a capped rate along the
+   shortest arc (no spins), face their travel direction while the walk clip
+   plays at ground speed (no sliding), steer round each other and the heroes,
+   step aside when Sydney or Frank bears down on them, and wave back when the
+   heroes pass close. Standing people keep their home facing and return to it
+   after a reaction; seated people stay seated. */
+const crTurn = (e, target, dt, rate = 2.4) => { const d = angDiff(e.ry, target);
+  const budget = Math.max(0, 2.9 * dt - (e.turnUsed || 0)), m = Math.min(rate * dt, budget);
+  const step = clamp(d, -m, m); e.ry += step; e.turnUsed = (e.turnUsed || 0) + Math.abs(step);
+  return Math.abs(d) < .03; };
+const crFacePt = (e, x, z, dt, rate) => crTurn(e, Math.atan2(x - e.x, z - e.z), dt, rate);
+// a little thing to hold: gift box, book, cup with a straw, bag, bauble, plush
+const CR_ITEM_COL = ['#c41f2e', '#1f5c45', '#27466e', '#d4a33a', '#6b2c5e', '#e8e3d8'];
+function crItem(kind) {
+  const g = new THREE.Group(), mat = c => new THREE.MeshLambertMaterial({ color: c, emissive: new THREE.Color(c), emissiveIntensity: .18 });
+  const box = (w, h, d, c, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); g.add(m); return m; };
+  const cyl = (r, h, c, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * .85, h, 10), mat(c)); m.position.set(x, y, z); g.add(m); return m; };
+  const col = pick(CR_ITEM_COL);
+  if (kind === 'cup') { cyl(.045, .13, '#f4efe6', 0, .02); cyl(.047, .03, col, 0, .085); const st = cyl(.008, .16, '#e8506a', .02, .13); st.rotation.z = -.25; }
+  else if (kind === 'book') { box(.16, .23, .035, col); box(.145, .215, .04, '#f4ead7', .008); }
+  else if (kind === 'bag') { box(.2, .26, .09, col, 0, -.06); box(.2, .05, .095, '#f4ead7', 0, .09); }
+  else if (kind === 'ball') { const m = new THREE.Mesh(new THREE.SphereGeometry(.075, 12, 10), mat(col)); g.add(m); cyl(.02, .035, '#d4a640', 0, .085); }
+  else if (kind === 'plush') { const m = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 10), mat('#f6f0e6')); m.scale.y = 1.15; g.add(m);
+    for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.SphereGeometry(.045, 8, 6), mat('#2a2a30')); ear.position.set(s * .085, .11, 0); g.add(ear); } }
+  else { box(.17, .15, .17, col); box(.18, .04, .06, '#f2d27a'); box(.06, .04, .18, '#f2d27a'); }
+  g.visible = false; return g;
+}
+// procedural overlays on top of the baked clips (arm/head/chest bones, post-mixer)
+const CR_POSE = {
+  reach: (b, w) => { b.upper_armR?.rotateX(.88 * w); b.forearmR?.rotateX(.28 * w); b.head?.rotateX(.16 * w); b.chest?.rotateX(.1 * w); },
+  hold: (b, w, t, e) => { b.upper_armR?.rotateX(.42 * w); b.forearmR?.rotateX(.88 * w); b.upper_armL?.rotateX(.3 * w); b.forearmL?.rotateX(.62 * w);
+    b.head?.rotateX(.24 * w); b.head?.rotateY(Math.sin(t * .8 + e.ph) * .22 * w); },
+  point: (b, w, t) => { b.upper_armR?.rotateX(.95 * w); b.forearmR?.rotateX(.08 * w); b.head?.rotateX(-.06 * w); b.chest?.rotateY(-.12 * w); },
+  order: (b, w, t) => { b.upper_armR?.rotateX(.8 * w); b.forearmR?.rotateX(.35 * w); b.head?.rotateX((.1 + Math.max(0, Math.sin(t * 2.2)) * .1) * w); },
+  clap: (b, w, t) => { const s = Math.sin(t * 10) * .22 * w; b.upper_armR?.rotateX(.72 * w); b.upper_armL?.rotateX(.72 * w);
+    b.forearmR?.rotateX((.55 + s) * w); b.forearmL?.rotateX((.55 - s) * w); b.upper_armR?.rotateZ(-.28 * w); b.upper_armL?.rotateZ(.28 * w); b.head?.rotateX(-.08 * w); },
+  bow: (b, w) => { b.chest?.rotateX(.42 * w); b.head?.rotateX(.18 * w); b.upper_armR?.rotateX(-.18 * w); b.upper_armL?.rotateX(-.18 * w); },
+  scan: (b, w, t, e) => { const s = Math.sin(t * .85 + e.ph); b.head?.rotateY(s * .68 * w); b.chest?.rotateY(s * .16 * w); b.head?.rotateX(.04 * w); },
+  chat: (b, w, t, e) => { b.head?.rotateZ(Math.sin(t * 1.6 + e.ph) * .07 * w); b.head?.rotateX((.07 + Math.sin(t * 2.1 + e.ph) * .05) * w);
+    b.upper_armR?.rotateX(.34 * w); b.forearmR?.rotateX((.55 + Math.sin(t * 2.4 + e.ph) * .28) * w); },
+  lookdown: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armL?.rotateX(.42 * w); b.forearmL?.rotateX(.78 * w); b.chest?.rotateX(.08 * w); },
+  radio: (b, w) => { b.upper_armR?.rotateX(.3 * w); b.forearmR?.rotateX(1.65 * w); b.head?.rotateX(.14 * w); b.head?.rotateY(.18 * w); },
+  backpack: (b, w) => { b.upper_armR?.rotateX(-.38 * w); b.upper_armL?.rotateX(-.38 * w); b.forearmR?.rotateX(.5 * w); b.forearmL?.rotateX(.5 * w);
+    b.chest?.rotateX(.12 * w); b.head?.rotateX(.16 * w); },
+  sipArm: (b, w) => { b.upper_armR?.rotateX(.32 * w); b.forearmR?.rotateX(1.5 * w); b.head?.rotateX(-.1 * w); },
+  eatArm: (b, w) => { b.upper_armR?.rotateX(.28 * w); b.forearmR?.rotateX(1.32 * w); b.head?.rotateX(.12 * w); },
+  sway: (b, w, t, e) => { b.chest?.rotateZ(Math.sin(t * 1.35 + e.ph) * .055 * w); b.head?.rotateZ(Math.sin(t * 1.35 + e.ph + .6) * .05 * w);
+    b.head?.rotateX(-.05 * w); },
+  foldArm: (b, w, t) => { const s = Math.sin(t * 3.1) * .2 * w; b.upper_armR?.rotateX(.58 * w); b.upper_armL?.rotateX(.58 * w);
+    b.forearmR?.rotateX((.72 + s) * w); b.forearmL?.rotateX((.72 - s) * w); b.head?.rotateX(.3 * w); b.chest?.rotateX(.14 * w); },
+  showArm: (b, w, t, e) => { b.upper_armR?.rotateX(.78 * w); b.forearmR?.rotateX(.18 * w); b.upper_armL?.rotateX(.4 * w); b.forearmL?.rotateX(.34 * w);
+    b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },
+  photo: (b, w, t, e) => { b.upper_armR?.rotateX(2.55 * w); b.forearmR?.rotateX(.35 * w); b.upper_armL?.rotateX(.45 * w); b.forearmL?.rotateX(.85 * w);
+    b.head?.rotateZ(.12 * w); b.chest?.rotateZ(-.05 * w); },
+  cheer: (b, w, t) => { b.upper_armR?.rotateX(2.7 * w); b.upper_armL?.rotateX(2.7 * w); b.forearmR?.rotateX(Math.sin(t * 7) * .25 * w);
+    b.forearmL?.rotateX(-Math.sin(t * 7) * .25 * w); b.head?.rotateX(-.14 * w); },
+};
+// furniture probe on a coarse grid over the same solid lists solidAt() uses, so steering stays cheap
+let CR_GRID = null;
+function crSolid(x, z, y, p) {
+  if (!CR_GRID) { CR_GRID = new Map(); const cell = 2.5;
+    const put = (x0, x1, z0, z1, item) => { for (let gx = Math.floor(x0 / cell); gx <= Math.floor(x1 / cell); gx++)
+      for (let gz = Math.floor(z0 / cell); gz <= Math.floor(z1 / cell); gz++) {
+        const k = gx + ',' + gz; if (!CR_GRID.has(k)) CR_GRID.set(k, []); CR_GRID.get(k).push(item); } };
+    for (const b of BLD) put(b[0] - .3, b[1] + .3, b[2] - .3, b[3] + .3, ['b', b]);
+    for (const b of BLK) put(b[0] - .3, b[1] + .3, b[2] - .3, b[3] + .3, ['k', b]);
+    for (const c of CIRC) put(c[0] - c[2] - .3, c[0] + c[2] + .3, c[1] - c[2] - .3, c[1] + c[2] + .3, ['c', c]);
+    CR_GRID.cell = cell;
+  }
+  const items = CR_GRID.get(Math.floor(x / CR_GRID.cell) + ',' + Math.floor(z / CR_GRID.cell));
+  if (!items) return false;
+  for (const [kind, b] of items) {
+    if (kind === 'b') { if (inR(b, x, z, p)) return true; }
+    else if (kind === 'k') { if (y > b[4] && y < b[5] && inR(b, x, z, p)) return true; }
+    else if (false) { const dx = x - b[0], dz = z - b[1], r = b[2] + p;
+      if (y < (b[3] ?? 1.2) && !(y < b[4]) && dx * dx + dz * dz < r * r) return true; }
+  }
+  return false;
+}
+// steered walking: arrive exactly, face travel, keep clear of heroes, each other and furniture
+function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
+  const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
+  if (d < arr) { if (arr < .2) { e.x = tx; e.z = tz; } e.moving = 0; e.vel = 0; return true; }
+  let mx = dx / d, mz = dz / d;
+  // separation: heroes first, then other crowd. Mostly lateral, so people steer
+  // round each other instead of pushing straight back into a stand-off.
+  const sep = (ax, az, ad, qr, w0) => { if (ad >= qr || ad < .01) return;
+    const w = (qr - ad) / qr * w0, ux = ax / ad, uz = az / ad, par = ux * mx + uz * mz;
+    mx += (ux - par * mx) * w + ux * w * .22; mz += (uz - par * mz) * w + uz * w * .22; };
+  for (const [qx, qz] of [[P.x, P.z], [FR.x, FR.z]])
+    if (Math.abs(e.y - Y) < 2.5) sep(e.x - qx, e.z - qz, Math.hypot(e.x - qx, e.z - qz), .95, 1.6);
+  for (const o of CROWD) { if (o === e || o.seat !== undefined || Math.abs(o.y - e.y) > 2) continue;
+    if (e.qname && e.qname === o.qname) continue;   // one queue shuffles in order, no elbowing
+    const ax = e.x - o.x, az = e.z - o.z; if (ax > .58 || ax < -.58 || az > .58 || az < -.58) continue;
+    sep(ax, az, Math.hypot(ax, az), .58, 1.05); }
+  let ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
+  // furniture probe: try the desired heading, then veer either way round the obstacle
+  let hx = mx, hz = mz, clear = !!e.noProbe;
+  for (const a of clear ? [] : [0, .7, -.7, 1.25, -1.25, 1.9, -1.9]) { const c = Math.cos(a), s = Math.sin(a);
+    hx = mx * c - mz * s; hz = mx * s + mz * c;
+    if (!crSolid(e.x + hx * .23, e.z + hz * .23, e.y + .45, .03)) { clear = true; break; } }
+  if (!clear) { hx = mx; hz = mz;
+    if (crSolid(e.x + hx * .18, e.z + hz * .18, e.y + .45, 0)) {
+      e.moving = 0; e.vel = Math.max(0, e.vel - dt * 3); crTurn(e, Math.atan2(mx, mz), dt, 2.6); return false; } }
+  const want = Math.atan2(hx, hz), diff = Math.abs(angDiff(e.ry, want));
+  crTurn(e, want, dt, 3.4);
+  const target = sp * clamp(d / .55, .32, 1) * clamp(Math.cos(diff), .12, 1);
+  e.vel += clamp(target - e.vel, -dt * 2.6, dt * 1.9);
+  const step = Math.min(e.vel * dt, d);
+  e.x += hx * step; e.z += hz * step; e.moving = step / Math.max(dt, 1e-4);
+  return d - step < arr;
+}
+/* routine sequencer: steps are
+   ['go',x,z,sp] ['face',x,z,minDur,clip,pose] ['clip',name,dur,pose] ['pose',name,dur,clip]
+   ['wait',dur,clip,pose] ['fn',f] ['sit',seatY,x,z,ry] ['stand',x,z]  (loops by default) */
+function crSeq(e, steps, loop = true) { e.seq = steps; e.si = 0; e.st = 0; e.seqLoop = loop; e.mode = 'routine'; return e; }
+function crSeqTick(e, dt) {
+  if (!e.seq) return;
+  const seq = e.seq, s = seq[e.si]; if (!s) { e.si = 0; return; }
+  e.st += dt; let done = false;
+  switch (s[0]) {
+    case 'go': e.pose = null; e.clipNow = null; done = crMove(e, s[1], s[2], dt, s[3] || e.sp || 1.02); break;
+    case 'face': { const al = crFacePt(e, s[1], s[2], dt, 2.3); e.homeRy = Math.atan2(s[1] - e.x, s[2] - e.z);
+      e.clipNow = s[4] || null; e.pose = s[5] || null; done = al && e.st >= (s[3] || .35); break; }
+    case 'clip': e.clipNow = s[1]; e.pose = s[3] || null; done = e.st >= s[2]; break;
+    case 'pose': e.pose = s[1]; e.clipNow = s[3] || null; done = e.st >= s[2]; break;
+    case 'wait': e.clipNow = s[2] || null; e.pose = s[3] || null; done = e.st >= s[1]; break;
+    case 'fn': s[1](e); done = true; break;
+    case 'sit': { e.seat = s[1]; e.sitAmt = Math.min(1, e.sitAmt + dt / .75);
+      e.x += (s[2] - e.x) * Math.min(1, dt * 3.2); e.z += (s[3] - e.z) * Math.min(1, dt * 3.2);
+      crTurn(e, s[4], dt, 2.2); e.homeRy = s[4]; e.pose = null; e.clipNow = null; done = e.sitAmt >= 1 && e.st > .8; break; }
+    case 'stand': { e.sitAmt = Math.max(0, e.sitAmt - dt / .7);
+      e.x += (s[1] - e.x) * Math.min(1, dt * 2.6); e.z += (s[2] - e.z) * Math.min(1, dt * 2.6);
+      e.pose = null; e.clipNow = null; done = e.sitAmt <= 0 && e.st > .75; if (done) e.seat = undefined; break; }
+  }
+  if (done && e.seq === seq) { e.si++; e.st = 0;   // an 'fn' step may have handed over to a queue / new routine
+    if (e.si >= seq.length) { if (e.seqLoop) e.si = 0; else { e.seq = null; e.clipNow = null; e.pose = null; e.mode = 'stand'; } } }
+}
+/* queues: ordered slots, the head is served and leaves, everyone else shuffles
+   forward one slot in order (staggered, walking), the served person loops
+   round and rejoins the tail. Slots and facings are the real counter/door. */
+const QUEUES = {};
+function crQueue(name, slots, o) {
+  const Q = QUEUES[name] = Object.assign({ name, slots, members: [], timer: R(4, 9), serve: 9, face: null, headPose: 'order', freeze: null }, o);
+  return Q;
+}
+function crJoin(Q, e) { e.qname = Q.name; e.qState = 'in'; e.qDelay = 0; e.noProbe = true; Q.members.push(e); }   // authored slots/vias are clear; steering probe would trap on rope lanes
+function crRejoin(Q, e, jx, jz) {   // walk to the tail approach point, then take the last slot
+  crSeq(e, [['go', jx, jz, 1.0], ['fn', () => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]], false);
+}
+function crSegFree(e, x0, z0, x1, z1) { const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / .34));
+  for (let i = 1; i < n; i++) if (crSolid(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, e.y + .45, 0)) return false; return true; }
+function crQueueTarget(Q, e, sx, sz, i) {
+  if (!Q.vias || crSegFree(e, e.x, e.z, sx, sz)) { e.qViaI = 0; return [sx, sz]; }
+  // authored via chain, sticky: head for each gap in turn until the slot is reachable.
+  // Tail joiners arriving from the east use only the last (east entry) via.
+  const chain = i >= 2 && e.x > -16 ? [Q.vias[Q.vias.length - 1]] : Q.vias;
+  let vi = e.qViaI || 0;
+  while (vi < chain.length && Math.hypot(e.x - chain[vi][0], e.z - chain[vi][1]) < .3) vi++;
+  e.qViaI = vi;
+  return vi < chain.length ? chain[vi] : [sx, sz];
+}
+function crQueueTick(dt) {
+  for (const name in QUEUES) { const Q = QUEUES[name];
+    if (Q.freeze && Q.freeze()) continue;
+    // anyone taken inside by the hero interaction leaves the line for good (for now)
+    for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 50; }
+    Q.timer -= dt;
+    const head = Q.members[0];
+    if (head && Q.timer <= 0 && Math.hypot(head.x - Q.slots[0][0], head.z - Q.slots[0][1]) < (Q.timer < -14 ? .65 : .18)) {
+      Q.members.shift(); head.qState = 'leaving'; Q.timer = Q.serve * R(.8, 1.3);
+      if (Q.onServe) Q.onServe(head);
+      crSeq(head, Q.leave(head), false);
+      Q.members.forEach((m, i) => m.qDelay = i * .5);
+    }
+    Q.members.forEach((e, i) => {
+      const [sx, sz] = Q.slots[Math.min(i, Q.slots.length - 1)];
+      e.pose = null; e.clipNow = null;
+      if (e.qDelay > 0) { e.qDelay -= dt; e.moving = 0; }
+      else if (!crMove(e, ...crQueueTarget(Q, e, sx, sz, i), dt, .62)) { /* shuffling forward */ }
+      else { // settled in their slot: face the counter/door, fidget, chat, check a phone
+        if (Q.face) crFacePt(e, Q.face[0], Q.face[1], dt, 2.0);
+        e.homeRy = e.ry;
+        const cyc = (e.t + e.ph * 3) % 11;
+        if (i === 0) e.pose = Q.headPose;
+        else if (cyc < 2.2) e.pose = 'lookdown';
+        else if (cyc < 4.4) e.pose = 'chat';
+        else if (cyc < 5.6) e.pose = 'scan';
+        if (i > 0 && cyc > 8.5 && LIFE[e.m]) e.clipNow = LIFE[e.m];
+      }
+    });
+  }
+}
+// chat circles: one speaker at a time, the rest turn to them; speaker gestures
+const CHATS = [];
+function crChatTick(dt) {
+  for (const g of CHATS) { g.t -= dt;
+    if (g.t <= 0) { g.t = R(3.5, 6.5); g.sp = (g.sp + 1 + Math.floor(R(0, g.members.length - 1))) % g.members.length; }
+    g.members.forEach((e, i) => { if (e.reactT > 0 || e.asideT > 0) return;
+      const sp = g.members[g.sp];
+      if (i === g.sp) { crFacePt(e, g.cx, g.cz, dt, 1.8); e.pose = 'chat'; e.clipNow = LIFE[e.m] && (e.t % 9) < 3 ? LIFE[e.m] : null; }
+      else { crFacePt(e, sp.x, sp.z, dt, 1.8); e.pose = (e.t + e.ph) % 7 < 2 ? 'chat' : 'sway'; e.clipNow = null; }
+      e.homeRy = e.ry; e.moving = 0;
+    });
+  }
+}
+// photo spots: subjects pose, photographer repositions, shoots, flash pops, they relax and swap
+const PHOTOS = []; let crFlash = null;
+function crPhotoTick(dt) {
+  if (!crFlash) { crFlash = new THREE.Mesh(new THREE.SphereGeometry(.09, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })); scene.add(crFlash); }
+  crFlash.material.opacity = Math.max(0, crFlash.material.opacity - dt * 7);
+  crFlash.scale.setScalar(1 + (1 - crFlash.material.opacity) * 2.2);
+  for (const g of PHOTOS) { g.t = (g.t + dt) % 16; const t = g.t, cam = g.cam;
+    const posing = t > 3.2 && t < 10;
+    // photographer: check the screen, step to the next angle, raise the camera and shoot
+    if (t < 3.2) { cam.pose = 'lookdown'; cam.clipNow = null; crFacePt(cam, g.sx, g.sz, dt, 2); cam.moving = 0; }
+    else if (t < 5.2) { cam.pose = null; cam.clipNow = null; crMove(cam, g.spots[g.spot][0], g.spots[g.spot][1], dt, .85); }
+    else if (t < 10) { cam.pose = null; cam.clipNow = 'shoot'; cam.moving = 0; crFacePt(cam, g.sx, g.sz, dt, 2.4);
+      for (const ft of [6.2, 7.8, 9.2]) if (t - dt < ft && t >= ft) {
+        crFlash.position.set(cam.x + Math.sin(cam.ry) * .35, cam.y + 1.52, cam.z + Math.cos(cam.ry) * .35);
+        crFlash.material.opacity = .95; } }
+    else { cam.pose = 'lookdown'; cam.clipNow = null; crFacePt(cam, g.sx, g.sz, dt, 2); cam.moving = 0;
+      if (t - dt < 10) g.spot = (g.spot + 1) % g.spots.length; }
+    cam.homeRy = cam.ry;
+    // subjects: chat, turn to the lens and pose, relax, swap sides for the next shot
+    g.subjects.forEach((e, i) => { if (e.reactT > 0) return;
+      if (posing) { e.pose = i ? 'cheer' : 'photo'; e.clipNow = null; e.moving = 0; crFacePt(e, cam.x, cam.z, dt, 2.4); }
+      else if (t >= 10 && t < 13) { e.pose = null; e.clipNow = null;
+        const o = g.subjects[1 - i]; crMove(e, o.hx, o.hz, dt, .8); }
+      else { e.pose = 'chat'; e.clipNow = null; e.moving = 0;
+        const o = g.subjects[1 - i]; crFacePt(e, o.x, o.z, dt, 2); }
+      e.homeRy = e.ry;
+    });
+    if (t - dt < 13 && t >= 13) { const [a, b] = g.subjects; [a.hx, b.hx] = [b.hx, a.hx]; [a.hz, b.hz] = [b.hz, a.hz]; }
+  }
+}
+// the busker's set: songs, a bow between them, the audience sways and claps the bow
+const PERF = { t: 0, who: null, aud: [] };
+function crPerfTick(dt) {
+  if (!PERF.who) return; PERF.t = (PERF.t + dt) % 24; const t = PERF.t, e = PERF.who;
+  if (e.reactT <= 0) {
+    if (t < 17) { e.clipNow = 'strum'; e.pose = 'sway'; }
+    else if (t < 19.5) { e.clipNow = null; e.pose = 'bow'; }
+    else if (t < 21.5) { e.clipNow = 'wave'; e.pose = null; }
+    else { e.clipNow = null; e.pose = 'chat'; }
+    crTurn(e, e.homeRy, dt, 1.8); e.moving = 0;
+  }
+  for (const a of PERF.aud) { if (a.reactT > 0 || a.seq) continue;
+    crFacePt(a, e.x, e.z, dt, 1.9); a.homeRy = a.ry; a.moving = 0;
+    a.pose = t >= 17 && t < 21.5 ? 'clap' : (a.t + a.ph) % 8 < 3 ? 'chat' : 'sway';
+    a.clipNow = null;
+  }
+}
+// heroes nearby: wave back (one at a time, with a cooldown), step aside, keep clear
+let crWaveCd = 0;
+function crReactTick(e, dt) {
+  e.reactCd -= dt;
+  const dh = Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z));
+  const nearHero = Math.hypot(P.x - e.x, P.z - e.z) < Math.hypot(FR.x - e.x, FR.z - e.z) ? P : FR;
+  if (e.reactT > 0) { e.reactT -= dt; crFacePt(e, nearHero.x, nearHero.z, dt, 2.8); e.moving = 0; return true; }
+  if (e.crew || Math.abs(e.y - Y) > 2.5) return false;
+  // step aside: a hero bearing down on a standing person
+  const standing = !e.seq && !e.path && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud';
+  if (standing && dh < 1.45 && dh > .01) {
+    const hx = nearHero.x, hz = nearHero.z, away = Math.atan2(e.x - hx, e.z - hz);
+    const side = angDiff(away, e.homeRy) > 0 ? 1 : -1;
+    e.asideX = e.hx + Math.sin(away + side * 1.15) * .62; e.asideZ = e.hz + Math.cos(away + side * 1.15) * .62;
+    e.asideT = 2.6;
+  }
+  if (e.asideT > 0 && standing) { e.asideT -= dt; e.pose = null; e.clipNow = null;
+    crMove(e, e.asideX, e.asideZ, dt, .95); return true; }
+  if (standing && Math.hypot(e.x - e.hx, e.z - e.hz) > .06 && dh > 1.7) {
+    e.pose = null; e.clipNow = null; crMove(e, e.hx, e.hz, dt, .8); return true; }
+  // wave back when a hero passes close and is looking their way
+  if (e.sociable && dh > .8 && dh < 2.7 && e.reactCd <= 0 && crWaveCd <= 0 && e.sitAmt < .5) {
+    const toE = Math.atan2(e.x - P.x, e.z - P.z);
+    if (Math.abs(angDiff(face, toE)) < 1.35 || dh < 1.9) {
+      e.reactT = 2.1; e.reactCd = R(24, 48); crWaveCd = 1.4; e.pose = null; return true;
+    }
+  }
+  return false;
+}
+// seated life: sip, eat, chat with the person opposite, watch the film
+function crSeatTick(e, dt) {
+  e.moving = 0; crTurn(e, e.homeRy, dt, 1.6);
+  const cyc = (e.t + e.ph * 4) % 13;
+  e.clipNow = null;
+  if (e.seatAct === 'drink') { if (cyc < 3 && LIFE[e.m]) e.clipNow = LIFE[e.m]; e.pose = cyc < 3 ? null : cyc < 7 ? 'chat' : 'sway'; }
+  else if (e.seatAct === 'eat') { e.pose = cyc < 3.4 ? 'eatArm' : cyc < 6 ? 'sipArm' : cyc < 9.5 ? 'chat' : 'sway'; }
+  else if (e.seatAct === 'watch') { e.pose = cyc < 1.6 ? 'eatArm' : null; }
+  else e.pose = cyc < 5 ? 'chat' : 'sway';
+}
+const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9, crSim = false; const crowdCam = new V3(1e9, 0, 0);
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
 function crowdTick(dt) {
   if (NOCROWD || !CROWD.length) return; const f = crowdF++;
-  // walkers keep walking whether drawn or not; they wait if Sydney or Frank is in their way
-  for (const e of CROWD) { if (!e.path) continue;
-    const [tx, tz] = e.path[e.seg]; let dx = tx - e.x, dz = tz - e.z; const d = Math.hypot(dx, dz);
-    if (d < .25) { e.seg = (e.seg + 1) % e.path.length; continue; } dx /= d; dz /= d;
-    let wait = false; for (const [qx, qz] of [[P.x, P.z], [FR.x, FR.z]]) { const ax = qx - e.x, az = qz - e.z, ad = Math.hypot(ax, az); if (ad < 1.3 && ax * dx + az * dz > .3 * ad) wait = true; }
-    e.ry += angDiff(e.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 5);
-    if (!wait) { e.x += dx * e.sp * dt; e.z += dz * e.sp * dt; }
-    e.stop = wait; }
+  crWaveCd -= dt; for (const e of CROWD) e.turnUsed = 0; crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
+  // everyone's loop keeps running whether drawn or not, so nobody freezes mid-gesture off-screen
+  for (const e of CROWD) { e.t += dt;
+    e.poseAmt = clamp(e.poseAmt + (e.pose ? dt * 3.2 : -dt * 3.2), 0, 1);
+    if (e.clipHold && (e.clipHold.t -= dt) <= 0) e.clipHold = null;
+    if (e.qState === 'inside' && (e.insideT -= dt) <= 0 && QUEUES.dine) {
+      e.qin = 0; e.qState = 'leaving';
+      crSeq(e, [['go', -11.5, -57.7, .9], ['go', -9.9, -55.6, 1.0], ['go', -9.7, -51.2, 1.05],
+        ['fn', () => { crJoin(QUEUES.dine, e); e.seq = null; e.mode = 'queue'; }]], false);
+    }
+    if (crReactTick(e, dt)) continue;
+    if (e.seq) { crSeqTick(e, dt); continue; }
+    if (e.mode === 'queue' || e.mode === 'chat' || e.mode === 'photo' || e.mode === 'perf' || e.mode === 'aud') continue;
+    if (e.path) {   // street walkers: steered round heroes and each other, pausing to look about
+      if (e.waitT > 0) { e.waitT -= dt; e.moving = 0; e.pose = 'scan'; e.clipNow = LIFE[e.m] && e.waitT < 2 ? LIFE[e.m] : null; continue; }
+      e.pose = null; e.clipNow = null;
+      const [tx, tz] = e.path[e.seg];
+      if (crMove(e, tx, tz, dt, e.sp, .34)) { e.seg = (e.seg + 1) % e.path.length;
+        if (rand() < .16) e.waitT = R(2.5, 5.5); }
+      continue;
+    }
+    if (e.seat !== undefined || e.mode === 'sit' || e.mode === 'eat') { crSeatTick(e, dt); continue; }
+    // standing / working in place: keep the home facing, gesture between rests
+    e.moving = 0; crTurn(e, e.homeRy, dt, 1.7);
+    const cyc = (e.t + e.ph * 5) % 12;
+    e.pose = cyc < 2.4 ? 'chat' : cyc < 4 ? 'scan' : null;
+    e.clipNow = e.clip && (e.mode === 'work' ? cyc < 7.5 : cyc > 8 && cyc < 11) ? e.clip : null;
+  }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
   if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
     const pick2 = CROWD.filter(e => (!e.zone || e.zone.on) && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR).sort((a, b) => a.d - b.d).slice(0, CR_MAX);
     for (const e of crowdLive) if (!pick2.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
-    for (const e of pick2) { e.on = true; if (e.obj) e.obj.visible = true; else if (!e.loading) { e.loading = true; crowdSrc(e.m).then(s => MAKEQ.push([e, s])).catch(err => console.warn('crowd', e.m, err.message)); } }
+    for (const e of pick2) { e.on = true; if (e.obj) e.obj.visible = true; else if (!e.loading) { e.loading = true; crowdSrc(e.m).then(s => MAKEQ.push([e, s])).catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; delete CSRC[e.m]; }); } }
     crowdLive = pick2; }
   for (let i = 0; i < 1 && MAKEQ.length; i++) { const [e, s] = MAKEQ.shift(); crowdMake(e, s); }
   _crF.setFromProjectionMatrix(_crM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  for (const e of crowdLive) { if (!e.obj) continue; e.t += dt; e.acc += dt;
-    // what they are doing: a working loop or a little gesture between rests
-    if (e.mode === 'walk') { crowdPlay(e, e.stop ? 'idle' : 'walk', .3); if (e.acts.walk) e.acts.walk.timeScale = e.sp / .83; crowdPlace(e); }
-    else if (e.clip && e.mode !== 'eat' && (e.next ??= R(2, 8)) < e.t) { const busy = e.cur === e.clip; crowdPlay(e, busy ? 'idle' : e.clip); e.next = e.t + (busy ? R(3, 8) : e.mode === 'work' ? R(4, 9) : R(2.5, 4.5)); }
+  if (crSim) return;
+  const heroQueue = window.__act && window.__act.state && window.__act.state.kind === 'queue';
+  for (const e of crowdLive) { if (!e.obj) continue; e.acc += dt;
+    crowdPlace(e);
+    if (!(heroQueue && e.q === 'dine')) {   // the hero queue interaction drives those people itself
+      const want = e.reactT > 0 ? 'wave' : e.moving > .14 ? 'walk'
+        : e.clipHold ? e.clipHold.name : e.clipNow || 'idle';
+      crowdPlay(e, want, want === 'walk' || e.cur === 'walk' ? .28 : .4);
+      if (e.acts.walk) e.acts.walk.timeScale = clamp(e.moving, .25, 1.6) / .83;
+    }
     if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.2))) continue;
-    const r = (e.d < 9 ? 1 : e.d < 18 ? 2 : 3) * (e.mode === 'sit' || e.mode === 'queue' ? 2 : 1);
+    const r = (e.d < 9 ? 1 : e.d < 18 ? 2 : 3) * (e.sitAmt > .5 ? 2 : 1);
     if ((f + e.k) % r) continue;
     e.mixer.update(e.acc); e.acc = 0; crowdPose(e); }
 }
-window.__crowd = { CROWD, CR_SKIP, live: () => crowdLive.filter(e => e.obj && e.obj.visible).length, made: () => CROWD.filter(e => e.obj).length };
+window.__crowd = { CROWD, CR_SKIP, QUEUES, CHATS, PHOTOS, PERF,
+  solid: (x, z, y = WALK + .45) => crSolid(x, z, y, .07),
+  step: (sec, dt = 1 / 20) => { crSim = true; try { for (let t = 0; t < sec; t += dt) crowdTick(dt); } finally { crSim = false; } }, live: () => crowdLive.filter(e => e.obj && e.obj.visible).length, made: () => CROWD.filter(e => e.obj).length,
+  stats: () => { const kinds = {}; for (const e of CROWD) kinds[e.kind || e.mode] = (kinds[e.kind || e.mode] || 0) + 1;
+    return { n: CROWD.length, kinds, queues: Object.fromEntries(Object.entries(QUEUES).map(([k, Q]) =>
+      [k, Q.members.map(e => [e.m, +e.x.toFixed(2), +e.z.toFixed(2)])])) }; } };
 
 /* who is where */
 if (!NOCROWD) {
-  const G = () => pick(GUEST);
+  const G = () => pick(['student', 'hipster', 'businessman', 'photographer', 'student', 'hipster']);
   const GS = () => pick(['student', 'hipster', 'streetwearclerk', 'fashionclerk']);   // seated: outfits whose hands are free or hold a cup (no briefcase or camera in the lap)
+  const segFree = (x0, z0, x1, z1) => { const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / .25));
+    for (let i = 1; i < n; i++) if (solidAt(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, WALK + .45, .15)) return false; return true; };
   // staff who are not one of the few drawn in full detail still stand at their counters, in slim form
-  for (const c of CREW) if (!c.path && !c.ring && CREW_FILE[c.role]) extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: ROLE_CLIP[c.role], zone: c.zone, crew: c, h: 1.78, hue: 0, val: 1, force: 1 });
-  // the street: two loops of walkers on the sidewalks and two down the carnival lanes, some each way
+  for (const c of CREW) if (!c.path && !c.ring && CREW_FILE[c.role]) extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: ROLE_CLIP[c.role], zone: c.zone, crew: c, h: 1.78, hue: 0, val: 1, force: 1, kind: 'crewCopy' });
+  // the street: two loops of walkers on the sidewalks and two down the carnival lanes, some each way;
+  // they steer round the heroes and each other, and pause now and then to look about / check a phone
   const OUT = [[-9.6, -4], [-9.6, -76], [9.6, -76], [9.6, -4]], IN = [[-4, -4.5], [-4, -42.5], [4, -42.5], [4, -4.5]];
   const loopLen = p => p.reduce((s, q, i) => s + Math.hypot(q[0] - p[(i + 1) % p.length][0], q[1] - p[(i + 1) % p.length][1]), 0);
   const along = (p, t) => { let L = loopLen(p) * t; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L <= l) return [[a[0] + (b[0] - a[0]) * L / l, a[1] + (b[1] - a[1]) * L / l], (i + 1) % p.length]; L -= l; } return [p[0], 1]; };
-  const walker = (p, t, m) => { const e = extra(m, 0, 0, { mode: 'walk', path: p, sp: R(.95, 1.35) }); const [q, s] = along(p, t); [e.x, e.z] = q; e.seg = s; e.ry = Math.atan2(p[s][0] - q[0], p[s][1] - q[1]); };
+  const walker = (p, t, m) => { const e = extra(m, 0, 0, { mode: 'walk', path: p, sp: R(.92, 1.3), kind: 'walker' });
+    const [q, s] = along(p, t); [e.x, e.z] = q; e.hx = q[0]; e.hz = q[1]; e.seg = s;
+    e.ry = e.homeRy = Math.atan2(p[s][0] - q[0], p[s][1] - q[1]); };
   const OUTR = OUT.slice().reverse().map(([x, z]) => [x + Math.sign(x) * .7, z]), INR = IN.slice().reverse().map(([x, z]) => [x * 1.12, z]);
-  for (let i = 0; i < 7; i++) walker(OUT, i / 7 + R(0, .05), G());
-  for (let i = 0; i < 4; i++) walker(OUTR, i / 4 + .1, G());
-  for (let i = 0; i < 3; i++) walker(IN, i / 3, G());
-  for (let i = 0; i < 2; i++) walker(INR, i / 2 + .2, G());
-  extra('security', 0, 0, { mode: 'walk', path: [[-10.2, -66.5], [-10.2, -79]], sp: .8, hue: 0 });
-  // stall keepers behind the carts, chalets and game booths, a customer or two at each
+  const WM = () => pick(['student', 'hipster', 'businessman', 'photographer', 'hipster']);
+  for (let i = 0; i < 7; i++) walker(OUT, i / 7 + R(0, .05), WM());
+  for (let i = 0; i < 4; i++) walker(OUTR, i / 4 + .1, WM());
+  for (let i = 0; i < 3; i++) walker(IN, i / 3, WM());
+  for (let i = 0; i < 2; i++) walker(INR, i / 2 + .2, WM());
+  // security: patrol the lane, stop and scan the street, radio in, patrol back
+  for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
+    const e = extra('security', sx, z0, { ry: PI, hue: 0, force: 1, kind: 'security' });
+    const mid = (z0 + z1) / 2, inw = sx - Math.sign(sx) * 1.5;
+    crSeq(e, [['wait', ph * 6, null, 'scan'], ['go', sx, mid, .82], ['face', 0, mid, .4, 'patrol', 'scan'], ['pose', 'radio', 2.2],
+      ['go', sx, z1, .82], ['face', 0, z1 + 2, .4, 'patrol', 'scan'], ['wait', 2.6, null, 'scan'],
+      ['go', inw, mid, .82], ['face', -sx, mid, .4, null, 'scan'], ['pose', 'radio', 1.8],
+      ['go', sx, z0, .82], ['face', 0, z0 - 2, .4, 'patrol', 'scan'], ['wait', 2.4, null, 'scan']]);
+  }
+  // businessmen: hurry the sidewalk, stop for a phone call, check the time, hurry on
+  for (const [sx, ph] of [[9.6, 0], [-9.6, 1]]) {
+    const e = extra('businessman', sx, -8 - ph * 18, { ry: PI, kind: 'businessman', force: 1 });
+    const inw = sx - Math.sign(sx) * .75;
+    crSeq(e, [['wait', ph * 5, 'commute'], ['go', sx, -36, 1.45], ['face', sx * 1.6, -36, .4, 'commute'], ['pose', 'lookdown', 2.4],
+      ['go', inw, -36, 1.1], ['go', inw, -7, 1.45], ['face', 0, -7, .4, 'commute'], ['pose', 'lookdown', 2],
+      ['go', sx, -7, 1.1]]);
+  }
+  // a student: sip at the bookshop window, sit on the bench and sort the backpack, wander on
+  { const e = extra('student', 10.1, -40.7, { ry: PI / 2, kind: 'student', force: 1 });
+    crSeq(e, [['face', 14, -40.7, .4, 'sip'], ['wait', 3.4, 'sip'], ['go', 8.6, -43.4, 1.05], ['go', 5.55, -44.95, 1.0],
+      ['face', 0, -44.95, .35], ['sit', WALK + .66, 6.33, -44.95, -PI / 2], ['wait', 5, 'sip'], ['pose', 'backpack', 2.6],
+      ['wait', 3.6, 'sip', 'chat'], ['stand', 5.55, -44.95], ['go', 8.6, -49, 1.05], ['go', 10.1, -52.2, 1.05],
+      ['face', 14, -52.2, .4, 'sip'], ['wait', 3.2, null, 'chat'], ['go', 8.8, -46, 1.05], ['go', 10.1, -40.7, 1.05]]);
+  }
+  // stall keepers: serve the customer in front of them, show the goods, scan the lane for the next one
+  const BOBA = {};
   for (const [x, z, s, m, clip] of [[7.4, -24, 1, 'vendor', 'sell'], [-6.95, -6, -1, 'vendor', 'sell'], [6.95, -6, 1, 'barista', 'pour'],
-    [-6.95, -33, -1, 'giftclerk', 'wrap'], [6.95, -33, 1, 'bobavendor', 'serve'], [-7.0, -24, -1, 'streetwearclerk', 'show'], [7.0, -15, 1, 'streetwearclerk', 'show']])
-    extra(m, x, z, { ry: faceIn(s), mode: 'work', clip, force: 1 });
-  for (const [x, z, s] of [[-4.3, -15.4, -1], [4.3, -23.6, 1], [-4.9, -6.4, -1], [-4.9, -5.6, -1], [4.9, -6.2, 1], [-4.9, -33.2, -1], [4.9, -32.6, 1], [-4.7, -24.3, -1], [4.7, -15.2, 1]])
-    extra(G(), x, z, { ry: faceIn(s) + PI + R(-.3, .3) });
-  // a busker by the bookshop with two listening, friends chatting, a photo of the tree
-  extra('performer', 8.3, -42.2, { ry: -PI / 2 - .25, mode: 'work', clip: 'strum', force: 1 });
-  extra(G(), 6.6, -42.8, { face: [8.3, -42.2] }); extra(G(), 6.9, -41.2, { face: [8.3, -42.2] });
-  for (const [cx, cz, n] of [[-2.0, -8.4, 3], [2.4, -27.0, 2], [-2.4, -31.6, 2], [2.6, -42.8, 2], [-6.2, -55.2, 3], [6.0, -56.4, 2], [-1.6, -72.5, 2]])
-    for (let i = 0; i < n; i++) { const a = i / n * 2 * PI + R(0, 1); extra(G(), cx + Math.sin(a) * .55, cz + Math.cos(a) * .55, { face: [cx, cz] }); }
-  extra('photographer', 2.8, -53.2, { face: [0, -63.5], mode: 'work', clip: 'shoot' }); extra(G(), 1.9, -55.4, { face: [2.6, -53.4] });
-  // people on the benches by the tree, with something warm to drink
+    [-6.95, -33, -1, 'giftclerk', 'wrap'], [6.95, -33, 1, 'bobavendor', 'serve'], [-7.0, -24, -1, 'streetwearclerk', 'show'], [7.0, -15, 1, 'streetwearclerk', 'show']]) {
+    const e = extra(m, x, z, { ry: faceIn(s), force: 1, kind: 'stallClerk' });
+    const cx = x - s * 2.7;
+    crSeq(e, [['face', cx, z, .4, clip], ['wait', 3.6, clip, 'showArm'], ['face', 0, z - 3, .4, null, 'scan'],
+      ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, null, 'showArm']]);
+    if (m === 'bobavendor') BOBA[z] = e;
+  }
+  // stall customers: order, take the thing, step aside to enjoy it, come back for another look
+  for (const [x, z, kx, kz, item] of [[4.3, -23.6, 7.4, -24, 'bag'], [-4.9, -6.4, -6.95, -6, 'cup'], [-4.9, -5.6, -6.95, -6, 'cup'],
+    [4.9, -6.2, 6.95, -6, 'cup'], [-4.9, -33.2, -6.95, -33, 'box'], [-4.7, -24.3, -7.0, -24, 'bag'], [4.7, -15.2, 7.0, -15, 'bag']]) {
+    const e = extra(G(), x, z, { face: [kx, kz], kind: 'stallCustomer', itemKind: item, force: 1 });
+    crSeq(e, [['face', kx, kz, .4, null, 'order'], ['wait', 2.8, null, 'point'], ['fn', e2 => e2.holding = true],
+      ['go', x, z + 1.35, .85], ['face', kx, kz, .4, null, item === 'cup' ? 'sipArm' : 'hold'], ['wait', 3.4, LIFE[e.m], 'chat'],
+      ['fn', e2 => e2.holding = false], ['go', x, z, .85]]);
+  }
+  // boba queues: order at the cart, the vendor serves, walk off sipping, loop round and rejoin the tail
+  for (const [name, slots, face, vendor, away, approach] of [
+    ['bobaW', [[-4.55, -15], [-3.8, -15.18], [-3.05, -15]], [-7.4, -15], BOBA[-15], [-2.5, -18.6], [-2.15, -13.6]],
+    ['bobaE', [[4.85, -33], [4.1, -32.82], [3.35, -33]], [6.95, -33], BOBA[-33], [2.5, -36.6], [2.15, -31.4]]]) {
+    const Q = crQueue(name, slots, { face, serve: 8.5,
+      onServe: () => { if (vendor) vendor.clipHold = { name: 'serve', t: 3.4 }; },
+      leave: head => [['fn', e => e.holding = true], ['go', away[0], away[1], 1.0],
+        ['face', face[0], face[1], .4, null, 'sipArm'], ['wait', 3.2, null, 'chat'],
+        ['fn', e => e.holding = false], ['go', approach[0], approach[1], 1.05],
+        ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
+    for (const [x, z] of slots) { const e = extra(pick(['student', 'hipster', 'student']), x, z,
+      { face, mode: 'queue', kind: 'bobaQueue', itemKind: 'cup', force: 1 }); crJoin(Q, e); }
+  }
+  // the cafe: people settled at the tables with cups, a queue at the counter, a hipster who comes and goes
+  const cafe = SHOPS.find(v => v.kind === 'cafe');
+  for (const [tx, tz, sides] of [[-14.1, -8.8, 3], [-16.0, -7.0, 2], [-14.1, -6.6, 1], [-16.0, -2.2, 3]]) {
+    const cup = crItem('cup'); cup.visible = true; cup.position.set(tx + .14, WALK + .76, tz + .1); scene.add(cup);
+    if (sides & 1) sitAt(GS(), tx + .63, tz, -PI / 2, WALK + .51, { zone: cafe.zone, seatAct: 'drink', kind: 'cafeSit', clip: '' });
+    if (sides & 2) sitAt(GS(), tx - .63, tz, PI / 2, WALK + .51, { zone: cafe.zone, seatAct: 'drink', kind: 'cafeSit', clip: '' });
+  }
+  { const Q = crQueue('cafe', [[-17.05, -5.7], [-16.25, -5.88], [-15.45, -5.7]], { face: [-18.85, -5.7], serve: 9,
+      leave: () => [['fn', e => e.holding = true], ['go', -13.4, -3.2, .95], ['face', -11.5, -3.2, .4, null, 'sipArm'],
+        ['wait', 3.6, null, 'chat'], ['fn', e => e.holding = false], ['go', -14.5, -4.3, 1.0],
+        ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
+    for (const [x, z] of Q.slots) { const e = extra(pick(['student', 'hipster', 'businessman']), x, z,
+      { face: [-18.85, -5.7], mode: 'queue', kind: 'cafeQueue', itemKind: 'cup', zone: cafe.zone, force: 1 }); crJoin(Q, e); }
+  }
+  { const e = extra('hipster', -10.5, -4.6, { ry: -PI / 2, kind: 'hipster', force: 1 });
+    crSeq(e, [['go', -12.4, -4.6, 1.0], ['go', -14.7, -7.0, .95], ['face', -16, -7, .35],
+      ['sit', WALK + .51, -15.44, -7.0, -PI / 2], ['wait', 6, 'coffee'], ['pose', 'chat', 4], ['wait', 5, 'coffee', 'sway'],
+      ['stand', -14.7, -7.0], ['go', -12.4, -4.6, .95], ['go', -9.7, -4.6, 1.0],
+      ['face', -14, -4.6, .4, 'coffee'], ['wait', 4.5, null, 'chat'], ['go', -10.5, -4.6, .9]]);
+  }
+  // a busker by the bookshop: songs, a bow, applause; one listener drops a coin in the case
+  PERF.who = extra('performer', 8.3, -42.2, { ry: -PI / 2 - .25, force: 1, kind: 'performer', mode: 'perf' });
+  for (const [x, z] of [[6.6, -42.8], [6.9, -41.2], [6.2, -43.9], [7.1, -40.3]]) {
+    const e = extra(G(), x, z, { face: [8.3, -42.2], kind: 'audience', mode: 'aud', force: 1 }); PERF.aud.push(e); }
+  { const e = extra('student', 6.0, -41.6, { face: [8.3, -42.2], kind: 'audience', force: 1 });
+    crSeq(e, [['face', 8.3, -42.2, .4, null, 'sway'], ['wait', 9, null, 'chat'], ['go', 7.55, -41.9, .85],
+      ['face', 8.3, -42.2, .35, null, 'bow'], ['pose', 'bow', 1.6], ['go', 6.0, -41.6, .85],
+      ['face', 8.3, -42.2, .4, null, 'clap'], ['wait', 4, null, 'clap']]);
+  }
+  // friends chatting in circles: one talks, the others turn to them
+  for (const [cx, cz, n] of [[-2.0, -8.4, 3], [2.4, -27.0, 2], [-2.4, -31.6, 2], [2.6, -42.8, 2], [-6.2, -55.2, 3], [6.0, -56.4, 2], [-1.6, -72.5, 2]]) {
+    const g = { cx, cz, members: [], t: R(1, 4), sp: 0 }; const a0 = R(0, 6.3);
+    for (let i = 0; i < n; i++) { const a = a0 + i / n * 2 * PI;
+      const e = extra(G(), cx + Math.sin(a) * .55, cz + Math.cos(a) * .55, { face: [cx, cz], kind: 'chat', mode: 'chat', force: 1 });
+      if (e) g.members.push(e); }
+    if (g.members.length > 1) CHATS.push(g);
+  }
+  // photo spots: a pair poses under the arch and a pair before the tree, photographers work the angles
+  for (const [sx, sz, spots] of [[0, 1.7, [[0, 5.3], [-1.7, 4.7], [1.7, 4.7]]],
+                                 [0, -54.7, [[0, -51.6], [2.3, -52.4], [-2.3, -52.4]]]]) {
+    const cam = extra('photographer', spots[0][0], spots[0][1], { face: [sx, sz], kind: 'photographer', mode: 'photo', force: 1 });
+    const subjects = [-.45, .45].map(off => extra(G(), sx + off, sz, { ry: 0, kind: 'photoSubject', mode: 'photo', force: 1 }));
+    PHOTOS.push({ cam, subjects, spots, spot: 0, sx, sz, t: R(0, 8) });
+  }  // people on the benches by the tree, with something warm to drink
   for (const [bx, bz, ry, us] of [[-6.4, -44.5, PI / 2, [-.45, .45]], [6.4, -44.5, -PI / 2, [.4]], [-6.4, -50, PI / 2, [.3]], [6.4, -50, -PI / 2, [-.5, .4]]])
-    for (const u of us) sitAt(GS(), bx + Math.cos(ry) * u, bz - Math.sin(ry) * u, ry, groundY(bx, bz) + .66);   // on top of the snow cushion
-  // the restaurant: a queue out of the door, and dinner at most tables
+    for (const u of us) sitAt(GS(), bx + Math.cos(ry) * u, bz - Math.sin(ry) * u, ry, groundY(bx, bz) + .66,
+      { seatAct: 'drink', kind: 'benchSit', clip: '' });   // on top of the snow cushion
+  // the restaurant: a queue out of the door that advances as tables free up, and dinner at most tables
   const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
-  extra(G(), -10.6, -56.0, { face: [-11.6, -57.7], mode: 'queue', q: 'dine' });
-  for (let i = 1; i < 6; i++) extra(G(), -10.6 + R(-.08, .08), -56.0 + i * .75, { ry: PI + R(-.3, .3), mode: 'queue', q: 'dine' });
-  const seat = WALK + .51, diner = (x, z, ry) => sitAt(GS(), x, z, ry, seat, { mode: 'eat', zone: dine.zone, clip: '' });
+  { const slots = Array.from({ length: 6 }, (_, i) => [-10.6, -56.0 + i * .75]);
+    const Q = crQueue('dine', slots, { face: [-11.6, -57.7], serve: 13, headPose: 'chat',
+      freeze: () => !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),
+      leave: () => [['go', -11.5, -57.7, .85], ['face', -13.1, -60, .4, null, 'chat'], ['wait', 2.4, null, 'chat'],
+        ['go', -9.9, -55.4, 1.0], ['go', -9.7, -50.9, 1.05],
+        ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
+    for (const [x, z] of slots) { const e = extra(G(), x, z, { ry: PI, mode: 'queue', q: 'dine', kind: 'dineQueue', force: 1 }); crJoin(Q, e); }
+  }
+  const seat = WALK + .51, diner = (x, z, ry) => sitAt(GS(), x, z, ry, seat, { mode: 'eat', zone: dine.zone, clip: '', seatAct: 'eat', kind: 'dineSit' });
   for (const [[d, u], k] of [[[2.3, 4.6], 3], [[2.3, 2.5], 3], [[4.8, -3.6], 2], [[4.8, .2], 3], [[4.8, 4.2], 3], [[6.7, -5.8], 1]]) {
     const x = -(XS + d), z = dz0 + u; for (const a of [0, PI]) if (k & (a ? 2 : 1)) diner(x + Math.sin(a + PI / 2) * DINE_R, z + Math.cos(a + PI / 2) * DINE_R, a + PI / 2 + PI); }
   for (const [[d, z], skip] of [[[23.0, -61.7], 1], [[26.7, -61.7], 3], [[23.0, -55.0], 0], [[26.7, -55.0], 2], [[28.4, -52.2], 9]])
     for (let i = 0; i < 4; i++) { if (i === skip || (skip === 9 && i % 2)) continue; const a = i / 4 * 2 * PI + .3; diner(-d + Math.sin(a) * (.62 + HALL_GAP), z + Math.cos(a) * (.62 + HALL_GAP), a + PI); }
   for (const [cz, n] of [[-60.9, 5], [-56.325, 4]]) for (let i = 0; i < n; i++) { const a = i / 6 * 2 * PI + .3; diner(-33.175 + Math.sin(a) * (.78 + HALL_GAP), cz + Math.cos(a) * (.78 + HALL_GAP), a + PI); }
-  // the cinema: a switchback queue at the box office and two couples waiting in the lobby
+  // the cinema: a box-office queue that advances window by window, a couple waiting in the lobby
   const lobby = ZONES.find(z => z.cx === -19), theatre = ZONES.find(z => z.cx === 23), kz = az0 + .65 + 1.0;
-  for (const x of [-20.2, -16.6]) extra(G(), x, kz + .82, { y: CF, ry: PI, mode: 'queue', clip: '', reach: 1, force: 1, zone: lobby });   // at the window, hands on the counter
-  for (const x of [-23.2, -22.4]) extra(G(), x, kz + 1.25, { y: CF, ry: PI / 2 + R(-.2, .2), mode: 'queue', zone: lobby });
-  for (let i = 0; i < 8; i++) extra(G(), -14.0 - i * .8, kz + 2.78 + R(-.08, .08), { y: CF, ry: -PI / 2 + R(-.25, .25), mode: 'queue', zone: lobby });
-  for (const [x, z, fx, fz] of [[-19.4, -69.0, -18.8, -69.4]]) { extra(G(), x, z, { y: CF, face: [fx, fz], zone: lobby }); extra(G(), fx, fz, { y: CF, face: [x, z], zone: lobby }); }
+  { const slots = [[-18.6, kz + .85], [-24.6, kz + 1.25], [-23.4, kz + 2.78], [-22.6, kz + 2.78], [-21.8, kz + 2.78], [-21.0, kz + 2.78], [-20.2, kz + 2.78], [-19.4, kz + 2.78]];
+    const Q = crQueue('cinema', slots, { face: [-18.6, kz - .6], serve: 10,
+      vias: [[-23.6, kz + 2.05], [-24.6, kz + 2.05], [-24.6, kz + 1.25], [-12.6, kz + 3.4]],   // west gap to the window, east entry to the tail
+      leave: () => [['go', -24.6, kz + 1.25, .95], ['go', -24.6, kz + 2.05, .95], ['go', -23.6, kz + 2.05, .95], ['go', -12.6, kz + 3.2, 1.0], ['go', -12.6, kz + 4.45, .95],
+        ['face', -12.6, kz + 8, .4, null, 'chat'], ['wait', 3, null, 'lookdown'],
+        ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
+    slots.forEach(([x, z], i) => { const e = extra(G(), x, z, { y: CF, ry: i < 2 ? PI : -PI / 2, mode: 'queue', kind: 'cinemaQueue',
+      clip: '', reach: i === 0 ? 1 : 0, force: 1, zone: lobby }); crJoin(Q, e); });
+    extra(G(), -20.4, kz + .85, { y: CF, ry: PI, mode: 'stand', clip: '', reach: 1, force: 1, zone: lobby, kind: 'cinemaWindow' });   // at the other window, hands on the counter
+  }
+  { const g = { cx: -19.1, cz: -69.2, members: [], t: 3, sp: 0 };
+    for (const [x, z, fx, fz] of [[-19.4, -69.0, -18.8, -69.4], [-18.8, -69.4, -19.4, -69.0]]) {
+      const e = extra(G(), x, z, { y: CF, face: [fx, fz], zone: lobby, kind: 'chat', mode: 'chat', force: 1 }); g.members.push(e); }
+    CHATS.push(g);
+  }
   // and the auditoriums, already sitting down for the film
   const TOPX = 24.8, LOWX = 32.2, low = CF - 1.6;
   for (const [za, zb, n] of [[ZM, CZ1, 16], [CZ0, ZM, 7]]) { const zc = (za + zb) / 2, seats = [];
     for (let r = 0; r < 6; r++) { const x = TOPX + .6 + r * (LOWX - TOPX - .6) / 5.5, hf = CF + (low - CF) * clamp((x - TOPX) / (LOWX - TOPX), 0, 1);
       for (const [a, b] of [[za + 1.2, zc - .75], [zc + .75, zb - 1.2]]) { const k = Math.floor((b - a) / .62); for (let i = 0; i < k; i++) { const zz = a + .31 + i * (b - a) / k; if (Math.abs(x - 27.87) < .7 && (Math.abs(zz + 71.44) < .4 || Math.abs(zz + 70.70) < .4)) continue; seats.push([x, zz, hf]); } } }
-    for (let i = 0; i < n && seats.length; i++) { const [x, z, hf] = seats.splice(Math.floor(R(0, seats.length)), 1)[0]; sitAt(GS(), x, z, PI / 2, hf + .54, { y: hf, zone: theatre, clip: '' }); } }
-  // shoppers browsing in every shop
-  for (const sh of SHOPS) { if (sh.kind === 'dine') continue; const len = sh.z1 - sh.z0, zc = (sh.z0 + sh.z1) / 2, got = [];
-    for (let tries = 0; tries < 14 && got.length < 2; tries++) { const d = R(2.4, 5.6), u = R(-len / 2 + 1.6, len / 2 - 1.6), x = sh.s * (XS + d), z = zc + u;
-      if (got.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < 1.6) || CREW.some(c => Math.hypot(c.x - x, c.z - z) < 1.3)) continue;
-      const n0 = CR_SKIP.length; extra(G(), x, z, { ry: faceIn(sh.s) + PI + R(-.9, .9), zone: sh.zone }); if (CR_SKIP.length === n0) got.push([x, z]); else CR_SKIP.pop(); } }
+    for (let i = 0; i < n && seats.length; i++) { const [x, z, hf] = seats.splice(Math.floor(R(0, seats.length)), 1)[0];
+      sitAt(GS(), x, z, PI / 2, hf + .54, { y: hf, zone: theatre, clip: '', seatAct: 'watch', kind: 'cinemaSit' }); } }
+  // clerks on the shop floor: fold at the table, show a piece to the aisle, greet whoever comes in
+  { const plush = SHOPS.find(v => v.kind === 'plush');
+    const e = extra('fashionclerk', -13.7, -24.4, { ry: -PI / 2, zone: plush.zone, kind: 'clerk', force: 1 });
+    crSeq(e, [['face', -14.6, -25.6, .4, 'fold'], ['wait', 4.5, 'fold', 'foldArm'], ['go', -14.9, -28.6, .9],
+      ['face', -11.5, -28.6, .4, 'fold', 'showArm'], ['wait', 3.4, null, 'showArm'], ['go', -13.7, -24.4, .9]]);
+    const toys = SHOPS.find(v => v.kind === 'toys');
+    const e2 = extra('streetwearclerk', 14.3, -27.0, { ry: PI / 2, zone: toys.zone, kind: 'clerk', force: 1 });
+    crSeq(e2, [['face', 15.5, -28.2, .4, 'show'], ['wait', 4, null, 'foldArm'], ['go', 14.6, -30.8, .9],
+      ['face', 11.5, -30.8, .4, 'show', 'showArm'], ['wait', 3.4, null, 'showArm'], ['go', 14.3, -27.0, .9]]);
+  }
+  // shoppers browsing every shop: along the back shelves, face the goods, pick a piece up,
+  // turn it over in their hands, put it back, move along; out to the door and round again
+  const ITEM_FOR = { gift: 'box', plush: 'plush', bakery: 'bag', choc: 'box', orn: 'ball', toys: 'box', books: 'book', sweets: 'box', flowers: 'bag', wrap: 'box' };
+  for (const sh of SHOPS) { if (sh.kind === 'dine' || sh.kind === 'cafe') continue;
+    const zc = (sh.z0 + sh.z1) / 2, shelfX = sh.s * (XS + 6.7), laneX = sh.s * (XS + 1.7);
+    for (let n = 0; n < 2; n++) {
+      const stops = [];
+      for (let tries = 0; tries < 26 && stops.length < 3; tries++) {
+        const z = R(sh.z0 + 1.3, sh.z1 - 1.3);
+        if (stops.some(s2 => Math.abs(s2 - z) < 1.9) || solidAt(shelfX, z, WALK + .45, .2)) continue;
+        stops.push(z);
+      }
+      if (!stops.length) continue;
+      stops.sort((a, b) => n ? b - a : a - b);
+      const doorZ = zc + (n ? 1.1 : -1.1);
+      const e = extra(G(), laneX, doorZ, { ry: faceIn(sh.s) + PI, zone: sh.zone, kind: 'browse', itemKind: ITEM_FOR[sh.kind] || 'box', force: 1 });
+      const steps = []; let px = laneX, pz = doorZ;
+      for (const z of stops) {
+        if (!segFree(px, pz, shelfX, z)) { steps.push(['go', laneX, z, .95]); px = laneX; pz = z; }
+        steps.push(['go', shelfX, z, .9], ['face', sh.s * (XS + DEEP), z, .45],
+          ['pose', 'reach', 1.5], ['fn', e2 => e2.holding = true], ['pose', 'hold', R(2.4, 3.6)],
+          ['pose', 'reach', 1.3], ['fn', e2 => e2.holding = false],
+          ['wait', R(.7, 1.6), null, pick(['lookdown', 'chat', 'scan'])]);
+        px = shelfX; pz = z;
+      }
+      if (!segFree(px, pz, laneX, doorZ)) steps.push(['go', laneX, pz, .95]);
+      steps.push(['go', laneX, doorZ, .95], ['face', shelfX, zc, .45, null, 'chat'], ['wait', R(1.6, 3), LIFE[e.m], 'chat']);
+      crSeq(e, steps);
+      e.si = Math.floor(R(0, steps.length / 2));   // start mid-browse so the shop is already alive
+    }
+  }
 }
 
 
