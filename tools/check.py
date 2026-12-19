@@ -212,7 +212,7 @@ def main():
         zoom = re.search(r"zoom:\s*([\d.]+)", body)
         hold = re.search(r"hold:\s*\[([^\]]*)\]", body)
         stops.append((t, zoom.group(1) if zoom else "0", hold.group(1) if hold else ""))
-    check(len(stops) == 12, "tour: 12 stops parsed (incl. sushi)", f"{len(stops)}: {[s[0] for s in stops]}")
+    check(len(stops) == 13, "tour: 13 stops parsed (incl. sushi + baking studio)", f"{len(stops)}: {[s[0] for s in stops]}")
     crowd_kinds = set(re.findall(r"kind:\s*'(\w+)'", src))
     for t, zoom, hold in stops:
         holds = re.findall(r"'(\w+)'", hold or "")
