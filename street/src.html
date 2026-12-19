@@ -99,7 +99,7 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=11"></script>
+<script src="memories/memories.js?v=12"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -4551,25 +4551,26 @@ function tourBlocked() {   // never teleport out of a seated/riding/hug state, m
   if (__act.run) { say('等一下 · One moment'); return true; }
   if (__act.state && __act.state.lockMove) { say('先站起來再逛 · Stand up first, then tour'); return true; }
   return false; }
-let tourGen = 0;
+let tourGen = 0, tourPendingPrev = -1;   // index she actually reached, while a fade is in flight
 function tourGo(i) { if (tourBusy) return; const gen = ++tourGen, prevI = tourI;
   if (tourBusy || tourBlocked()) return;
+  tourPendingPrev = prevI;
   tourI = clamp(i, 0, TOUR.length - 1);   // no modulo wrap: the last Next finishes instead
   const st = TOUR[tourI];
   tourBusy = true; tourWander = false; clearSay();
   joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on');
   for (const k in keys) keys[k] = false;   // a held stick/key must not walk her straight off the stop
   $('fade').style.opacity = 1;   // honest fade teleport, never a sweep through glass/props/crowd
-  setTimeout(() => { if (gen !== tourGen || !tourOn()) { $('fade').style.opacity = 0; tourBusy = false;
-      if (!tourOn()) tourI = prevI;   // closed during fade: resume at the stop she actually reached, not the one she never arrived at
-      return; }   // closed during fade: no teleport after exit
+  setTimeout(() => { if (gen !== tourGen) return;   // a newer go/close owns fade, busy and index now
+    if (!tourOn()) { $('fade').style.opacity = 0; tourBusy = false; tourI = prevI; return; }   // closed during fade: no teleport, resume at the reached stop
     window.__town.place(st.at[0], st.at[1], st.at[2], st.at[3], st.at[4] ?? null, st.frank, st.zoom, st.lift || 0);   // position, yaw, pitch, zoom, Frank mark, lift: atomic
     if (st.corner) setNight(2);
     tourFrame(st); tourRender(); refreshAct();   // hold/lift/duck/mark in one place (place() already snapped Frank)
-    $('fade').style.opacity = 0; tourBusy = false;
+    $('fade').style.opacity = 0; tourBusy = false; tourPendingPrev = tourI;
   }, 190);   // caption renders inside the fade: the next stop's text never sits over the current scene
 }
-function tourClose() { tourGen++; tourBusy = false; $('fade').style.opacity = 0; camLiftT = 0; SFX.duck(MIDNIGHT ? .72 : 1);
+function tourClose() { tourGen++; if (tourBusy) tourI = tourPendingPrev;   // closed mid-fade: resume at the reached stop, not the one never arrived at
+  tourBusy = false; $('fade').style.opacity = 0; camLiftT = 0; SFX.duck(MIDNIGHT ? .72 : 1);
   $('tour').classList.remove('on'); document.body.classList.remove('touring');
   $('tourb').setAttribute('aria-pressed', 'false'); clearSay(); tourHoldCrowd(null); refreshAct();
 }   // tourI is kept: reopening resumes at the same stop
@@ -6228,14 +6229,13 @@ const SFX = (() => {
   function hideAudio() { if (!ac) return;
     master.gain.setTargetAtTime(0, ac.currentTime, .05); // ambience loops too, not just the decks
     decks.forEach(d => d.audio.pause()); }
-  document.addEventListener('visibilitychange', () => {
-    if (!ac) return;
-    if (document.hidden) hideAudio();
-    else if (!muted) { if (performance.now() > crossfadeUntil) crossfading = false;
-      master.gain.setTargetAtTime(.9, ac.currentTime, .08);
-      ac.resume().catch(() => {}); if (musicStarted) tryPlay(decks[activeDeck]); }
-  });
+  const showAudio = () => { if (!ac || muted || document.hidden) return;
+    if (performance.now() > crossfadeUntil) crossfading = false;
+    master.gain.setTargetAtTime(.9, ac.currentTime, .08);
+    ac.resume().catch(() => {}); if (musicStarted) tryPlay(decks[activeDeck]); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideAudio(); else showAudio(); });
   addEventListener('pagehide', hideAudio);
+  addEventListener('pageshow', showAudio);   // bfcache restore: pagehide muted the master, no visibility flip follows
   document.addEventListener('xt-countdown', () => duck(0, 6.5));   // hush through the clock
   document.addEventListener('xt-midnight', () => { nightBed = .72; duck(0, 2.5);
     cue(3, 6, true);   // Miniature Overture from the head, swelling after the hush
@@ -6972,18 +6972,23 @@ function toggleHandhold() {
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
   const begin = cancelled => { if (cancelled) { refreshAct(); return; }   // ✕ on the approach never starts the hold
-    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');
+    if (Math.hypot(FR.x - P.x, FR.z - P.z) > 1.25) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');   // vs Sydney, not the mark: a 1.15 m fallback mark is a successful approach
     PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
     actShown = ''; refreshAct(); };
   // approach first: palms only meet once Frank is at her right side (.58 m, the
   // same mark frankTick steers to), so walk him there before the clips start
   // instead of playing the hold with hands apart while he catches up.
   const rx = -Math.cos(face), rz = Math.sin(face), tx = P.x + rx * .58, tz = P.z + rz * .58;
-  if (Math.hypot(FR.x - tx, FR.z - tz) > .85 && support(tx, tz, Y) !== null) {
+  let ax = tx, az = tz;
+  if (support(ax, az, Y) === null)   // side mark in furniture: approach the same fallback frankTick steers to, never start apart
+    for (const [r, f] of [[.3, .85], [.3, -.85], [0, 1.15], [0, -1.15]]) {
+      const cx = P.x + rx * r + Math.sin(face) * f, cz = P.z + rz * r + Math.cos(face) * f;
+      if (support(cx, cz, Y) !== null) { ax = cx; az = cz; break; } }
+  if ((Math.hypot(FR.x - ax, FR.z - az) > .85 || Math.hypot(FR.x - P.x, FR.z - P.z) > 1.25) && support(ax, az, Y) !== null) {
     say2('Frank 走過來牽手 · Here he comes');
     PEOPLE.sydney.emote('idle', true);   // she waits: no marching in place while he walks over
-    runSeq([walkTo({ frk: [[tx, tz]], frkFace: face })], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
-  begin();   // already beside her, or the side mark is inside furniture: old instant start + steering fallback
+    runSeq([walkTo({ frk: [[ax, az]], frkFace: face })], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
+  begin();   // already beside her (or every fallback blocked: hhFar + steering still govern)
 }
 function refreshAct() {
   if (ACT.run) { if (ACT.pendingSpawned && ACT.pendingSpawned.length) {   // spawn, then runSeq refused: flush now, not after an unrelated sequence adopts it
@@ -8831,12 +8836,16 @@ function hangBoothStrips() {
   BOOTH_FRAMES.forEach(([x, y, z, tilt], i) => { if (!ph[i]) return;
     const mt = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.08, 1.06, 1.03) }), m = new THREE.Mesh(new THREE.PlaneGeometry(.58, .87), mt);
     m.position.set(x, y, z); m.rotation.z = tilt; m.name = 'booth-strip-' + (i + 1); scene.add(m);
-    new THREE.TextureLoader().load(ph[i], t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; mt.map = t; mt.needsUpdate = true; });
+    const loadStrip = retry => new THREE.TextureLoader().load(ph[i],
+      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; mt.map = t; mt.needsUpdate = true; },
+      undefined, () => { if (retry) setTimeout(() => loadStrip(false), 3000); else m.visible = false; });   // never a blank white strip all night
+    loadStrip(true);
   });
 }
 document.addEventListener('xt-unlocked', hangBoothStrips); hangBoothStrips();
 /* booth transaction props: bunny ears really leave the counter, ride on
-   Frank's head into the booth, and come off on exit at the counter; the
+   Frank's head into the booth, stay on as a souvenir, and are returned
+   at the props counter; the
    curtain really closes over the open doorway half; a strip really prints
    out of the slot and Sydney takes it in hand. */
 dynProp('boothEars', g => {   // sized in hero-model units when worn (head-child), counter display scaled down at home
@@ -8854,10 +8863,11 @@ function wearBoothEars() {
   head.add(DYN.boothEars); DYN.boothEars.visible = true; DYN.boothEars.userData.worn = true;
   // No expiry timer: a 60 s timeout popped the ears off his head wherever
   // he stood and teleported them back to the shop. They come off in the
-  // scene — booth sequence end, props-spot cleanup — like a real prop.
+  // scene — returned at the props counter, props-spot cleanup — like a real prop.
   return true; }
 function removeBoothEars() {
-  if (!DYN.boothEars.userData.worn && !ACT.held.has(DYN.boothEars)) return;
+  if (!DYN.boothEars.userData.worn && !ACT.held.has(DYN.boothEars) &&
+      Math.hypot(DYN.boothEars.position.x - 17.0, DYN.boothEars.position.z + 0.3) < .05) return;   // only no-op when already home: placed-at-counter-edge ears re-home too
   if (ACT.held.has(DYN.boothEars)) detach(DYN.boothEars);
   DYN.boothEars.userData.worn = false; scene.add(DYN.boothEars);
   DYN.boothEars.scale.setScalar(.55);
@@ -8890,7 +8900,8 @@ const boothReset = () => { boothCurtain.scale.z = .04; boothCurtain.position.z =
   if (!ACT.held.has(DYN.boothStrip)) { DYN.boothStrip.visible = false;
     DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0); } };
 spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false; runSeq([
-  doStep(() => { boothReset(); if (ACT.held.has(DYN.boothStrip)) detach(DYN.boothStrip); DYN.boothStrip.visible = false; }),
+  doStep(() => { boothReset(); if (ACT.held.has(DYN.boothStrip)) detach(DYN.boothStrip); DYN.boothStrip.visible = false;
+    if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }),   // no phantom Show/Put-back if ✕ lands before the new strip prints
   walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera
   doStep(() => say2('站在長椅前 · Stand by the bench')),
   curtainStep(true), doStep(() => say2('拉上簾子 · Curtain closed')),
@@ -8907,7 +8918,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false; ru
   walkTo({ syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),
   walkTo({ syd: [[16.95, -8.38]], frk: [[16.9, -7.1]], sydFace: PI / 2, cam: [-.4, .2, 3.4] }),
   ...heroTake('sydney', DYN.boothStrip, 'R', [0, -.12, .06], 'prop_gift'),   // suppress: showitem's allow-list regrew the baked gift box beside the strip
-  doStep(() => { say2('拿到了 · Got the strip'); removeBoothEars(); }),   // ears come off with the booth, back to the counter
+  doStep(() => say2(DYN.boothEars.userData.worn ? '拿到了 · 耳朵先戴著' : '拿到了 · Got the strip')),   // ears stay on; return them at the props counter
 ], () => printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney
     ? setState(holdingState(DYN.boothStrip, 'the photo strip')) : refreshAct(),
   { label: 'photo-booth', checkpoint: true,
@@ -8918,7 +8929,7 @@ spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   runSeq([
     walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it
     doStep(() => { if (!(window.MEM && typeof MEM.gallery === 'function' && MEM.gallery('booth')))
-      say2('拍貼還鎖著 · 點右上角 💌'); }),
+      say2(window.MEM && MEM.relockVisible ? '拍貼還鎖著 · 點右上角 💌' : '拍貼還鎖著 · Locked for now'); }),
   ]);
 }, () => P.x > 11.8, { hands: 'any' });   // viewing strips needs no free hand
 spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
@@ -8928,7 +8939,9 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
     walkTo({ syd: [[16.35, -.35]], frk: [[16.35, .55]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.5, .22, 3.8] }),
     ...staffGreet(c, 16.35, -.35, 'Props for the booth? · 挑個道具拍照？', 'More props? · 再挑一個？'),
     par([procStep('sydney', 'browse', 1.8, true), staffEmote(c, 'sell', 1.8)]),
-    ...(worn ? [doStep(() => { say2('耳朵還戴著呢 · Still wearing them'); ACT.staffHold.delete(c); }),
+    ...(worn ? [doStep(() => say2('耳朵還給你 · Returning the ears')),
+        procStep('frank', 'pick', .7, false, 1.0),
+        doStep(() => { removeBoothEars(); ACT.staffHold.delete(c); say2('下次再戴 · Until next time'); }),
         faceEachOther(), clipStep('frank', 'wave', 1.6)]
       : [doStep(() => say2('These would suit Frank · 這副很適合 Frank')),
         ...staffFetch(c, DYN.boothEars, 'R', [0, -.02, .05]),          // vendor takes the ears off the counter…
@@ -9983,7 +9996,7 @@ const saveState = () => { if (!XT_PERSIST) return; try {
   const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock;
   localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: Date.now(),
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
-    tourI, tourOn: tourOn(),
+    tourI: tourBusy ? tourPendingPrev : tourI, tourOn: tourOn() && !tourBusy,   // reload mid-fade resumes at the reached stop, not wander past the next one
     night: NIGHT.phase, mid: MIDNIGHT || !!window.__midnightFallback,   // fallback midnight (memories.js failed) and the night phase persist too, not only MEM.snapshot
     purchases: (ACT.purchases || []).map(p => p.userData.name),
     mem: window.MEM && MEM.snapshot ? MEM.snapshot() : prev.mem }));

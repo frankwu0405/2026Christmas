@@ -163,6 +163,7 @@ GLUE = r'''
       window.__MP_GRACE = 0;
       try { sessionStorage.removeItem('mp-role-flips-' + MP.room); } catch (e) {}
       syncUrl(); refreshStatus();
+      if (MP.peerPresent && window.__tour && document.getElementById('tour').classList.contains('on')) window.__tour.close();   // tour framing must not snap the partner avatar
       if (MP.peerPresent && localMidnight) MP.sendMidnight();   // partner (re)joined after midnight: their world catches up (deduped in MEM)
       if (sc) sc.forceRefresh();
       if (MP.peerPresent && sc && (sc.ACT.lock || sc.ACT.state)) {
@@ -172,6 +173,7 @@ GLUE = r'''
       window.__MP_PEER = true;
       window.__MP_GRACE = 0;
       clearTimeout(leaveTimer);
+      if (window.__tour && document.getElementById('tour').classList.contains('on')) window.__tour.close();   // tour framing must not snap the partner avatar
       refreshStatus();
       if (localMidnight) MP.sendMidnight();
       if (sc) {
@@ -243,7 +245,7 @@ GLUE = r'''
       }
       sc.setHandhold(true);
       MP.setHandhold(true);
-    } else sc.setHandhold(true); // waiting/solo: AI companion holds hands as in street
+    } else { window.__mpSoloOnce = true; try { sc.toggleHandhold(); } finally { window.__mpSoloOnce = false; } } // waiting/solo: street approach + identity clips
   };
   window.__mpHandholdCleared = function () { pendingHoldUntil = 0; holdSuppress = true; if (MP.peerPresent) MP.setHandhold(false); };
 
@@ -367,11 +369,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=11"></script>',
+        '<script src="memories/memories.js?v=12"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=11"></script>')
+        '<script src="../street/memories/memories.js?v=12"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
@@ -409,7 +411,7 @@ def main():
   // MP: a present partner drives the companion; a solo sequence/state that
   // was already running when they joined finishes first (no puppeting).
   const __strideThem = window.__MP_ROLE === 'frank' ? { walkL: .70, runL: 1.30 } : { walkL: .83, runL: 1.53 };
-  if (window.__MP_REMOTE && !(window.__act && (window.__act.lock || window.__act.state))) {
+  if (window.__MP_REMOTE && !(window.__act && (window.__act.lock || (window.__act.state && window.__act.state.lockMove)))) {   // holding (non-lockMove) must not AI-puppet the partner
     const r = window.__MP_REMOTE;
     FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry; FR.sp = r.speed || 0;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, r.lean || 0, 'YXZ');
@@ -417,7 +419,7 @@ def main():
     p.update(dt); return;
   }
   if (window.__MP_GRACE && performance.now() < window.__MP_GRACE &&
-      !(window.__act && (window.__act.lock || window.__act.state))) {
+      !(window.__act && (window.__act.lock || (window.__act.state && window.__act.state.lockMove)))) {
     // MP: partner just left/reconnecting — hold still for the grace window
     // instead of teleporting beside the player into AI-follow.
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face;
@@ -445,11 +447,11 @@ def main():
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
   const begin = cancelled => { if (cancelled) { refreshAct(); return; }   // ✕ on the approach never starts the hold
-    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');
+    if (Math.hypot(FR.x - P.x, FR.z - P.z) > 1.25) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');   // vs Sydney, not the mark: a 1.15 m fallback mark is a successful approach
     PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
     actShown = ''; refreshAct(); };""",
         """function toggleHandhold() {
-  if (window.__mpToggleHandhold) { window.__mpToggleHandhold(); return; }  // MP: proximity + broadcast
+  if (window.__mpToggleHandhold && !window.__mpSoloOnce) { window.__mpToggleHandhold(); return; }  // MP: proximity + broadcast; solo reuses the street approach walk
   if (ACT.handhold) {   // letting go stays instant, anywhere
     ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say2('Let go · 放手');
     if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
@@ -457,9 +459,14 @@ def main():
     actShown = ''; refreshAct(); return; }
   const __me = window.__MP_ROLE, __them = __me === 'frank' ? 'sydney' : 'frank';
   const begin = cancelled => { if (cancelled) { refreshAct(); return; }
-    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');
+    if (Math.hypot(FR.x - P.x, FR.z - P.z) > 1.25) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');   // vs Sydney, not the mark: a 1.15 m fallback mark is a successful approach
     PEOPLE.frank.emote('handhold_' + __them, true); PEOPLE.sydney.emote('handhold_' + __me, true);
     actShown = ''; refreshAct(); };""")
+    html = replace(
+        html, "handhold approach side by identity",
+        "  const rx = -Math.cos(face), rz = Math.sin(face), tx = P.x + rx * .58, tz = P.z + rz * .58;",
+        "  const __hs = window.__MP_ROLE === 'frank' ? -1 : 1;   // MP solo approach walks to the identity side frankTick steers to (fallback r flips with rx)\n"
+        "  const rx = -Math.cos(face) * __hs, rz = Math.sin(face) * __hs, tx = P.x + rx * .58, tz = P.z + rz * .58;")
     html = replace(
         html, "runSeq gated together + handhold clear broadcast",
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever\n  if (!opts.checkpoint && !opts.cancel)\n    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)\n  if (ACT.handhold) { ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
@@ -514,15 +521,23 @@ def main():
         "sa = s.acts['handhold_' + window.__MP_ROLE],"
         " fa = PEOPLE.frank.acts['handhold_' + (window.__MP_ROLE === 'frank' ? 'sydney' : 'frank')];")
     html = replace(
+        html, "hhFar clips by identity",
+        "if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }\n"
+        "      else { p.emote('handhold_frank', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('handhold_sydney', true); }",
+        "if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }\n"
+        "      else { const __t = window.__MP_ROLE === 'frank' ? 'sydney' : 'frank';\n"
+        "        p.emote('handhold_' + __t, true); if (PEOPLE.sydney) PEOPLE.sydney.emote('handhold_' + window.__MP_ROLE, true); }")
+    html = replace(
         html, "scene hooks for glue",
         "window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;",
         """window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;
-window.__mpScene = { P, FR, PEOPLE, ACT, get Y() { return vy; }, get face() { return face; },
+window.__mpScene = { P, FR, PEOPLE, ACT, toggleHandhold, get Y() { return vy; }, get face() { return face; },
   get lean() { return PV.lean; }, say: say2,
   forceRefresh() { actShown = ''; refreshAct(); },
   gesture(who, name) { const p = who === 'remote' ? PEOPLE.frank : PEOPLE.sydney;
     if (!p || p.busy > 0 || !p.acts[name]) return false; p.gesture(name); return p.busy > 0; },
-  setHandhold(on) { if (ACT.handhold !== on) { ACT.handhold = on;
+  setHandhold(on) { if (ACT.handhold !== on) { ACT.handhold = on; FR.hhFar = false; FR.hhFarT = 0;
+      if (!on && ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags aside for the hold come back, every off-path
       const me = window.__MP_ROLE, them = me === 'frank' ? 'sydney' : 'frank';
       if (PEOPLE.sydney) PEOPLE.sydney.emote(on ? 'handhold_' + me : 'idle', true);
       if (PEOPLE.frank) PEOPLE.frank.emote(on ? 'handhold_' + them : 'idle', true);
