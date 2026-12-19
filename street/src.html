@@ -216,9 +216,9 @@ const LIVECHAIRS = [];   // hero-table chairs built live (same chair() spec) so 
 const inR = (r, x, z, p = 0) => x > r[0] - p && x < r[1] + p && z > r[2] - p && z < r[3] + p;
 const isRoad = (x, z) => z > ROAD[0] && z < ROAD[1];
 const groundY = (x, z) => isRoad(x, z) ? 0 : WALK;
-const inBld = (x, z, p = 0) => BLD.some(b => inR(b, x, z, p));
+const inBld = (x, z, p = 0, y = -Infinity) => BLD.some(b => y < (b[4] ?? 60) && inR(b, x, z, p));   // b[4]=roof height: camera may clear a roof it can see over
 // anything solid at a height: whole buildings, walls, counters, columns
-function solidAt(x, z, y, p = 0, cam = false) { if (inBld(x, z, p)) return true; for (const b of BLK) if (!(cam && b[6] === 'rail') && y > b[4] && y < b[5] && inR(b, x, z, p)) return true;
+function solidAt(x, z, y, p = 0, cam = false) { if (inBld(x, z, p, y)) return true; for (const b of BLK) if (!(cam && b[6] === 'rail') && y > b[4] && y < b[5] && inR(b, x, z, p)) return true;
   for (const c of CIRC) { if (cam === 'in' && c[5]) continue; const dx = x - c[0], dz = z - c[1], r = c[2] + p; if (y < (c[3] ?? 1.2) && !(y < c[4]) && dx * dx + dz * dz < r * r) return true; } return false; }
 function blockedAt(x, z, h, ground) {
   const y = h + .3;
@@ -474,7 +474,8 @@ const GOV = { tier: 0, ema: 16.7, slow: 0, fast: 0, lastChange: -99,
   pop: [1, .78, .57, .43], heroR: [12, 10, 9, 8] };
 function applyTier(t) { GOV.tier = clamp(t, 0, 3); GOV.slow = GOV.fast = 0; GOV.lastChange = T;
   DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); resize();
-  if (typeof snowGeo !== 'undefined' && snowGeo) snowGeo.setDrawRange(0, [2400, 2400, 1400, 800][GOV.tier]); }
+  if (typeof snowGeo !== 'undefined' && snowGeo) snowGeo.setDrawRange(0, [2400, 2400, 1400, 800][GOV.tier]);
+  if (typeof snowMat !== 'undefined') snowMat.uniforms.cap.value = 14 * DPR; }   // flake size cap follows the tier DPR, not boot DPR_MAX
 renderer.setPixelRatio(DPR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
@@ -483,7 +484,7 @@ scene.fog = new THREE.FogExp2(FOG, FOG_D);
 scene.background = FOG.clone();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 900); camera.position.set(0, 3.2, 33);   // near 0.2, not 0.1: the follow camera never comes closer than ~0.3 m to a surface, and this doubles depth precision (less flicker on phone GPUs)
 const hemi = new THREE.HemisphereLight('#6a78b0', '#3a2a36', 0.32); scene.add(hemi);
-const moon = new THREE.DirectionalLight('#a9bcff', 0.3); moon.position.set(-30, 50, -40); scene.add(moon);
+const moon = new THREE.DirectionalLight('#a9bcff', 0.3); moon.position.set(-55, 42, -72); scene.add(moon);   // same direction as the sky-shader moon disc
 /* beat-driven night phase (not wall-clock): 0 dusk, 1 arch crossed, 2 tree/corner,
    3 countdown, 4 midnight. Monotonic per session; a reload restarts the whole date,
    so midnight is never persisted alone. Moderate darkness: judged on phone. */
@@ -634,7 +635,7 @@ function bladePlane(w, h, idx) { const g = plane(w, h), uv = g.attributes.uv; fo
 const STORE_T = [[1.35, 1.2, 1.05], [1.25, 1.25, 1.3], [1.4, 1.15, 1.1], [1.15, 1.25, 1.35], [1.45, 1.3, 1.1]];
 const CROWN = { warm: [2.6, 1.8, 1.0], white: [2.2, 2.3, 2.5], blue: [.8, 1.6, 2.8], pink: [2.6, 1.0, 1.8], gold: [2.8, 1.9, .6] };
 function tower(b, h, o = {}) {
-  BLD.push(b);
+  BLD.push([...b, WALK + h + .9]);   // roof+cornice top for camera collision
   const [x0, x1, z0, z1] = b, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0, gf = 5.6, mat = o.style || 'glass';
   const off = R(0, 1);
   if (o.win) { add('trim', box(w - 2.2, gf, d - 2.2).translate(cx, WALK + gf / 2, cz), '#2a2024');
@@ -681,21 +682,21 @@ function streetTree(x, z) {
   }
   for (let i = 0; i < 4; i++) { const yy = .7 + i * .6, a = i * 2.1; halo(Math.cos(a) * .22 * s, yy * s, Math.sin(a) * .22 * s, BULB_G, .16, i, 1); }
   light(0, 3.8 * s, 0, [1, .78, .45], .9, 5, 'tree');
-  CIRC.push([x, z, .35]); CM.identity();
+  CIRC.push([x, z, .35, y + 5.9 * s, y - .2]); CM.identity();   // trunk+canopy: camera cannot pass through
 }
 function streetLamp(x, z, ry) {
   if (DECKS.some(d => inDeck(d, x, z))) return;
   const y = groundY(x, z); at(x, y, z, ry);
-  add('metal', new THREE.CylinderGeometry(.12, .17, 8, 8).translate(0, 4, 0), '#3a3f47');
-  add('metal', box(.12, .12, 2.2).translate(0, 7.9, 1.0), '#3a3f47');
-  add('metal', box(.5, .22, 1.1).translate(0, 7.83, 2.0), '#2a2e35');
-  add('glow', box(.4, .04, .9).translate(0, 7.72, 2.0), [2.8, 2.3, 1.6]);
-  add('snow', rbox(.48, .1, 1.05, .04).translate(0, 8.0, 2.0), SNOW);
-  add('trim', box(.08, 1.6, .5).translate(0, 5.2, .32), '#8c1d2a');
-  halo(0, 7.6, 2.0, [1.7, 1.35, .9], 1.6, R(0, 9));
-  LAMPS.push(W(0, 7.6, 2.0));
-  light(0, 7.6, 2.0, [1, .8, .55], 3.2, 10, 'lamp');
-  CIRC.push([x, z, .3]); CM.identity();
+  add('metal', new THREE.CylinderGeometry(.12, .17, 6, 8).translate(0, 3, 0), '#3a3f47');
+  add('metal', box(.12, .12, 2.2).translate(0, 5.95, 1.0), '#3a3f47');
+  add('metal', box(.5, .22, 1.1).translate(0, 5.88, 2.0), '#2a2e35');
+  add('glow', box(.4, .04, .9).translate(0, 5.77, 2.0), [2.8, 2.3, 1.6]);
+  add('snow', rbox(.48, .1, 1.05, .04).translate(0, 6.05, 2.0), SNOW);
+  add('trim', box(.08, 1.6, .5).translate(0, 4.2, .32), '#8c1d2a');
+  halo(0, 5.65, 2.0, [1.7, 1.35, .9], 1.6, R(0, 9));
+  LAMPS.push(W(0, 5.65, 2.0));
+  light(0, 5.65, 2.0, [1, .8, .55], 3.2, 10, 'lamp');
+  CIRC.push([x, z, .3, y + 6.1, y - .2]); CM.identity();
 }
 function plazaLamp(x, z) {
   const y = groundY(x, z); at(x, y, z);
@@ -706,20 +707,21 @@ function plazaLamp(x, z) {
   add('trim', new THREE.TorusGeometry(.26, .08, 5, 12).rotateY(PI / 2).translate(0, 3.1, 0), '#2c5c3a'); add('trim', box(.1, .2, .22).translate(0, 2.85, 0), '#c4262e');
   halo(0, 4.4, 0, [1.6, 1.15, .7], 1.3, R(0, 9));
   LAMPS.push(W(0, 4.4, 0)); light(0, 4.4, 0, [1, .76, .48], 2.4, 7, 'lamp');
-  CIRC.push([x, z, .3]); CM.identity();
+  CIRC.push([x, z, .3, y + 4.9, y - .2]); CM.identity();
 }
 function bench(x, z, ry) {
   at(x, groundY(x, z), z, ry);
   add('trim', rbox(2.0, .1, .5, .03).translate(0, .40, 0), '#7a4b2c'); add('trim', rbox(2.0, .45, .08, .03).translate(0, .72, -.24), '#7a4b2c');
   for (const s of [-1, 1]) add('metal', box(.08, .42, .46).translate(s * .9, .21, 0), '#1c1f24');
-  add('snow', rbox(1.9, .03, .1, .015).translate(0, .96, -.24), SNOW); CM.identity(); CIRC.push([x, z, .7]);   // seat top .45, dusting on the back only: nobody sits in snow
+  add('snow', rbox(1.9, .03, .1, .015).translate(0, .96, -.24), SNOW); CM.identity();
+  for (const u of [-.65, .65]) CIRC.push([x + Math.cos(ry) * u, z - Math.sin(ry) * u, .42, groundY(x, z) + 1.0, groundY(x, z) - .2]);   // bench ends are solid, not walk-through   // seat top .45, dusting on the back only: nobody sits in snow
 }
 function gift(x, z, s, c1, c2, ry) {
   at(x, groundY(x, z), z, ry);
   add('trim', rbox(s, s * .8, s, .05).translate(0, s * .4, 0), c1);
   add('trim', box(s * 1.02, s * .84, s * .16).translate(0, s * .4, 0), c2); add('trim', box(s * .16, s * .86, s * 1.04).translate(0, s * .4, 0), c2);
   add('trim', new THREE.TorusGeometry(s * .14, s * .05, 5, 10).translate(-s * .12, s * .86, 0), c2); add('trim', new THREE.TorusGeometry(s * .14, s * .05, 5, 10).translate(s * .12, s * .86, 0), c2);
-  add('snow', rbox(s * .9, s * .1, s * .9, .03).translate(0, s * .82, 0), SNOW); CM.identity();
+  add('snow', rbox(s * .9, s * .1, s * .9, .03).translate(0, s * .82, 0), SNOW); CM.identity(); CIRC.push([x, z, s * .62, groundY(x, z) + s * .95, groundY(x, z) - .2]);
 }
 function firTree(x, y, z, s = 1, deco = false) {
   add('trim', new THREE.CylinderGeometry(.12 * s, .16 * s, .8 * s, 6).translate(x, y + .4 * s, z), '#4a3222');
@@ -728,6 +730,7 @@ function firTree(x, y, z, s = 1, deco = false) {
     add('trim', new THREE.ConeGeometry(r, hh, 10, 1).translate(x, yy + hh / 2, z), i % 2 ? '#1f4a35' : '#24573d');
     add('snow', new THREE.ConeGeometry(r * .7, hh * .55, 10, 1).translate(x, yy + hh * .78, z), SNOW);
   }
+  CIRC.push([x, z, .55 * s, y + 3.6 * s, y - .2]);
   if (deco) for (let i = 0; i < 12; i++) { const a = i * 2.3, yy = y + (.8 + i * .24) * s, rr2 = (1.15 - i * .085) * s; halo(x + Math.cos(a) * rr2, yy, z + Math.sin(a) * rr2, MULTI[i % 5], .3, i, 1); }
 }
 function snowman(x, z, ry) {
@@ -737,16 +740,16 @@ function snowman(x, z, ry) {
   for (const s of [-1, 1]) add('trim', new THREE.SphereGeometry(.035, 6, 4).translate(s * .1, 1.76, .25), '#121212');
   add('trim', new THREE.TorusGeometry(.3, .07, 6, 16).rotateX(PI / 2).translate(0, 1.43, 0), '#c4262e'); add('trim', box(.12, .4, .05).translate(.15, 1.25, .33), '#c4262e');
   add('trim', new THREE.CylinderGeometry(.21, .21, .3, 12).translate(0, 1.98, 0), '#1e1a1a'); add('trim', new THREE.CylinderGeometry(.32, .32, .04, 14).translate(0, 1.84, 0), '#1e1a1a');
-  CM.identity(); CIRC.push([x, z, .6]);
+  CM.identity(); CIRC.push([x, z, .6, groundY(x, z) + 2.15, groundY(x, z) - .2]);
 }
 function scooter(x, z, ry) {
   const col = pick(['#e9e4da', '#c8202e', '#2a3a55', '#8fb7c9', '#f0c03a', '#3c3c3c', '#e58fa7']);
-  at(x, groundY(x, z), z, ry);
+  at(x, groundY(x, z), z, ry); CM.multiply(new THREE.Matrix4().makeScale(1.12, .88, 1.22));   // ~1.8 m long, seat ~.84: a real scooter, not a toy
   add('trim', rbox(.5, .5, 1.0, .12).translate(0, .62, -.28), col); add('trim', rbox(.46, .7, .2, .06).translate(0, .78, .5), col);
   add('trim', box(.4, .1, .45).translate(0, .38, .2), '#2a2a2a'); add('trim', rbox(.46, .14, .78, .05).translate(0, .95, -.22), '#1d1d1d');
   for (const zz of [-.62, .62]) add('trim', new THREE.CylinderGeometry(.24, .24, .12, 10).rotateZ(PI / 2).translate(0, .24, zz), '#151515');
   add('metal', box(.66, .05, .05).translate(0, 1.22, .56), '#888'); add('glow', box(.18, .1, .04).translate(0, 1.0, .62), [1.6, 1.5, 1.2]);
-  add('snow', rbox(.4, .06, .66, .02).translate(0, 1.04, -.22), SNOW); CM.identity(); for (const t of [-.38, .3]) CIRC.push([x + Math.sin(ry) * t, z + Math.cos(ry) * t, .42]);
+  add('snow', rbox(.4, .06, .66, .02).translate(0, 1.04, -.22), SNOW); CM.identity(); for (const t of [-.46, .37]) CIRC.push([x + Math.sin(ry) * t, z + Math.cos(ry) * t, .45, groundY(x, z) + 1.15, groundY(x, z) - .2]);
 }
 function stall(x, z, ry, sign) {
   at(x, groundY(x, z), z, ry);
@@ -848,7 +851,7 @@ function redSide(s) {
     for (const [za, zb] of runs) bars(new V3(X(8.27), 0, za), new V3(X(8.27), 0, zb), y, { bulbs: y === F1T || y === F2T, garland: y === F1T ? [-s, 0] : null });
   }
   // the road face: shops, red columns and balconies towards the road
-  for (let x = XS + 5.1; x < 70; x += 8) { add('trim', box(.84, RF + .7, .84).translate(X(x), (RF + .7) / 2, 3.9), RED); BLD.push([Math.min(X(x - .4), X(x + .4)), Math.max(X(x - .4), X(x + .4)), 3.5, 4.3]); }
+  for (let x = XS + 5.1; x < 70; x += 8) { add('trim', box(.84, RF + .7, .84).translate(X(x), (RF + .7) / 2, 3.9), RED); BLD.push([Math.min(X(x - .4), X(x + .4)), Math.max(X(x - .4), X(x + .4)), 3.5, 4.3, RF + .7]); }
   const xr = [XS, 72], cxr = X((xr[0] + xr[1]) / 2), lx = xr[1] - xr[0];
   vitrines(cxr, 3.5, 0, lx, F1 - .5);
   for (const [y0, y1] of [[F1T, F2], [F2T, RF]]) add('facade', uvW(box(lx, y1 - y0, .3).translate(cxr, (y0 + y1) / 2, 3.35), 24, 4.5, .4, -y0 / 4.5), [1, .97, .94]);
@@ -996,10 +999,11 @@ function shopShell(sh) {
     add('pane', box(.04, 3.65, l - .04).translate(X(XS), WALK + 1.98, m), '#fff');
     add('trim', box(.12, .28, l).translate(X(XS), WALK + .14, m), '#231c21');
     const n = Math.max(1, Math.round(l / 2.2)); for (let i = 0; i <= n; i++) add('trim', box(.1, 3.7, .08).translate(X(XS), WALK + 1.98, a + l * i / n), '#231c21');
-    BLK.push([...sx(XS - .14, XS + .14), a, b, -1, 6, 'glass']); }
+    BLK.push([...sx(XS - .14, XS + .14), a, b, -1, WALK + 3.95, 'glass']); }   // glass top: high camera can clear it
   add('trim', box(.14, .14, len).translate(X(XS), 3.87, zc), '#231c21');
   if (sh.walk) { ZONE = null;   // room shell (floor/walls/wainscot) is unzoned: zoned shells vanished past 26 m leaving see-through glass boxes; only the garland below stays zoned
     for (const z of [dz0, dz1]) add('trim', box(.18, 3.8, .14).translate(X(XS), WALK + 1.9, z), GOLD);
+    plaque(X(XS - .18), WALK + 1.62, dz1 + .42, faceIn(s), .72, .3, [['營業中 OPEN', .95, '#ffffff'], ['17:00–24:00', .9, '#ffd9a0']], '#1e3a2a', '#ffffff', false, null);
     sideM(s, X(XS - .12), 3.62, zc); add('trim', new THREE.TorusGeometry(.26, .085, 6, 14), '#21472f'); add('trim', box(.24, .16, .1).translate(0, -.28, .06), '#b81e2b'); CM.identity();
     GROUND.push([...sx(XS - .2, XS + .3), dz0 + .05, dz1 - .05]);
     GROUND.push([...sx(XS + .05, XS + DEEP - .1), z0 + .2, z1 - .2]);
@@ -1043,7 +1047,7 @@ function counter(sh, d, u0, u1, body, top = '#2b2522', h = 1.0, w = .85) {   // 
   const { X, zc } = sh, uc = zc + (u0 + u1) / 2, l = u1 - u0;
   add('trim', box(w, h, l).translate(X(XS + d), WALK + h / 2, uc), body); add('gloss', box(w + .12, .06, l + .1).translate(X(XS + d), WALK + h + .03, uc), top);
   add('glow', box(.03, .04, l - .1).translate(X(XS + d - w / 2 - .01), WALK + .1, uc), [1.6, 1.1, .6]);
-  BLK.push([Math.min(X(XS + d - w / 2 - .05), X(XS + d + w / 2 + .05)), Math.max(X(XS + d - w / 2 - .05), X(XS + d + w / 2 + .05)), zc + u0 - .05, zc + u1 + .05, -1, 6]);
+  BLK.push([Math.min(X(XS + d - w / 2 - .05), X(XS + d + w / 2 + .05)), Math.max(X(XS + d - w / 2 - .05), X(XS + d + w / 2 + .05)), zc + u0 - .05, zc + u1 + .05, -1, WALK + h + .35]);   // counter top, not an invisible 6 m wall for the camera
 }
 function register(sh, d, u) { const { X, zc } = sh; add('trim', box(.35, .12, .4).translate(X(XS + d), WALK + 1.1, zc + u), '#1c1a22');
   plaque(X(XS + d - .38), WALK + 1.32, zc + u, faceIn(sh.s), .95, .42, ['現金 · 刷卡 · LINE Pay · 載具'], '#241a20', '#ffd9a0', WALK + 1.06);   // payment plaque at every till, rods on the counter top
@@ -1076,7 +1080,10 @@ function plaque(x, y, z, ry, w, h, lines, bg = '#241a20', fg = '#f4e6d0', post =
     return toTex(c); };
   at(x, y, z, ry); add('trim', box(w + .07, h + .07, .04).translate(0, 0, -.035), '#2a201c');
   if (post) { const base = post === true ? WALK : post, legH = Math.max(.05, y - h / 2 - base);
-    for (const k of [-1, 1]) add('trim', box(.045, legH, .045).translate(k * (w / 2 - .12), -(h / 2 + legH / 2), -.035), '#2a201c'); }
+    for (const k of [-1, 1]) { add('trim', box(.045, legH, .045).translate(k * (w / 2 - .12), -(h / 2 + legH / 2), -.035), '#2a201c');
+      if (post === true) { const back = box(.045, legH * 1.08, .045); back.rotateX(.38);   // splayed back leg: reads as an A-frame, not stilts
+        add('trim', back.translate(k * (w / 2 - .12), -(h / 2 + legH / 2), -.035 - legH * .18), '#2a201c'); } }
+    if (post === true) add('trim', box(w - .2, .04, .04).translate(0, -(h / 2 + legH * .55), -.035 - legH * .1), '#2a201c'); }   // crossbar
   CM.identity();
   const mat = new THREE.MeshBasicMaterial({ map: makeTex(lines), color: new THREE.Color(1.08, 1.05, 1.0) });
   const m = new THREE.Mesh(plane(w, h), mat);
@@ -1087,10 +1094,13 @@ function plaque(x, y, z, ry, w, h, lines, bg = '#241a20', fg = '#f4e6d0', post =
     const back = new THREE.Mesh(plane(w, h), backMat);
     back.position.set(x - Math.sin(ry) * .075, y, z - Math.cos(ry) * .075); back.rotation.y = ry + PI;
     scene.add(back); if (ZONE) ZONE.meshes.push(back); }
-  if (post === true) CIRC.push([x, z, .32, y + h / 2, WALK - .2]);   // A-board on posts: she stops at the board, not through it
+  if (post === true) { const hw = w / 2 + .05, hd = .22, c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));   // oriented board footprint (AABB of the rotated board+A-frame): wings solid at head height
+    BLK.push([x - (hw * c + hd * sn), x + (hw * c + hd * sn), z - (hw * sn + hd * c), z + (hw * sn + hd * c), WALK - .2, y + h / 2]); }
   return m;
 }
-const exitPlaque = (x, y, z, ry, back) => plaque(x, y, z, ry, 1.15, .4, [['出口 EXIT', 1.1, '#ffffff']], '#0a5c2e', '#ffffff', false, back);   // back=null where EXIT must not read to people entering
+const exitPlaque = (x, y, z, ry, back, arrow = '') => { const swap = a => ({ '←': '→', '→': '←', '↑': '↓', '↓': '↑' })[a] || a;
+  return plaque(x, y, z, ry, 1.15, .4, [[`出口 EXIT${arrow ? ' ' + arrow : ''}`, 1.1, '#ffffff']], '#0a5c2e', '#ffffff', false,
+    back === null ? null : [[`出口 EXIT${arrow ? ' ' + swap(arrow) : ''}`, 1.1, '#ffffff']]); };   // arrow points the way out; back face mirrors it   // back=null where EXIT must not read to people entering
 function bin(x, z, ry, y = WALK) {   // three-stream bin: general / recycling / food waste
   at(x, y, z, ry);
   add('metal', cyl(.3, .26, .75, 14).translate(0, .375, 0), '#2e4a3a');
@@ -1099,13 +1109,14 @@ function bin(x, z, ry, y = WALK) {   // three-stream bin: general / recycling / 
   ['#3a3f46', '#2a6ab0', '#4a7a2e'].forEach((col, i) => { const a = (i - 1) * .62;   // apertures ON the cylinder curve, rotated to its surface
     at(x + Math.sin(ry + a) * .30, y + .62, z + Math.cos(ry + a) * .30, ry + a);
     add('trim', box(.15, .09, .03), col); CM.identity(); });
-  plaque(x + Math.sin(ry) * .305, y + .36, z + Math.cos(ry) * .305, ry, .44, .3,
-    ['一般垃圾 · 資源回收', '廚餘 FOOD WASTE'], '#1e2a22', '#dff0d8', false, null);   // no back face: its corners poked out of the cylinder as reversed slivers
+  ['一般', '資源', '廚餘'].forEach((t, i) => { const a = (i - 1) * .62;   // one label under each aperture, colour-matched to its stream
+    plaque(x + Math.sin(ry + a) * .305, y + .44, z + Math.cos(ry + a) * .305, ry + a, .17, .13, [[t, 1, '#ffffff']],
+      ['#3a3f46', '#2a6ab0', '#4a7a2e'][i], '#ffffff', false, null); });
   CIRC.push([x, z, .38, y + 1.0, y - .2]);
 }
 function wcDoors(x, y, z, ry) {   // signed WC doors, no enterable interior; .9x2.1 doors, sign bottom >= 2.0
   const px = Math.cos(ry), pz = -Math.sin(ry), fx = Math.sin(ry), fz = Math.cos(ry);
-  [['男 MEN', -0.56], ['女 WOMEN · 無障礙·親子', 0.56]].forEach(([label, off]) => {
+  [['男 MEN', -1.12], ['女 WOMEN', 0], ['無障礙·親子', 1.12]].forEach(([label, off]) => {   // accessible/family is its own door, not inside the women's
     const cx = x + px * off, cz = z + pz * off;
     at(cx, y, cz, ry);
     add('trim', box(.98, 2.18, .05).translate(0, 1.09, -.03), GOLD);
@@ -1117,7 +1128,7 @@ function wcDoors(x, y, z, ry) {   // signed WC doors, no enterable interior; .9x
     plaque(cx + fx * .06, y + 2.48, cz + fz * .06, ry, .95, .34, [[label, 1, '#ffffff']], '#1e3a4a', '#ffffff', false, null);   // door sign: no back face inside the leaf
   });
   plaque(x + fx * .06, y + 2.92, z + fz * .06, ry, 1.5, .36, [['洗手間 WC', 1.1, '#ffffff']], '#1e3a4a', '#ffffff', false, null);
-  const cs = [[-1.15, -.15], [1.15, -.15], [-1.15, .12], [1.15, .12]].map(([a, b]) => [x + px * a + fx * b, z + pz * a + fz * b]);
+  const cs = [[-1.7, -.15], [1.7, -.15], [-1.7, .12], [1.7, .12]].map(([a, b]) => [x + px * a + fx * b, z + pz * a + fz * b]);
   BLK.push([Math.min(...cs.map(c => c[0])), Math.max(...cs.map(c => c[0])),
             Math.min(...cs.map(c => c[1])), Math.max(...cs.map(c => c[1])), y - 1, y + 2.6]);   // body stops at the door face, never inside the leaf
 }
@@ -1127,7 +1138,8 @@ function fingerSign(x, z, ry, lines, y = WALK) {   // pole + stacked direction p
   lines.forEach((L, i) => { const back = String(L).replace(/←/g, '\u0001').replace(/→/g, '←').replace(/\u0001/g, '→')
       .replace(/↑/g, '\u0002').replace(/↓/g, '↑').replace(/\u0002/g, '↓');   // from behind, left/right and ahead/behind all invert
     plaque(x + Math.sin(ry) * .04, y + 2.28 - i * .4, z + Math.cos(ry) * .04, ry, 1.55, .36, [L], '#241a20', '#ffd9a0', false, [back]); });
-  CIRC.push([x, z, .3, y + 2.7, y - .2]);
+  { const hw = .83, hd = .14, c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));   // plaque wings solid at forehead height, not just the pole
+    BLK.push([x - (hw * c + hd * sn), x + (hw * c + hd * sn), z - (hw * sn + hd * c), z + (hw * sn + hd * c), y - .2, y + 2.5]); }
 }
 function extinguisher(x, y, z) { CIRC.push([x, z, .18, y + .6, y - .2]);
   add('trim', cyl(.09, .09, .42, 10).translate(x, y + .21, z), '#c4262e');
@@ -1135,7 +1147,12 @@ function extinguisher(x, y, z) { CIRC.push([x, z, .18, y + .6, y - .2]);
   add('trim', box(.03, .2, .03).translate(x + .08, y + .38, z), '#1c1c1c');
 }
 
-function staff(sh, d, u, role) { STAFF.push([sh.X(XS + d), sh.zc + u, faceIn(sh.s), role, WALK]); }   // stands behind the counter facing the shop floor
+const SHOP_HI = { cafe: 'Pistachio latte? · 開心果拿鐵嗎？', bakery: 'Fresh from the oven · 剛出爐的喔', books: 'Looking for a story? · 想找哪本書？',
+  sweets: 'Something sweet? · 來點甜的嗎？', flowers: 'Fresh flowers · 今天的花很新鮮', orn: 'Pick an ornament · 挑一顆吊飾吧',
+  toys: 'Take your time · 慢慢看', plush: 'So soft, right? · 很軟吧', gift: 'Shall I wrap it? · 幫你包起來？', booth: 'Try your luck! · 試試手氣' };
+function staff(sh, d, u, role) { const e = [sh.X(XS + d), sh.zc + u, faceIn(sh.s), role, WALK];
+  if (SHOP_HI[sh.kind] && role !== 'chef' && role !== 'bartender' && role !== 'waiter') e.hi = SHOP_HI[sh.kind];   // greet matches the shop, not the role template
+  STAFF.push(e); }   // stands behind the counter facing the shop floor
 { const push = STAFF.push.bind(STAFF); STAFF.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); }
 function table(x, z, f, top = '#efe8de', seat = '#7a2430', r = .38, n = 2, live = null) {
   add('trim', cyl(r, r, .04, 14).translate(x, WALK + .74, z), top); add('metal', cyl(.04, .04, .72, 6).translate(x, WALK + .37, z), '#222'); add('metal', cyl(.25, .25, .03, 10).translate(x, WALK + .02, z), '#222');
@@ -2653,8 +2670,9 @@ for (const [x, z] of [[-3.4, -84.5], [3.4, -84.5], [-3.4, -97], [3.4, -97]]) lan
   plaque(-4.6 + Math.sin(.5) * .06, WALK + 1.78, -1.6 + Math.cos(.5) * .06, .5, 1.8, 1.25, [
     ['聖誕小鎮 CHRISTMAS TOWN', 1.05, '#ffd9a0'],
     '拱門 → 市集 → 旋轉木馬 → 大樹 → 電影院',
-    '服務台 · 失物招領 · 醫護站/AED · 洗手間 →',
-    '營業時間 HOURS · 市集與商店至深夜 · 電影午夜場',
+    '服務台 · 失物招領 · 醫護站/AED（本柱）',
+    '洗手間 WC ← 餐廳 · ↑ 電影院大廳',
+    '營業時間 HOURS 17:00–24:00 · 電影午夜場 00:00',
     '禁菸 NO SMOKING · 寵物不落地'], '#1e2a22', '#f4e6d0');
 }
 
@@ -2732,27 +2750,25 @@ wcDoors(-7.05, WALK, -148.5, -PI / 2);         // mall underpass east wall, flus
 fingerSign(-3.2, -42.3, 0, ['洗手間 WC ←', '出口 EXIT · 捷運 MRT ↓', '電影院 CINEMA ↑']);   // WCs west, cinema north-west
 fingerSign(3.2, -56, 0, ['洗手間 WC ←', '出口 EXIT · 捷運 MRT ↓', '旋轉木馬 CAROUSEL ↓']);
 fingerSign(-9.8, -71, PI / 2, ['洗手間 WC →', '出口 EXIT ↓', '捷運 MRT ↓']);   // down = back the way you came, same convention as the street fingers
-exitPlaque(-7.4, 3.1, 1.82, PI, null);               // on the arch post, readable leaving (was floating mid-mouth)
-exitPlaque(22.78, CF + 3.45, -67.35, -PI / 2); exitPlaque(22.78, CF + 3.45, -83.75, -PI / 2);   // auditorium doors
-exitPlaque(-11.45, CF + 3.3, -74.5, -PI / 2);  // inside the lobby on the bridge-door header, facing west into the lobby (was out on the bridge, backwards)
-exitPlaque(-19.44, WALK + 3.28, -58.6, -PI / 2);   // on the arch header face, facing the hall (was floating above it, backwards)
-exitPlaque(-12, 5.15, -128.55, 0, null);             // under the mall overhang fascia (was floating in the underpass mouth)
+exitPlaque(-7.4, 3.1, 1.82, PI, null, '↓');               // on the arch post, readable leaving (was floating mid-mouth)
+exitPlaque(22.78, CF + 3.45, -67.35, -PI / 2, undefined, '→'); exitPlaque(22.78, CF + 3.45, -83.75, -PI / 2, undefined, '→');   // auditorium doors
+exitPlaque(-11.45, CF + 3.3, -74.5, -PI / 2, undefined, '↑');  // inside the lobby on the bridge-door header, facing west into the lobby (was out on the bridge, backwards)
+exitPlaque(-19.44, WALK + 3.28, -58.6, -PI / 2, undefined, '→');   // on the arch header face, facing the hall (was floating above it, backwards)
+exitPlaque(-12, 5.15, -128.55, 0, null, '↓');             // under the mall overhang fascia (was floating in the underpass mouth)
 extinguisher(-5.9, WALK, -0.6);                // by the info totem
 plaque(-1.8, WALK + 1.35, -42.6, 0, 1.5, 1.05, [
-  ['旋轉木馬 CAROUSEL', 1.05, '#ffd9a0'], 'NT$100 / 次', '兒童需家長陪同', '身高線 HEIGHT LINE'], '#2a0a10', '#f4e6d0');
-add('trim', box(.07, 1.1, .07).translate(-2.35, WALK + .55, -42.68), '#2a201c');
-add('trim', box(.07, 1.1, .07).translate(-1.25, WALK + .55, -42.68), '#2a201c');
+  ['旋轉木馬 CAROUSEL', 1.05, '#ffd9a0'], 'NT$100 / 次', '兒童需家長陪同', '身高線 HEIGHT LINE'], '#2a0a10', '#f4e6d0', true);   // post=true: legs + board collider (was walk-through)
 add('glow', box(.5, .05, .03).translate(-1.8, WALK + .95, -42.52), [1.8, 1.4, .7]);   // height line
 // outdoor price plaques (values as proposed in the round-4 report; Frank confirms numbers)
-plaque(-5.35, WALK + 1.45, -6, PI / 2, 1.15, .8, [['薑餅 GINGERBREAD', .95, '#ffd9a0'], 'NT$60'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(5.35, WALK + 1.45, -6, -PI / 2, 1.15, .8, [['熱蘋果酒 CIDER', .95, '#ffd9a0'], 'NT$120'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(-5.35, WALK + 1.45, -33, PI / 2, 1.15, .8, [['手作 CRAFTS', .95, '#ffd9a0'], 'NT$150 起'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(5.35, WALK + 1.45, -31.4, -PI / 2, 1.15, .8, [['雪花球 SNOW GLOBE', .95, '#ffd9a0'], 'NT$450'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(-5.3, WALK + 1.5, -16.6, PI / 2, 1.05, .72, [['熱可可 COCOA', .95, '#ffd9a0'], 'NT$80'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(5.15, WALK + 1.5, -24, -PI / 2, 1.05, .72, [['烤栗子 CHESTNUTS', .95, '#ffd9a0'], 'NT$80'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(-5.3, WALK + 1.35, -24, PI / 2, 1.05, .72, [['套圈 RING TOSS', .95, '#ffd9a0'], 'NT$100 / 3 球'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(5.3, WALK + 1.35, -15, -PI / 2, 1.05, .72, [['丟球 BALL TOSS', .95, '#ffd9a0'], 'NT$100 / 3 球'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
-plaque(-18.6, CF + 2.2, -84.05, 0, 1.7, .95, [['電影票 TICKETS', 1, '#ffd9a0'], '全票 NT$320 · 午夜場 NT$320'], '#121014');
+plaque(-5.35, WALK + 1.05, -6, PI / 2, 1.15, .8, [['薑餅 GINGERBREAD', .95, '#ffd9a0'], 'NT$60'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(5.35, WALK + 1.05, -6, -PI / 2, 1.15, .8, [['熱蘋果酒 CIDER', .95, '#ffd9a0'], 'NT$120'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(-5.35, WALK + 1.05, -33, PI / 2, 1.15, .8, [['手作 CRAFTS', .95, '#ffd9a0'], 'NT$150 起'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(5.35, WALK + 1.05, -31.4, -PI / 2, 1.15, .8, [['雪花球 SNOW GLOBE', .95, '#ffd9a0'], 'NT$450'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(-5.3, WALK + 1.05, -16.6, PI / 2, 1.05, .72, [['熱可可 COCOA', .95, '#ffd9a0'], 'NT$80'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(5.15, WALK + 1.05, -24, -PI / 2, 1.05, .72, [['烤栗子 CHESTNUTS', .95, '#ffd9a0'], 'NT$80'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(-5.3, WALK + 1.05, -24, PI / 2, 1.05, .72, [['套圈 RING TOSS', .95, '#ffd9a0'], 'NT$100 / 3 球'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(5.3, WALK + 1.05, -15, -PI / 2, 1.05, .72, [['丟球 BALL TOSS', .95, '#ffd9a0'], 'NT$100 / 3 球'], '#241a20', '#f4e6d0', true);   // A-board posts to the snow, with collider
+plaque(-18.6, CF + 2.62, -84.05, 0, 1.7, .95, [['電影票 TICKETS', 1, '#ffd9a0'], '全票 NT$320 · 午夜場 NT$320'], '#121014');
 bin(13.4, -67.5, -PI / 2, CF); bin(13.4, -81.5, -PI / 2, CF);   // cinema foyer, clear of the bench BLK
 extinguisher(13.2, CF, -74.5);
 { // popcorn cart on the carnival edge between the ball booth and the chestnut cart, vendor Frank beside it
@@ -2791,6 +2807,10 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
   for (const dz of [-.12, .12]) for (const [a, b] of [[-90, -4.6], [4.6, 90]]) add('conc', box(b - a, .012, .1).translate((a + b) / 2, .006, 15.2 + dz), [1.3, 1.0, .35]);
   for (const zl of [12.55, 17.85]) for (let x = -90; x < 90; x += 9) { if (x < 5.5 && x + 4 > -5.5) continue; add('conc', box(4, .012, .12).translate(x + 2, .006, zl), '#d8d8d2'); }
   for (const ze of [8.35, 22.05]) for (const [a, b] of [[-90, -4.6], [4.6, 90]]) add('conc', box(b - a, .012, .1).translate((a + b) / 2, .006, ze), '#d8d8d2');
+  for (const zr of [8.12, 22.28]) for (const [a, b] of [[-60, -5.2], [5.2, 60]]) add('conc', box(b - a, .014, .14).translate((a + b) / 2, .007, zr), '#b3202c');   // Taiwan red no-parking kerb line
+  for (const [px, pz] of [[17.5, 8.8], [24, 8.8], [-18, 8.8], [17, 21.6], [-24, 21.6]])   // white parking bays round the parked cars
+    for (const [w, d, ox, oz] of [[5.6, .1, 0, -1.05], [5.6, .1, 0, 1.05], [.1, 2.2, -2.8, 0], [.1, 2.2, 2.8, 0]])
+      add('conc', box(w, .013, d).translate(px + ox, .0065, pz + oz), '#cfd0ca');
   // stop lines: eastbound (south half) stops west of the crossing, westbound (north half) stops east of it
   for (const [x, z0, z1] of [[-5.1, 15.3, 22.1], [5.1, 8.3, 15.1]]) add('conc', box(.35, .012, z1 - z0).translate(x, .006, (z0 + z1) / 2), '#e4e4de');
   // direction arrows in each approach lane, pointing the way traffic travels
@@ -2837,7 +2857,7 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
     SIG.green.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 3.54, .37)], '#3dff8a', vehFace));
     add('snow', R(rbox(.4, .08, .34, .03).translate(0, 4.39, .2), vehFace), SNOW);
     add('trim', R(new THREE.TorusGeometry(.22, .07, 5, 12).translate(0, 1.9, .12), pedFace), '#2c5c3a'); add('trim', R(box(.12, .22, .05).translate(0, 1.66, .17), pedFace), '#c4262e');
-    CM.identity(); CIRC.push([x, z, .25]);
+    CM.identity(); CIRC.push([x, z, .25, WALK + 4.45, WALK - .2]);
   };
   // north corners: ped head faces south (+z) to the start sidewalk, vehicle head faces east (+x) to westbound drivers
   // south corners: ped head faces north (-z) to the arch side, vehicle head faces west (-x) to eastbound drivers
@@ -2909,7 +2929,7 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
     light(wx, 4.2, 30.6, [1, .78, .5], .7, 4, 'str');
     if (Math.abs(x) > 6 && Math.abs(x) < 27) { add('trim', cyl(.55, .45, .7, 12).translate(x, WALK + .35, 31.0), '#8a1c26'); add('trim', cyl(.6, .6, .08, 12).translate(x, WALK + .72, 31.0), GOLD); firTree(x, WALK + .7, 31.0, .7, true); CIRC.push([x, 31.0, .75, 3]); }
   }
-  BLD.push([-5.7, -3.3, 32, 82]);
+  BLD.push([-5.7, -3.3, 32, 82, 34]);
 }
 
 /* ---------- the white glass skybridge over the road ---------- */
@@ -2952,7 +2972,7 @@ const SPOT = [22, -128.9];
 {
   const M = MALL, cz = (M.z0 + M.z1) / 2, D = M.z1 - M.z0, ot = M.gf + 1.1, oz = M.z1 + M.od;
   GROUND.push([-13.6, 40.5, -132.9, -100.4], [M.ux0 + .3, M.ux1 - .3, -150, -132]);
-  BLD.push([M.x0, M.ux0, M.z0, M.z1], [M.ux1, M.x1, M.z0, M.z1]);
+  BLD.push([M.x0, M.ux0, M.z0, M.z1, M.h], [M.ux1, M.x1, M.z0, M.z1, M.h]);
   // ground floor: shop windows either side of the underpass, the east ones up on the terrace behind the steps
   vitrines((M.x0 + M.ux0) / 2, M.z1, 0, M.ux0 - M.x0, M.gf - .4);
   vitrines((M.ux1 + STEPS.x0) / 2, M.z1, 0, STEPS.x0 - M.ux1, M.gf - .4);
@@ -3037,7 +3057,7 @@ const SPOT = [22, -128.9];
   for (const [x, z] of [[-7.5, -114], [-4, -128.5]]) { picnic(x, z); heater(x + 1.6, z + 1.8); }
   // a lower glass block closing the plaza on the east: shops below, balconies with glass rails above
   { const bx0 = 44, bx1 = 64, bz0 = -133, bz1 = -100, bh = 15.6, bc = (bz0 + bz1) / 2;
-    BLD.push([bx0, bx1, bz0, bz1]);
+    BLD.push([bx0, bx1, bz0, bz1, bh + .9]);
     vitrines(bx0, bc, faceIn(1), bz1 - bz0, M.gf - .4);
     add('glass', uvW(box(bx1 - bx0, bh - M.gf, bz1 - bz0).translate((bx0 + bx1) / 2, M.gf + (bh - M.gf) / 2, bc), 24, 24, .37, .2), [1, 1, 1]);
     for (const y of [M.gf, M.gf + 5]) { add('trim', box(1.6, .45, bz1 - bz0).translate(bx0 - .8, y + .2, bc), '#2b2a30');
@@ -3053,7 +3073,7 @@ const SPOT = [22, -128.9];
     add('trim', box(Lx, .35, zb - za + .5).translate(xm, y + 3.15, zm), '#24232a'); add('snow', rbox(Lx, .14, zb - za + .3, .06).translate(xm, y + 3.38, zm), SNOW);
     for (let x = xa + 1; x < xb; x += .6) halo(x, y - .75, zb + .25, BULB_W, .15, x, 1);
     for (let x = xa + 2; x < xb; x += 5) light(x, y + 1.6, zm, [1, .8, .55], .6, 4, 'lamp');
-    for (const x of [58, 76]) { add('trim', box(.6, y - .7, .6).translate(x, (y - .7) / 2, zm), '#d9d6cf'); BLD.push([x - .3, x + .3, zm - .3, zm + .3]); }
+    for (const x of [58, 76]) { add('trim', box(.6, y - .7, .6).translate(x, (y - .7) / 2, zm), '#d9d6cf'); BLD.push([x - .3, x + .3, zm - .3, zm + .3, y]); }
     tower([90, 126, -170, -128], 38, { style: 'glass', crown: 'warm', noShopLight: true, small: true }); }
   // the glass tower beside the walkway, with its diagonal braces and a dark band over its ground floor
   tower([-40, -14, -130, -106], 58, { style: 'glass', win: 'E', canopy: 'E', crown: 'white', crownV: true });
@@ -3121,7 +3141,7 @@ const SPOT = [22, -128.9];
 /* ---------- moving cars and parked taxis ---------- */
 const LANES = [[11.2, -1], [13.9, -1], [16.6, 1], [19.3, 1]];
 // parked at the kerb on their direction's right side, clear of the crosswalk (no parking within 10 m of it)
-const PARKED = [[17.5, 8.95, '#f2c21b'], [24, 8.95, '#f2c21b'], [-18, 8.95, '#1c1f26'], [17, 21.45, '#f2c21b'], [-24, 21.45, '#ecebe6']];
+const PARKED = [[17.5, 8.8, '#f2c21b'], [24, 8.8, '#f2c21b'], [-18, 8.8, '#1c1f26'], [17, 21.6, '#f2c21b'], [-24, 21.6, '#ecebe6']];   // tucked to the kerb, clear of the moving lane
 
 /* ---------- the skyline around the block ---------- */
 {
@@ -3654,7 +3674,7 @@ const TOWER = new V3(78, 0, -360);
      float crown = step(vTop, .8) * step(.45, k); c = mix(c, mix(vec3(2.,1.5,.8), vec3(.8,1.4,2.4), step(.75, k)), crown); }
    float d = length(vW - cameraPosition); float f = 1. - exp(-fogD * fogD * d * d);
    gl_FragColor = vec4(mix(c, fogC, f), 1.); }`;
-  const mat = new THREE.ShaderMaterial({ vertexShader: skyV, fragmentShader: skyF, uniforms: { fogC: { value: FOG }, fogD: { value: FOG_D * .5 } } });
+  const mat = new THREE.ShaderMaterial({ vertexShader: skyV, fragmentShader: skyF, uniforms: { fogC: { value: FOG }, fogD: { value: FOG_D * .5 } } }); scene.userData.farCity = mat;
   const NB = 700, bi = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), mat, NB);
   const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(); let nb = 0;
   for (let i = 0; i < 8000 && nb < NB; i++) {
@@ -3710,24 +3730,31 @@ const carBody = new THREE.InstancedMesh(mergeGeometries([std(rbox(4.3, .72, 1.8,
   new THREE.MeshStandardMaterial({ roughness: .3, metalness: .35, envMapIntensity: 1.3 }), 64);
 const carDet = new THREE.InstancedMesh((() => { const gs = []; const put = (g, c) => { g = std(g); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); gs.push(g); };
   put(box(2.34, .46, 1.66).translate(-.25, 1.33, 0), [.04, .05, .07]);
-  for (const s of [-1, 1]) { put(box(.06, .16, .42).translate(2.16, .82, s * .6), [3, 2.8, 2.3]); put(box(.06, .16, .4).translate(-2.16, .82, s * .62), [2.6, .15, .1]); }
+  for (const s of [-1, 1]) put(box(.06, .16, .42).translate(2.16, .82, s * .6), [3, 2.8, 2.3]);   // headlights only: tail lights + taxi sign are separate instanced meshes below
   for (const x of [-1.35, 1.35]) for (const s of [-1, 1]) put(new THREE.CylinderGeometry(.34, .34, .25, 12).rotateX(PI / 2).translate(x, .34, s * .82), [.03, .03, .03]);
-  put(box(.5, .2, .3).translate(-.2, 1.78, 0), [2.2, 1.8, .7]);
   return mergeGeometries(gs); })(), new THREE.MeshBasicMaterial({ vertexColors: true }), 64);
+const carTail = new THREE.InstancedMesh(mergeGeometries([-1, 1].map(sd => std(box(.06, .16, .4).translate(-2.16, .82, sd * .62)))),
+  new THREE.MeshBasicMaterial({ color: 0xffffff }), 64);   // per-instance colour = brake brightness
+const taxiSign = new THREE.InstancedMesh(box(.5, .2, .3).translate(-.2, 1.78, 0),
+  new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.8, .7) }), 64);   // only yellow cars wear the lit roof sign
 {
   const COLS = ['#f2c21b', '#f2c21b', '#f2c21b', '#ecebe6', '#1c1f26', '#8a1c22', '#5d6470', '#f2c21b'];
   let n = 0;
   for (const [c, dir] of LANES) for (let i = 0; i < 4; i++) CARS.push({ ax: 'x', c, dir, p: -170 + i * 85 + R(0, 50), v: R(6.5, 10), i: n++ });
   for (const [x, z, col] of PARKED) { CARS.push({ ax: 'x', c: z, dir: z < 15 ? -1 : 1, p: x, v: 0, park: true, i: n++, col }); }
-  for (const car of CARS) carBody.setColorAt(car.i, new THREE.Color(car.col || pick(COLS)));
-  carBody.count = carDet.count = CARS.length; carBody.frustumCulled = carDet.frustumCulled = false; scene.add(carBody, carDet);
+  let tn = 0;
+  for (const car of CARS) { car.col = car.col || pick(COLS); carBody.setColorAt(car.i, new THREE.Color(car.col));
+    car.taxi = car.col === '#f2c21b' ? tn++ : -1; carTail.setColorAt(car.i, new THREE.Color(.5, .05, .04)); }
+  carBody.count = carDet.count = carTail.count = CARS.length; taxiSign.count = tn;
+  carBody.frustumCulled = carDet.frustumCulled = carTail.frustumCulled = taxiSign.frustumCulled = false;
+  scene.add(carBody, carDet, carTail, taxiSign);
 }
-const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 1), _p = new V3();
-// signal cycle: cars green 14 s, amber 3 s, then red 9 s while people cross —
-// walking figure for the first 6 s, then the standing figure flashes for 3 s clearance before cars go
-const CYC = 26; let sigPhase = -1;
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 1), _p = new V3(), _tc = new THREE.Color();
+// signal cycle: cars green 14 s, amber 3 s, then red 13 s while people cross —
+// walking figure 9 s, standing figure flashes 4 s clearance (14.4 m road at a stroll needs it)
+const CYC = 30; let sigPhase = -1;
 function moveCars(dt) {
-  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 23 ? 2 : 3;
+  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 26 ? 2 : 3;
   if (ph !== sigPhase) { sigPhase = ph;
     for (const m of SIG.green) m.visible = ph === 0; for (const m of SIG.amber) m.visible = ph === 1; for (const m of SIG.red) m.visible = ph >= 2;
     for (const m of SIG.walk) m.visible = ph === 2; for (const m of SIG.stop) m.visible = ph < 2; }
@@ -3737,7 +3764,8 @@ function moveCars(dt) {
     if (!car.park) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
       const toCross = (-car.dir * 6.5 - car.p) * car.dir;
-      const onRoad = [P, FR].some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);
+      const onRoad = [P, FR, ...(typeof CROWD !== 'undefined' ? CROWD.filter(e => e.crosser) : [])]
+        .some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);   // cars also wait for the ambient crossers
       let ahead = 99; for (const q of [P, FR]) { const a = (q.x - car.p) * car.dir;
         if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; }
       const near = ahead < 8;
@@ -3749,13 +3777,19 @@ function moveCars(dt) {
       if ((onRoad || ph !== 0) && toCross > 0 && toCross < 12) step = Math.min(step, Math.max(0, toCross - 1.0));
       if (near) step = Math.min(step, Math.max(0, ahead - 2.7));   // hard cap: braking alone could still reach her
       if (step < car.cur * dt) car.cur = step / Math.max(dt, 1e-3);
+      car.brake = stop || car.cur < car.v * .6;
       car.p += step * car.dir; if (car.p > 175) car.p -= 350; if (car.p < -175) car.p += 350;
     }
     if (car.ax === 'x') { _p.set(car.p, 0, car.c); _q.setFromAxisAngle(_V.set(0, 1, 0), car.dir > 0 ? 0 : PI); }
     else { _p.set(car.c, 0, car.p); _q.setFromAxisAngle(_V.set(0, 1, 0), car.dir > 0 ? -PI / 2 : PI / 2); }
-    _m4.compose(_p, _q, _s); carBody.setMatrixAt(car.i, _m4); carDet.setMatrixAt(car.i, _m4);
+    _m4.compose(_p, _q, _s); carBody.setMatrixAt(car.i, _m4); carDet.setMatrixAt(car.i, _m4); carTail.setMatrixAt(car.i, _m4);
+    if (car.taxi >= 0) taxiSign.setMatrixAt(car.taxi, _m4);
+    const br = car.park ? .35 : car.brake ? 3.2 : 1.1;   // parked dim, cruising lit, braking bright
+    carTail.setColorAt(car.i, _tc.setRGB(br, br * .09, br * .07));
   }
   carBody.instanceMatrix.needsUpdate = carDet.instanceMatrix.needsUpdate = true;
+  carTail.instanceMatrix.needsUpdate = taxiSign.instanceMatrix.needsUpdate = true;
+  if (carTail.instanceColor) carTail.instanceColor.needsUpdate = true;
 }
 
 /* ---------- falling snow ---------- */
@@ -3776,10 +3810,10 @@ const SNOW_BOXES = [...new Map(ZONES.filter(z => z.box).map(z => [z.box.join(','
 while (SNOW_BOXES.length < 28) SNOW_BOXES.push([999, 1000, 999, 1000, 0, 0]);
 const snowMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { t: { value: 0 }, c: { value: new V3() }, s: { value: 70 },
+  uniforms: { t: { value: 0 }, c: { value: new V3() }, s: { value: 70 }, fogD: { value: FOG_D }, cap: { value: 14 * DPR_MAX },
     uBox: { value: SNOW_BOXES.map(b => new THREE.Vector4(b[0], b[1], b[2], b[3])) },
     uBoxY: { value: SNOW_BOXES.map(b => new THREE.Vector2(b[4], b[5])) } },
-  vertexShader: `attribute float aR; uniform float t; uniform vec3 c; uniform float s;
+  vertexShader: `attribute float aR; uniform float t; uniform vec3 c; uniform float s; uniform float cap;
    uniform vec4 uBox[28]; uniform vec2 uBoxY[28]; varying float vA; varying float vD;
    void main(){ vec3 B = vec3(40.,26.,40.); vec3 p = position; p.y -= t * (.8 + aR * .8); p.x += sin(t * .6 + aR * 20.) * .7 + t * .25; p.z += cos(t * .5 + aR * 13.) * .6;
     p = mod(p - c + B * .5, B) + c - B * .5; vec4 mv = viewMatrix * vec4(p,1.);
@@ -3790,11 +3824,11 @@ const snowMat = new THREE.ShaderMaterial({
       float fy = smoothstep(by.x - .4, by.x + .4, p.y) * (1. - smoothstep(by.y - .6, by.y + .6, p.y));
       inside = max(inside, fx * fz * fy); }
     gl_Position = projectionMatrix * mv; vD = -mv.z;
-    gl_PointSize = min(s * (.30 + aR * .45) / max(-mv.z, .1), 14. * ${'${DPR_MAX.toFixed(2)}'});
+    gl_PointSize = min(s * (.30 + aR * .45) / max(-mv.z, .1), cap);
     vA = (1. - smoothstep(8., 32., -mv.z)) * smoothstep(1.0, 3.4, -mv.z) * (1. - inside); }`,
-  fragmentShader: `varying float vA; varying float vD;
+  fragmentShader: `varying float vA; varying float vD; uniform float fogD;
    void main(){ float a = (1. - smoothstep(.12, .5, length(gl_PointCoord - .5))) * vA;
-    float fogF = exp(-0.00021 * vD * vD); gl_FragColor = vec4(vec3(1.,.98,.96), a * .75 * fogF); }`
+    float fogF = exp(-fogD * fogD * vD * vD); gl_FragColor = vec4(vec3(1.,.98,.96), a * .75 * fogF); }`
 });
 let snowGeo = null;
 {
@@ -3821,7 +3855,7 @@ const player = new THREE.Group();
   const boots = [-1, 1].map(k => { const b = new THREE.Mesh(new THREE.SphereGeometry(.11, 10, 8), s('#3a2a22')); b.scale.set(1, .7, 1.4); b.position.set(k * .12, .07, .04); return b; });
   for (const e of [-1, 1]) { const m = new THREE.Mesh(new THREE.SphereGeometry(.03, 6, 6), s('#2a1d18')); m.position.set(e * .09, 1.47, .225); player.add(m); }
   player.add(coat, hem, head, hat, pom, scarf, tail, ...boots);
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), new THREE.MeshBasicMaterial({ map: TX.blob, transparent: true, depthWrite: false })); sh.rotation.x = -PI / 2; sh.position.y = .03; player.add(sh);
+  // no child contact blob: blobTick's instanced BLOBS already draws Sydney's (the child doubled it, darker than Frank)
   player.userData.boots = boots;
 }
 scene.add(player);
@@ -3889,7 +3923,8 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 addEventListener('keydown', e => { keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on')) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); }; $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
-function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; }
+function resize() { camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < .7 ? 68 : 62;   // portrait: wider vertical FOV so the horizontal frame is not a slit
+  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; }
 addEventListener('resize', resize); resize();
 
 /* ---------- loop ---------- */
@@ -3955,13 +3990,25 @@ function frame() {
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
   let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2]; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
-  for (let d = .3; d <= dist; d += .2) { const x = tgt.x + ox * d, y = tgt.y + oy * d, z = tgt.z + oz * d;
-    if (solidAt(x, z, y, .3, camIn ? 'in' : true) || CAMBLK.some(b => y > b[4] && y < b[5] && inR(b, x, z, .12)) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2))) { dist = Math.max(.45, d - .35); break; } }
-  const cxx = tgt.x + ox * dist, czz = tgt.z + oz * dist; let cy = tgt.y + oy * dist;
-  cy = Math.max(cy, groundY(cxx, czz) + .35, vy + .4);
+  const camSolid = (x, y, z, pad = .3) => solidAt(x, z, y, pad, camIn ? 'in' : true) ||
+    CAMBLK.some(b => y > b[4] && y < b[5] && inR(b, x, z, .12)) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2));
+  // march finer near her head and NEVER place the camera past the first solid sample
+  // (the old .45 floor put it inside a wall closer than .45 m)
+  for (let d = .18; d <= dist; d += d < 1 ? .09 : .2) { const x = tgt.x + ox * d, y = tgt.y + oy * d, z = tgt.z + oz * d;
+    if (camSolid(x, y, z)) { dist = Math.max(.18, d - .28); break; } }
+  let cxx, czz, cy;
+  for (;;) { cxx = tgt.x + ox * dist; czz = tgt.z + oz * dist; cy = Math.max(tgt.y + oy * dist, groundY(cxx, czz) + .35, vy + .4);
+    if (dist <= .18 || !camSolid(cxx, cy, czz, .12)) break; dist = Math.max(.18, dist - .12); }   // ground clamp must not re-raise the camera into a slab the march avoided
   camPos.set(cxx, cy, czz);
-  if (FREECAM) { camera.position.set(FREECAM[0], FREECAM[1], FREECAM[2]); camera.lookAt(FREECAM[3], FREECAM[4], FREECAM[5]); } else { camera.position.lerp(camPos, Math.min(1, dt * 9)); camera.lookAt(tgt); }
-  { const cd = camera.position.distanceTo(tgt);   // hysteresis: hide inside .5 m, show again past .7 m, so a wall-clamped camera hovering at the threshold can't flicker her
+  if (FREECAM) { camera.position.set(FREECAM[0], FREECAM[1], FREECAM[2]); camera.lookAt(FREECAM[3], FREECAM[4], FREECAM[5]); }
+  else { // if the lerp chord itself crosses geometry (fast yaw / clamp release), snap instead of sweeping through it
+    const segHit = camera.position.distanceTo(camPos) > 3.5 || [.25, .5, .75].some(t => camSolid(
+      camera.position.x + (camPos.x - camera.position.x) * t,
+      camera.position.y + (camPos.y - camera.position.y) * t,
+      camera.position.z + (camPos.z - camera.position.z) * t, .12));
+    if (segHit) camera.position.copy(camPos); else camera.position.lerp(camPos, Math.min(1, dt * 9));
+    camera.lookAt(tgt); }
+  { const cd = camPos.distanceTo(tgt);   // hysteresis on the DESIRED distance, not the travelling camera: no flicker mid-swing
     player.visible = player.visible ? cd > .5 : cd > .7; }
   scene.userData.sky.position.copy(camera.position);
   if (plTick++ % 12 === 0) LAMPS.sort((a, b) => a.distanceToSquared(P) - b.distanceToSquared(P));
@@ -3982,6 +4029,10 @@ function frame() {
   { const t = NIGHT.t;
     FOG.lerpColors(FOG0, FOG1, t); scene.background.copy(FOG); scene.fog.color.copy(FOG);
     scene.fog.density = .0145 + .002 * t;
+    haloMat.uniforms.fogD.value = scene.fog.density;   // halos/tower/far-city/snow fog follow the night density, not constants
+    if (scene.userData.tower) scene.userData.tower.uniforms.fogD.value = .0028 * scene.fog.density / .0145;   // tower keeps its low base fog, scaled with night
+    if (scene.userData.farCity) scene.userData.farCity.uniforms.fogD.value = scene.fog.density * .5;
+    snowMat.uniforms.fogD.value = scene.fog.density;
     if (scene.userData.skyMat) scene.userData.skyMat.uniforms.uNight.value = t;
     hemi.intensity = .32 - .10 * t; moon.intensity = .30 + .12 * t;
     renderer.toneMappingExposure = 1.0 - .04 * t; scene.environmentIntensity = .55 - .13 * t; }
@@ -4065,8 +4116,9 @@ function blinkTick(dt) {
   }
 }
 
-const sayEl = $('say'); let sayT = 0;
-function say(t, sec = 2.6) { sayEl.textContent = t; sayEl.classList.add('on'); sayT = sec; }
+const sayEl = $('say'); let sayT = 0, sayAt = -99, sayPrio = 0;
+function say(t, sec = 2.6, prio = 0) { if (prio < sayPrio && T - sayAt < 2) return;   // a greet never replaces a caption younger than 2 s
+  sayEl.textContent = t; sayEl.classList.add('on'); sayT = sec; sayAt = T; sayPrio = prio; }
 const ROLE_FILE = { barista: 'barista', gift: 'giftclerk', chef: 'chef', waiter: 'waiter', bartender: 'bartender', vendor: 'vendor', cinema: 'cinema', santa: 'santa', caroler: 'caroler', frank: 'frank', sydney: 'sydney' };
 const ROLE_CLIP = { barista: 'pour', gift: 'wrap', chef: 'stir', waiter: 'serve', bartender: 'shake', vendor: 'sell', cinema: 'usher', santa: 'hoho', caroler: 'sing' };
 const ROLE_HI = { barista: 'Hot cocoa? · 來杯熱可可？', gift: 'Shall I wrap it? · 幫你包起來？', chef: 'Bon appétit · 請慢用', waiter: 'Table for two? · 兩位嗎？',
@@ -4327,14 +4379,15 @@ function frankTick(dt) {
 }
 
 /* staff at their counters: only the nearest few are drawn and animated */
-const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz: e[1], ry: e[2], homeRy: e[2], look: 0, role: e[3], y: e[4], zone: e.zone || null, post: e.post || null, hiText: e.hi || null, clip: e.clip, p: null, loading: false, next: R(3, 9), hi: -99 }));
-CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, vel: 0, moving: 0, k: -10, turnUsed: 0, path: [[-2.85, -4], [-2.85, -36], [2.85, -36], [2.85, -4]], seg: 0, sp: 1.05 },   // lane inset from the boba queue tails (-3.5,-15)/(3.65,-33): the old +-3.6 lane ran through both tail slots
-  { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, vel: 0, moving: 0, k: -11, turnUsed: 0, ring: [0, -47, 5.6], a: PI, sp: .45 });
+const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz: e[1], ry: e[2], homeRy: e[2], look: 0, role: e[3], y: e[4], zone: e.zone || null, post: e.post || null, hiText: e.hi || null, clip: e.clip, p: null, loading: false, next: R(3, 9), hi: -99,
+  h: 1.70 + (((e[0] * 7 + e[1] * 13) % 1) + 1) % 1 * .14 }));   // deterministic 1.70-1.84: crew are not all exactly 1.78, hero and slim copy agree
+CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', h: 1.84, y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, vel: 0, moving: 0, k: -10, turnUsed: 0, path: [[-2.85, -4], [-2.85, -36], [2.85, -36], [2.85, -4]], seg: 0, sp: 1.05 },   // lane inset from the boba queue tails (-3.5,-15)/(3.65,-33): the old +-3.6 lane ran through both tail slots
+  { x: -5.4, z: -47, ry: 0, role: 'caroler', h: 1.66, y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, vel: 0, moving: 0, k: -11, turnUsed: 0, ring: [0, -47, 5.6], a: PI, sp: .45 });
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
 /* one loader for every crew path (ambient, staffAt, staffReady): failure resets loading and backs
    off, so the next time she nears the counter the hero model really is fetched again */
 function ensureCrew(c) { if (c.p || c.loading || T < (c.retryAt || 0)) return; c.loading = true;
-  person(c.role, 1.78).then(p => { c.p = p; c.loading = false; c.dead = false; c.fails = 0; p.role = c.role; p.post = c.post;
+  person(c.role, c.h || 1.78).then(p => { c.p = p; c.loading = false; c.dead = false; c.fails = 0; p.role = c.role; p.post = c.post;
       if (c.role === 'caroler' && typeof DYN !== 'undefined' && DYN.carolBook && !ACT.held.has(DYN.carolBook))
         attach(DYN.carolBook, p, 'L', [.14, -.06, .16], 0);   // her own songbook, home = her hand, never detach
       if (c.post === 'popcorn' || c.post === 'popcornCart') suppressCount(p.propOff, '*', 1);   // counted: attach/detach '*' must not clear the permanent post suppression
@@ -4351,7 +4404,7 @@ function crewUpdate(dt) {
     // is cap-exempt within 20 m — he can no longer pop out of existence behind two shop staff.
     const heldCrew = CREW.filter(c => (window.__act && window.__act.staffHold && window.__act.staffHold.has(c)) || c.homeWalk);   // homeWalk: returning to post ambiently, never capped out mid-lane
     const dist = c => Math.hypot(c.x - P.x, c.z - P.z);
-    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 26)
+    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 34)   // 26 m was clear-fog range: Santa/caroler blinked out mid-street
       .sort((a, b) => dist(a) - dist(b));   // BOTH roamers cap-exempt: Santa and caroler never vanish behind shop staff
     const live = [...heldCrew, ...roamers, ...CREW.filter(c => !heldCrew.includes(c) && !roamers.includes(c) &&
         (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && (dist(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
@@ -4383,7 +4436,7 @@ function crewUpdate(dt) {
         if (c.role === 'santa' && c.p && c.p.busy <= 0 && T - c.hi > 14 && !tourOn() &&
             Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) < .6 &&   // turned to them first, never ho-ho to their back
             !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size)))) {
-          c.hi = T; c.look = 4; c.p.gesture('hoho'); say(c.hiText || ROLE_HI[c.role]);
+          c.hi = T; c.look = 4; c.p.gesture('hoho'); say(c.hiText || ROLE_HI[c.role], 2.6, -1);
           if (window.__act && __act.met) __act.met[c.role] = true; } }
       if (c.p && !held && c.p.busy <= 0 && !(near && c.role === 'caroler' && c.p.cur === 'sing'))
         c.p.loco(mv, dt, { walkL: .83, runL: 1.53 }, 'idle');   // ground-speed stride: caroler no longer cycles 1.84x too fast; staged emote never reset
@@ -4415,9 +4468,10 @@ function crewUpdate(dt) {
     // while a sequence holds staff (staffHold leak fix)
     if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && dist < 3.0 && T - c.hi > 14 && c.p.busy <= 0) {
       if (Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
-      else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(c.hiText || ROLE_HI[c.role]);   // already singing to them: greet words only, no song restart
+      else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(c.hiText || ROLE_HI[c.role], 2.6, -1);   // already singing to them: greet words only, no song restart
         if ((c.path || c.ring) && window.__act && __act.met) __act.met[c.role] = true; } }   // ambient hello counts: the button then uses the again-line, not a second first hello
-    else if (!staged && !serving && !c.path && !c.ring && !(c.look > 0) && (c.next -= dt) <= 0) { c.next = R(6, 12); if (c.clip !== '') c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // no ambient work gesture while looking at her   // popcorn seller has no sell clip: idle/wave only, never usher-pointing behind the counter
+    else if (!staged && !serving && !c.path && !c.ring && !(c.look > 0) && (c.next -= dt) <= 0) { c.next = R(6, 12);
+      if (c.clip !== '' && dist < 4.5) c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // no tray/shake/stir performed to an empty room   // no ambient work gesture while looking at her   // popcorn seller has no sell clip: idle/wave only, never usher-pointing behind the counter
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
   }
 }
@@ -4570,7 +4624,14 @@ const REACH_ANG = { upper_armL: .75, upper_armR: .75, forearmL: .5, forearmR: .5
 const _crQ = new THREE.Quaternion(), _crQ2 = new THREE.Quaternion(), _crX = new V3(1, 0, 0), _crY = new V3(0, 1, 0), _crZ = new V3(0, 0, 1);   // thigh pivot height for a standing person, per metre of height
 // e: { m model, x, z, y floor, ry, mode stand|work|walk|queue|sit|eat, clip, seat (seat top y), path, sp, zone, crew }
 function extra(m, x, z, o = {}) {
-  const e = Object.assign({ m, x, z, y: WALK, ry: 0, mode: 'stand', clip: null, h: R(1.66, 1.86), zone: null, obj: null, acc: 0, k: CROWD.length, t: R(0, 6), ph: R(0, 6.3), d: 99,
+  // height variety: guests include short adults everywhere and children only in guest
+  // pools (chat/photo/queue/bench/audience/seated) — never uniform/staff/security.
+  // (Was: every NPC 1.66-1.86, literally everyone taller than Sydney at 1.62.)
+  const childOk = ['chat', 'photoSubject', 'audience', 'benchSit', 'cafeSit', 'dineSit', 'cinemaSit',
+    'cafeQueue', 'dineQueue', 'cinemaQueue', 'globeQueue', 'cocoaQueue', 'stallCustomer', 'browse'].includes(o.kind);
+  const hDef = UNIFORM[m] ? R(1.66, 1.86)
+    : childOk && rand() < .12 ? R(1.18, 1.38) : rand() < .25 ? R(1.52, 1.66) : R(1.66, 1.86);
+  const e = Object.assign({ m, x, z, y: WALK, ry: 0, mode: 'stand', clip: null, h: hDef, zone: null, obj: null, acc: 0, k: CROWD.length, t: R(0, 6), ph: R(0, 6.3), d: 99,
     hx: x, hz: z, homeRy: 0, vel: 0, moving: 0, pose: null, poseAmt: 0, clipNow: null, holding: false, sitAmt: 0,
     sociable: rand() < .55, reactCd: R(2, 30), reactT: 0, asideT: 0, seatAct: null, kind: '' }, o);
   if (o.face) e.ry = Math.atan2(o.face[0] - x, o.face[1] - z);
@@ -4826,7 +4887,7 @@ function crSolid(x, z, y, p) {
   const items = CR_GRID.get(Math.floor(x / CR_GRID.cell) + ',' + Math.floor(z / CR_GRID.cell));
   if (!items) return false;
   for (const [kind, b] of items) {
-    if (kind === 'b') { if (inR(b, x, z, p)) return true; }
+    if (kind === 'b') { if (y < (b[4] ?? 60) && inR(b, x, z, p)) return true; }
     else if (kind === 'k') { if (y > b[4] && y < b[5] && inR(b, x, z, p)) return true; }
     else if (kind === 'c') { const dx = x - b[0], dz = z - b[1], r = b[2] + p;
       if (y < (b[3] ?? 1.2) && !(y < b[4]) && dx * dx + dz * dz < r * r) return true; }
@@ -5208,7 +5269,7 @@ function crPhotoTick(dt) {
         crFacePt(cam, g.sx, g.sz, dt, 2.4);
         const prev = g.shotT; g.shotT += dt;
         for (const ft of [.5, 1.5, 2.5]) if (prev < ft && g.shotT >= ft) {
-          crFlash.position.set(cam.x + Math.sin(cam.ry) * .35, cam.y + 1.52,
+          crFlash.position.set(cam.x + Math.sin(cam.ry) * .35, cam.y + cam.h - .18,
             cam.z + Math.cos(cam.ry) * .35);
           crFlash.material.opacity = .95; }
         g.subjects.forEach((e, i) => { if (e.reactT > 0) return;
@@ -5236,7 +5297,8 @@ function crPhotoTick(dt) {
 const PERF = { t: 0, who: null, aud: [] };
 function crPerfTick(dt) {
   if (!PERF.who) return; PERF.t = (PERF.t + dt) % 24; const t = PERF.t, e = PERF.who;
-  if (PERF.glint) PERF.glint.material.opacity = t >= 17.8 && t < 18.5 ? .85 * (1 - (t - 17.8) / .7) : 0;
+  const coinE = PERF.aud.find(a => a.coin), coinThere = coinE && Math.hypot(coinE.x - 7.23, coinE.z + 42.47) < .55;
+  if (PERF.glint) PERF.glint.material.opacity = coinThere && t >= 17.8 && t < 18.5 ? .85 * (1 - (t - 17.8) / .7) : 0;   // glint only if the coin actually arrived
   if (e.reactT <= 0) {
     if (t < 17) { e.clipNow = 'strum'; e.pose = null; }   // clip owns chest/arms while playing
     else if (t < 19.5) { e.clipNow = null; e.pose = 'bow'; }
@@ -5249,9 +5311,11 @@ function crPerfTick(dt) {
   for (const a of PERF.aud) { if (a.reactT > 0 || a.seq) continue;
     if (a.coin) {   // synced to the set: walk to the case during the last bars, drop the coin into his bow, rejoin the clap
       a.reactCd = Math.max(a.reactCd, 2); a.clipNow = null;
+      const atCase = Math.hypot(a.x - 6.65, a.z + 42.35) < .4;
       if (t >= 14.5 && t < 17) { a.pose = null; crMove(a, 6.65, -42.35, dt, .85); setHolding(a, false); }
-      else if (t >= 17 && t < 17.8) { a.moving = 0; a.pose = 'reach'; crFacePt(a, 7.23, -42.47, dt, 2.4); setHolding(a, 'coin'); }
-      else if (t >= 17.8 && t < 20) { a.pose = t < 18.2 ? 'reach' : null; setHolding(a, false);
+      else if (t >= 17 && t < 17.8) { if (atCase) { a.moving = 0; a.pose = 'reach'; crFacePt(a, 7.23, -42.47, dt, 2.4); setHolding(a, 'coin'); }
+        else { a.pose = null; crMove(a, 6.65, -42.35, dt, .95); setHolding(a, false); } }   // blocked on the way: keep walking, never drop a coin into empty air
+      else if (t >= 17.8 && t < 20) { a.pose = t < 18.2 && atCase ? 'reach' : null; setHolding(a, false);
         if (t >= 18.2) crMove(a, a.hx, a.hz, dt, .85); else { a.moving = 0; crFacePt(a, e.x, e.z, dt, 2); } }
       else { a.moving = 0; setHolding(a, false); crFacePt(a, e.x, e.z, dt, 1.9); a.homeRy = a.ry;
         a.pose = t >= 20 && t < 21.5 ? 'clap' : (a.t + a.ph) % 8 < 3 ? 'chat' : 'sway'; }
@@ -5335,7 +5399,8 @@ function crowdTick(dt) {
   crWaveCd -= dt; for (const e of CROWD) e.turnUsed = 0;
   for (const e of CROWD) if (e.kind === 'crewCopy' && e.crew) {   // hash obstacle follows the walking waiter, not the counter he left
     const live = e.crew.on && e.crew.p;
-    e.x = live ? e.crew.x : e.crew.hx; e.z = live ? e.crew.z : e.crew.hz; }
+    e.x = live ? e.crew.x : e.crew.hx; e.z = live ? e.crew.z : e.crew.hz;
+    e.ry = e.homeRy = live ? e.crew.ry : e.crew.homeRy; }   // facing synced: hero<->copy swap no longer snaps
   crHashBuild(dt); crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
   // everyone's loop keeps running whether drawn or not, so nobody freezes mid-gesture off-screen
   for (const e of CROWD) { e.t += dt;
@@ -5348,6 +5413,7 @@ function crowdTick(dt) {
       crSeq(e, [['go', -11.5, -57.7, .9], ['go', -9.9, -55.6, 1.0], ['go', -9.7, -51.2, 1.05],
         ['fn', () => { crJoin(QUEUES.dine, e); e.seq = null; e.mode = 'queue'; }]], false);
     }
+    if (e.tickFn) { e.tickFn(e, dt); continue; }   // bespoke routines (road crossers)
     if (crReactTick(e, dt)) continue;
     if (e.seq) { crSeqTick(e, dt); continue; }
     if (e.mode === 'queue' || e.mode === 'chat' || e.mode === 'photo' || e.mode === 'perf' || e.mode === 'aud') continue;
@@ -5367,7 +5433,8 @@ function crowdTick(dt) {
     if (e.clipHold && e.holdX !== undefined) crFacePt(e, e.holdX, e.holdZ, dt, 2.4);   // serving: face the customer
     else crTurn(e, e.homeRy, dt, 1.7);
     const cyc = (e.t + e.ph * 5) % 12;
-    e.clipNow = e.clip && (e.mode === 'work' ? cyc < 7.5 : cyc > 8 && cyc < 11) ? e.clip : null;
+    const nearSomeone = Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z)) < 4.5 || !!e.clipHold;
+    e.clipNow = e.clip && (e.mode === 'work' ? cyc < 7.5 && nearSomeone : cyc > 8 && cyc < 11) ? e.clip : null;   // work gestures need a customer/hero near, else idle/chat/scan
     e.pose = e.clipNow || e.clipHold ? null : cyc < 2.4 ? 'chat' : cyc < 4 ? 'scan' : null;   // one driver per limb: no chat/scan overlay on the work/serve clip
   }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
@@ -5382,7 +5449,7 @@ function crowdTick(dt) {
     const bonus = e => (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) + (e.seq ? 7 : 0) +
       (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 5 : 0) + (e.on ? 2 : 0);
     const heroD = e => Math.min(Math.hypot(e.x - P.x, e.z - P.z), Math.hypot(e.x - FR.x, e.z - FR.z));
-    const nearHero = e => heroD(e) < 2.6 && Math.abs(e.y - Y) < 2.5;   // bodies the couple can touch are never cap-hidden: no bumping into empty air
+    const nearHero = e => heroD(e) < 4.2 && Math.abs(e.y - Y) < 2.5;   // anyone reachable before the next pick is must-draw: no invisible-but-solid pop-in at touching distance   // bodies the couple can touch are never cap-hidden: no bumping into empty air
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
       (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 22 && Math.abs(e.y - Y) < 3)))
@@ -5457,7 +5524,7 @@ if (!NOCROWD) {
     for (let i = 1; i < n; i++) if (solidAt(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, WALK + .45, .15)) return false; return true; };
   // staff who are not one of the few drawn in full detail still stand at their counters, in slim form
   for (const c of CREW) if (!c.path && !c.ring && CREW_FILE[c.role])
-    c.copy = extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: c.clip ?? ROLE_CLIP[c.role], zone: c.zone, crew: c, post: c.post, h: 1.78, hue: 0, val: 1, force: 1, kind: 'crewCopy' });   // slim copy plays the role's work clip (bartender shakes)
+    c.copy = extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: c.clip ?? ROLE_CLIP[c.role], zone: c.zone, crew: c, post: c.post, h: c.h || 1.78, hue: 0, val: 1, force: 1, kind: 'crewCopy' });   // slim copy plays the role's work clip (bartender shakes)
   // the street: two loops of walkers on the sidewalks and two down the carnival lanes, some each way;
   // they steer round the heroes and each other, and pause now and then to look about / check a phone
   const OUT = [[-9.6, -4], [-9.6, -76], [9.6, -76], [9.6, -4]], IN = [[-4, -4.5], [-4, -42.5], [4, -42.5], [4, -4.5]];
@@ -5472,6 +5539,19 @@ if (!NOCROWD) {
   for (let i = 0; i < 4; i++) walker(OUTR, i / 4 + .1, WM());
   for (let i = 0; i < 3; i++) walker(IN, i / 3, WM());
   for (let i = 0; i < 2; i++) walker(INR, i / 2 + .2, WM());
+  // south of the arch lives too: sidewalk strollers past the department stores,
+  // and two kerb-waiters who cross only on the pedestrian phase, then wait to cross back
+  const SOUTH = [[-23, 26.3], [23, 26.3], [23, 29.6], [-23, 29.6]];
+  for (let i = 0; i < 4; i++) walker(SOUTH, i / 4 + .06, WM());
+  for (const [cx, cz, tz] of [[-2.6, 23.1, 7.3], [2.6, 7.3, 23.1]]) {
+    const e = extra(G(), cx, cz, { ry: tz < cz ? PI : 0, kind: 'crosser', force: 1, crosser: true });
+    if (e) { e.crossTz = tz; e.armed = false; e.crossing = false;
+      e.tickFn = (e2, dt) => { e2.pose = null; e2.clipNow = null; e2.y += (groundY(e2.x, e2.z) - e2.y) * Math.min(1, dt * 6);   // kerb step down/up
+        if (sigPhase < 2) e2.armed = true;
+        if (!e2.crossing) { e2.moving = 0; crFacePt(e2, e2.x, e2.crossTz, dt, 2); e2.homeRy = e2.ry;
+          if (e2.armed && sigPhase === 2) { e2.crossing = true; e2.armed = false; } }
+        else if (crMove(e2, e2.x, e2.crossTz, dt, 1.35, .12)) { e2.crossing = false;
+          e2.crossTz = e2.crossTz < 15 ? 23.1 : 7.3; e2.hx = e2.x; e2.hz = e2.z; } }; } }
   // security: patrol the lane, stop and scan the street, radio in, patrol back
   for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
     const e = extra('security', sx, z0, { ry: PI, hue: 0, force: 1, kind: 'security' });
@@ -5497,14 +5577,17 @@ if (!NOCROWD) {
       ['face', 14, -52.2, .4, 'sip'], ['wait', 3.2, null, 'chat'], ['go', 8.8, -46, 1.05], ['go', 10.1, -40.7, 1.05]]);
   }
   // stall keepers: serve the customer in front of them, show the goods, scan the lane for the next one
-  const BOBA = {}; const STALLS = {};
+  const KEEPER = {}; const STALLS = {};
   for (const [x, z, s, m, clip] of [[7.4, -24, 1, 'vendor', 'sell'], [-6.95, -6, -1, 'vendor', 'sell'], [6.95, -6, 1, 'barista', 'pour'],
-    [-6.95, -33, -1, 'giftclerk', 'wrap'], [6.95, -33, 1, 'bobavendor', 'serve'], [-7.0, -24, -1, 'streetwearclerk', 'show'], [7.0, -15, 1, 'streetwearclerk', 'show']]) {
+    [-6.95, -33, -1, 'giftclerk', 'wrap'], [6.95, -33, 1, 'giftclerk', 'wrap'], [-7.0, -24, -1, 'vendor', 'sell'], [7.0, -15, 1, 'vendor', 'sell']]) {
+    // jobs match the signs: snow-globe chalet = gift clerk wrapping globes (was a boba vendor
+    // serving cups at a globe stall); ring/ball booths = game vendors (was streetwear clerks
+    // holding garments at a toss counter)
     const e = extra(m, x, z, { ry: faceIn(s), force: 1, kind: 'stallClerk' });
     const cx = x - s * 2.7;
     crSeq(e, [['face', cx, z, .4, clip], ['wait', 3.6, clip], ['face', 0, z - 3, .4, null, 'scan'],
-      ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, m === 'streetwearclerk' ? clip : null, m === 'streetwearclerk' ? null : 'showArm']]);   // occupation clip owns the two-hand grip; no showArm overlay tearing it apart
-    if (m === 'bobavendor') BOBA[z] = e;
+      ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, null, 'showArm']]);
+    KEEPER[z] = e;
     STALLS[x + ',' + z] = { e, clip };
   }
   // carousel operator: west of the boarding point, clear of Sydney/Frank/bags marks; force = cap-exempt
@@ -5525,22 +5608,23 @@ if (!NOCROWD) {
       ['wait', 3.4, null, item === 'cup' ? 'sipArm' : 'hold'],   // enjoying the thing in hand, not a LIFE clip + chat gesture with it
       ['pose', 'reach', .7], ['fn', e2 => setHolding(e2, false)], ['go', x, z, .85]]);
   }
-  // boba queues: order at the cart, the vendor serves, walk off sipping, loop round and rejoin the tail
-  for (const [name, slots, face, vendor, away, approach] of [
-    ['bobaW', [[-5.0, -15], [-4.25, -15.18], [-3.5, -15]], [-7.4, -15], BOBA[-15], [-2.5, -18.6], [-2.15, -13.6]],
-    ['bobaE', [[5.15, -33], [4.4, -32.82], [3.65, -33]], [6.95, -33], BOBA[-33], [2.5, -36.6], [2.15, -31.4]]]) {
-    const Q = crQueue(name, slots, { face, serve: 8.5, vacate: name === 'bobaW' ? [-4.35, -16.05] : [4.35, -34.05],
-      freeze: name === 'bobaW' ? () => staffHeldQ('vendor', -7.55, -15) || heroNearQ(-5.42, -15.3, 1.35)
+  // stall queues: west = cocoa cart (crew vendor, cup, walk off sipping);
+  // east = snow-globe chalet (gift clerk wraps, box, walk off holding it)
+  for (const [name, slots, face, keeper, away, approach, item, enjoy, serveClip] of [
+    ['cocoaW', [[-5.0, -15], [-4.25, -15.18], [-3.5, -15]], [-7.4, -15], null, [-2.5, -18.6], [-2.15, -13.6], 'cup', 'sipArm', 'sell'],
+    ['globeE', [[5.15, -33], [4.4, -32.82], [3.65, -33]], [6.95, -33], KEEPER[-33], [2.5, -36.6], [2.15, -31.4], 'box', 'hold', 'wrap']]) {
+    const Q = crQueue(name, slots, { face, serve: 8.5, vacate: name === 'cocoaW' ? [-4.35, -16.05] : [4.35, -34.05],
+      freeze: name === 'cocoaW' ? () => staffHeldQ('vendor', -7.55, -15) || heroNearQ(-5.42, -15.3, 1.35)
         : () => heroNearQ(slots[0][0], slots[0][1], 1.15),   // hero at the counter/head slot: line waits
-      onServe: head => { Q._keeper = vendor || null; if (vendor) { vendor.clipHold = { name: 'serve', t: 2.6 };
-          vendor.holdT = 2.6; vendor.holdX = head.x; vendor.holdZ = head.z; }   // crowd vendor faces the head, no seq overlay
+      onServe: head => { Q._keeper = keeper || null; if (keeper) { keeper.clipHold = { name: serveClip, t: 2.6 };
+          keeper.holdT = 2.6; keeper.holdX = head.x; keeper.holdZ = head.z; }   // keeper faces the head, no seq overlay
         else Q._keeper = crewServe(-7.55, -15, head); },   // west cart is the CREW cocoa vendor
       leave: head => [['fn', e => setHolding(e, true)], ['pose', 'hold', .5], ['go', away[0], away[1], 1.0],
-        ['face', face[0], face[1], .4, null, 'sipArm'], ['wait', 3.2, null, 'sipArm'],
+        ['face', face[0], face[1], .4, null, enjoy], ['wait', 3.2, null, enjoy],
         ['pose', 'reach', .7], ['fn', e => setHolding(e, false)], ['go', approach[0], approach[1], 1.05],
         ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
     for (const [x, z] of slots) { const e = extra(GP(), x, z,
-      { face, mode: 'queue', kind: 'bobaQueue', itemKind: 'cup', force: 1 }); crJoin(Q, e); }
+      { face, mode: 'queue', kind: name === 'globeE' ? 'globeQueue' : 'cocoaQueue', itemKind: item, force: 1 }); crJoin(Q, e); }
   }
   // the cafe: people settled at the tables with cups, a queue at the counter, a hipster who comes and goes
   const cafe = SHOPS.find(v => v.kind === 'cafe');
