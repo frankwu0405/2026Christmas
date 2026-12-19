@@ -86,6 +86,11 @@ def main():
         check(mp.count(s) >= 3, "multiplayer: stamp in banner/__MP_BUILD__/mp.js", f"count={mp.count(s)}")
     for bad in ("__HDRI__", "'assets/", '"assets/', "'chars/", '"chars/', "../street/../street"):
         check(bad not in mp, f"multiplayer: no leftover {bad!r}")
+    # MP regen must never drop the universal-cancel / empty-steps guards again
+    # (round5: the runSeq anchor replacement silently removed both, so solo/
+    # waiting multiplayer sequences had no ✕ and empty steps soft-locked).
+    check("universal ✕" in mp, "multiplayer: universal cancel survives regen")
+    check("if (!steps.length)" in mp, "multiplayer: empty-steps guard survives regen")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

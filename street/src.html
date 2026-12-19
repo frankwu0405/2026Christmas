@@ -52,6 +52,7 @@ body.touring #act{bottom:max(176px,calc(env(safe-area-inset-bottom) + 164px))}  
 .actb .ic{flex:none;width:34px;height:34px;display:grid;place-items:center;font-size:19px;border-radius:50%;background:rgba(255,232,196,.16);box-shadow:inset 0 0 0 1px rgba(255,230,190,.25)}
 .actb.primary{background:linear-gradient(160deg,rgba(168,38,52,.94),rgba(122,22,34,.92));border-color:rgba(255,205,160,.55);font-size:16px;min-height:60px;box-shadow:0 10px 30px rgba(90,10,20,.55),0 0 0 1px rgba(255,190,120,.12),inset 0 1px 0 rgba(255,230,200,.35)}
 .actb.primary .ic{background:rgba(255,214,150,.28)}
+.actb.info{opacity:.85;font-weight:700;background:linear-gradient(160deg,rgba(52,44,58,.72),rgba(24,20,34,.66))}
 .actb:disabled{opacity:.5;pointer-events:none}
 @keyframes actIn{from{opacity:0;transform:translateY(10px) scale(.94)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.actb{animation:none}}
@@ -85,15 +86,15 @@ window.__stage='downloading engine'; window.__stageAt=Date.now();
 window.__beat=function(s){ if(s)window.__stage=s; window.__stageAt=Date.now();
   var p=document.querySelector('#load p'); if(p&&!window.__loadFailed)p.textContent='Lighting up Christmas Town\u2026 ('+window.__stage+')'; };
 window.__loadFail=function(msg){ var l=document.getElementById('load');
-  if(!l||l.classList.contains('off')||window.__loadFailed)return; window.__loadFailed=1;
-  l.innerHTML='<div style="text-align:center;padding:24px;max-width:520px"><p>Christmas Town could not finish loading.</p><p style="font-size:14px;opacity:.85;margin:12px 0">'+msg+'</p><button class="pill" onclick="try{sessionStorage.setItem(\'xt-bust\',Date.now())}catch(e){};location.href=location.pathname+\'?r=\'+Date.now()">Try again</button></div>'; };
+  if(!l||l.classList.contains('off')||window.__loadFailed||window.__townReady)return; window.__loadFailed=1;
+  l.innerHTML='<div style="text-align:center;padding:24px;max-width:520px"><p>Christmas Town could not finish loading.</p><p style="font-size:14px;opacity:.85;margin:12px 0">'+msg+'</p><button class="pill" onclick="try{sessionStorage.setItem(\'xt-bust\',Date.now())}catch(e){};var u=new URL(location.href);u.searchParams.set(\'r\',Date.now());location.href=u.toString()">Try again</button></div>'; };
 addEventListener('error',function(e){ if(e.message&&!window.__townReady)
   window.__loadFail('Stopped while '+window.__stage+': '+e.message); });
 addEventListener('unhandledrejection',function(e){ console.warn('unhandled',e.reason);
   if(!window.__townReady&&window.__stage==='downloading engine')
     window.__loadFail('Stopped while '+window.__stage+': '+((e.reason&&e.reason.message)||e.reason)); });
 setInterval(function(){ var l=document.getElementById('load');
-  if(!l||l.classList.contains('off')||document.hidden)return;   // backgrounded is not failed
+  if(!l||l.classList.contains('off')||document.hidden||window.__townReady)return;   // backgrounded / already-ready (context-loss restore) is not failed
   if(Date.now()-window.__stageAt>45000)   // no progress for 45 s, not 20 s total
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
@@ -3854,13 +3855,15 @@ addEventListener('resize', resize); resize();
 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
-window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _lastFrame = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
+window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 const camPos = new V3(), tgt = new V3();
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
 let ctxLost = false;
 function frame() {
   requestAnimationFrame(frame);  // schedule first: one exception must never freeze the game permanently
-  const _now = performance.now(); if (_now - _lastFrame < 15) return; _lastFrame = _now;   // 60fps cap: 120Hz phones were rendering double for no visible gain (battery/thermal)
+  const _now = performance.now();
+  if (_now < _nextDue - 2) return;   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
+  _nextDue = Math.max(_now, _nextDue + 1000 / 60);
   if (ctxLost) { clock.getDelta(); return; }   // dead context: hold still until restored, don't render into it
   const raw = clock.getDelta(), dt = Math.min(raw, .05); T += dt;
   let jx = joy.x, jy = joy.y;
@@ -3954,8 +3957,10 @@ function frame() {
       else GOV.slow = GOV.fast = 0; } }
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true;
+  window.__beat('restoring');   // fresh stageAt: the load watchdog must not call a restore a load failure
   const l = $('load'); l.innerHTML = '<p>Restoring Christmas Town…</p>'; l.classList.remove('off'); });
 canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; clock.getDelta();
+  window.__loadFailed = 0; window.__beat('ready');
   if (frame.shown) $('load').classList.add('off'); else $('load').innerHTML = '<p>Lighting up Christmas Town…</p>';
   applyTier(GOV.tier + 1); });   // come back one tier lighter: whatever exhausted the GPU is still nearby
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length, zonesOn: ZONES.filter(z => z.on).length, zones: ZONES.length, tier: GOV.tier, dpr: DPR }),
@@ -5650,7 +5655,9 @@ const SFX = (() => {
     { src: 'assets/music-4-miniature-overture.mp3', title: 'Miniature Overture', trim: .52 }];
   const XFADE = 4; // seconds of crossfade between tracks
   let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, crossfading = false, crossfadeUntil = 0, lastPlayTry = 0;
-  const badTracks = new Set(); let pendingLabel = null;
+  const badAt = new Map(); let pendingLabel = null;   // bad tracks expire: one transient MP3 error must not silence a track (or all music) for the session
+  const isBad = i => badAt.has(i) && performance.now() - badAt.get(i) < 60000;
+  const markBad = i => badAt.set(i, performance.now());
   function noiseBuffer() {
     const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0);
     let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + .04 * w) / 1.04; d[i] = (w * .55 + last * 1.8) * .55; }
@@ -5733,7 +5740,8 @@ const SFX = (() => {
     audio.addEventListener('error', () => { // a failed MP3 must not silence the street for the session
       if (deck.idx < 0) return;
       if (!musicStarted) { deck.idx = -1; return; } // arch crossing retries the first track
-      badTracks.add(deck.idx);
+      markBad(deck.idx);
+      if (pendingCue === deck.idx) pendingCue = -1;   // a dead cue track is not re-preloaded every tick
       if (decks[activeDeck] === deck && !muted)
         setTimeout(() => { if (musicStarted && decks[activeDeck] === deck) { crossfading = false; advance(1.2); } },
           crossfading ? 650 : 0);
@@ -5752,7 +5760,7 @@ const SFX = (() => {
   }
   function nextIdx(from) { // next playable track, skipping ones that errored
     for (let i = 1; i <= PLAYLIST.length; i++) { const n = (from + i) % PLAYLIST.length;
-      if (!badTracks.has(n)) return n; }
+      if (!isBad(n)) return n; }
     return -1;
   }
   function tryPlay(deck) {
@@ -5779,8 +5787,8 @@ const SFX = (() => {
   }
   function ensureMusic() { // first arch crossing starts track 1; never before
     if (!ac || muted || musicStarted) return;
-    const cued = pendingCue >= 0 && !badTracks.has(pendingCue) ? pendingCue : -1; pendingCue = -1;
-    const first = cued >= 0 ? cued : badTracks.has(0) ? nextIdx(0) : 0;
+    const cued = pendingCue >= 0 && !isBad(pendingCue) ? pendingCue : -1; pendingCue = -1;
+    const first = cued >= 0 ? cued : isBad(0) ? nextIdx(0) : 0;
     if (first < 0) return;
     musicStarted = true; trackIdx = first; activeDeck = 0;
     startTrack(decks[0], first, 2.5);
@@ -5790,7 +5798,8 @@ const SFX = (() => {
   let duckCur = 1, duckTgt = 1, duckUntil = 0, nightBed = 1, pendingCue = -1;
   function duck(level, hold = 0) { duckTgt = level; duckUntil = hold ? performance.now() + hold * 1000 : 0; }
   function cue(idx, fade = 4, restart = false) {
-    if (muted || badTracks.has(idx) || (idx === trackIdx && !restart && musicStarted)) return;
+    if (isBad(idx) || (idx === trackIdx && !restart && musicStarted)) return;
+    if (muted) { pendingCue = idx; return; }   // midnight while muted: unmute later still gets the Overture
     if (!musicStarted) { pendingCue = idx; return; }
     if (!ac || crossfading) { pendingCue = idx; return; }
     preloadTrack(decks[1 - activeDeck], idx);
@@ -5798,7 +5807,7 @@ const SFX = (() => {
   }
   function advance(fade, toIdx = -1) {
     const ni = toIdx >= 0 ? toIdx : nextIdx(trackIdx);
-    if (ni < 0) { musicStarted = false; return; } // every track failed: a later arch crossing retries
+    if (ni < 0) { badAt.clear(); musicStarted = false; return; } // every track failed: forget the failures so a later arch crossing really retries
     const from = decks[activeDeck], to = decks[1 - activeDeck];
     trackIdx = ni; crossfading = true; crossfadeUntil = performance.now() + fade * 1000 + 400;
     const t = ac.currentTime;
@@ -5820,12 +5829,14 @@ const SFX = (() => {
       else if (deck.stallSince && wall - deck.stallSince > 3500) {
         deck.stallSince = wall;
         if (!deck.retried) { deck.retried = true; deck.resumeAt = a.currentTime; a.load(); tryPlay(deck); }
-        else { badTracks.add(trackIdx); advance(1.2); return; }
+        else { markBad(trackIdx); advance(1.2); return; }
       }
     } else deck.stallSince = wall;
     if (pendingCue >= 0) { const other = decks[1 - activeDeck];
-      if (other.idx !== pendingCue) preloadTrack(other, pendingCue);
-      if (other.audio.readyState >= 3) { const i = pendingCue; pendingCue = -1; advance(4, i); return; } }
+      if (isBad(pendingCue)) pendingCue = -1;
+      else { if (other.idx !== pendingCue) preloadTrack(other, pendingCue);
+        if (other.audio.readyState >= 3) { const i = pendingCue; pendingCue = -1; advance(4, i); }
+        return; } }   // never let the remain<30 next-track preload fight a pending cue for the inactive deck (load() ping-pong starved both)
     if (!isFinite(a.duration) || !a.duration) return;
     const remain = Math.min(a.duration, PLAYLIST[trackIdx].cueAt || a.duration) - a.currentTime, ni = nextIdx(trackIdx);
     if (ni >= 0 && remain < 30) preloadTrack(decks[1 - activeDeck], ni); // only the next track, late
@@ -6048,7 +6059,7 @@ const SFX = (() => {
   updateButton();
   return { tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, bed: () => nightBed,
     state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
-      musicStarted, crossfading, badTracks: [...badTracks],
+      musicStarted, crossfading, badTracks: [...badAt.keys()].filter(isBad),
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
       readyState: decks.length ? decks[activeDeck].audio.readyState : 0,
       currentTime: decks.length ? decks[activeDeck].audio.currentTime : 0,
@@ -6341,6 +6352,7 @@ function seqPersons() { const out = [PEOPLE.sydney, PEOPLE.frank].filter(Boolean
   for (const c of ACT.seqStaff || []) if (c.p && !out.includes(c.p)) out.push(c.p); return out; }
 function setSkip(on) { if (!!ACT.skip === !!on) { ACT.skip = !!on; return; }
   ACT.skip = !!on;
+  for (const pp of seqPersons()) if (pp.busy > 0 && isFinite(pp.busy)) pp.busy *= on ? 1 / 6 : 6;   // busy counts real dt: a skipped clip must not leave the hero gesture-blocked seconds after the sequence ends
   for (const pp of seqPersons()) if (pp.cur && pp.acts[pp.cur])
     pp.acts[pp.cur].timeScale *= on ? 6 : 1 / 6;   // staff clips already playing speed up too; authored walk rates survive
   refreshAct(); }
@@ -6412,6 +6424,7 @@ function cancelSeq(force = false) {   // default-deny: unregistered sequences ar
     if (force) return finishCheckpointCancel(ACT.run);   // dead-host abort: registry cleanup, done(true)
     if (ACT.run.noCancel || ACT.cancelReq) return false;
     ACT.cancelReq = true; setSkip(true); refreshAct(); return true; }   // checkpoint: FF to the boundary, cleanup under lock
+  if (!force && ACT.run && ACT.run.noCancel) return false;   // instant ✕ never cuts a noCancel step (door swing / sit / stand), whoever calls it
   if (!ACT.run || (!ACT.cancelFn && !force)) return false;   // force = internal dead-host abort (staffReady), generic cleanup, state kept
   const s = ACT.run, cleanup = ACT.cancelFn || (() => heroesIdle()), d = ACT.done;
   const staff = [...(ACT.seqStaff || [])], spawned = ACT.seqSpawned || [];
@@ -6795,8 +6808,14 @@ function refreshAct() {
     if (actShown !== 'overlay') { actPool.clear(); actEl.innerHTML = ''; actShown = 'overlay'; } return; }
   if (actHold) return;   // a finger is on the stack: the button touched is the button that fires
   const btns = [], locked = !!(ACT.state && ACT.state.lockMove);
-  if (ACT.handhold) btns.push({ id: 'letgo', label: '🤝 Let go', fn: toggleHandhold });   // letting go works anywhere, not just the street band where holding starts
-  if (ACT.state && ACT.state.buttons) btns.push(...ACT.state.buttons());
+  /* priority classes under the cap (stable sort, authored order inside a
+     class): 0 state-next, 1 exit / till / bags-up, 2 proximity spot,
+     3 put-back, 4 extra / say-only, 5 inspect. must = never cap-cut. */
+  const prioOf = (label, i) => /^↩ Put/.test(label) ? 3
+    : /Let go|Stand up|Leave the queue|Get off|✔ Done/.test(label) ? 1 : i === 0 ? 0 : 2;
+  if (ACT.handhold) btns.push({ id: 'letgo', label: '🤝 Let go', fn: toggleHandhold, prio: 1, must: true });   // letting go works anywhere, not just the street band where holding starts
+  if (ACT.state && ACT.state.buttons) ACT.state.buttons().forEach((b, i) =>
+    btns.push({ ...b, prio: b.prio ?? prioOf(b.label, i), must: b.must ?? prioOf(b.label, i) <= 3 }));
   // inside a lockMove state (seated/riding/hug) only its own buttons show: a proximity spot here
   // (caroler beside the carousel/hug) walks her out and the state tick then snaps her back.
   // Holding buttons derive from ACT.held, not the single ACT.state slot: acquiring
@@ -6806,7 +6825,7 @@ function refreshAct() {
   for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;
     if (!pb || (ACT.state && ACT.state.prop === prop) || btns.some(b => b.fn === pb)) continue;
     const dup = [...ACT.held.keys()].filter(q => q.userData.label === prop.userData.label).length > 1;
-    btns.push({ id: 'pb:' + (prop.userData.name || prop.userData.label || 'it') + ':' + ACT.held.get(prop).side,
+    btns.push({ id: 'pb:' + (prop.userData.name || prop.userData.label || 'it') + ':' + ACT.held.get(prop).side, prio: 3, must: true,
       label: '↩ Put back ' + (prop.userData.label || prop.userData.name || 'it') +
       (dup ? ' (' + (ACT.held.get(prop).side === 'L' ? '左手' : '右手') + ')' : ''), fn: pb }); }   // always: leaving a shop must never strand her
   for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {
@@ -6814,8 +6833,10 @@ function refreshAct() {
     for (const b of prop.userData.holdingExtra || [])
       if (!btns.some(x => x.fn === b.fn)) { const dup2 = [...ACT.held.keys()].filter(q => q !== prop &&
         (q.userData.holdingExtra || []).some(x => x.label === b.label)).length;
-      btns.push(dup2 ? { id: 'extra:' + b.label + ':' + ACT.held.get(prop).side,
-        label: b.label + ' (' + (ACT.held.get(prop).side === 'L' ? '左手' : '右手') + ')', fn: b.fn } : b); } }
+      const ep = b.label === '💳 Pay at the till' ? 1 : 4;
+      btns.push(dup2 ? { id: 'extra:' + b.label + ':' + ACT.held.get(prop).side, prio: ep,
+        label: b.label + ' (' + (ACT.held.get(prop).side === 'L' ? '左手' : '右手') + ')', fn: b.fn }
+        : { ...b, prio: ep }); } }
   const sdist = s => { const [sx, sz] = s.pos ? s.pos() : [s.x, s.z]; return Math.hypot(sx - P.x, sz - P.z); };
   const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&
       Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && handsOk(s) && (!s.when || s.when()))
@@ -6827,21 +6848,34 @@ function refreshAct() {
   actSpotOrder = near.map(s => s.id);
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
-  for (const s of near) btns.push({ id: s.id, label: s.label, fn: s.fn });
-  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', label: '🛍️ Set the bags down', fn: () =>
+  for (const s of near) { const info = /Bags first|Hands full|Tickets first|宵夜還沒開/.test(s.label);
+    btns.push({ id: s.id, label: s.label, fn: s.fn, info,
+      prio: s.prio ?? (/pays at the till/.test(s.label) ? 1 : info ? 4 : 2),
+      must: /pays at the till/.test(s.label) }); }
+  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, label: '🛍️ Set the bags down', fn: () =>
     runSeq([procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; say2('Bags down here · 先放這裡'); })], () => refreshAct()) });
   if (!locked && ACT.bagsDown && (frkFree() || frkBagsOnly()) &&
       Math.hypot(ACT.bagsDown[0] - P.x, ACT.bagsDown[1] - P.z) < 7)
-    btns.push({ id: 'bagsup', label: '🛍️ Pick the bags up', fn: pickBagsUp });
+    btns.push({ id: 'bagsup', prio: 1, must: true, label: '🛍️ Pick the bags up', fn: pickBagsUp });
   if (!locked && ACT.purchases && ACT.purchases.length && ACT.purchases.some(p => p.userData.loaded !== false))
-    btns.push({ id: 'inspect', label: '🔍 Inspect from bag', fn: () => inspectPurchase(ACT.purchases.length - 1) });
+    btns.push({ id: 'inspect', prio: 5, label: '🔍 Inspect from bag', fn: () => inspectPurchase(ACT.purchases.length - 1) });
   /* cap by viewport height: landscape/short phones get 4, tall portrait 6;
-     >4 switches to compact pills so the stack never runs off the top */
-  const tillI = btns.findIndex(b => /pays at the till/.test(b.label));
-  if (tillI > 2) btns.splice(2, 0, btns.splice(tillI, 1)[0]);   // till never cut by cap on short phones
+     >4 switches to compact pills so the stack never runs off the top.
+     Near the till the spot (Frank pays / Bags first / Hands full) already
+     says it: suppress the duplicate Pay-at-the-till extra there. */
+  const nearTill = Math.hypot(P.x + 16.4, P.z + 36.6) < 3.4 && Math.abs(Y - WALK) < 2.2;
+  const ranked = btns.filter(b => !(nearTill && b.label === '💳 Pay at the till'))
+    .map((b, i) => ({ ...b, _i: i })).sort((a, b) => (a.prio - b.prio) || (a._i - b._i));
   const cap = innerHeight < 560 ? 4 : innerHeight < 700 ? 5 : 6;
-  btns.length = Math.min(btns.length, cap);
+  const kept = ranked.filter(b => b.must);   // exits / till / bags-up are never the tail the cap cuts
+  for (const b of ranked) { if (kept.length >= cap) break; if (!b.must) kept.push(b); }
+  kept.sort((a, b) => (a.prio - b.prio) || (a._i - b._i));
+  const hidden = ranked.length - kept.length;
+  btns.length = 0; btns.push(...kept);
+  if (hidden > 0) btns.push({ id: 'more:' + hidden, info: true, prio: 9,
+    label: '➕ 還有 ' + hidden + ' 個 · ' + hidden + ' more',
+    fn: () => say2('走近一點，或先放下手上的東西 · Walk closer, or put something down') });
   actEl.classList.toggle('compact', btns.length > 4);
   const key = '#' + btns.map(b => b.id ?? b.label).join('|');   // '#' so forceRefresh (actShown='') always rebuilds, even to empty
   if (key === actShown) return; actShown = key;
@@ -6851,7 +6885,7 @@ function refreshAct() {
   btns.forEach((b, i) => { let bid = b.id ?? b.label; if (keep.has(bid)) bid += '#' + i; keep.add(bid);
     let el = actPool.get(bid);
     if (!el) { el = document.createElement('button'); actPool.set(bid, el); el._label = null; }
-    el.className = 'actb' + (i === 0 ? ' primary' : '');
+    el.className = 'actb' + (i === 0 && !b.info ? ' primary' : '') + (b.info ? ' info' : '');
     if (el._label !== b.label) { el._label = b.label;
       const m = b.label.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|↩|🤝)\s*(.*)$/u);
       el.innerHTML = '<span class="ic">' + (m ? m[1] : '✨') + '</span><span>' + (m ? m[2] : b.label) + '</span>'; }
@@ -6864,7 +6898,7 @@ function refreshAct() {
       /* Frank with bags in hand: set them beside his legs before any action
          that needs his hands, pick them up when it (and any hold state) ends.
          Seated/queue/till spots handle bags inside their own sequences. */
-      const bagExempt = /Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Table for two|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Escalator|Two tickets|Scan the tickets|Popcorn|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full/;   // café order sets bags down at the counter inside its own seq; hands-full is say-only
+      const bagExempt = /Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Table for two|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Escalator|Two tickets|Scan the tickets|Popcorn|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開|還有/;   // café order sets bags down at the counter inside its own seq; hands-full is say-only
       if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
         const fn = b.fn;
         runSeq(bagsAsideSteps(), cancelled => { if (!cancelled) fn(); watchBagsPickup(); },
@@ -6986,13 +7020,14 @@ function watchBagsPickup() {   // generic action done (+ hold state let go) -> b
   if (ACT.bagsWatch) clearInterval(ACT.bagsWatch);
   ACT.bagsWatch = setInterval(() => {
     if (!ACT.bagsDown) { clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; return; }
-    if (!ACT.run && !(ACT.state && ACT.state.lockMove) &&
+    if (!ACT.run && !ACT.handhold && !(ACT.state && ACT.state.lockMove) &&   // hand-holding is not an action ending: never walk Frank off to fetch bags mid-hold (re-arms on Let go)
         Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6) {
       clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }
     // far bags (lead-out cancel): keep watching — clearing bagsAside stranded them with only a 7 m manual button
   }, 500); }
-const SHOP_ITEMS = () => [DYN.garment, DYN.cap, DYN.plush, DYN.ornament, DYN.book, DYN.giftBox, DYN.bouquet];
-const heldShopItems = () => [...ACT.held.keys()].filter(p => (p.userData.shopItem || SHOP_ITEMS().includes(p)) && ACT.held.get(p)?.person === PEOPLE.sydney);
+const SHOP_ITEMS = () => [DYN.garment, DYN.cap, DYN.plush, DYN.ornament, DYN.book, DYN.giftBox];   // bouquet is a spawned gift (Frank 請客), never a till item
+const heldShopItems = () => [...ACT.held.keys()].filter(p => !p.userData.noPay &&
+  (p.userData.shopItem || SHOP_ITEMS().includes(p)) && ACT.held.get(p)?.person === PEOPLE.sydney);
 const heldShopItem = () => heldShopItems()[0] || null;
 /* register: clerk scans the actual held item, Frank pays (bags set down at the
    counter first, picked back up after), item is bagged and her hand frees */
@@ -7021,7 +7056,7 @@ function checkoutSeq(item) {
     ...(items.length ? [...placeSteps,
       ...items.flatMap(() => [staffPose(c, 'scan', .8), doStep(() => say2('Beep · 嗶 — scanned'))])] : []),
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
-      doStep(() => setBagsDown([-17.15, -37.62, WALK]))] : []),   // beside his south leg, not behind him (east)
+      doStep(() => { setBagsDown([-17.15, -37.62, WALK]); ACT.bagsAside = true; })] : []),   // beside his south leg, not behind him (east); aside-flag so ✕ re-arms the bags watch
     par([clipStep('frank', 'payphone', 2.2), staffPose(c, 'reach', 2.2)]),
     /* clerk bags the exact thing (never a default-model swap: the held model
        goes into the bag) and hands the bag to Frank, who carries it.
@@ -7043,10 +7078,39 @@ function checkoutSeq(item) {
       doStep(() => attachAllBags()),
       wait(.5)] : []),
   ], () => refreshAct(),
-  { label: 'checkout', checkpoint: true, cleanup: () => [], homeStaff: false,
+  { label: 'checkout', checkpoint: true, homeStaff: false,
+    /* ✕ recovery, posed (cleanup) + instant backstop (onCancel / force):
+       unpaid items placed on the counter go back into the hand that placed
+       them (never orphaned unpaid); a bagged shopBag stranded on the
+       counter goes to Frank; prior bags set down beside his leg go back
+       on his arms. Owned items stay owned/inspectable. */
+    cleanup: () => { const steps = [];
+      items.forEach((it, i) => { if (!it.userData.owned && ACT.held.get(it)?.person !== PEOPLE.sydney)
+        steps.push(procStep('sydney', sides[i] === 'L' ? 'reachL' : 'reach', .45, false, .9),
+          doStep(() => recoverItem(it, i)), wait(.4)); });
+      if (items.length && items.every(it => it.userData.owned) && !hadBags &&
+          DYN.shopBag.visible && !ACT.held.has(DYN.shopBag))
+        steps.push(procStep('frank', 'reach', .5, false, 1.0), doStep(() => recoverBag()), wait(.4));
+      else if (hadBags && ACT.bagsDown)
+        steps.push(procStep('frank', 'pullchair', .5, false, 1.0),
+          doStep(() => { ACT.bagsAside = false; attachAllBags(); }), wait(.4));
+      return steps; },
     onCancel: () => { staffHome(c);
+      items.forEach((it, i) => recoverItem(it, i)); recoverBag();
+      if (hadBags && ACT.bagsDown) { ACT.bagsAside = false; attachAllBags(); }
       const held = items.find(it => ACT.held.get(it)?.person === PEOPLE.sydney);   // array arg (till, both hands): singular item left holding state unrestored
       if (held) setState(holdingState(held, held.userData.label || 'it')); else refreshAct(); } });
+  function recoverItem(it, i) {   // hoisted: cleanup/onCancel closures above call it at cancel time
+    if (it.userData.owned || ACT.held.get(it)?.person === PEOPLE.sydney) return;
+    const meta = (typeof SHOP_META !== 'undefined' && SHOP_META[it.userData.shopItem]) || {};
+    const side = !handBusy(PEOPLE.sydney, sides[i]) ? sides[i] : freeHand(PEOPLE.sydney);
+    if (side) attach(it, PEOPLE.sydney, side, meta.off || [0, -.06, .06], 0, meta.suppress || 'prop_gift'); }
+  function recoverBag() {
+    if (!items.length || !items.every(it => it.userData.owned) || hadBags ||
+        !DYN.shopBag.visible || ACT.held.has(DYN.shopBag)) return;
+    if (attach(DYN.shopBag, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR')) {
+      ACT.base.frank = 'carrybag'; PEOPLE.frank.emote('carrybag', 'hold'); }
+    else DYN.shopBag.visible = false; }   // merged into his bags rather than stranded visible on the counter
 }
 
 /* --- inspect from bag: the exact purchased model, hovered fullscreen over
@@ -7273,7 +7337,7 @@ const chopBuild = g => { for (const dz of [-.012, .012]) { const c = dynCyl(.004
 dynProp('chopS', chopBuild, [13.82, WALK + .8, -70.98]);               // beside Sydney's bowl
 dynProp('chopF', chopBuild, [14.38, WALK + .8, -71.42]);               // beside Frank's bowl
 const payTillExtra = { label: '💳 Pay at the till', fn: () => {   // unpaid shop goods say where they get paid
-    if (!heldShopItems().length) return;
+    if (!heldShopItems().length) { say2('這件已經付過了 · Already paid for'); return; }   // never a silent dead button
     if (Math.hypot(P.x + 16.4, P.z + 36.6) >= 3.4) { say2('收銀台在小狗玩偶屋櫃檯 · Till: the Puppy Plush counter'); return; }
     if (ACT.bagsDown) { say2('先把袋子拿回來再結帳 · Pick the bags up first, then pay'); return; }
     if (!frkObserver()) { say2('Frank 手上沒空 · Frank needs a free hand to pay'); return; }
@@ -7331,9 +7395,6 @@ registerHolding(DYN.ornament, 'the ornament',
 registerHolding(DYN.sample, 'the sample plate',
   [{ label: '🍰 Eat', fn: () => runSeq([clipStep('sydney', 'eat', 2.6)]) }],
   putBack(DYN.sample, [[-15.2, -42.6]], [[-14.9, -41.8]], -PI / 2, -2.63, 'sydney', 'reachL'));
-registerHolding(DYN.bouquet, 'the bouquet',
-  [{ label: '💐 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }, payTillExtra],
-  putBack(DYN.bouquet, [[16.85, -60.55]], [[16.35, -59.5]], PI / 2, 2.69));
 registerHolding(DYN.book, 'the book',
   [{ label: '📖 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }, payTillExtra],
   putBack(DYN.book, [[14.55, -40.7]], [[14.55, -39.6]], PI / 2, 2.85));
@@ -7360,14 +7421,19 @@ const SHOP_META = {
   giftBox: { label: 'the gift', off: [0, -.05, .07], suppress: 'prop_gift',
     extra: () => [{ label: '🎀 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
     pb: [[[-16.95, -14.45]], [[-16.95, -13.85]], -PI / 2, -PI / 2] },
+  bouquet: { label: 'the bouquet', off: [0, -.06, .06], suppress: 'prop_bouquet', noPay: true,   // Frank 請客 at the florist: no till, no pay extra, re-gift spawns a fresh one
+    extra: () => [{ label: '💐 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
+    pb: [[[16.85, -60.55]], [[16.35, -59.5]], PI / 2, 2.69] },
 };
 function spawnShopItem(kind) {
   const tpl = DYN[kind], meta = SHOP_META[kind];
   const inst = tpl.clone(true);
-  inst.position.copy(tpl.userData.home); inst.rotation.y = tpl.userData.homeRy; inst.visible = true;
+  inst.position.copy(tpl.userData.home); inst.rotation.y = tpl.userData.homeRy; inst.visible = false;   // no doubled/z-fighting shelf model during the walk-to; attach() forces visible at the take
   inst.traverse(o => { o.visible = true; });
   inst.userData = { home: tpl.userData.home.clone(), homeRy: tpl.userData.homeRy, name: kind,
-    shopItem: kind, label: meta.label, loaded: true, holdingExtra: [...meta.extra(), payTillExtra] };
+    shopItem: kind, label: meta.label, noPay: !!meta.noPay,
+    loaded: tpl.userData.loaded !== false,   // a GLB template still loading clones empty: say so (inspect gate / restore re-clone)
+    holdingExtra: [...meta.extra(), ...(meta.noPay ? [] : [payTillExtra])] };
   const [sydPath, frkPath, sydFace, frkFace] = meta.pb;
   const pb = () => runSeq([
     walkTo({ syd: sydPath, frk: frkPath, sydFace, frkFace }),
@@ -8308,29 +8374,27 @@ spot(14.8, -61.5, WALK, 2.8, '🌹 Smell the roses', () => {
   ]);
 }, () => P.x > 11.8 && sydFree() && frkObserver());
 spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
-  const c = staffAt('vendor', 18.5, -60.4);
+  const c = staffAt('vendor', 18.5, -60.4), item = spawnShopItem('bouquet');   // fresh instance: the vase template stays, a second bouquet is a second bouquet
   runSeq([
     staffReady(c),
     walkTo({ frk: [[16.85, -60.55]], syd: [[16.35, -59.5]], frkFace: PI / 2, sydFace: 2.69,
       cam: [-PI / 2 - .55, .22, 4.6] }),
     staffFace(c, 16.85, -60.55),
     procStep('frank', 'reach', .45, false, .9),
-    doStep(() => attach(DYN.bouquet, PEOPLE.frank, 'R', [0, -.06, .06], 0, ['prop_bouquet', 'prop_gift'])),
+    doStep(() => attach(item, PEOPLE.frank, 'R', [0, -.06, .06], 0, ['prop_bouquet', 'prop_gift'])),
     wait(.45),
     faceEachOther(),
     par([clipStep('frank', 'present', 1.8), clipStep('sydney', 'receiveflowers', 1.8),
       staffClip('vendor', 18.5, -60.4, 'sell', 1.8)]),
     par([procStep('frank', 'reach', .45, false, .9), procStep('sydney', 'reach', .45, false, .9)]),
-    doStep(() => { attach(DYN.bouquet, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R', [0, -.06, .06], 0, 'prop_bouquet');
+    doStep(() => { attach(item, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R', [0, -.06, .06], 0, 'prop_bouquet');
       say2('For you — Frank 請客 · 給妳'); ACT.staffHold.delete(c); }),
     wait(.45),
-  ], finishHolding(DYN.bouquet, 'the bouquet'),
-  { checkpoint: true, homeStaff: false,
-    cleanup: () => [doStep(() => {   // ✕ with the bouquet in Frank's hand: home it, finishHolding only checks Sydney
-      if (ACT.held.get(DYN.bouquet)?.person === PEOPLE.frank)
-        detach(DYN.bouquet, [DYN.bouquet.userData.home.x, DYN.bouquet.userData.home.y, DYN.bouquet.userData.home.z],
-          DYN.bouquet.userData.homeRy); })] });
-}, () => P.x > 11.8 && freeHand(PEOPLE.sydney) && frkObserver() && DYN.bouquet.userData.loaded && !ACT.held.has(DYN.bouquet));
+  ], finishHolding(item, 'the bouquet'),
+  { checkpoint: true, homeStaff: false, adoptSpawned: true,
+    cleanup: () => [doStep(() => {   // ✕ with the bouquet in Frank's hand: remove the instance, finishHolding only checks Sydney
+      if (ACT.held.get(item)?.person === PEOPLE.frank) { detach(item); scene.remove(item); } })] });
+}, () => P.x > 11.8 && freeHand(PEOPLE.sydney) && frkObserver() && DYN.bouquet.userData.loaded);
 /* ================= photo booth / books / cards =================
    Photo-booth strip wall on z=-9.27 (x 13.2..17.0), booths x 17.4..19.4;
    bookshop display table (15.9,-40.7) top y0.95; card rack along z=-70.1. */
@@ -8714,7 +8778,7 @@ function popcornPutBack() {   // reverse of the buy: counter, then the seller ca
       onCancel: () => popcornCancel(c) }); };
   fn.mark = [18.55, ZM - .9, CF]; return fn;
 }
-spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
+function buyPopcorn() {   // concessions menu item (below), not its own proximity pill
   const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9);
   runSeq([
     staffReady(c),
@@ -8742,7 +8806,7 @@ spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
     else refreshAct(); },
   { label: 'popcorn', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => popcornCancel(c) });
-}, () => P.x < 18.9, { hands: () => ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney) });
+}
 /* concessions beyond popcorn: same pay-tap -> seller fetch from stock ->
    counter place -> Sydney take (free hand, ticket stays in the right) */
 function concReturnSteps(c, prop) {   // seller returns a staff-held / counter prop to its stock home; hero-held stays hers
@@ -8756,8 +8820,8 @@ function concReturnSteps(c, prop) {   // seller returns a staff-held / counter p
     staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9), staffRelease(c));
   return steps;
 }
-function concessionSpot(prop, label, sayLine, spotZ) {
-  spot(18.2, spotZ, CF, 2.3, label, () => {
+function buyConcession(prop, sayLine) {   // concessions menu item, not its own proximity pill
+  {
     const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9), home = prop.userData.home;
     runSeq([
       staffReady(c),
@@ -8779,16 +8843,9 @@ function concessionSpot(prop, label, sayLine, spotZ) {
     ], () => ACT.held.get(prop)?.person === PEOPLE.sydney   // no phantom holding state on ✕ before attach
       ? setState(holdingState(prop, prop.userData.label)) : refreshAct(),
     { checkpoint: true, homeStaff: false, cleanup: () => concReturnSteps(c, prop) });
-  }, () => P.x < 18.9 && !handBusy(PEOPLE.sydney, 'L') &&
-    ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney),
-  { hands: () => !handBusy(PEOPLE.sydney, 'L') &&
-    ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney) });
+  }
 }
-concessionSpot(DYN.hotdog, '🌭 Hot dog NT$80', 'One hot dog, please · 一份熱狗', ZM + 1.6);
-concessionSpot(DYN.cola, '🥤 Cola NT$60', 'One cola, please · 一杯可樂', ZM - 2.0);
-concessionSpot(DYN.churros, '🥖 Churros NT$75', 'Churros, please · 一份吉拿棒', ZM + .55);
-concessionSpot(DYN.concCocoa, '☕ Cocoa NT$70', 'One cocoa, please · 一杯熱可可', ZM - 1.55);
-spot(18.2, ZM - .2, CF, 2.3, '🎟️ Combo NT$140', () => {   // popcorn + cola, NT$140 (saves NT$10)
+function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions menu item
   const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9);
   runSeq([
     staffReady(c),
@@ -8822,7 +8879,56 @@ spot(18.2, ZM - .2, CF, 2.3, '🎟️ Combo NT$140', () => {   // popcorn + cola
     else refreshAct(); },   // phantom popcorn state even when only the cola (or nothing) was taken
   { checkpoint: true, homeStaff: false,
     cleanup: () => [...concReturnSteps(c, DYN.popcorn), ...concReturnSteps(c, DYN.cola)] });
-}, () => P.x < 18.9 && sydFree(), { hands: () => sydFree() });   // combo needs both hands: scan tickets first, then combo is unavailable until hands free
+}
+/* concessions: ONE spot, one menu paper (six proximity pills at the counter
+   reordered under her thumb and buried the exits). Items keep their exact
+   sequences above; unavailable items stay listed, disabled, with the reason. */
+const concSingleOk = () => !handBusy(PEOPLE.sydney, 'L') &&
+  ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney);
+let concMenuEl = null;
+function openConcMenu() {
+  const items = [
+    { label: '🍿 Popcorn NT$90', ok: concSingleOk, fn: buyPopcorn },
+    { label: '🌭 Hot dog NT$80', ok: concSingleOk, fn: () => buyConcession(DYN.hotdog, 'One hot dog, please · 一份熱狗') },
+    { label: '🥤 Cola NT$60', ok: concSingleOk, fn: () => buyConcession(DYN.cola, 'One cola, please · 一杯可樂') },
+    { label: '🥖 Churros NT$75', ok: concSingleOk, fn: () => buyConcession(DYN.churros, 'Churros, please · 一份吉拿棒') },
+    { label: '☕ Cocoa NT$70', ok: concSingleOk, fn: () => buyConcession(DYN.concCocoa, 'One cocoa, please · 一杯熱可可') },
+    { label: '🎟️ Combo NT$140', ok: sydFree, why: '需要兩隻手 · needs both hands', fn: buyCombo },
+  ];
+  if (!concMenuEl) {
+    concMenuEl = document.createElement('div'); concMenuEl.id = 'concmenu';
+    concMenuEl.style.cssText = 'position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;' +
+      'background:rgba(20,12,28,.38);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);touch-action:none';
+    concMenuEl.innerHTML = '<div style="width:min(88vw,340px);max-height:86vh;overflow:auto;border-radius:20px;padding:20px 18px 16px;' +
+      'background:linear-gradient(165deg,#fff8ec,#f3e2c8);color:#3a2418;box-shadow:0 18px 50px rgba(0,0,0,.5)">' +
+      '<div style="text-align:center;font-weight:800;font-size:20px">🍿 小賣部 · Snacks</div>' +
+      '<div style="text-align:center;font-size:13px;opacity:.75;margin:2px 0 12px">想吃什麼？ · What would you like?</div>' +
+      '<div id="concmenu-items" style="display:flex;flex-direction:column;gap:8px"></div>' +
+      '<button id="concmenu-close" style="width:100%;margin-top:12px;min-height:48px;border-radius:999px;border:0;' +
+      'background:#c41f2e;color:#fff;font:800 16px system-ui;cursor:pointer">先看看 · Close</button></div>';
+    document.body.appendChild(concMenuEl);
+    concMenuEl.querySelector('#concmenu-close').onclick = closeConcMenu;
+    concMenuEl.addEventListener('pointerdown', e => { if (e.target === concMenuEl) closeConcMenu(); });
+    document.addEventListener('keydown', e => {
+      if (concMenuEl.style.display !== 'none' && e.key === 'Escape') closeConcMenu(); });
+  }
+  const box = concMenuEl.querySelector('#concmenu-items'); box.innerHTML = '';
+  for (const it of items) { const ok = it.ok();
+    const b = document.createElement('button'); b.textContent = it.label + (ok ? '' : ' — ' + (it.why || '手上沒空 · hands full'));
+    b.disabled = !ok;
+    b.style.cssText = 'min-height:52px;border-radius:14px;border:1px solid rgba(122,84,40,.35);text-align:left;' +
+      'padding:10px 14px;font:800 16px system-ui;cursor:pointer;background:rgba(255,255,255,.72);color:#3a2418' +
+      (ok ? '' : ';opacity:.45;cursor:default');
+    b.onclick = () => { closeConcMenu(); it.fn(); };
+    box.appendChild(b); }
+  concMenuEl.style.display = 'flex';
+  if (window.__town.setMemLock) __town.setMemLock(true, 'concmenu');
+}
+function closeConcMenu() { if (!concMenuEl) return; concMenuEl.style.display = 'none';
+  if (window.__town.setMemLock) __town.setMemLock(false, 'concmenu'); refreshAct(); }
+spot(18.2, ZM - .9, CF, 3.6, '🍿 小賣部 · Snacks', openConcMenu,
+  () => P.x < 18.9 && (concSingleOk() || sydFree()),
+  { hands: () => concSingleOk() || sydFree() });
 const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.53, frkZ: -70.97,   // adjacent bays nearest the centre aisle
   shX: 28.44, shY: CF - 1.6 * (28.44 - 24.8) / 7.4 };
 spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
@@ -9274,7 +9380,7 @@ function blobTick() {
    state: the couple spawn and room state own that page. */
 const XT_PERSIST = !window.__MP_ROLE, SAVE_KEY = 'xt-state-v1';
 const saveState = () => { if (!XT_PERSIST) return; try {
-  const prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+  let prev = {}; try { prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}   // one corrupt blob must not kill saving forever
   const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock;
   localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: Date.now(),
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
@@ -9291,13 +9397,25 @@ if (XT_PERSIST) {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (s && s.v === 1 && Date.now() - s.t < 12 * 3600e3) {
       if (window.MEM && MEM.restore) MEM.restore(s.mem);
-      if (Array.isArray(s.pos) && s.pos.every(Number.isFinite) &&
-          support(s.pos[0], s.pos[2], s.pos[1]) !== null)
-        window.__town.place(s.pos[0], s.pos[2], s.pos[3], s.pos[4], s.pos[1], null, s.pos[5]);
-      for (const name of s.purchases || []) { const item = DYN[name]; if (!item) continue;
+      const supH = Array.isArray(s.pos) && s.pos.every(Number.isFinite)
+        ? support(s.pos[0], s.pos[2], s.pos[1]) : null;
+      if (supH !== null)   // clamped pitch/zoom + support height: a corrupt/huge saved zoom must not hang the camera march
+        window.__town.place(s.pos[0], s.pos[2], s.pos[3], clamp(s.pos[4] ?? .16, -.38, .9),
+          supH, null, clamp(s.pos[5] ?? 6.2, 1, 15));
+      for (const name of s.purchases || []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
+        if (!SHOP_META[name]) continue;
+        const item = spawnShopItem(name);
+        ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
         item.visible = false; item.userData.owned = true; item.userData.putBack = null;
-        (ACT.purchases ??= []); if (!ACT.purchases.includes(item)) ACT.purchases.push(item); }
-      if (s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
+        item.userData.holdingExtra = [];
+        (ACT.purchases ??= []).push(item);
+        if (item.userData.loaded === false) {   // GLB template not in yet: re-clone its children once it lands, name already saved-safe in purchases
+          const tpl = DYN[name], iv = setInterval(() => { if (!tpl.userData.loaded) return;
+            clearInterval(iv); item.clear();
+            for (const ch of [...tpl.children]) item.add(ch.clone(true));
+            item.traverse(o => { o.visible = true; }); item.visible = false;
+            item.userData.loaded = true; refreshAct(); }, 1000); } }
+      if (Number.isInteger(s.tourI) && s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
         if (s.tourOn) { $('tour').classList.add('on'); document.body.classList.add('touring');
           $('tourb').setAttribute('aria-pressed', 'true'); tourRender(); } }   // tourTick re-derives wander/hold; no teleport
       refreshAct();

@@ -415,10 +415,13 @@ def main():
         html, "runSeq gated together + handhold clear broadcast",
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever\n  if (!opts.checkpoint && !opts.cancel)\n    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n"
+        "  if (!steps.length) { if (done) done(false); return true; }   // empty-steps guard kept in MP regen (was dropped: lock=true, run=null soft-lock)\n"
         "  // MP option A: couple sequences puppet the companion, so together they\n"
         "  // are gated (emotes/handhold stay live). A pre-existing state may\n"
         "  // still finish/stand up so nobody is trapped seated by a join.\n"
         "  if (window.__MP_PEER && !ACT.state) { say2('Together mode: interactions are solo for now · 一起逛逛吧'); return false; }\n"
+        "  if (!opts.checkpoint && !opts.cancel)\n"
+        "    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕ kept in MP regen (was dropped: solo/waiting sequences had no cancel at all)\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
         "  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }")
     # refreshAct derives held-prop buttons from ACT.held in two loops with
