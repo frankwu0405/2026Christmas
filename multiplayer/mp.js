@@ -8,9 +8,10 @@
 //   ChristmasMP.tick(dt);
 //   ChristmasMP.sendState({ x, y, z, ry, speed, state, lean });
 //   ChristmasMP.sendEmote('wave'); ChristmasMP.setHandhold(true);
+//   ChristmasMP.sendMidnight(); // local midnight reached: partner runs theirs
 //   ChristmasMP.onRemote = r => { /* interpolated {x,y,z,ry,speed,lean,role} */ };
 //   ChristmasMP.onEvent  = ev => { /* welcome|peer-join|peer-leave|peer-stale|
-//                                     emote|handhold|error|role-mismatch|build-mismatch */ };
+//                                     emote|handhold|midnight|error|role-mismatch|build-mismatch */ };
 //   ChristmasMP.onStatus = (s, mp) => { /* connecting|connected|reconnecting|
 //                                         offline|terminal|suspended */ };
 //
@@ -46,7 +47,7 @@
     _lastSend: 0, _lastState: null, _lastSentKey: '', _seq: 0, _peerSeq: -1,
     _snaps: [], _remote: null, _lastRemoteAt: 0, _staleFired: false,
     _backoff: 500, _closed: false, _suspended: false, _server: null,
-    _pendingEmote: null, _lastEmoteAt: 0, _lastHandholdAt: 0, _mockReplied: false,
+    _pendingEmote: null, _lastEmoteAt: 0, _lastHandholdAt: 0, _lastMidnightAt: 0, _mockReplied: false,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -218,6 +219,11 @@
       if (now - MP._lastHandholdAt < 60) return;
       MP._lastHandholdAt = now;
       emit({ t: 'handhold', role: other(), on: !!msg.on });
+    } else if (msg.t === 'midnight') {
+      const now = performance.now();
+      if (now - MP._lastMidnightAt < 1000) return; // spam guard, same shape as handhold
+      MP._lastMidnightAt = now;
+      emit({ t: 'midnight', role: other() });
     }
   }
 
@@ -257,6 +263,7 @@
     }
   };
   MP.setHandhold = (on) => sendRaw({ t: 'handhold', role: MP.role, on: !!on });
+  MP.sendMidnight = () => sendRaw({ t: 'midnight', role: MP.role });
 
   // Snapshot interpolation, called once per render frame by the page glue
   // (there is deliberately no self-running rAF here: double-ticking halved
