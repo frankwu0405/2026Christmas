@@ -80,20 +80,46 @@
     leaf: '<svg width="38" height="14" viewBox="0 0 38 14" fill="none"><path d="M5 7c6-6 12-6 14 0-2 6-8 6-14 0z" fill="#7a9a4a"/><path d="M33 7c-6-6-12-6-14 0 2 6 8 6 14 0z" fill="#9ab46a"/></svg>'
   };
 
-  /* ---------------- overlay plumbing ---------------- */
-  let open = null;
-  const setLock = v => { try { window.__town && window.__town.setMemLock && window.__town.setMemLock(v); } catch (e) {} };
-  function show(node, onClose, cls) {
-    if (open) open.close(true);
-    const veil = $('div', 'mem-veil' + (cls ? ' ' + cls : '')); veil.appendChild(node); document.body.appendChild(veil);
+  /* ---------------- overlay plumbing ----------------
+     One veil at a time, the rest queue by priority (lock 30, midnight clock
+     25, steps/midnight card 20, other cards 10, menu/gallery 0). Nothing is
+     pre-empted: onClose fires exactly once, with presented=true only if the
+     paper actually reached the screen (quick close counts — it was seen),
+     false if it was dropped from the queue unseen (a deduped duplicate
+     rides the incumbent and shares its presented value). The town lock
+     is held across the whole queue and released only when it drains. */
+  let open = null, veilBusy = false; const veilQ = [];
+  const setLock = v => { try { window.__town && window.__town.setMemLock && window.__town.setMemLock(v, 'veil'); } catch (e) {} };
+  const fireJob = (job, presented) => { const f = job.onClose; job.onClose = null; if (f) f(presented); };
+  function show(node, onClose, cls, prio = 0, key = null, onPresent = null) {
+    const job = { node, onClose, cls, prio, key, veil: null, onPresent };
+    const handle = { close(quick) {
+      const qi = veilQ.indexOf(job);
+      if (qi >= 0) { veilQ.splice(qi, 1); fireJob(job, false); return; }
+      if (open && open.job === job) open.close(quick); } };
+    if (key && ((open && open.job.key === key) || veilQ.some(j => j.key === key))) {
+      const inc = (open && open.job.key === key) ? open.job : veilQ.find(j => j.key === key);
+      const prev = inc.onClose;   // duplicate rides the incumbent: its callback fires when that paper closes, never ahead of it
+      inc.onClose = presented => { if (prev) prev(presented); fireJob(job, presented); };
+      return handle; }
+    if (open || veilBusy) { veilQ.push(job); veilQ.sort((a, b) => b.prio - a.prio); return handle; }
+    present(job); return handle;
+  }
+  function present(job) {
+    const veil = $('div', 'mem-veil' + (job.cls ? ' ' + job.cls : ''));
+    veil.appendChild(job.node); document.body.appendChild(veil); job.veil = veil;
     requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.add('on')));
-    const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on'); setLock(false);
-      setTimeout(() => veil.remove(), quick ? 0 : 450); if (!quick && onClose) onClose(); } };
     // events inside the paper must not reach the town's joystick and look handlers
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel', 'keydown'])
       veil.addEventListener(ev, e => e.stopPropagation());
+    const h = { job, close(quick) { if (open !== h) return; open = null;
+      veil.classList.remove('on'); setTimeout(() => veil.remove(), quick ? 0 : 450);
+      veilBusy = true; fireJob(job, true); veilBusy = false;   // onClose may enqueue (steps -> clock): it queues, then wins by priority below
+      const next = veilQ.shift(); if (next) present(next); else setLock(false); } };
     open = h; setLock(true);   // town zeroes the stick/keys and ignores captured-pointer moves while the paper is up
-    return h;
+    if (job.onPresent) job.onPresent();   // e.g. the midnight clock only ticks once actually on screen
+    const fi = job.node.querySelector('.mem-digits input');
+    if (fi) setTimeout(() => { if (open && open.job === job) fi.focus(); }, 400);   // lock queued behind another veil focuses only once presented
   }
 
   /* ---------------- the vault ---------------- */
@@ -127,37 +153,44 @@
     rq.onsuccess = () => { try { const tx = rq.result.transaction('k', mode), st = tx.objectStore('k'), r = fn(st);
       r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } };
   } catch (e) { res(null); } }), new Promise(res => setTimeout(() => res(null), 3000))]);
-  async function decryptWith(key) {
+  async function decryptWith(key, shouldCommit) {
     const v = await getVault(); if (!v) return 'missing';
     try {
       const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.ct));
+      if (shouldCommit && !shouldCommit()) return 'stale';   // skipped/displaced mid-submit: never unlock behind her back
       DATA = JSON.parse(new TextDecoder().decode(pt));
       document.dispatchEvent(new CustomEvent('xt-unlocked'));
       hideRelock();
       return 'ok';
     } catch (e) { return 'wrong'; }
   }
-  async function tryCode(code) {
+  async function tryCode(code, shouldCommit) {
     if (!crypto.subtle) return 'missing';   // check before downloading 1.7MB to find out
     const v = await getVault(); if (!v) return 'missing';
     try {
       const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
       const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-      const r = await decryptWith(key);
-      if (r === 'ok') { idb('readwrite', st => st.put(key, 'unlock')); try { localStorage.removeItem(KEEP); } catch (e) {} }
+      const r = await decryptWith(key, shouldCommit);
+      if (r === 'ok') { await idb('readwrite', st => st.put(key, 'unlock'));   // awaited (3 s race cap): an immediate reload must not re-ask
+        try { localStorage.removeItem(KEEP); } catch (e) {} }
       return r;
     } catch (e) { return 'wrong'; }
   }
   async function tryStoredKey() {
     if (!crypto.subtle) return 'missing';
     const key = await idb('readonly', st => st.get('unlock'));
-    return key ? decryptWith(key) : 'missing';
+    if (!key) return 'missing';
+    const r = await decryptWith(key);
+    if (r === 'wrong') idb('readwrite', st => st.delete('unlock'));   // stale key (vault re-encrypted): stop paying a failed decrypt every boot
+    return r;
   }
 
   /* ---------------- the unlock, asked once when the game opens ---------------- */
-  let pending = null;
+  let pending = null, lockGen = 0, lockOpen = false;
   function lock(after) {
     if (DATA) { after && after(); return; }
+    if (lockOpen) { if (after) pending = after; return; }   // idempotent: never reset typed digits
+    lockOpen = true; const gen = ++lockGen;
     if (after) pending = after;
     const p = $('div', 'mem-paper mem-lock');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Christmas Town</div>
@@ -166,22 +199,28 @@
       <div class="mem-hint">六位數字 · 年 年 月 月 日 日</div><div class="mem-err" role="alert"></div>
       <button class="mem-btn">打開</button><button class="mem-btn ghost">先逛逛，等等再想</button>`;
     const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), [go, skip] = p.querySelectorAll('.mem-btn'); getVault(); // prefetch while she types
+    let busy = false, autoT = null;
+    const alive = () => gen === lockGen && lockOpen;
     ins.forEach((el, i) => {
-      el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(-1); if (el.value && i < 5) ins[i + 1].focus(); if (ins.every(x => x.value)) setTimeout(submit, 350); }); // beat to fix a last-digit typo
+      el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(-1); if (el.value && i < 5) ins[i + 1].focus(); if (ins.every(x => x.value)) { clearTimeout(autoT); autoT = setTimeout(submit, 350); } }); // beat to fix a last-digit typo
       el.addEventListener('keydown', e => { if (e.key === 'Backspace' && !el.value && i) ins[i - 1].focus(); if (e.key === 'Enter') submit(); });
       el.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6); if (t.length) { e.preventDefault(); t.split('').forEach((d, k) => ins[k] && (ins[k].value = d)); if (t.length === 6) submit(); } });
     });
-    let busy = false;
     async function submit() {
-      const code = ins.map(x => x.value).join(''); if (busy || code.length < 6) return; busy = true; err.textContent = '打開中…';
-      let r; try { r = await tryCode(code); } finally { busy = false; }
-      if (r === 'ok') { h.close(); const f = pending; pending = null; setTimeout(() => { say('歡迎來到聖誕小鎮 · Merry Christmas'); f && f(); }, 500); return; }
+      const code = ins.map(x => x.value).join(''); if (busy || code.length < 6 || !alive()) return;
+      busy = true; err.textContent = '打開中…'; go.disabled = true;   // skip stays live: the generation + commit gate make skipping mid-submit safe
+      let r; try { r = await tryCode(code, alive); } finally { busy = false; }
+      if (!alive()) return;   // skipped mid-submit: no unlock, no welcome caption, no focus steal
+      go.disabled = false;
+      if (r === 'ok') { lockOpen = false; const f = pending; pending = null; h.close();
+        setTimeout(() => { say('歡迎來到聖誕小鎮 · Merry Christmas'); f && f(); }, 500); return; }
       err.textContent = r === 'missing' ? '回憶還在路上，等一下再試試' : '不是這個喔，再想想';
       p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins[0].focus(); ins[0].select(); // keep digits: trying another format must not mean retyping
     }
     go.onclick = submit;
-    skip.onclick = () => { pending = null; h.close(); say('想起來的時候，點右上角的 💌'); showRelock(); };
-    const h = show(p); setTimeout(() => ins[0].focus(), 500);
+    skip.onclick = () => { lockGen++; lockOpen = false; clearTimeout(autoT); pending = null;
+      h.close(); say('想起來的時候，點右上角的 💌'); showRelock(); };
+    const h = show(p, () => { if (gen === lockGen) { lockOpen = false; pending = null; } }, null, 30, 'lock');
   }
 
   /* ---------------- re-entry after skipping ---------------- */
@@ -191,12 +230,14 @@
     relockBtn = $('button', null, '💌');
     relockBtn.setAttribute('aria-label', '打開回憶');
     relockBtn.style.cssText = 'position:fixed;top:max(52px,calc(env(safe-area-inset-top) + 52px));right:12px;z-index:15;width:48px;height:48px;border-radius:999px;border:1px solid rgba(255,220,170,.5);background:rgba(40,18,28,.72);font-size:22px';
-    relockBtn.onclick = () => lock();
+    relockBtn.onclick = () => {   // never land the lock on a running sequence (it would run on behind the veil)
+      if (window.__act && (__act.run || (__act.state && __act.state.lockMove))) { say('等一下 · One moment'); return; }
+      lock(); };
     document.body.appendChild(relockBtn);
   }
   function hideRelock() { if (relockBtn) { relockBtn.remove(); relockBtn = null; } }
   if (window.visualViewport) visualViewport.addEventListener('resize', () => {
-    const veil = document.querySelector('.mem-veil'); if (!veil) return;
+    const veil = open && open.job.veil; if (!veil) return;   // the live veil, not a fading incumbent
     const kb = innerHeight - visualViewport.height > 120;
     veil.style.alignItems = kb ? 'start' : ''; veil.style.paddingTop = kb ? '8vh' : '';
   });
@@ -207,7 +248,7 @@
     const p = $('div', 'mem-paper');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-title" style="text-align:center">${esc(m.title || '')}</div>
       <div class="mem-strips">${m.photos.map(src => `<img alt="" src="${src}">`).join('')}</div><div class="mem-hint">左右滑動看更多</div><button class="mem-btn">收起來</button>`;
-    const h = show(p); p.querySelector('.mem-btn').onclick = () => h.close(); return true;
+    const h = show(p, null, null, 0); p.querySelector('.mem-btn').onclick = () => h.close(); return true;
   }
 
   /* ---------------- memory cards ---------------- */
@@ -215,12 +256,13 @@
   function card(id, then, force) {
     if (!DATA) { then && then(); return; }
     const m = DATA[id]; if (!m || (seen.has(id) && !force)) { then && then(); return; }
-    seen.add(id);
     const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
     p.innerHTML = `<div class="mem-tape"></div>` +
       (m.photo ? `<div class="mem-photo"><img alt="" src="${m.photo}"><span>${esc(m.caption || '')}</span></div>` : '') +
       `<div class="mem-title">${esc(m.title)}</div><div class="mem-body">${esc(m.body)}</div><div class="mem-sign">— Frank</div><button class="mem-btn">收下</button>`;
-    const h = show(p, then); p.querySelector('button').onclick = () => h.close();
+    const h = show(p, presented => { if (presented) seen.add(id); then && then(); },
+      null, id === 'steps' || id === 'midnight' ? 20 : 10, 'card:' + id);   // seen only once actually shown + closed; dedupe while queued/open
+    p.querySelector('button').onclick = () => h.close();
   }
 
   /* ---------------- menus ---------------- */
@@ -236,13 +278,11 @@
       <div class="sub">PISTACHIO CAFÉ</div><div class="mem-rule">${doodle.leaf}</div>` +
       CAFE.map(([d, n, t, price], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t} · ${price}</div></div></div>`).join('') +
       `<div class="mem-foot">點一樣吧，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
-    const h = show(p);
-    let picked = false, timer = 0;   // double-tap / tap-then-close must not fire the order twice (or after closing)
-    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { if (picked) return; picked = true;
+    let picked = false, dead = false, timer = 0;   // double-tap / tap-then-close must not fire the order twice (or after closing)
+    const h = show(p, () => { dead = true; }, null, 0);
+    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { if (picked || dead) return; picked = true;
       el.classList.add('on'); const [, n, , price, key] = CAFE[+el.dataset.i];
-      timer = setTimeout(() => { h.close(true);
-        /* the town delivers the tapped item; only then promise it.
-           No callback (menu opened outside the seated state) = no promise either. */
+      timer = setTimeout(() => { if (dead) return; h.close(true);
         if (onPick && onPick({ key, name: n, price }) !== false) say(`${n} ${price}，馬上來 · Coming right up`);
         else if (!onPick) say('坐下來再點 · Order once seated'); }, 260); });
     p.querySelector('.mem-btn').onclick = () => { picked = true; clearTimeout(timer); h.close(); };
@@ -265,9 +305,9 @@
     p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.textContent === pick[g.dataset.k])));
     p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
       g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pick[g.dataset.k] = b.textContent; }));
-    const h = show(p), [ok, later] = p.querySelectorAll('.mem-btn');
-    ok.onclick = () => { lastOrder = { ...pick }; h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
-    later.onclick = () => { lastOrder = null; h.close(); };   // 再看看 cancels any earlier pick: a stale order is never served
+    let dead = false; const h = show(p, () => { dead = true; }, null, 0), [ok, later] = p.querySelectorAll('.mem-btn');
+    ok.onclick = () => { if (dead) return; lastOrder = { ...pick }; h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
+    later.onclick = () => { if (dead) return; lastOrder = null; h.close(); };   // 再看看 cancels any earlier pick: a stale order is never served
   }
 
   /* ---------------- midnight ---------------- */
@@ -280,16 +320,19 @@
     midnightBusy = true;
     document.dispatchEvent(new CustomEvent('xt-countdown'));   // town: music hush + night phase
     const w = $('div', 'mem-clock'); w.innerHTML = '<div class="t">23:59:55</div><div class="d">12 月 25 日 · 聖誕快樂</div>';
-    const h = show(w, null, 'clock'), t = w.querySelector('.t'); let s = 55;
+    const t = w.querySelector('.t'); let s = 55, h = null;
+    h = show(w, null, 'clock', 25, 'midnight-clock', () => {
     const tick = setInterval(() => { s++; if (s < 60) { t.textContent = '23:59:' + s; return; }
       clearInterval(tick); t.textContent = '00:00:00'; w.classList.add('done'); midnight = true;
       document.dispatchEvent(new CustomEvent('xt-midnight'));
       after && after();   // bursts NOW, around the clock
       for (const [a] of midnightPending) a && a();
-      setTimeout(() => { midnightBusy = false; h.close(true);
-        card('midnight', () => { say('午夜場要開始了 · The midnight show'); done && done();
-          for (const [, d] of midnightPending.splice(0)) d && d(); });
-      }, 3000); }, 1000);   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
+      setTimeout(() => { midnightBusy = false;
+        const afterCard = () => { say('午夜場要開始了 · The midnight show'); done && done();
+          for (const [, d] of midnightPending.splice(0)) d && d(); };
+        if (DATA && DATA.midnight && !seen.has('midnight')) { card('midnight', afterCard); h.close(true); }   // queued at prio 20 before the clock closes: presented next, ahead of any queued menu
+        else { h.close(true); card('midnight', afterCard); }   // locked/already-seen: callback fires now, not under the clock
+      }, 3000); }, 1000); });   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
   }
 
   /* ---------------- watching where she walks ---------------- */
@@ -304,7 +347,11 @@
   (async () => {
     if ((await tryStoredKey()) === 'ok') return;
     try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {} // legacy plaintext migrates to CryptoKey + is deleted in tryCode
-    const wait = setInterval(() => { const l = document.getElementById('load'); const busy = window.__act && (__act.run || (__act.state && __act.state.lockMove)); if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy) { clearInterval(wait); setTimeout(lock, 2600); } }, 300); // let the spawn vista land first
+    const wait = setInterval(() => { const l = document.getElementById('load'); const busy = window.__act && (__act.run || (__act.state && __act.state.lockMove)); if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy) { clearInterval(wait);
+      setTimeout(function retry() {   // recheck at fire time: anything started in the 2.6 s must not get the veil on top of it
+        const b2 = window.__act && (__act.run || (__act.state && __act.state.lockMove));
+        if (b2 || open) { setTimeout(retry, 600); return; }
+        lock(); }, 2600); } }, 300); // let the spawn vista land first
   })();
 
   window.MEM = {
