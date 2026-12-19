@@ -20,8 +20,9 @@ What the anchors do:
   * remote branch in frankTick + reconnect grace (companion holds still for
     5 s instead of teleporting into AI-follow on a refresh blip).
   * couple interactions gated while a partner is present (option A in the
-    2026-12-19 multiplayer inspection): proximity spots, put-backs, runSeq
-    and the tour are solo-only together; emotes + handhold stay live.
+    2026-12-19 multiplayer inspection): proximity spots, put-backs, held-prop
+    extras (Drink/Show), runSeq and the tour are solo-only together;
+    emotes + handhold stay live.
     Solo/waiting mode keeps the full AI-companion interactions.
   * handhold: broadcast both ways, proximity-gated start, auto-release on
     separation (glue), identity clips, companion steers to the correct side.
@@ -416,9 +417,19 @@ def main():
         "  if (window.__MP_PEER && !ACT.state) { say2('Together mode: interactions are solo for now · 一起逛逛吧'); return false; }\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
         "  ACT.handhold = false;")
+    # refreshAct derives held-prop buttons from ACT.held in two loops with
+    # the same head (915f88a): put-backs first, then holding extras. Both
+    # are couple runSeqs (put-back walks both heroes home; Show Frank calls
+    # faceEachOther), so both gate together — anchor each on its distinct
+    # following line so neither replacement is ambiguous.
     html = replace(html, "put-back buttons gated together",
-                   "for (const prop of locked ? [] : ACT.held.keys())",
-                   "for (const prop of locked || window.__MP_PEER ? [] : ACT.held.keys())")
+                   "for (const prop of locked ? [] : ACT.held.keys()) { const pb = prop.userData.putBack;",
+                   "for (const prop of locked || window.__MP_PEER ? [] : ACT.held.keys()) { const pb = prop.userData.putBack;")
+    html = replace(html, "holding-extra buttons gated together",
+                   "for (const prop of locked ? [] : ACT.held.keys()) {\n"
+                   "    if (ACT.state && ACT.state.prop === prop) continue;",
+                   "for (const prop of locked || window.__MP_PEER ? [] : ACT.held.keys()) {\n"
+                   "    if (ACT.state && ACT.state.prop === prop) continue;")
     html = replace(
         html, "proximity spots gated together (handhold stays)",
         "  const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&",
