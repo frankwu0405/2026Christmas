@@ -10,7 +10,8 @@ Contract with street/index.html crowdMat():
     alpha 0.5 = fixed colours (skin/hair/props/shoes), alpha 1 = face region
     sampled from shared chars/crowd/face.jpg via the head's original UVs.
   - clips idle/walk/wave + the role's occupation clip, height ~1.0, feet at 0.
-Budget ~20-24k tris: head/hands/hats/props preserved, garments/body decimated.
+Budget ~42k tris: head (>=25k) and hands (>=8k) protected at close-up density
+(2026-12-19: uniform decimation had destroyed crowd eyes), garments/body decimated.
 Run with the bpy venv python:
   ~/workspace/tools/bpy-venv/bin/python -I tools/build_crowd.py businessman [--sheet out.png]
   GLTFPACK=/path/to/gltfpack  (meshoptimizer) required for compression.
@@ -28,6 +29,7 @@ ROLES = {  # role -> clips kept (same names as the previous crowd files)
  'security':['idle','patrol','walk','wave'], 'streetwearclerk':['idle','show','walk','wave'],
  'student':['idle','sip','walk','wave'], 'vendor':['idle','sell','walk','wave'],
  'waiter':['bow','idle','order','placefood','serve','walk','wave'],
+ 'bartender':['idle','shake','walk','wave'],
 }
 OCC = {r:[c for c in cs if c not in ('idle','walk','wave')] for r,cs in ROLES.items()}
 PROP_GROUPS = {  # role -> [(group, name prefixes)]; unlisted non-waiter roles: one 'prop' group, all prop_*
@@ -44,8 +46,8 @@ def classify(name, tris, role_objs):
     """-> (alpha, target_tris, rigid, offset)  offset = normal inflate (+) / shrink (-)"""
     n = name.lower()
     base = n.split('.')[0]
-    if name == 'Frank':            return (1.0, 7600, False, 0.0)
-    if name == 'Hands':            return (0.5, 4200 if tris > 20000 else 3400, False, 0.0)
+    if name == 'Frank':            return (1.0, 25800, False, 0.0)  # head never decimated to shard eyes
+    if name == 'Hands':            return (0.5, 8600, False, 0.0)
     if name == 'UniversalBody':
         return (0.5, 900 if 'Hands' in role_objs else 1200, False, -0.0032)  # +split hands 3200
     if name == 'NeckCore':         return (0.5, 300, False, 0.0)
@@ -298,6 +300,13 @@ def meshopt_simplify(obj, arm, target, aggressive=False):
     shutil.rmtree(tmp, ignore_errors=True)
     return mesh
 
+def subdivide_simple(obj, levels=1):
+    mod = obj.modifiers.new('crowd_subdiv', 'SUBSURF')
+    mod.subdivision_type = 'SIMPLE'; mod.levels = levels
+    bpy.context.view_layer.objects.active = obj
+    for o in bpy.context.scene.objects: o.select_set(o == obj)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
 def build(role, out_dir):
     src = os.path.join(REPO, 'outfits/modeled', f'frank_{role}_3d.glb')
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -343,7 +352,11 @@ def build(role, out_dir):
               'graphic_dot','patch_dot','logo_dot','_rivet','cap_logo_straw','emblem_straw')
     kept = []
     for obj in meshes:
-        if any(k in obj.name.lower() for k in DELETE):
+        if role == 'photographer' and obj.name.startswith('strap'):
+            # camera strap is a twisted band with 0.46-0.61-long needle tris
+            # across the torso; it hides behind the vest, delete it outright
+            bpy.data.objects.remove(obj, do_unlink=True)
+        elif any(k in obj.name.lower() for k in DELETE):
             bpy.data.objects.remove(obj, do_unlink=True)
         else: kept.append(obj)
     print(f'deleted {len(meshes)-len(kept)} micro parts')
@@ -360,6 +373,11 @@ def build(role, out_dir):
                 uv[loop.index].uv = (0.506 + 0.002684 * ang, max(2.228 * co.z - 1.380, 0.16))
         obj.data.calc_loop_triangles(); tris0 = len(obj.data.loop_triangles)
         alpha, target, rigid, off = classify(obj.name, tris0, names)
+        if obj.name == 'Hands' and tris0 < target:
+            # mitten hands split from the 14k UniversalBody: subdivide so the
+            # simplified result still carries >=8k smooth hand tris
+            subdivide_simple(obj)
+            obj.data.calc_loop_triangles(); tris0 = len(obj.data.loop_triangles)
         if obj.name in ('Frank', 'Hands'):
             obj = meshopt_simplify(obj, arm, target, aggressive=(obj.name == 'Hands'))
             meshes[mi] = obj
@@ -399,6 +417,18 @@ def build(role, out_dir):
         print(f'   bucket {name}: {len(objs)} objs, {len(joined.data.loop_triangles)} tris')
         return joined
     joined = join_bucket(buckets.pop('body'), f'crowd_{role}')
+    # post-join paint fixes (collapse decimation would wash these out if
+    # painted per-object): fashionclerk blazer has no inner shirt, so the
+    # dark body read as a black triangle chest hole -> cream shirt paint in
+    # the opening box (behind the lapels, in front of the torso core);
+    # bartender/businessman grafted-body feet are dark dress shoes, but the
+    # skin blend in bake_colors lightens them to bare feet -> repaint dark.
+    _ca = joined.data.color_attributes.active_color
+    for v in joined.data.vertices:
+        if role == 'fashionclerk' and 0.42 < v.co.z < 0.63 and abs(v.co.x) < 0.052 and -0.10 < v.co.y < -0.065:
+            _ca.data[v.index].color = (0.72, 0.66, 0.56, 0.5)
+        if role in ('bartender', 'businessman') and v.co.z < 0.06:
+            _ca.data[v.index].color = (0.04, 0.03, 0.022, 0.5)
     prop_joined = [join_bucket(objs, f'prop_{group}') for group, objs in sorted(buckets.items())]
     me = joined.data; ca = me.color_attributes.active_color; uv = me.uv_layers.active.data
     for poly in me.polygons:
