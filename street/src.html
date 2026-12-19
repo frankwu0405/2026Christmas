@@ -98,7 +98,7 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=7"></script>
+<script src="memories/memories.js?v=8"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -421,7 +421,7 @@ function makePosters() { const c = cv(1024, 1024), g = c.getContext('2d');
     if (i === 2) { g.fillStyle = fg; for (const [dx, r] of [[-30, -.15], [26, .12]]) { g.save(); g.translate(x + 128 + dx, 230); g.rotate(r); g.fillRect(-38, -70, 76, 140); g.fillStyle = bg; g.fillRect(-30, -20, 60, 4); g.fillRect(-30, 10, 60, 4); g.restore(); g.fillStyle = fg; } }
     if (i === 3) { g.fillStyle = '#f6efe0'; g.beginPath(); g.arc(x + 180, 110, 34, 0, 7); g.fill(); g.fillStyle = '#0a0812'; g.beginPath(); g.moveTo(x, 400); for (let t = 0; t <= 256; t += 16) g.lineTo(x + t, 340 - Math.sin(t / 40) * 30); g.lineTo(x + 256, 400); g.fill(); g.fillStyle = '#ffc070'; g.fillRect(x + 70, 320, 10, 10); }
     g.fillStyle = 'rgba(255,255,255,.8)'; for (let j = 0; j < 40; j++) { g.beginPath(); g.arc(x + R(0, 256), R(0, 420), R(.8, 2.4), 0, 7); g.fill(); }
-    g.restore(); g.textAlign = 'center'; g.fillStyle = fg; g.font = `700 44px ${CJK}`; g.fillText(zh, x + 128, 432); g.font = '600 24px Georgia,serif'; g.fillText(en.toUpperCase(), x + 128, 466); g.font = '500 13px Nunito,sans-serif'; g.globalAlpha = .7; g.fillText('COMING THIS WINTER', x + 128, 494); g.globalAlpha = 1;
+    g.restore(); g.textAlign = 'center'; g.fillStyle = fg; g.font = `700 44px ${CJK}`; g.fillText(zh, x + 128, 432); g.font = '600 24px Georgia,serif'; g.fillText(en.toUpperCase(), x + 128, 466); g.font = '500 13px Nunito,sans-serif'; g.globalAlpha = .7; g.fillText('NOW SHOWING · 熱映中', x + 128, 494); g.globalAlpha = 1;
     g.strokeStyle = fg; g.globalAlpha = .4; g.strokeRect(x + 8, 8, 240, 496); g.globalAlpha = 1; });
   // menu board
   g.fillStyle = '#1e2420'; g.fillRect(0, 512, 512, 256); g.strokeStyle = '#8a6a44'; g.lineWidth = 10; g.strokeRect(5, 517, 502, 246);
@@ -430,7 +430,12 @@ function makePosters() { const c = cv(1024, 1024), g = c.getContext('2d');
   g.fillStyle = '#e8506a'; g.beginPath(); g.arc(470, 548, 10, 0, 7); g.fill();
   // showtimes
   g.fillStyle = '#0a0a10'; g.fillRect(512, 512, 512, 256); g.fillStyle = '#ffd48a'; g.textAlign = 'center'; g.font = `800 34px Nunito,${CJK}`; g.fillText('今日場次 SHOWTIMES', 768, 560);
-  g.font = `600 22px Nunito,${CJK}`; g.textAlign = 'left'; FILMS.forEach(([en, zh], j) => { g.fillStyle = '#f4ecdc'; g.fillText(`${zh}  ${en}`, 540, 604 + j * 36); g.fillStyle = '#ffd48a'; g.textAlign = 'right'; g.fillText(['19:00', '20:30', '21:10', '22:00'][j], 1000, 604 + j * 36); g.textAlign = 'left'; });
+  g.textAlign = 'left';   // one story: evening films, then our midnight show (no hard gate)
+  [['台北初雪', 'Snow Over Taipei', '19:00'], ['初雪', 'First Snow', '20:30'], ['兩張票', 'Two Tickets', '21:10'],
+   ['冬夜', 'Winter Night', '22:00'], ['我們的電影之夜 · 影廳 1 ★', '', '00:00']].forEach(([zh, en, tm], j) => {
+    g.font = `600 20px Nunito,${CJK}`; g.fillStyle = j === 4 ? '#ffd48a' : '#f4ecdc';
+    g.fillText(en ? `${zh}  ${en}` : zh, 540, 596 + j * 30);
+    g.fillStyle = '#ffd48a'; g.textAlign = 'right'; g.fillText(tm, 1000, 596 + j * 30); g.textAlign = 'left'; });
   // painting: snowy cabin
   let gr = g.createLinearGradient(0, 768, 0, 1024); gr.addColorStop(0, '#2a3050'); gr.addColorStop(1, '#6a5a70'); g.fillStyle = gr; g.fillRect(0, 768, 512, 256);
   g.fillStyle = '#e8e8f0'; g.beginPath(); g.moveTo(0, 960); g.quadraticCurveTo(256, 900, 512, 950); g.lineTo(512, 1024); g.lineTo(0, 1024); g.fill();
@@ -471,8 +476,17 @@ const FOG = new THREE.Color('#3f3350'), FOG_D = 0.0145;
 scene.fog = new THREE.FogExp2(FOG, FOG_D);
 scene.background = FOG.clone();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 900); camera.position.set(0, 3.2, 33);   // near 0.2, not 0.1: the follow camera never comes closer than ~0.3 m to a surface, and this doubles depth precision (less flicker on phone GPUs)
-scene.add(new THREE.HemisphereLight('#6a78b0', '#3a2a36', 0.32));
+const hemi = new THREE.HemisphereLight('#6a78b0', '#3a2a36', 0.32); scene.add(hemi);
 const moon = new THREE.DirectionalLight('#a9bcff', 0.3); moon.position.set(-30, 50, -40); scene.add(moon);
+/* beat-driven night phase (not wall-clock): 0 dusk, 1 arch crossed, 2 tree/corner,
+   3 countdown, 4 midnight. Monotonic per session; a reload restarts the whole date,
+   so midnight is never persisted alone. Moderate darkness: judged on phone. */
+const NIGHT = { phase: 0, t: 0, target: 0 }, NIGHT_T = [0, .25, .55, .8, 1];
+const FOG0 = new THREE.Color('#3f3350'), FOG1 = new THREE.Color('#241a38');
+function setNight(p) { if (p > NIGHT.phase) { NIGHT.phase = p; NIGHT.target = NIGHT_T[p]; } }
+let MIDNIGHT = false;
+document.addEventListener('xt-countdown', () => setNight(3));
+document.addEventListener('xt-midnight', () => { MIDNIGHT = true; setNight(4); });
 
 try {
   const b64 = $('hdri').textContent.trim().replace(/^data:[^,]*,/, '');
@@ -2271,10 +2285,11 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
     g.fillStyle = 'rgba(255,200,120,.8)'; for (let i = 0; i < 60; i++) if (hash2(i, 5) > .3) g.fillRect(hash2(i, 6) * w, h - hash2(i, 7) * h * .3, 3, 4);
     g.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < 90; i++) { const x = (hash2(i, 1) * w + Math.sin(T * .6 + i) * 12) % w, y = (hash2(i, 2) * h + T * (14 + hash2(i, 3) * 20)) % h; g.beginPath(); g.arc(x, y, 1 + hash2(i, 4) * 2.2, 0, 7); g.fill(); }
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = '#ffcf8a'; g.shadowBlur = 20; g.fillStyle = '#ffe6b8';
-    g.font = 'italic 700 74px Georgia,serif'; g.fillText('Our Movie Night', w / 2, h * .36); g.shadowBlur = 8; g.font = `700 40px ${CJK}`; g.fillText('我們的電影之夜', w / 2, h * .55);
-    g.font = '600 24px Nunito,sans-serif'; g.fillStyle = '#f4e6d8'; g.globalAlpha = .6 + .4 * Math.sin(T * 1.5); g.fillText(window.__act && __act.state && __act.state.kind === 'seated' ? '♪ 我們的電影之夜 ♪' : 'COMING SOON · 即將上映', w / 2, h * .7); g.globalAlpha = 1;
+    drawFilm._m = MIDNIGHT;   // evening film before midnight, our midnight show after
+    g.font = 'italic 700 74px Georgia,serif'; g.fillText(MIDNIGHT ? 'Our Movie Night' : 'Winter Night', w / 2, h * .36); g.shadowBlur = 8; g.font = `700 40px ${CJK}`; g.fillText(MIDNIGHT ? '我們的電影之夜' : '冬夜', w / 2, h * .55);
+    g.font = '600 24px Nunito,sans-serif'; g.fillStyle = '#f4e6d8'; g.globalAlpha = MIDNIGHT ? .6 + .4 * Math.sin(T * 1.5) : 1; g.fillText(MIDNIGHT ? '午夜場 · THE MIDNIGHT SHOW' : 'NOW SHOWING · 熱映中', w / 2, h * .7); g.globalAlpha = 1;
     g.restore(); stex.needsUpdate = true; }
-  drawFilm(0); let lastF = 0; const ZN = ZONE; ANIM.push(T => { if (ZN.on && camera.position.x > 11.8 && Math.abs(camera.position.y - CF) < 4.5 && T - lastF > .2) { lastF = T; drawFilm(T); } });   // 5 Hz, only from the theatre side (was 10 Hz whenever the zone was on)
+  drawFilm(0); let lastF = 0; const ZN = ZONE; ANIM.push(T => { if (ZN.on && camera.position.x > 11.8 && Math.abs(camera.position.y - CF) < 4.5 && (T - lastF > .2 || drawFilm._m !== MIDNIGHT)) { lastF = T; drawFilm(T); } });   // 5 Hz, only from the theatre side (was 10 Hz whenever the zone was on)
   for (const [za, zb, D] of ROOMS) { const zc = (za + zb) / 2, wz = zb - za;
     // walking: a flat strip inside the door, a ramp down the aisles, a flat strip by the screen
     deck({ x0: CXW + .1, x1: TOPX + .2, z0: za + .4, z1: zb - .4, h0: CF, h1: CF, lights: 0 });
@@ -2987,8 +3002,8 @@ function drawScreen(s, T) {
     const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#08143a'); bg.addColorStop(1, '#1d0b33'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
     const n = 48; for (let i = 0; i < n; i++) { const d = i / n * 2 * (w + h); let x, y; if (d < w) { x = d; y = 8; } else if (d < w + h) { x = w - 8; y = d - w; } else if (d < 2 * w + h) { x = w - (d - w - h); y = h - 8; } else { x = 8; y = h - (d - 2 * w - h); }
       const on = ((i - Math.floor(T * 14)) % 6 + 6) % 6 < 2; g.fillStyle = on ? '#ffe6a0' : '#4a3a60'; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
-    g.shadowColor = '#9fd0ff'; g.shadowBlur = 22; g.fillStyle = '#ffffff'; g.font = `800 ${h * .42}px Nunito,system-ui,sans-serif`; g.fillText('12.24', w / 2, h * .44);
-    g.shadowBlur = 6; g.fillStyle = '#ffd98a'; g.font = `700 ${h * .1}px Nunito,system-ui,sans-serif`; g.fillText('CHRISTMAS EVE', w / 2 - h * .26, h * .78); g.font = `700 ${h * .1}px ${CJK}`; g.fillText('· 平安夜', w / 2 + h * .52, h * .78);
+    g.shadowColor = '#9fd0ff'; g.shadowBlur = 22; g.fillStyle = '#ffffff'; g.font = `800 ${h * .42}px Nunito,system-ui,sans-serif`; g.fillText(MIDNIGHT ? '12.25' : '12.24', w / 2, h * .44);
+    g.shadowBlur = 6; g.fillStyle = '#ffd98a'; g.font = `700 ${h * .1}px Nunito,system-ui,sans-serif`; g.fillText(MIDNIGHT ? 'MERRY CHRISTMAS' : 'CHRISTMAS EVE', w / 2 - h * .26, h * .78); g.font = `700 ${h * .1}px ${CJK}`; g.fillText(MIDNIGHT ? '· 聖誕快樂' : '· 平安夜', w / 2 + h * .52, h * .78);
   } else {
     const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#24144a'); bg.addColorStop(.6, '#7a3a6a'); bg.addColorStop(1, '#e88a6a'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
     g.fillStyle = '#fff2d8'; g.beginPath(); g.arc(w * .8, h * .26, h * .1, 0, 7); g.fill();
@@ -3488,19 +3503,19 @@ const TOWER = new V3(78, 0, -360);
 
 /* ---------- sky ---------- */
 {
-  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { fogC: { value: FOG } },
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { fogC: { value: FOG }, uNight: { value: 0 } },
     vertexShader: `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform vec3 fogC; varying vec3 vD;
+    fragmentShader: `uniform vec3 fogC; uniform float uNight; varying vec3 vD;
     float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
     void main(){ vec3 d = normalize(vD); float y = d.y;
-     vec3 c = mix(fogC, vec3(.12,.09,.18), smoothstep(.0,.25,y)); c = mix(c, vec3(.03,.03,.085), smoothstep(.25,.85,y));
+     vec3 c = mix(fogC, vec3(.12,.09,.18) * (1. - .5 * uNight), smoothstep(.0,.25,y)); c = mix(c, vec3(.03,.03,.085) * (1. - .35 * uNight), smoothstep(.25,.85,y));
      vec3 p = d * 180.; vec3 ce = floor(p); float s = h(ce); vec3 f = fract(p) - .5;
-     c += step(.988, s) * smoothstep(.2, .0, length(f)) * smoothstep(.3,.6,y) * vec3(.85,.88,1.) * (.4 + .5 * h(ce + 1.));
+     c += step(.988, s) * smoothstep(.2, .0, length(f)) * smoothstep(.3,.6,y) * vec3(.85,.88,1.) * (.4 + .5 * h(ce + 1.)) * (.55 + .9 * uNight);
      vec3 mo = normalize(vec3(-.55,.42,-.72)); float md = dot(d, mo);
-     c += vec3(1.,.96,.86) * smoothstep(.99935,.9996, md) * 1.4 + vec3(.35,.36,.55) * pow(max(md,0.), 60.) * .5;
+     c += vec3(1.,.96,.86) * smoothstep(.99935,.9996, md) * 1.4 + vec3(.35,.36,.55) * pow(max(md,0.), 60.) * .5 * (.5 + .8 * uNight);
      gl_FragColor = vec4(c, 1.); }` });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), m); sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
-  scene.userData.sky = sky;
+  scene.userData.sky = sky; scene.userData.skyMat = m;
 }
 
 /* ---------- bulbs and lamp glows ---------- */
@@ -3636,6 +3651,7 @@ const hintPoll = setInterval(() => {
 }, 500);
 // pinch / wheel zoom: changes how far the camera follows behind her (walls still pull it in)
 const ZOOM_MIN = 1.0, ZOOM_MAX = 15; let zoomT = 6.2, zoom = 6.2;
+let camLift = 0, camLiftT = 0;   // authored framing: raise the look target (finale/arch/corner); raising pitch alone is eaten by the ground clamp
 const ptrs = new Map(); let pinch = null;   // pinch = { a, b, d0, z0 }
 const ptrDist = () => { const [p, q] = [ptrs.get(pinch.a), ptrs.get(pinch.b)]; return Math.hypot(p.x - q.x, p.y - q.y) || 1; };
 function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } look.id = null; pinch = { a, b, d0: 0, z0: zoomT }; pinch.d0 = ptrDist(); }
@@ -3659,7 +3675,7 @@ canvas.addEventListener('pointermove', e => {
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
   if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
   if (e.pointerId === joy.id) { let dx = e.clientX - joy.x0, dy = e.clientY - joy.y0; const l = Math.hypot(dx, dy), m = 50; if (l > m) { dx *= m / l; dy *= m / l; } joy.x = dx / m; joy.y = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`; }
-  else if (e.pointerId === look.id) { const _cg = window.__comfort ? .003 : .0042; yaw -= (e.clientX - look.x) * _cg; pitch = clamp(pitch + (e.clientY - look.y) * _cg * .67, -.25, .9); look.x = e.clientX; look.y = e.clientY; lastLook = performance.now(); }
+  else if (e.pointerId === look.id) { const _cg = window.__comfort ? .003 : .0042; yaw -= (e.clientX - look.x) * _cg; pitch = clamp(pitch + (e.clientY - look.y) * _cg * .67, -.38, .9);   /* authored finale pitch -.30/-.34 must not snap on first look-drag */ look.x = e.clientX; look.y = e.clientY; lastLook = performance.now(); }
 });
 const up = e => { ptrs.delete(e.pointerId);
   if (pinch && (e.pointerId === pinch.a || e.pointerId === pinch.b)) { pinch = null;
@@ -3697,7 +3713,7 @@ function frame() {
   let moving = false;
   { // desired velocity from stick (analog, remapped past deadzone), accel-limited so starts/stops take real steps
     let dvx = 0, dvz = 0;
-    if (mag > .08 && !memLock && !(window.__act && window.__act.lock)) {
+    if (mag > .08 && !memLock && !(window.__act && window.__act.lock)) { camLiftT = 0;   // free-roam walk restores head-height follow
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       let mx = fx * -jy + rx * jx, mz = fz * -jy + rz * jx; const ml = Math.hypot(mx, mz); mx /= ml; mz /= ml;
       const e = edgeNear(P.x, P.z, Y, mx, mz);
@@ -3734,7 +3750,8 @@ function frame() {
   player.position.set(P.x, vy + (moving && !PEOPLE.sydney ? Math.abs(Math.sin(T * 9)) * .05 : 0), P.z); player.rotation.set(PV.pitch, face, PV.lean, 'YXZ');
   player.userData.boots.forEach((b, i) => b.position.z = .04 + (moving ? Math.sin(T * 9 + i * PI) * .12 : 0));
   // camera: pulled in by walls, kept under walkways and bridge roofs
-  tgt.set(P.x, vy + 1.5, P.z);
+  camLift += (camLiftT - camLift) * Math.min(1, dt * 3);
+  tgt.set(P.x, vy + 1.5 + camLift, P.z);
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
   let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2]; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
@@ -3760,6 +3777,14 @@ function frame() {
         Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 110) drawScreen(s, T); }
   haloMat.uniforms.t.value = T; snowMat.uniforms.t.value = T; snowMat.uniforms.c.value.copy(camera.position); scene.userData.tower.uniforms.t.value = T;
   scene.userData.red.material.opacity = Math.sin(T * 3) > .2 ? 1 : .3;
+  if (P.z < 2.2) setNight(1);   // arch crossing (tour teleports count too)
+  NIGHT.t += (NIGHT.target - NIGHT.t) * Math.min(1, dt / 18);   // ~18 s time constant per beat
+  { const t = NIGHT.t;
+    FOG.lerpColors(FOG0, FOG1, t); scene.background.copy(FOG); scene.fog.color.copy(FOG);
+    scene.fog.density = .0145 + .002 * t;
+    if (scene.userData.skyMat) scene.userData.skyMat.uniforms.uNight.value = t;
+    hemi.intensity = .32 - .10 * t; moon.intensity = .30 + .12 * t;
+    renderer.toneMappingExposure = 1.0 - .04 * t; scene.environmentIntensity = .55 - .13 * t; }
   renderer.render(scene, camera);
   if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
   frames++; acc += raw;
@@ -3776,9 +3801,10 @@ canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; clock.g
   if (frame.shown) $('load').classList.add('off'); else $('load').innerHTML = '<p>Lighting up Christmas Town…</p>';
   applyTier(GOV.tier + 1); });   // come back one tier lighter: whatever exhausted the GPU is still nearby
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length, zonesOn: ZONES.filter(z => z.on).length, zones: ZONES.length, tier: GOV.tier, dpr: DPR }),
-  place: (x, z, y0, p = .3, h = null, frankMark = null, zoomStop = null) => { PV.x = PV.z = PV.sp = 0; P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI;
+  place: (x, z, y0, p = .3, h = null, frankMark = null, zoomStop = null, lift = 0) => { PV.x = PV.z = PV.sp = 0; P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI;
     if (zoomStop) zoom = zoomT = zoomStop;   // authored framing is deterministic, never inherited pinch zoom
-    camera.position.set(x + Math.sin(yaw) * Math.cos(pitch) * zoom, Math.max(vy + 1.5 + Math.sin(pitch) * zoom, vy + .4), z + Math.cos(yaw) * Math.cos(pitch) * zoom);   // parked at the final follow spot: no sweep through glass/props
+    camLift = camLiftT = lift;
+    camera.position.set(x + Math.sin(yaw) * Math.cos(pitch) * zoom, Math.max(vy + 1.5 + lift + Math.sin(pitch) * zoom, vy + .4), z + Math.cos(yaw) * Math.cos(pitch) * zoom);   // parked at the final follow spot: no sweep through glass/props
     PEOPLE.snap(frankMark); },
   probe: (x, z, y) => ({ sup: support(x, z, y), surf: surf(x, z, y) }), walk: (sec, jx = 0, jy = -1) => { joy.x = jx; joy.y = jy; setTimeout(() => { joy.x = joy.y = 0; }, sec * 1000); }, pos: () => [P.x, Y, P.z], zoom: () => [zoomT, zoom], cam: (...a) => { FREECAM = a.length ? a : null; },
   setMemLock: v => { memLock = !!v; joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on'); for (const k in keys) keys[k] = false; } };
@@ -4133,12 +4159,18 @@ function crewUpdate(dt) {
 }
 
 /* the end of the date: by the tree, Frank turns to her */
-const TREE = [0, -63.5]; let finaleT = -99, stepsT = -99;
+const TREE = [0, -63.5]; let finaleDone = false, stepsDone = false;
 function finaleTick() { if (tourOn()) return;   // tree/steps bubbles wait until free roam
-  if (Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) < 4 && T - stepsT > 40) { stepsT = T; say('Right here, last Christmas · 去年聖誕就在這裡', 4); }
-  if (Math.hypot(P.x - TREE[0], P.z - TREE[1]) < 9.5 && T - finaleT > 30 &&
+  const rd = Math.hypot(P.x - TREE[0], P.z - TREE[1]);
+  if (rd > 14) finaleDone = false;   // latch per visit, not a 30 s repeat from any direction
+  if (Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) > 10) stepsDone = false;
+  if (!stepsDone && Math.hypot(P.x - SPOT[0], P.z - SPOT[1]) < 4)
+    { stepsDone = true; say('Right here, last Christmas · 去年聖誕就在這裡', 4); }
+  if (rd < 9.5 && P.z > -63.5 && !finaleDone &&   // south approach only, never the instant a hug ends
       !(window.__act && (window.__act.lock || window.__act.state || window.__act.handhold)))
-    { finaleT = T; say('Merry Christmas, Sydney · 聖誕快樂', 4); if (FR.p) FR.p.gesture('wave'); }
+    { finaleDone = true; setNight(2);
+      if (SFX.state().trackIdx === 0) SFX.cue(1);   // Waltz -> Deck at the tree
+      say('Merry Christmas, Sydney · 聖誕快樂', 4); if (FR.p) FR.p.gesture('wave'); }
 }
 
 /* guided tour: Next fades to each stop with a caption (captions are placeholders for Frank's lines).
@@ -4149,8 +4181,8 @@ function finaleTick() { if (tourOn()) return;   // tree/steps bubbles wait until
 const TOUR = [   // {t title, at place(x, z, yaw, pitch, y?), cap, zoom, frank [x,z], hold crowd kinds, corner/mid flags}
   { t: '過馬路', at: [0, 24.5, 0, .10], zoom: 6.8, frank: [1.15, 25.3],
     cap: '從這裡過馬路，聖誕小鎮就在對面。' },
-  { t: '聖誕小鎮', at: [0, 5.6, 0, -.06], zoom: 8.6, frank: [1.15, 6.4], hold: ['photographer', 'photoSubject'],
-    cap: '進拱門之前，先打開我們的回憶。' },   // south of the arch, sign in frame; photo pair held off the axis
+  { t: '聖誕小鎮', at: [0, 5.6, 0, -.18], zoom: 12.5, lift: 1.8, frank: [1.15, 6.4], hold: ['photographer', 'photoSubject'],
+    cap: '進拱門之前，先打開我們的回憶。' },   // portrait: star v+20.4, sign edges h±14.1, camera in the lane gap; photo pair held off the axis
   { t: '開心果咖啡', at: [-13.8, -1.8, PI / 2, .04], zoom: 5.2, frank: [-12.9, -2.7], hold: ['cafeQueue'],
     cap: '坐下來，把菜單翻開看看。' },   // aligned with the door gap: camera in the street, no glass clamp
   { t: '娃娃店', at: [-13.8, -27.8, PI / 2, .04], zoom: 5.0, frank: [-12.9, -28.7], hold: ['browse'],
@@ -4159,10 +4191,10 @@ const TOUR = [   // {t title, at place(x, z, yaw, pitch, y?), cap, zoom, frank [
     cap: '旋轉木馬轉起來了，要坐一圈嗎？' },   // the authored carousel-wave marks/camera
   { t: '星光晚餐', at: [-13.4, -57.7, PI / 2, .04], zoom: 5.4, frank: [-12.5, -58.6], hold: ['dineQueue'],
     cap: '位子訂好了，想吃什麼都點。' },
-  { t: '大樹', at: [0, -56.2, .62, -.22], zoom: 10.5, frank: [-1.1, -55.6], hold: ['photographer', 'photoSubject'],
-    cap: '2024 年，我們也是來看這顆樹。' },   // camera east of the carousel, star inside portrait top
-  { t: '我們的角落', at: [22.3, -128.6, 0, -.02, .47], zoom: 5.6, frank: [21.4, -127.9], corner: 1,
-    cap: '那晚風很大，我們就在這裡。' },   // on the steps spot itself (second tread, y .47)
+  { t: '大樹', at: [0, -56.2, .52, -.30], zoom: 12.5, lift: 3.0, frank: [-1.1, -55.6], hold: ['photographer', 'photoSubject'],
+    cap: '2024 年，我們也是來看這顆樹。' },   // portrait measured: star top v+24.7, burst centres in frame, heads clear of the card (feet tuck behind it)
+  { t: '我們的角落', at: [22.3, -128.6, .06, -.20, .47], zoom: 8.5, lift: 1.2, frank: [21.4, -127.9], corner: 1,
+    cap: '那晚風很大，我們就在這裡。' },   // on the steps spot itself (second tread, y .47); facade bursts frame over the couple at midnight
   { t: '紅橋 · 101', at: [-.45, -75.3, -.27, -.30, CF], zoom: 4.8, frank: [.45, -75.3], mid: 1,
     cap: '從紅橋看出去，101 就在那裡。' },   // the authored tower-look marks/camera
   { t: '午夜場', at: [-18.6, -79.8, 0, .05, CF], zoom: 5.2, frank: [-17.6, -79.0], hold: ['cinemaQueue', 'cinemaWindow'], mid: 1,
@@ -4202,13 +4234,14 @@ function tourGo(i) { if (tourBusy) return; const gen = ++tourGen;
   for (const k in keys) keys[k] = false;   // a held stick/key must not walk her straight off the stop
   $('fade').style.opacity = 1;   // honest fade teleport, never a sweep through glass/props/crowd
   setTimeout(() => { if (gen !== tourGen || !tourOn()) { $('fade').style.opacity = 0; tourBusy = false; return; }   // closed during fade: no teleport after exit
-    window.__town.place(st.at[0], st.at[1], st.at[2], st.at[3], st.at[4] ?? null, st.frank, st.zoom);   // position, yaw, pitch, zoom, Frank mark: atomic
+    window.__town.place(st.at[0], st.at[1], st.at[2], st.at[3], st.at[4] ?? null, st.frank, st.zoom, st.lift || 0);   // position, yaw, pitch, zoom, Frank mark, lift: atomic
+    if (st.corner) { setNight(2); SFX.duck(.3); }   // intimacy duck at their corner
     tourHoldCrowd(st.hold); tourRender(); refreshAct();
     $('fade').style.opacity = 0; tourBusy = false;
   }, 190);
   tourRender();
 }
-function tourClose() { tourGen++; tourBusy = false; $('fade').style.opacity = 0;
+function tourClose() { tourGen++; tourBusy = false; $('fade').style.opacity = 0; camLiftT = 0; SFX.duck(MIDNIGHT ? .72 : 1);
   $('tour').classList.remove('on'); document.body.classList.remove('touring');
   $('tourb').setAttribute('aria-pressed', 'false'); clearSay(); tourHoldCrowd(null); refreshAct();
 }   // tourI is kept: reopening resumes at the same stop
@@ -4216,7 +4249,7 @@ function tourTick(dt) {
   if (!tourOn() || tourI < 0 || tourBusy) return;
   const st = TOUR[tourI], d = Math.hypot(P.x - st.at[0], P.z - st.at[1]);
   const away = d > 2.5 || Math.abs(Y - (st.at[4] ?? WALK)) > 2.2;
-  if (away !== tourWander) { tourWander = away; if (away) tourHoldCrowd(null); else tourHoldCrowd(st.hold); tourRender(); }
+  if (away !== tourWander) { tourWander = away; if (away) { tourHoldCrowd(null); camLiftT = 0; SFX.duck(SFX.bed()); } else tourHoldCrowd(st.hold); tourRender(); }
 }
 $('tourb').onclick = () => {
   if (tourOn()) { tourClose(); return; }
@@ -4233,10 +4266,12 @@ $('tnext').onclick = () => {
   if (st && st.corner && !mid) {   // leaving the corner runs the real midnight, so cinema/hotpot are post-midnight in world state too
     tourBusy = true; clearSay();
     const go = () => { tourBusy = false; if (tourOn()) tourGo(tourI + 1); };
-    const startMid = () => { if (window.MEM) MEM.midnight(() => { firework(); setTimeout(firework, 900); go(); });
+    const boom = () => { firework(22, 9.0, -131.5, 3, 1.1, .8);   // facade bursts, in frame at the corner (option A)
+      setTimeout(() => firework(22, 9.0, -131.5, 3, 1.1, .8), 900); };
+    const start = () => { if (window.MEM) MEM.midnight(boom, go);   // boom at the 00:00 flip, teleport only after the midnight card
       else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight'));
-        firework(); setTimeout(firework, 900); go(); } };
-    if (window.MEM) MEM.card('steps', startMid); else startMid();   // steps photo before the clock, tour or free roam
+        boom(); setTimeout(go, 3200); } };
+    if (window.MEM) MEM.card('steps', start); else start();   // earn midnight: the steps card runs first (deduped if already seen)
     return; }
   tourGo(tourI + 1);
 };
@@ -5425,9 +5460,9 @@ const SFX = (() => {
   // Carol -22.8, Overture -14.3) so track changes no longer jump up to 8.5 LU.
   // Carol also starts past its near-silent 6 s intro so the change is not a hole.
   const PLAYLIST = [
-    { src: 'assets/music-1-waltz-flowers.mp3', title: 'Waltz of the Flowers', trim: 1.05 },
+    { src: 'assets/music-1-waltz-flowers.mp3', title: 'Waltz of the Flowers', trim: 1.05, cueAt: 150 },
     { src: 'assets/music-2-deck-halls.mp3', title: 'Deck the Halls', trim: .70 },
-    { src: 'assets/music-3-carol-bells.mp3', title: 'Carol of the Bells', trim: 1.38, start: 6 },
+    { src: 'assets/music-3-carol-bells.mp3', title: 'Carol of the Bells', trim: 1.38, start: 6, cueAt: 120 },
     { src: 'assets/music-4-miniature-overture.mp3', title: 'Miniature Overture', trim: .52 }];
   const XFADE = 4; // seconds of crossfade between tracks
   let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, crossfading = false, crossfadeUntil = 0, lastPlayTry = 0;
@@ -5560,13 +5595,25 @@ const SFX = (() => {
   }
   function ensureMusic() { // first arch crossing starts track 1; never before
     if (!ac || muted || musicStarted) return;
-    const first = badTracks.has(0) ? nextIdx(0) : 0;
+    const cued = pendingCue >= 0 && !badTracks.has(pendingCue) ? pendingCue : -1; pendingCue = -1;
+    const first = cued >= 0 ? cued : badTracks.has(0) ? nextIdx(0) : 0;
     if (first < 0) return;
     musicStarted = true; trackIdx = first; activeDeck = 0;
     startTrack(decks[0], first, 2.5);
   }
-  function advance(fade) {
-    const ni = nextIdx(trackIdx);
+  /* date-beat music: duck = intimacy/hush multiplier inside the existing gain path;
+     cue = crossfade to a named track at a story beat, not only on track end. */
+  let duckCur = 1, duckTgt = 1, duckUntil = 0, nightBed = 1, pendingCue = -1;
+  function duck(level, hold = 0) { duckTgt = level; duckUntil = hold ? performance.now() + hold * 1000 : 0; }
+  function cue(idx, fade = 4, restart = false) {
+    if (muted || badTracks.has(idx) || (idx === trackIdx && !restart && musicStarted)) return;
+    if (!musicStarted) { pendingCue = idx; return; }
+    if (!ac || crossfading) { pendingCue = idx; return; }
+    preloadTrack(decks[1 - activeDeck], idx);
+    if (decks[1 - activeDeck].audio.readyState >= 3) advance(fade, idx); else pendingCue = idx;
+  }
+  function advance(fade, toIdx = -1) {
+    const ni = toIdx >= 0 ? toIdx : nextIdx(trackIdx);
     if (ni < 0) { musicStarted = false; return; } // every track failed: a later arch crossing retries
     const from = decks[activeDeck], to = decks[1 - activeDeck];
     trackIdx = ni; crossfading = true; crossfadeUntil = performance.now() + fade * 1000 + 400;
@@ -5592,8 +5639,11 @@ const SFX = (() => {
         else { badTracks.add(trackIdx); advance(1.2); return; }
       }
     } else deck.stallSince = wall;
+    if (pendingCue >= 0) { const other = decks[1 - activeDeck];
+      if (other.idx !== pendingCue) preloadTrack(other, pendingCue);
+      if (other.audio.readyState >= 3) { const i = pendingCue; pendingCue = -1; advance(4, i); return; } }
     if (!isFinite(a.duration) || !a.duration) return;
-    const remain = a.duration - a.currentTime, ni = nextIdx(trackIdx);
+    const remain = Math.min(a.duration, PLAYLIST[trackIdx].cueAt || a.duration) - a.currentTime, ni = nextIdx(trackIdx);
     if (ni >= 0 && remain < 30) preloadTrack(decks[1 - activeDeck], ni); // only the next track, late
     // crossfade only into a buffered deck; otherwise hold and let 'ended' advance
     if (remain <= XFADE && !a.paused && ni >= 0 && decks[1 - activeDeck].audio.readyState >= 3) advance(XFADE);
@@ -5615,6 +5665,7 @@ const SFX = (() => {
       wind *= (1 + (.28 - 1) * at) * Math.exp(-depth / 6); // deep rooms lose the arcade wind too
     }
     if (z <= -82 && y < 3) music *= .55; // north plaza / tree corner, arcade muffle now applies there too
+    if (z < -110 && y < 3) { music *= .18; cutoff = Math.min(cutoff, 2400); wind = .9; }   // their corner: street speakers far away, wind up
     // Cinema corridor fades to silence; ticket lobby + theatre are fully silent.
     if (x < -XS && z < -63.5 && z > -86) { // widened: the atrium south strip used to leak faint music
       const into = clamp01((-XS - x) / 6.5), fade = smooth(0, .35, into);
@@ -5643,7 +5694,9 @@ const SFX = (() => {
       const zm = zoneMix();
       if (zm.music > .03) ensureMusic();
       playlistTick();
-      setParam(musicBus.gain, zm.music * .92, .28);
+      if (duckUntil && performance.now() > duckUntil) { duckUntil = 0; duckTgt = nightBed; }
+      duckCur += (duckTgt - duckCur) * .25;
+      setParam(musicBus.gain, zm.music * .92 * duckCur, .28);
       setParam(musicFilter.frequency, zm.cutoff, .28);
       // camera-relative pan: right vector is (cos yaw, -sin yaw); street speakers sit at x=0
       const rx = Math.cos(yaw), rz = -Math.sin(yaw);
@@ -5796,6 +5849,10 @@ const SFX = (() => {
       ac.resume().catch(() => {}); if (musicStarted) tryPlay(decks[activeDeck]); }
   });
   addEventListener('pagehide', hideAudio);
+  document.addEventListener('xt-countdown', () => duck(0, 6.5));   // hush through the clock
+  document.addEventListener('xt-midnight', () => { nightBed = .72; duck(0, 2.5);
+    cue(3, 6, true);   // Miniature Overture from the head, swelling after the hush
+    if (ac && !muted) { const t = ac.currentTime; tone(659, t, 1.6, .07); tone(988, t, 1.2, .03); } });   // soft bell
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button.pill');
     if (b && b.id !== 'soundb') { init(); ui(); }
@@ -5803,7 +5860,7 @@ const SFX = (() => {
   const sb = document.getElementById('soundb');
   if (sb) sb.onclick = e => { e.stopPropagation(); toggle(); };
   updateButton();
-  return { tick, label, queueLabel, firePending, firework, ui, zoneMix, toggle,
+  return { tick, label, queueLabel, firePending, firework, ui, zoneMix, toggle, cue, duck, bed: () => nightBed,
     state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
       musicStarted, crossfading, badTracks: [...badTracks],
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
@@ -6090,12 +6147,13 @@ function actTick(dt) {
 }
 const say2 = t => say(t, 3.4);
 window.__town.say = say2;   // memories/memories.js speaks through the same caption
-function camTo(yawT, pitchT, zoomT2, dur = 1.1) {
+function camTo(yawT, pitchT, zoomT2, dur = 1.1, liftT = 0) {
   let from = null;
   return step(dur, k => { const e = ease(k);
     yaw = from.yaw + angDiff(from.yaw, yawT) * e;
-    pitch = lerp(from.pitch, pitchT, e); zoomT = lerp(from.zoomT, zoomT2, e); },
-    () => { from = { yaw, pitch, zoomT }; });
+    pitch = lerp(from.pitch, pitchT, e); zoomT = lerp(from.zoomT, zoomT2, e);
+    camLiftT = lerp(from.lift, liftT, e); },
+    () => { from = { yaw, pitch, zoomT, lift: camLiftT }; });
 }
 /* walk both actors along authored waypoint paths (collision-sliding, walk clip,
    face travel direction, settle facing the target). Marks are [x,z] or [x,z,y]. */
@@ -6165,10 +6223,11 @@ function walkTo(o) {
       for (let i = 0; i < n; i++) { sd = move(actor.syd, S, dt / n); fd = move(actor.frk, F, dt / n); if (sd && fd) break; }
       if (sd && o.sydFace !== undefined) face += angDiff(face, o.sydFace) * Math.min(1, dt * 6);
       if (fd && o.frkFace !== undefined) FR.face += angDiff(FR.face, o.frkFace) * Math.min(1, dt * 6);
-      if (o.cam && k < .999) { const e = ease(clamp(k * 1.6, 0, 1));
-        if (!this._cam0) this._cam0 = { yaw, pitch, zoomT };
+      if (o.cam && k < .999) { const e = ease(clamp(k * 1.6, 0, 1));   // cam = [yaw, pitch, zoom, lift?]
+        if (!this._cam0) this._cam0 = { yaw, pitch, zoomT, lift: camLiftT };
         yaw = this._cam0.yaw + angDiff(this._cam0.yaw, o.cam[0]) * e;
-        pitch = lerp(this._cam0.pitch, o.cam[1], e); zoomT = lerp(this._cam0.zoomT, o.cam[2], e); }
+        pitch = lerp(this._cam0.pitch, o.cam[1], e); zoomT = lerp(this._cam0.zoomT, o.cam[2], e);
+        camLiftT = lerp(this._cam0.lift, o.cam[3] || 0, e); }
     },
     end() {
       if (o.sydFace !== undefined) face = o.sydFace;
@@ -6324,7 +6383,9 @@ const staffReady = c => { let t = 0, said = false, gaveUp = false;
 const SPOTS2 = [];
 let spotSeq = 0;
 const spot = (x, z, y, r, label, fn, when) => { const o = { id: 's' + (++spotSeq), x, z, y, r, label, fn, when }; SPOTS2.push(o); return o; };
-function setState(s) { ACT.state = s; ACT.lock = !!(s && s.lockMove) || !!ACT.run; refreshAct(); }
+function setState(s) { ACT.state = s; ACT.lock = !!(s && s.lockMove) || !!ACT.run;
+  if (!s && !ACT.run) camLiftT = 0;   // Let go / Done restores the head-height follow cam
+  refreshAct(); }
 let actShown = '';
 let actHold = false; const actPool = new Map(), actPtrs = new Set();   // keyed button nodes: reuse, never replay entry animation
 actEl.addEventListener('pointerdown', e => { actPtrs.add(e.pointerId); actHold = true; });   // freeze the stack under her thumb
@@ -7648,7 +7709,7 @@ spot(14.1, -71.2, WALK, 2.6, '🍲 坐下來吃宵夜', () => {
     ...bagsAsideSteps([14.66, -71.78, WALK]),
     sitDown('frank', [14.66, -71.2], -PI / 2),
     doStep(() => { say2('鴛鴦鍋，一半辣一半不辣 · Midnight hotpot'); window.MEM && MEM.card('hotpot'); }),
-  ], () => { HP.stage = 'order'; HP.paid = HP.served = false; setState(hotpotSeatedState()); });
+  ], () => { HP.stage = 'order'; HP.paid = HP.served = false; SFX.duck(.55); setState(hotpotSeatedState()); });
 }, () => inHotpot() && isMidnight() && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'seated'));
 const HP = { stage: 'order', paid: false, served: false };
 function hotpotSeatedState() {
@@ -7708,7 +7769,7 @@ function hotpotSeatedState() {
         par([procStep('frank', 'pullchair', .8), slideChair('hpS', [13.47, -71.2, PI / 2], .8)]),
         ...bagsAttachSteps(),
         doStep(() => stood = true),
-      ], () => stood ? setState(null) : refreshAct()); } },
+      ], () => { if (stood) { SFX.duck(.72); setState(null); } else refreshAct(); }); } },
   ] };
 }
 spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
@@ -7780,7 +7841,7 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
     doStep(() => say2('Here you are · 給你')),
     ...heroTake('sydney', DYN.ticket, 'R', [0, -.02, .05]),
     doStep(() => { DYN.ticket.userData.scanned = false;
-      say2('Two tickets · 兩張票'); if (c.p) suppressCount(c.p.propOff, '*', -1); ACT.staffHold.delete(c); }),   // clerk's baked ticket regrows for the NPC queue
+      say2(MIDNIGHT ? '午夜場 00:00 · 影廳 1' : '冬夜 · 影廳 1'); if (c.p) suppressCount(c.p.propOff, '*', -1); ACT.staffHold.delete(c); }),   // clerk's baked ticket regrows for the NPC queue
   ], () => { DYN.ticket.userData.putBack = ticketPutBack();
     setState(holdingState(DYN.ticket, 'the tickets')); });
 }, () => !handBusy(PEOPLE.sydney, 'R') && frkObserver() && [...ACT.held].every(([p2,h]) => h.person !== PEOPLE.sydney || p2 === DYN.popcorn) && P.z > -82.9);   // popcorn-first is fine (left hand); customer side only, never through the counter
@@ -7975,7 +8036,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
     doStep(() => { if (hasPop) detach(DYN.popcorn, [CINE.x + .24, CINE.hf + .66, -71.25], 0); }),   // bucket on the shared armrest, over its cup holder
     par([sitDown('sydney', [CINE.x + .1, CINE.sydZ], PI / 2, seatTop - .185 * 1.62),   // +.1: cushion centre
          sitDown('frank', [CINE.x + .1, CINE.frkZ], PI / 2, seatTop - .165 * 1.78)]),
-    doStep(() => say2('Our movie night · 我們的電影之夜')),
+    doStep(() => say2(MIDNIGHT ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night')),
   ], () => setState({ kind: 'seated', lockMove: true, buttons: () => [
     hasPop ? { label: '🍿 Eat popcorn', fn: () => runSeq([
         par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) }
@@ -8095,7 +8156,7 @@ spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel', () => {
         standUp('sydney', [0, -44.4], WALK + .35),
         walkTo({ syd: [[0, -43.3, WALK + .35], [0, -42.3, WALK]], sydFace: PI }),
         ...bagsAttachSteps(),
-        doStep(() => { CAR.speedT = .35; }),
+        doStep(() => { CAR.speedT = MIDNIGHT ? .18 : .35; }),   // carousel winds down after midnight
       ], () => setState(null)); } }] };
   runSeq([
     walkTo({ syd: [[-1.1, -42.3]], frk: [[1.6, -42.3]], sydFace: PI, frkFace: PI,
@@ -8127,7 +8188,7 @@ spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
 spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
-      cam: [.4, -.35, 8.5] }),
+      cam: [.52, -.30, 12.5, 3.0] }),   // portrait measured: star top v+24.9, all burst centres in frame, feet v-21.1; yaw .52 clears the carousel camera clamp
     par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => { firework(); say2('Fireworks · 煙火'); }),
   ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
@@ -8143,19 +8204,22 @@ let cornerCardSeen = false;   // the steps card + midnight fire once; repeat cor
 spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
   const sx = SPOT[0];
   runSeq([
+    doStep(() => { setNight(2); SFX.duck(.3); }),   // she may arrive without the tree beat; intimacy duck
     walkTo({ syd: [[sx + .32, -127.1, WALK]], frk: [[sx - .32, -127.1, WALK]], sydFace: 0, frkFace: 0,
-      cam: [.15, -.05, 4.2] }),
+      cam: [.06, -.20, 8.5, 1.2] }),   // portrait: facade bursts (-12.2,+15.1)/(-0.1,+18.4)/(+11.7,+23.3), feet v-18.4
     par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => say2('Same corner, same us · 一樣的角落')),
   ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
       if (p) { p.emote(n, 'pingpong'); p.base = n; }
     setState({ kind: 'hug', lockMove: true, buttons: () => [
       { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
-          if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] });
+          if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } SFX.duck(SFX.bed()); setState(null); } } ] });   // intimacy duck ends with the hug
     if (!cornerCardSeen) { cornerCardSeen = true;
       const midnight = () => { if (isMidnight()) return;   // tour may have run midnight already: card once, midnight once
-        if (window.MEM) MEM.midnight(() => { firework(); setTimeout(firework, 900); });
-        else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); firework(); setTimeout(firework, 900); say2('午夜了 · Merry Christmas'); } };
+        const boom = () => { firework(22, 9.0, -131.5, 3, 1.1, .8);   // facade bursts in frame (option A), not 67 m behind the camera
+          setTimeout(() => firework(22, 9.0, -131.5, 3, 1.1, .8), 900); };
+        if (window.MEM) MEM.midnight(boom);
+        else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); say2('午夜了 · Merry Christmas'); } };
       if (window.MEM) MEM.card('steps', midnight); else midnight(); } });
 }, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'hug'));
 function roamerSpot(role, label, clip, say, listen = false) {
@@ -8235,7 +8299,7 @@ roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night…
 spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
   runSeq([
     walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,
-      cam: [.12, -.3, 12.5] }),
+      cam: [.06, -.34, 12.8, 2.0] }),   // portrait: star top v+22.5, sign text whole (board bleeds ~1 deg/side), camera in the lane gap
     par([clipStep('sydney', 'photopose', 2.4, 'pingpong'), clipStep('frank', 'photopose', 2.4, 'pingpong')]),
     doStep(() => say2('Christmas Town · 聖誕快樂')),
   ], () => setState(holdExitState('photo', '📸 Done')));
@@ -8272,16 +8336,19 @@ function ensurePianist() {
       ANIM.push((t2, dt2) => { if (!pianist) return; const near = Math.hypot(camera.position.x - PIANO_SEAT[0], camera.position.z - PIANO_SEAT[2]) < 26 && camera.position.y < 5; pianist.wrap.visible = near; if (near) pianist.update(dt2); });
     }).catch(e => { pianistLoading = false; console.warn('pianist', e.message); });
 }
-/* fireworks burst over the tree */
-const FW = []; let lastFw = -9;
-function firework() {
+/* fireworks: authored burst rows per camera. Default row is shifted west because both
+   tree cameras sit SE (yaw .52) looking NW, so it reads centred over the tree. */
+const FW = []; let lastFw = -9;   // SFX.firework visual/audio cooldown clock
+function firework(cx = -3, cy = 11.8, cz = -63.5, spread = 4, rise = 1.2, spF = 1) {
+  if (FW.length > 9) return;   // spam guard: 3 systems per call
+  if (!MIDNIGHT) SFX.duck(.35, 2.2);   // midnight owns its own hush
   SFX.firework();
   for (let b = 0; b < 3; b++) {
     const n = 160, pos = new Float32Array(n * 3), vel = [];
-    const cx = (b - 1) * 6, cy = 11 + b * 1.6, cz = -63.5;   // inside the authored camera frame, over the tree's shoulders
-    for (let i = 0; i < n; i++) { const th = Math.random() * PI * 2, ph = Math.acos(2 * Math.random() - 1), sp = 3.2 + Math.random() * 2.4;
+    const bx = cx + (b - 1) * spread, by = cy + (b - 1) * rise, bz = cz;
+    for (let i = 0; i < n; i++) { const th = Math.random() * PI * 2, ph = Math.acos(2 * Math.random() - 1), sp = (2.6 + Math.random() * 1.8) * spF;   // extent 5-9 m, was 8-14
       vel.push([Math.sin(ph) * Math.cos(th) * sp, Math.cos(ph) * sp, Math.sin(ph) * Math.sin(th) * sp]);
-      pos.set([cx, cy, cz], i * 3); }
+      pos.set([bx, by, bz], i * 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const m = new THREE.PointsMaterial({ color: [0xffd27a, 0xff8ab0, 0x9ad8ff][b], size: .3, map: TX.soft, transparent: true, opacity: 1, depthWrite: false });   // round sparks, not squares
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 4; scene.add(pts);
@@ -8296,6 +8363,8 @@ function fireworkTick(dt) {
     p.needsUpdate = true; f.pts.material.opacity = clamp(1 - f.t / 2.6, 0, 1);
     if (f.t > 2.6) { scene.remove(f.pts); f.pts.geometry.dispose(); f.pts.material.dispose(); FW.splice(i, 1); } }
 }
+document.addEventListener('xt-midnight', () => {   // carousel winds down, unless she is riding it
+  if (!(ACT.state && ACT.state.kind === 'riding')) CAR.speedT = .18; });
 window.__spots = SPOTS2; window.__actTick = actTick; window.__refreshAct = refreshAct;
 window.__P = P; window.__dyn = DYN; window.__chairs = CHAIRS; window.__car = CAR; window.__esc = ESC;
 

@@ -17,6 +17,7 @@
   const css = `
   .mem-veil{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));overflow:auto;background:rgba(14,8,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .45s}
   .mem-veil.on{opacity:1}
+  .mem-veil.clock{background:rgba(14,8,18,.30);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}   /* translucent: midnight bursts stay visible around the clock */
   .mem-paper{position:relative;width:min(92vw,400px);max-height:86vh;overflow:auto;background:#f7efe1;color:#2b1c14;font-family:${SERIF};
     padding:26px 24px 22px;box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 0 0 1px rgba(120,80,40,.18),inset 0 0 60px rgba(160,110,60,.12);
     background-image:radial-gradient(circle at 20% 10%,rgba(255,255,255,.55),transparent 40%),repeating-linear-gradient(0deg,rgba(120,80,40,.025) 0 1px,transparent 1px 3px);
@@ -82,9 +83,9 @@
   /* ---------------- overlay plumbing ---------------- */
   let open = null;
   const setLock = v => { try { window.__town && window.__town.setMemLock && window.__town.setMemLock(v); } catch (e) {} };
-  function show(node, onClose) {
+  function show(node, onClose, cls) {
     if (open) open.close(true);
-    const veil = $('div', 'mem-veil'); veil.appendChild(node); document.body.appendChild(veil);
+    const veil = $('div', 'mem-veil' + (cls ? ' ' + cls : '')); veil.appendChild(node); document.body.appendChild(veil);
     requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.add('on')));
     const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on'); setLock(false);
       setTimeout(() => veil.remove(), quick ? 0 : 450); if (!quick && onClose) onClose(); } };
@@ -265,16 +266,25 @@
   }
 
   /* ---------------- midnight ---------------- */
-  let midnight = false, midnightBusy = false;
-  function goMidnight(after) {
-    if (midnight) { after && after(); return; }
-    if (midnightBusy) return; midnightBusy = true;
+  let midnight = false, midnightBusy = false; const midnightPending = [];
+  // after = at the 00:00 flip (fireworks, visible around the translucent clock);
+  // done = after the midnight card closes (tour teleports only then, never under the veil)
+  function goMidnight(after, done) {
+    if (midnight) { after && after(); done && done(); return; }
+    if (midnightBusy) { midnightPending.push([after, done]); return; }   // never drop a caller's done (tour would hang)
+    midnightBusy = true;
+    document.dispatchEvent(new CustomEvent('xt-countdown'));   // town: music hush + night phase
     const w = $('div', 'mem-clock'); w.innerHTML = '<div class="t">23:59:55</div><div class="d">12 月 25 日 · 聖誕快樂</div>';
-    const h = show(w), t = w.querySelector('.t'); let s = 55;
+    const h = show(w, null, 'clock'), t = w.querySelector('.t'); let s = 55;
     const tick = setInterval(() => { s++; if (s < 60) { t.textContent = '23:59:' + s; return; }
-      clearInterval(tick); t.textContent = '00:00'; w.classList.add('done'); midnight = true;
+      clearInterval(tick); t.textContent = '00:00:00'; w.classList.add('done'); midnight = true;
       document.dispatchEvent(new CustomEvent('xt-midnight'));
-      setTimeout(() => { midnightBusy = false; h.close(true); card('midnight', () => { after && after(); say('午夜場要開始了 · The midnight show'); }); }, 2600); }, 1000);
+      after && after();   // bursts NOW, around the clock
+      for (const [a] of midnightPending) a && a();
+      setTimeout(() => { midnightBusy = false; h.close(true);
+        card('midnight', () => { say('午夜場要開始了 · The midnight show'); done && done();
+          for (const [, d] of midnightPending.splice(0)) d && d(); });
+      }, 3000); }, 1000);   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
   }
 
   /* ---------------- watching where she walks ---------------- */
