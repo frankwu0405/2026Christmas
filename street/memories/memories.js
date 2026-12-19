@@ -260,6 +260,7 @@
   let stepsCardOwed = false;   // steps fired while locked: one-shot per session at the corner, so it is owed on unlock (mirror midnightCardOwed)
   function card(id, then, force) {
     if (!DATA) { if (id === 'steps' && !seen.has(id)) stepsCardOwed = true;   // midnight still runs now; the card itself is paid after unlock, never lost for the session
+      if (id === 'midnight' && !seen.has(id)) midnightCardOwed = true;   // locked at 00:00: same-session unlock pays it too, not only a reload
       then && then(); return; }
     const m = DATA[id]; if (!m || (seen.has(id) && !force)) { if (id === 'steps' && seen.has(id)) stepsCardOwed = false; then && then(); return; }
     const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
