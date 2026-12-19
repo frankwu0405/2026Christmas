@@ -222,6 +222,7 @@
       setTimeout(() => { h.close(true); say(n + '，馬上來 · Coming right up'); }, 260); });
     p.querySelector('.mem-btn').onclick = () => h.close();
   }
+  let lastOrder = null;
   function dineMenu() {
     const p = $('div', 'mem-paper mem-menu tilt-r'), pick = { starter: '煙燻鮭魚', done: '五分熟' };
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Étoile · 星光餐廳</div><h2>聖誕晚宴</h2>
@@ -239,7 +240,7 @@
     p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
       g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pick[g.dataset.k] = b.textContent; }));
     const h = show(p), [ok, later] = p.querySelectorAll('.mem-btn');
-    ok.onclick = () => { h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
+    ok.onclick = () => { lastOrder = { ...pick }; h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
     later.onclick = () => h.close();
   }
 
@@ -274,6 +275,6 @@
 
   window.MEM = {
     lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, menu: k => (k === 'cafe' ? cafeMenu() : dineMenu()), midnight: goMidnight,
-    get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }
+    get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }, get order() { return lastOrder; }
   };
 })();
