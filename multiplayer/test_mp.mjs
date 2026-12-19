@@ -33,6 +33,7 @@ function relayJoin(ws, room, want) {
 }
 function relayMessage(ws, raw) {
   const msg = JSON.parse(raw);
+  if (!['state', 'emote', 'handhold', 'midnight', 'ping'].includes(msg.t)) return; // mirror worker whitelist
   const conns = [...rooms.values()].find((cs) => cs.includes(ws.conn)) || [];
   msg.role = ws.conn.role; // server-authoritative
   if (msg.t === 'state') ws.conn.last = msg;
@@ -237,6 +238,40 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   ok(b.events.filter((e) => e.t === 'midnight').length === 1,
      'midnight relayed once (spam guard drops the duplicate)');
   ok(!a.events.some((e) => e.t === 'midnight'), 'midnight not echoed to sender');
+  a.MP.close(); b.MP.close();
+}
+
+// 7. guard flips + pending handhold: a machine-fast refusal/let-go flip and
+// a wave->heart are real events, not spam; a let-go while disconnected
+// flushes on welcome instead of leaving the partner holding one-sided.
+{
+  const a = makeClient({ role: 'frank', room: 'flipguard1' });
+  const b = makeClient({ role: 'sydney', room: 'flipguard1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  b.MP.setHandhold(true); b.MP.setHandhold(false); // refusal-speed flip, same tick
+  b.MP.sendEmote('wave'); b.MP.sendEmote('heart');
+  await sleep(10);
+  ok(a.events.filter((e) => e.t === 'handhold').map((e) => e.on).join(',') === 'true,false',
+     'handhold flip within spam window relayed both ways');
+  ok(a.events.filter((e) => e.t === 'emote').map((e) => e.name).join(',') === 'wave,heart',
+     'different emote within spam window relayed');
+  b.MP.sendEmote('heart'); // same-name duplicate still guarded
+  await sleep(10);
+  ok(a.events.filter((e) => e.t === 'emote').length === 2,
+     'same emote duplicate still dropped');
+  const falseBefore = b.events.filter((e) => e.t === 'handhold' && e.on === false).length;
+  a.MP._ws.readyState = 0; // socket down: let-go must queue, not vanish
+  a.MP.setHandhold(false);
+  await sleep(10);
+  ok(b.events.filter((e) => e.t === 'handhold' && e.on === false).length === falseBefore,
+     'pending handhold held while socket down');
+  a.MP._ws.readyState = 1;
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [] });
+  await sleep(10);
+  ok(b.events.filter((e) => e.t === 'handhold' && e.on === false).length === falseBefore + 1,
+     'pending handhold flushed on welcome');
   a.MP.close(); b.MP.close();
 }
 

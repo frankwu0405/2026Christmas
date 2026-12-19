@@ -47,7 +47,8 @@
     _lastSend: 0, _lastState: null, _lastSentKey: '', _seq: 0, _peerSeq: -1,
     _snaps: [], _remote: null, _lastRemoteAt: 0, _staleFired: false,
     _backoff: 500, _closed: false, _suspended: false, _server: null,
-    _pendingEmote: null, _lastEmoteAt: 0, _lastHandholdAt: 0, _lastMidnightAt: 0, _mockReplied: false,
+    _pendingEmote: null, _pendingHandhold: null, _lastEmoteAt: 0, _lastEmoteName: null,
+    _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -126,6 +127,9 @@
     MP._remote = null;
     MP._peerSeq = -1;
     MP.peerBuild = null;
+    MP._lastEmoteAt = 0; MP._lastEmoteName = null;   // spam guards are per partner session:
+    MP._lastHandholdAt = 0; MP._lastHandholdOn = null;   // a (re)joiner's first event is never a duplicate
+    MP._lastMidnightAt = 0;
   }
 
   function handle(msg) {
@@ -163,6 +167,10 @@
         sendRaw({ t: 'emote', role: MP.role, name: MP._pendingEmote.name });
       }
       MP._pendingEmote = null;
+      if (MP._pendingHandhold !== null) {   // grab/let-go while disconnected: latest wins, no expiry —
+        sendRaw({ t: 'handhold', role: MP.role, on: MP._pendingHandhold });   // a lost let-go left the partner holding one-sided (state:false never releases)
+        MP._pendingHandhold = null;
+      }
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
       return;
     }
@@ -211,13 +219,13 @@
     } else if (msg.t === 'emote') {
       if (!EMOTES.has(msg.name)) { MP.invalid++; return; }
       const now = performance.now();
-      if (now - MP._lastEmoteAt < 350) return; // spam guard
-      MP._lastEmoteAt = now;
+      if (msg.name === MP._lastEmoteName && now - MP._lastEmoteAt < 350) return; // spam guard: same emote only — wave→heart is a real second gesture
+      MP._lastEmoteAt = now; MP._lastEmoteName = msg.name;
       emit({ t: 'emote', role: other(), name: msg.name });
     } else if (msg.t === 'handhold') {
       const now = performance.now();
-      if (now - MP._lastHandholdAt < 60) return;
-      MP._lastHandholdAt = now;
+      if (!!msg.on === MP._lastHandholdOn && now - MP._lastHandholdAt < 60) return; // duplicate only: a refusal/let-go flip is machine-fast and must never be dropped
+      MP._lastHandholdAt = now; MP._lastHandholdOn = !!msg.on;
       emit({ t: 'handhold', role: other(), on: !!msg.on });
     } else if (msg.t === 'midnight') {
       const now = performance.now();
@@ -262,7 +270,9 @@
       MP._pendingEmote = { name, at: performance.now() }; // flush on welcome
     }
   };
-  MP.setHandhold = (on) => sendRaw({ t: 'handhold', role: MP.role, on: !!on });
+  MP.setHandhold = (on) => {
+    if (!sendRaw({ t: 'handhold', role: MP.role, on: !!on })) MP._pendingHandhold = !!on; // flush on welcome
+  };
   MP.sendMidnight = () => sendRaw({ t: 'midnight', role: MP.role });
 
   // Snapshot interpolation, called once per render frame by the page glue

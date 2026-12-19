@@ -91,6 +91,11 @@ def main():
     # waiting multiplayer sequences had no ✕ and empty steps soft-locked).
     check("universal ✕" in mp, "multiplayer: universal cancel survives regen")
     check("if (!steps.length)" in mp, "multiplayer: empty-steps guard survives regen")
+    # Relay whitelist must forward every client protocol type: midnight was
+    # missing in the worker, so real-relay midnight sync silently dropped
+    # while the fake-relay protocol test forwarded it.
+    worker = (repo / "multiplayer/worker/party/server.ts").read_text(encoding="utf-8")
+    check('msg.t === "midnight"' in worker, "worker: midnight forwarded by relay whitelist")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

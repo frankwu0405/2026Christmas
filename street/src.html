@@ -6075,7 +6075,9 @@ const SFX = (() => {
      cue = crossfade to a named track at a story beat, not only on track end. */
   let duckCur = 1, duckTgt = 1, duckUntil = 0, duckRestore = null, nightBed = 1, pendingCue = -1;
   function duck(level, hold = 0) {   // a timed hush restores the duck it interrupted (corner hug .3), not always the night bed
-    if (hold) { if (!(duckUntil > performance.now())) duckRestore = duckTgt; duckUntil = performance.now() + hold * 1000; }
+    if (hold) { if (!(duckUntil > performance.now())) duckRestore = duckUntil ? (duckRestore ?? duckTgt) : duckTgt;   // expired hush not yet tick-restored (muted/hidden): keep its restore, never restore to the hush itself
+      duckRestore = Math.min(duckRestore, nightBed);   // midnight lowers the bed under a running hush: restore to .72, not the pre-midnight 1 (reload-after-midnight too)
+      duckUntil = performance.now() + hold * 1000; }
     else { duckUntil = 0; duckRestore = null; }
     duckTgt = level; }
   function cue(idx, fade = 4, restart = false) {
@@ -9204,7 +9206,7 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
     par([procStep('frank', 'reach', .45, false, .9),
       procStep('sydney', otherBusy ? (sydSide === 'L' ? 'reachLHoldR' : 'reachHoldL')
         : (sydSide === 'L' ? 'reachL' : 'reach'), .45, false, .9)]),
-    doStep(() => { attach(item, PEOPLE.sydney, sydSide, [0, -.06, .06], 0, 'prop_bouquet');
+    doStep(() => { attach(item, PEOPLE.sydney, sydSide, [0, -.06, .06], 0, ['prop_bouquet', 'prop_gift']);   // showitem/present allow prop_gift: a held bouquet must not regrow the baked gift box beside it
       say2('For you — Frank 請客 · 給妳'); ACT.staffHold.delete(c); }),
     wait(.45),
   ], finishHolding(item, 'the bouquet'),
@@ -9326,7 +9328,8 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false; ru
 ], () => printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney
     ? setState(holdingState(DYN.boothStrip, 'the photo strip')) : refreshAct(),
   { label: 'photo-booth', checkpoint: true,
-    cleanup: () => [curtainStep(false, .4), doStep(() => { if (!ACT.held.has(DYN.boothStrip)) boothReset(); })] });
+    cleanup: () => [curtainStep(false, .4), doStep(() => { if (!ACT.held.has(DYN.boothStrip)) boothReset(); })],
+    onCancel: () => boothReset() });   // force-cancel bypasses cleanup: curtain must not stay closed over the doorway (held strip survives boothReset)
 }, () => P.x > 11.8 && boothEntryOk(), { hands: boothEntryOk });   // heart: bags aside first; a strip already in hand goes back in the machine
 spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   runSeq([
@@ -9344,7 +9347,11 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
     par([procStep('sydney', 'browse', 1.8, true), staffEmote(c, 'sell', 1.8)]),
     ...(worn ? [doStep(() => say2('耳朵還給你 · Returning the ears')),
         procStep('frank', 'pick', .7, false, 1.0),
-        doStep(() => { removeBoothEars(); ACT.staffHold.delete(c); say2('下次再戴 · Until next time'); }),
+        doStep(() => { scene.attach(DYN.boothEars); DYN.boothEars.userData.worn = false;   // off his head into a hand first: no pop from head to counter
+          if (!attach(DYN.boothEars, PEOPLE.frank, 'R', [0, -.02, .05])) removeBoothEars(); }), wait(.45),   // R somehow busy: counter home, never floating at head height
+        procStep('frank', 'reach', .45, false, .9),
+        doStep(() => { detach(DYN.boothEars, [17.0, WALK + 1.03, -0.3], PI / 2);
+          DYN.boothEars.scale.setScalar(.55); ACT.staffHold.delete(c); say2('下次再戴 · Until next time'); }), wait(.45),
         faceEachOther(), clipStep('frank', 'wave', 1.6)]
       : [doStep(() => say2('These would suit Frank · 這副很適合 Frank')),
         ...staffFetch(c, DYN.boothEars, 'R', [0, -.02, .05]),          // vendor takes the ears off the counter…
@@ -9356,7 +9363,8 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
         doStep(() => { wearBoothEars(); ACT.staffHold.delete(c); say2('戴好了 · Bunny ears on'); }),   // …and puts them on
         faceEachOther(), clipStep('frank', 'wave', 1.6)]),
   ], null, { label: 'booth-props', checkpoint: true,
-    cleanup: () => [doStep(() => { if (!DYN.boothEars.userData.worn) removeBoothEars(); })] });   // ✕ mid-handover: ears back to the counter, never stranded in a hand
+    cleanup: () => [doStep(() => { if (!DYN.boothEars.userData.worn) removeBoothEars(); })],   // ✕ mid-handover: ears back to the counter, never stranded in a hand
+    onCancel: () => { if (!DYN.boothEars.userData.worn) removeBoothEars(); } });   // force-cancel bypasses cleanup steps: same backstop, worn ears stay on
 }, () => P.x > 11.8 && sydFree() && frkObserver());   // browse + wave need empty hands
 spot(14.6, -40.7, WALK, 3.0, '📖 Pick a book', () => {
   const item = spawnShopItem('book'), side = freeHand(PEOPLE.sydney) || 'R';
@@ -10524,7 +10532,7 @@ if (XT_PERSIST) {
   try {
     if (/[?&]fresh\b/.test(location.search)) localStorage.removeItem(SAVE_KEY);
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (s && s.v === 1 && Date.now() - s.t < 12 * 3600e3) {
+    if (s && s.v === 1 && Number.isFinite(s.t) && s.t <= Date.now() + 300e3 && Date.now() - s.t < 12 * 3600e3) {   // corrupt/future t must not make the blob immortal
       if (Number.isInteger(s.night)) { setNight(clamp(s.night, 0, 4)); NIGHT.t = NIGHT.target; }   // instant: no 18 s bright->dark replay, and no dusk-bright corner after reload
       if (window.MEM && MEM.restore) MEM.restore(s.mem);
       if (s.mid && !(window.MEM && MEM.isMidnight) && !window.__midnightFallback) {

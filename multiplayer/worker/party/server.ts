@@ -88,6 +88,10 @@ export class ChristmasTown extends Server<Env> {
       if (typeof msg.name !== "string" || msg.name.length > 32) return;
     } else if (msg.t === "handhold") {
       msg.on = !!msg.on;
+    } else if (msg.t === "midnight") {
+      // no payload: partner runs their own midnight (deduped client-side).
+      // This branch was missing, so the real relay silently dropped every
+      // midnight sync while the fake-relay protocol test forwarded it.
     } else if (msg.t === "ping") {
       sender.send(JSON.stringify({ t: "pong" }));
       return;
