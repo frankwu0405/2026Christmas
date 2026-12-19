@@ -2039,6 +2039,7 @@ const ESC_ANIMS = [];
   for (let i = 0; i <= 7; i++) add('trim', box(.06, .86, .05).translate(-23.75 + i * 1.4 + (i === 7 ? -.1 : 0), CF + .55, kz + .47), '#2a201c');
   add('trim', box(10.5, .12, .05).translate(-18.6, CF + .06, kz + .47), '#1a1412'); BLK.push([-23.95, -13.25, kz - .5, kz + .5, CF - .2, CF + 1.4]);
   STAFF.push([-18.6, kz - .8, 0, 'cinema', CF]);   // cinema Frank behind the ticket counter
+  PROPS.push(['card-reader.glb', -18.95, CF + 1.16, kz + .4, .17, 0]);   // ticket pay reader, counter south edge at Sydney's right hand (front +Z, to the customer)
   for (let i = 0; i < 5; i++) { const x = -22.6 + i * 2; add('trim', box(.45, .35, .3).translate(x, CF + 1.33, kz - .1), '#1c1a22'); add('glow', box(.38, .26, .01).translate(x, CF + 1.35, kz + .06), [.8, 1.3, 1.8]); }
   { const c = cv(2048, 256), g = c.getContext('2d'); const items = [['爆米花 POPCORN', '$90'], ['熱狗 HOT DOG', '$80'], ['可樂 COLA', '$60'], ['熱可可 COCOA', '$70'], ['吉拿棒 CHURROS', '$75'], ['套餐 COMBO', '$150']];
     for (let i = 0; i < 6; i++) { const x = i * 341; const bg = g.createLinearGradient(x, 0, x, 256); bg.addColorStop(0, '#13234a'); bg.addColorStop(1, '#0a1328'); g.fillStyle = bg; g.fillRect(x + 4, 4, 333, 248);
@@ -2095,7 +2096,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
 {
   zone(23, ZM, 27, CF + 2, [CX0, CX1, CZ0, CZ1], [7, 7, 7], [CF - 1, F2 + 2]);
   { const usher = [21.6, ZM, -PI / 2, 'cinema', CF];   // an usher by the auditorium doors
-    usher.hi = 'Tickets, please · 請出示票'; STAFF.push(usher); }
+    usher.post = 'usher'; usher.hi = 'Tickets, please · 請出示票'; STAFF.push(usher); }   // post tag: scan finds her by post, not nearest-cinema (the seller is nearer her post than a returning usher)
   { const seller = [20.65, ZM - .9, -PI / 2, 'cinema', CF];   // popcorn seller behind the concessions counter, facing the heroes
     seller.post = 'popcorn'; seller.hi = 'Popcorn? · 爆米花嗎？'; seller.clip = ''; STAFF.push(seller); }
   deck({ x0: 11.4, x1: CXW + .2, z0: CZ0 + .3, z1: CZ1 - .3, h0: CF, h1: CF, lights: 0 });
@@ -2133,7 +2134,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
   for (let i = 0; i < 5; i++) { if (i === 1) continue;   // hero bucket's slot stays empty, no static twin
     add('trim', box(.22, .22, .22).translate(19.4, CF + 1.27, ZM - 1.8 + i * .9), i % 2 ? '#f4efe6' : '#c41f2e'); add('trim', sph(.15, 8, 6).scale(1, .6, 1).translate(19.4, CF + 1.42, ZM - 1.8 + i * .9), '#f6e3a8'); }
   PROPS.push(['popcorn-kettle.glb', 20.65, CF, ZM + 1.9, 1.42, -PI / 2]); // kettle on the floor behind the counter's north end, glass front to the lobby (was floating east of the counter top in the usher lane)
-  PROPS.push(['card-reader.glb', 19.35, CF + 1.16, ZM - 1.35, .17, -PI / 2]);
+  PROPS.push(['card-reader.glb', 19.15, CF + 1.16, ZM - 1.25, .17, -PI / 2]);   // .6 ahead, .35 to Sydney's left: the free (non-ticket) hand lands on it
   light(19, CF + 2, ZM, [1, .85, .5], .8, 4, 'room');
   at(CXW - .17, CF + 4.6, ZM, -PI / 2); add('poster', poster(5, 4.2, 2.1), [1.25, 1.2, 1.2]); add('gloss', box(4.4, 2.3, .06).translate(0, 0, -.07), GOLD); CM.identity();
   firTree(14.6, CF, CZ0 + 2, .8, true); BLK.push([13.6, 15.6, CZ0 + 1, CZ0 + 3, CF - .2, CF + 4]);
@@ -3947,7 +3948,7 @@ function crewUpdate(dt) {
     // Distance-tiered heroes: full model only within GOV.heroR (or held/serving); beyond that the
     // slim crew-copy stands at the counter. Santa/caroler have no slim copy, so the nearer roamer
     // is cap-exempt within 20 m — he can no longer pop out of existence behind two shop staff.
-    const heldCrew = CREW.filter(c => window.__act && window.__act.staffHold && window.__act.staffHold.has(c));
+    const heldCrew = CREW.filter(c => (window.__act && window.__act.staffHold && window.__act.staffHold.has(c)) || c.homeWalk);   // homeWalk: returning to post ambiently, never capped out mid-lane
     const dist = c => Math.hypot(c.x - P.x, c.z - P.z);
     const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 26)
       .sort((a, b) => dist(a) - dist(b));   // BOTH roamers cap-exempt: Santa and caroler never vanish behind shop staff
@@ -3972,6 +3973,15 @@ function crewUpdate(dt) {
       else { c.moving = 0; c.vel = 0; c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4); }
       if (c.p && !held) c.p.play(mv ? 'walk' : 'idle');   // staged: don't reset base under a staffEmote (dropped to idle mid-photopose)
     }
+    if (c.homeWalk && !(window.__act && window.__act.staffHold && window.__act.staffHold.has(c))) {
+      // ambient return to post (scan usher): heroes are already free; she walks her lane home
+      const [tx, tz] = c.homeWalk[0];
+      if (c.p && c.on && !c._hw) { c._hw = true; c.p.emote('walk', true); if (c.p.acts.walk) c.p.acts.walk.timeScale = 1.35 / .83; }
+      if (crMove(c, tx, tz, dt, 1.35, .07)) c.homeWalk.shift();
+      if (!c.homeWalk.length) { c.homeWalk = null; c._hw = false; c.ry = c.homeRy; if (c.p) c.p.emote('idle', true); }
+      if (c.copy && c.copy.obj && c.on && c.p) c.copy.obj.visible = false;   // no slim twin left standing at her post
+      if (c.p && c.on) { c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt); }
+      continue; }
     if (!c.p || !c.on) continue;
     const dist = Math.hypot(c.x - P.x, c.z - P.z);
     const staged = window.__act && window.__act.staffHold && window.__act.staffHold.has(c);
@@ -4651,7 +4661,7 @@ function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
     if (Q.freeze && Q.freeze() && Q.phase !== 'serving') {   // heroes are being served at this counter: the line waits, nobody shuffles through them
       if (!(window.__act && window.__act.state && window.__act.state.kind === 'queue'))
-        Q.members.forEach((e, i) => { const vt = (i === 0 && Q.vacate) ? Q.vacate : null;
+        Q.members.forEach((e, i) => { const vt = (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots)
           if (vt && Math.hypot(e.x - vt[0], e.z - vt[1]) > .09) { e.pose = null; e.clipNow = null; crMove(e, vt[0], vt[1], dt, .85); return; }
           e.moving = 0; e.clipNow = null;
           e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan';   // waiting, not gesturing at the back of a head
@@ -5160,7 +5170,11 @@ if (!NOCROWD) {
   { const slots = [[-18.6, kz + .85], [-24.6, kz + 1.25], [-23.4, kz + 2.78], [-22.6, kz + 2.78], [-21.8, kz + 2.78], [-21.0, kz + 2.78], [-20.2, kz + 2.78], [-19.4, kz + 2.78]];
     const Q = crQueue('cinema', slots, { face: [-18.6, kz - .6], serve: 10,
       onServe: head => { Q._keeper = crewServe(-18.6, -84.15, head); },   // clerk faces head, usher clip, before the ticket appears
-      freeze: () => staffHeldQ('cinema', -18.6, kz - .8) || heroNearQ(-18.6, kz + .85, 1.5),   // hero ticket order at the window: queue waits
+      // heroes walk the rope lane the slots stand in: head steps east along the counter, slot 2 west of
+      // the turn, the line back to the north rope (z kz+2.35, .85 clear of the hero lane kz+3.2)
+      vacateAll: [[-16.7, kz + .85], [-25.4, kz + .85], ...slots.slice(2).map(([x]) => [x, kz + 2.35])],
+      freeze: () => staffHeldQ('cinema', -18.6, kz - .8) || heroNearQ(-18.6, kz + .85, 1.5) ||
+        !!(window.__act && window.__act.run && P.x > -25.2 && P.x < -11.8 && P.z > kz + 1.9 && P.z < kz + 4.6 && Math.abs(Y - CF) < 1),   // ticket put-back run in the lane: line steps aside before she reaches it
       vias: [[-23.6, kz + 2.05], [-24.6, kz + 2.05], [-24.6, kz + 1.65], [-12.6, kz + 3.4]],   // shuffle lane rope-side, clear of the leave lane   // west gap to the window, east entry to the tail
       leave: () => [['fn', e => setHolding(e, true)], ['pose', 'hold', .5],
         ['go', -24.6, kz + .85, .95], ['go', -24.6, kz + 2.05, .95],   // leave lane counter-side, not through slot-2's point ['go', -23.6, kz + 2.05, .95], ['go', -12.6, kz + 3.2, 1.0], ['go', -12.6, kz + 4.45, .95],
@@ -5792,6 +5806,7 @@ const POSES = {
       ['upper_arm.L', .45, 0, .2], ['forearm.L', .6, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
   warmhands: k => [['upper_arm.R', .55, 0, -.45], ['forearm.R', .75 + Math.sin(k * 14) * .08, 0, 0], ['upper_arm.L', .55, 0, .45], ['forearm.L', .75 - Math.sin(k * 14) * .08, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],
   scan: k => { const r = Math.sin(Math.min(1, k * 1.3) * PI); return [['upper_arm.R', .75 * r, 0, -.15 * r], ['forearm.R', .2 * r + Math.sin(k * 12) * .06, 0, 0], ['head', .12 * r, 0, 0]]; },
+  scanL: k => { const r = Math.sin(Math.min(1, k * 1.3) * PI); return [['upper_arm.L', .75 * r, 0, .15 * r], ['forearm.L', .2 * r + Math.sin(k * 12) * .06, 0, 0], ['head', .12 * r, 0, 0]]; },   // pay tap with the free hand when the ticket is in the right
   rail: k => [['upper_arm.R', .5, 0, -.6], ['forearm.R', .12, 0, 0], ['head', -.04, Math.sin(k * 2.2) * .14, 0]],
   lookout: k => [['upper_arm.R', 1.25, 0, -.2], ['forearm.R', .05, 0, 0], ['head', -.3, .1, 0], ['chest', -.06, 0, 0]],
   hang: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', 1.45 * r, 0, -.25 * r], ['forearm.R', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['upper_arm.L', .5 * r, 0, .3 * r], ['forearm.L', .6 * r, 0, 0], ['head', -.3 * r, 0, 0]]; },
@@ -6308,7 +6323,7 @@ dynProp('sample', g => { g.add(dynCyl(.16, .13, .03, '#fbf6ef', 0, .015, 0), dyn
   [-15.95, WALK + .91, -42.6]);                                        // on the sample stand
 dynProp('popcorn', g => { g.add(dynCyl(.135, .095, .26, '#fbf6ef', 0, .13, 0), dynCyl(.14, .12, .07, '#c41f2e', 0, .225, 0));
   for (let i = 0; i < 9; i++) g.add(dynSph(.042, '#f6e2b0', Math.cos(i * 2.4) * .07, .285 + (i % 3) * .02, Math.sin(i * 2.4) * .07)); },
-  [19.6, CF + 1.16, ZM - .9]);                                         // concessions counter centre, within the seller's reach
+  [20.65, CF + .70, ZM + 1.9]);                                        // inside the kettle: the fresh bucket's real origin, seller fetches it from there (no arc from the counter display slot)
 dynProp('cake', g => { g.add(dynCyl(.17, .17, .13, '#f6e7d0', 0, .065, 0), dynCyl(.175, .175, .035, '#e86a7a', 0, .14, 0));
   for (let i = 0; i < 6; i++) g.add(dynSph(.032, '#c0122a', Math.cos(i * 1.05) * .11, .175, Math.sin(i * 1.05) * .11)); },
   [-18.5, WALK + 1.16, -51.5]);                                        // display cake at the bar's north end
@@ -7062,10 +7077,13 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
 /* ================= cinema =================
    Ticket counter (-18.6,-83.35) top CF+1.16, clerk behind facing south; the
    rope queue lane in front of it is entered at its east end (x-12.6), runs
-   west between the ropes (z-80.15/-80.35, south of the queue line) and turns north at the west gap
-   (x-24.55) into the counter lane. Concessions counter x=19.5 top CF+1.16.
+   west between the ropes (z-80.15, Frank single-file .85 behind on the same
+   line; the NPC line steps to the north rope, head east, slot 2 west) and
+   turns north at the west gap (x-24.55) into the counter lane, Frank
+   stopping west of Sydney (-19.55) so he never passes her. Concessions
+   counter x=19.5 top CF+1.16; the popcorn bucket lives in the kettle.
    Auditorium door D1 x=23 z-67.25..-65.45, real leaf hinged at z-65.45.
-   Seats row 2: x=27.87, floor hf=5.236, cushion top hf+.47 (approved
+   Seats row 3: x=27.87, floor hf=5.236, cushion top hf+.47 (approved
    cinema-seat-row.glb, bays 0.56 apart), facing screen +x; the shuffle
    strip in front of the row is x=27.25. */
 function ticketPutBack() {
@@ -7073,8 +7091,8 @@ function ticketPutBack() {
     runSeq([
       walkTo({ syd: inside ? [[-18.6, -82.45, CF]]
           : [[-12.6, -78.9, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-18.6, -82.45, CF]],
-        frk: inside ? [[-17.7, -82.3, CF]]
-          : [[-12.2, -78.9, CF], [-12.2, -80.35, CF], [-24.35, -80.35, CF], [-24.35, -82.3, CF], [-17.7, -82.3, CF]],
+        frk: inside ? [[-19.55, -82.35, CF]]
+          : [[-12.6, -78.05, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-19.55, -82.35, CF]],   // single file, .85 behind, stops west of her
         sydFace: PI, frkFace: PI }),
       procStep('sydney', 'reach', .45, false, .9),
       doStep(() => { detach(DYN.ticket, [-18.6, CF + 1.16, -83.35], 0); DYN.ticket.userData.scanned = false;
@@ -7089,25 +7107,27 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
     staffReady(c),
     walkTo({ syd: inside ? [[-18.6, -82.45, CF]]
         : [[-12.6, -78.9, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-18.6, -82.45, CF]],
-      frk: inside ? [[-17.7, -82.3, CF]]
-        : [[-12.2, -78.9, CF], [-12.2, -80.35, CF], [-24.35, -80.35, CF], [-24.35, -82.3, CF], [-17.7, -82.3, CF]],
+      frk: inside ? [[-19.55, -82.35, CF]]
+        : [[-12.6, -78.05, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-19.55, -82.35, CF]],   // single file, .85 behind, stops west of her
       sydFace: PI, frkFace: PI, cam: [.35, .2, 4.6] }),
     ...staffGreet(c, -18.6, -82.45, 'Two tickets? · 兩張票嗎？', 'Back for another film? · 再看一場？'),
     procStep('sydney', 'order', 1.4),
     doStep(() => say2('Two, please · 兩張謝謝')),
-    doStep(() => { if (c.p) c.p.propOff.add('*'); }),   // DYN ticket on the counter is the ticket: no baked twin during usher
+    procStep('sydney', 'scan', .9, false, 1.4),   // pay tap on the counter reader at her right hand (popcorn, if held, stays in the left)
+    doStep(() => say2('Tap · 嗶')),
+    doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // counted: DYN ticket is the ticket, no baked twin; released below
     staffClip('cinema', -18.6, -84.15, 'usher', 1.2),
     ...staffFetch(c, DYN.ticket, 'R', [0, -.03, .05]),
     ...staffPlace(c, DYN.ticket, [-18.6, CF + 1.16, -83.35]),   // clerk sets them on the counter centre
     doStep(() => say2('Here you are · 給你')),
     ...heroTake('sydney', DYN.ticket, 'R', [0, -.02, .05]),
     doStep(() => { DYN.ticket.userData.scanned = false;
-      say2('Two tickets · 兩張票'); ACT.staffHold.delete(c); }),
+      say2('Two tickets · 兩張票'); if (c.p) suppressCount(c.p.propOff, '*', -1); ACT.staffHold.delete(c); }),   // clerk's baked ticket regrows for the NPC queue
   ], () => { DYN.ticket.userData.putBack = ticketPutBack();
     setState(holdingState(DYN.ticket, 'the tickets')); });
-}, () => sydFree());
+}, () => !handBusy(PEOPLE.sydney, 'R') && heldExcept(DYN.popcorn) && P.z > -82.9);   // popcorn-first is fine (left hand); customer side only, never through the counter
 spot(20.9, ZM, CF, 2.8, '📲 Scan the tickets', () => {
-  const c = staffAt('cinema', 21.6, ZM);
+  const c = staffAtPost('usher') || staffAt('cinema', 21.6, ZM);   // by post: a returning usher is never swapped for the seller
   runSeq([
     staffReady(c),
     walkTo({ syd: [[20.7, ZM, CF]], frk: [[20.7, ZM + 1.05, CF]], sydFace: PI / 2, frkFace: PI / 2,
@@ -7117,34 +7137,36 @@ spot(20.9, ZM, CF, 2.8, '📲 Scan the tickets', () => {
     par([staffPose(c, 'reach', .45, .9), procStep('sydney', 'reach', .45, false, .9)]),   // hands meet at the midpoint
     doStep(() => { if (c.p) attach(DYN.ticket, c.p, 'R', [0, -.03, .05], 0, '*'); say2('Checking · 查票中'); }),   // baked ticket off while the DYN ticket is in her hand, even mid-usher-clip
     wait(.45),
-    staffClip('cinema', 21.6, ZM, 'usher', 1.2),
+    staffEmote(c, 'usher', 1.2),   // the usher herself, not nearest-cinema-to-her-post (that is the seller once she has led them to the door)
     par([staffPose(c, 'reach', .45, .9), procStep('sydney', 'reach', .45, false, .9)]),
     doStep(() => { attach(DYN.ticket, PEOPLE.sydney, 'R', [0, -.02, .05]);
-      DYN.ticket.userData.scanned = true; say2('Row two, this way · 第二排，這邊請'); }),
+      DYN.ticket.userData.scanned = true; say2('Row three, this way · 第三排，這邊請'); }),
     wait(.45),
     leadFollow(c, [[21.6, -68.8], [21.9, -66.35]], 1.35, CF, false),   // heroes follow in her lane up the foyer
     staffFace(c, 23, -66.35, .45),          // gesture AT the door leaf (east), not SW
-    doStep(() => { if (c.p) c.p.propOff.add('*'); }),   // Sydney holds the DYN ticket: no baked ticket regrows for the gesture
+    doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // Sydney holds the DYN ticket: no baked ticket regrows for the gesture
     staffEmote(c, 'usher', 1.2),
-    doStep(() => { if (c.p) c.p.propOff.delete('*'); }),
+    doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', -1); }),
     doStep(() => say2('Your seats are just inside · 座位就在裡面')),
     walkTo({ syd: [[20.95, -66.35, CF]], frk: [[20.95, -67.3, CF]],
       sydFace: PI / 2, frkFace: PI / 2 }),
     doStep(() => say2('Enjoy the film · 觀影愉快')),
-    staffWalk(c, [[22.25, -70], [22.25, ZM]], 1.5),   // offset return lane, no shoulder brush
-    staffWalk(c, [[21.6, ZM]], 1.2),   // settle back on her post for the next scan
-    staffFace(c, 20.7, ZM, .45),
-    staffRelease(c),
+    doStep(() => { c.homeWalk = [[22.25, -70], [22.25, ZM], [21.6, ZM]]; ACT.staffHold.delete(c); }),   // heroes free now; she walks the offset return lane home ambiently
   ]);
-}, () => ACT.held.has(DYN.ticket) && heldExcept(DYN.ticket) && frkFree() && !DYN.ticket.userData.scanned && P.x > 20.1);
+}, () => ACT.held.has(DYN.ticket) && heldExcept(DYN.ticket, DYN.popcorn) && frkFree() && !DYN.ticket.userData.scanned && P.x > 20.1);   // ticket + popcorn together scan fine
 spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
   if (P.x > 23.2) {   // leaving the auditorium: same leaf, held from inside
+    const bagR = ACT.held.get(DYN.bagB) && ACT.held.get(DYN.bagB).person === PEOPLE.frank;   // bags in hand must not trap them inside
     runSeq([
       walkTo({ frk: [[23.9, -67.5, CF]], syd: [[24.6, -66.35, CF]], frkFace: -PI / 2, sydFace: -PI / 2,
         cam: [PI / 2 - .6, .22, 5.0] }),
+      ...(bagR ? [procStep('frank', 'reach', .5, false, 1.0),
+        doStep(() => { detach(DYN.bagB, [23.85, CF, -67.95], 0); say2('Bags down a moment · 先放下袋子'); }), wait(.4)] : []),   // right-hand bag down beside him, clear of her path
       par([clipStep('frank', 'opendoor', 1.6, false, 'prop_door'), doorSwing(-1.85, 1.4)]),
       doStep(() => say2('After you · 請先')),
       walkTo({ syd: [[21.7, -66.35, CF]], sydFace: -PI / 2 }),
+      ...(bagR ? [procStep('frank', 'reach', .5, false, 1.0),
+        doStep(() => attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR')), wait(.4)] : []),   // picked back up before he follows her out
       walkTo({ frk: [[21.9, -67.15, CF]], frkFace: -PI / 2 }),
       doorSwing(0, 1.1),
     ]); return;
@@ -7158,7 +7180,33 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
     walkTo({ frk: [[23.9, -67.15, CF]], frkFace: PI / 2 }),
     doorSwing(0, 1.1),
   ]);
-}, () => frkFree());   // the door hand must be empty, not holding both bags
+}, () => frkFree() || (P.x > 23.2 && (ACT.held.has(DYN.bagA) || ACT.held.has(DYN.bagB)) &&
+  [...ACT.held.entries()].every(([prop, h]) => h.person !== PEOPLE.frank || prop === DYN.bagA || prop === DYN.bagB)));   // exit with bags: he sets the right-hand bag down; entrance still needs a free door hand
+function popcornPutBack() {   // reverse of the buy: counter, then the seller carries it back into the kettle
+  const fn = () => { const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9);
+    runSeq([
+      staffReady(c),
+      walkTo({ syd: [[18.55, ZM - .9, CF]], frk: [[18.55, ZM + .15, CF]], sydFace: PI / 2, frkFace: PI / 2 }),
+      procStep('sydney', 'reachL', .5, false, 1.0),
+      doStep(() => { detach(DYN.popcorn, [19.6, CF + 1.16, ZM - .9], 0);
+        if (ACT.state && ACT.state.prop === DYN.popcorn)
+          setState(ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null); }),
+      wait(.45),
+      staffFace(c, 18.55, ZM - .9),
+      staffPose(c, 'reach', .45, .9),
+      doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .05], 0, '*'); }),
+      wait(.45),
+      staffWalk(c, [[20.65, ZM + 1.15]], 1.2),
+      staffFace(c, 20.65, ZM + 1.9),
+      staffPose(c, 'reach', .45, .9),
+      doStep(() => detach(DYN.popcorn, [20.65, CF + .70, ZM + 1.9], 0)),   // back inside the kettle, its home
+      wait(.45),
+      staffWalk(c, [[20.65, ZM - .9]], 1.2),
+      staffFace(c, 18.55, ZM - .9),
+      staffRelease(c),
+    ], () => refreshAct()); };
+  fn.mark = [18.55, ZM - .9, CF]; return fn;
+}
 spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
   const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9);
   runSeq([
@@ -7168,7 +7216,7 @@ spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
     ...staffGreet(c, 18.55, ZM - .9, 'Popcorn? · 爆米花嗎？', 'Popcorn again? · 再來一份爆米花？'),
     procStep('sydney', 'order', 1.2),
     doStep(() => say2('One popcorn, please · 一份爆米花')),
-    procStep('sydney', 'scan', .9, false, 1.4),   // tap the card reader on the counter
+    procStep('sydney', ACT.held.has(DYN.ticket) ? 'scanL' : 'scan', .9, false, 1.4),   // tap the reader with the free hand, never the ticket hand
     doStep(() => say2('Tap · 嗶')),
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2),      // behind-counter lane to the kettle, clear of the usher's post and the kettle body (.75 m south of it)
     staffFace(c, 20.65, ZM + 1.9),
@@ -7182,8 +7230,7 @@ spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
     doStep(() => { attach(DYN.popcorn, PEOPLE.sydney, 'L', [0, -.24, .05]);
       say2('Popcorn for two · 爆米花'); ACT.staffHold.delete(c); }),
     wait(.45),
-  ], () => { DYN.popcorn.userData.putBack = putBack(DYN.popcorn,
-      [[18.55, ZM - .9, CF]], [[18.55, ZM + .15, CF]], PI / 2, PI / 2, 'sydney', 'reachL');
+  ], () => { DYN.popcorn.userData.putBack = popcornPutBack();
     setState(holdingState(DYN.popcorn, 'the popcorn')); });
 }, () => P.x < 18.9 && ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney));
 const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.53, frkZ: -70.97,   // adjacent bays nearest the centre aisle
@@ -7213,7 +7260,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
       ], () => setState(hasPop ? holdingState(DYN.popcorn, 'the popcorn')
         : ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null)) },
   ] }));
-}, () => P.x > 23.2 && heldExcept(DYN.ticket, DYN.popcorn) && frkFree() && !(ACT.state && ACT.state.kind === 'seated'));   // ticket+popcorn are the handled props; nothing else in the seat/clap
+}, () => P.x > 23.2 && P.x < 28.8 && (P.x < 25.2 || Math.abs(P.z + 69.575) < 1.05) && heldExcept(DYN.ticket, DYN.popcorn) && frkFree() && !(ACT.state && ACT.state.kind === 'seated'));   // door strip / centre aisle only: never triggered from inside the seat rows, walkTo never cuts through them
 
 /* ================= escalators =================
    Up ESC: bottom flat x-31..-30, incline to x-42.2, top flat to -43.2,
@@ -7229,7 +7276,7 @@ function escalatorRide(hug, down = false) {
   const x0 = down ? -42.55 : -30.35, xTop = down ? -30.35 : -42.55, dur = Math.abs(xTop - x0) / E.belt;
   return { dur,
     start() { phase = 0; t = 0; ACT.escRiding = true; face = FR.face = faceV;
-      procHold(PEOPLE.sydney, 3.2, POSES.rail); procHold(PEOPLE.frank, hug ? 3.2 : dur, POSES.rail);
+      procHold(PEOPLE.sydney, hug ? 5.4 : dur, POSES.rail); procHold(PEOPLE.frank, hug ? 5.4 : dur, POSES.rail);   // rail hand for the whole ~22 s ride (hug starts ~5.2 s in), not 3.2 s
       say2(hug ? 'One step lower, as always · 老樣子' : 'Hold the rail · 扶好扶手'); },
     update(k, dt) { t += dt;
       const sx = x0 + dir * E.belt * t, fx = sx - dir * .4;
@@ -7241,7 +7288,7 @@ function escalatorRide(hug, down = false) {
         PEOPLE.sydney.emote('escalatorhug_sydney', 'pingpong'); PEOPLE.frank.emote('escalatorhug_frank', 'pingpong'); }   // 4.4 s phase, 2 s clip: sway, never a frozen clamp mid-ride
       if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
         if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
-          PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); } }
+          PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); procHold(PEOPLE.frank, 99, POSES.rail); } }   // both back on the rail after the hug
       else face += angDiff(face, faceV) * Math.min(1, dt * 3.2);
     },
     end() { ACT.escRiding = false; face = FR.face = faceV; if (PEOPLE.sydney) { procRestore(PEOPLE.sydney); PEOPLE.sydney.proc = null; }
