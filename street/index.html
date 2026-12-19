@@ -568,6 +568,7 @@ const MAT = {
   gloss: new THREE.MeshStandardMaterial({ roughness: .28, metalness: .15, vertexColors: true, envMapIntensity: .8 }),
   chrome: new THREE.MeshStandardMaterial({ roughness: .2, metalness: .82, vertexColors: true, envMapIntensity: 1.6, emissive: new THREE.Color('#545b6a'), emissiveIntensity: .25 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+  shine: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false }), // poster top-light wash: vertex colour fades to black (=invisible) downward
   facade: new THREE.MeshStandardMaterial({ map: TX.facade.map, emissiveMap: TX.facade.em, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: .9, roughness: .75, vertexColors: true, envMapIntensity: .4 }),
   wood: patch(new THREE.MeshStandardMaterial({ map: TX.wood, roughness: .5, vertexColors: true, envMapIntensity: .6 })),
   carpet: patch(new THREE.MeshStandardMaterial({ map: TX.carpet, roughness: .95, vertexColors: true, envMapIntensity: .2 })),
@@ -968,7 +969,7 @@ function pbox(x, y, z, ry) {
   const blk = [x - hw, x + hw, z - hd, z + hd, y - .2, y + 2.0], circ = [x, z, .5, y + 2.0, y - .2];
   BLK.push(blk); CIRC.push(circ); PBOX_WALLS.push([BLK, blk], [CIRC, circ]);
   const o = CM.clone(); CM.identity();
-  halo(x + Math.sin(ry) * .35, y + 1.2, z + Math.cos(ry) * .35, [1.5, 1.1, .65], .9, x + z, 0);
+  halo(x + Math.sin(ry) * .35, y + 1.78, z + Math.cos(ry) * .35, [1.2, .88, .52], .55, x + z, 0); // spill from the top of the lit face, not a centre orb
   light(x + Math.sin(ry) * .6, y + 1.25, z + Math.cos(ry) * .6, [1, .8, .55], .55, 3.5, 'led');
   CM.copy(o);
 }
@@ -2221,8 +2222,18 @@ const ESC_ANIMS = [];
     for (const s of [-1, 1]) { add('glow', box(w + .3, .07, .04).translate(0, s * (h / 2 + .145), .03), [2.7, 1.95, 1.05]);
       add('glow', box(.07, h + .3, .04).translate(s * (w / 2 + .145), 0, .03), [2.7, 1.95, 1.05]); }
     add('trim', box(w * .62, .09, .05).translate(0, -h / 2 - .3, .01), GOLD);          // name plate under the frame
-    halo(0, 0, .5, [1.5, 1.12, .68], .8, x + z, 0);                                   // warm spill in front of the lit face
-    light(0, .1, .85, [1, .8, .55], .5, 3.4, 'led');                                  // baked pool on floor/rail opposite
+    // picture light: a slim bar over the top of the frame shining DOWN the poster —
+    // a gradient wash brightest at the top edge, fading out by mid-poster. No centre orb.
+    add('metal', box(w * .8, .05, .05).translate(0, h / 2 + .26, .16), GOLD);
+    add('glow', box(w * .76, .025, .025).translate(0, h / 2 + .225, .16), [2.6, 1.9, 1.05]);
+    for (const sx of [-1, 1]) add('metal', box(.03, .03, .18).translate(sx * w * .34, h / 2 + .24, .07), GOLD);
+    { const g = std(new THREE.PlaneGeometry(w, h * .72, 1, 8).translate(0, h / 2 - h * .36, .065));
+      const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
+      for (let vi = 0; vi < pos.count; vi++) { const t = Math.max(0, (pos.getY(vi) - (h / 2 - h * .72)) / (h * .72));
+        const k = t * t * .55; col[vi * 3] = k; col[vi * 3 + 1] = k * .78; col[vi * 3 + 2] = k * .45; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.applyMatrix4(CM);
+      if (ZONE) g.userData.zone = ZONE; parts.shine.push(g); }
+    light(0, h / 2 + .2, .85, [1, .8, .55], .5, 3.4, 'led');                           // baked pool from the top light
     CM.identity();
     if (typeof i === 'string') VPOSTERS.push([i, x + Math.sin(ry) * .045, y, z + Math.cos(ry) * .045, ry, w, h, ZONE]);
     if (i === 4) { const pm = new THREE.Mesh(new THREE.PlaneGeometry(w, h), gradMat);
@@ -2235,9 +2246,11 @@ const ESC_ANIMS = [];
   // 2F walls: a full row of five on each blank wall above the balcony rail, Graduation centred
   for (const [z, ry] of [[az0 + .16, 0], [az1 - .16, PI]])
     [PLAYBILL[1], PLAYBILL[2], 4, PLAYBILL[3], PLAYBILL[4]].forEach((p, k) => posterBox(p, -42 + k * 3.5, CF + 2.35, z, ry, 1.45, 2.18));
+  // back side of the circular atrium (west wall): a row of three — hero Graduation centred,
+  // Frank's posters flanking it. Nothing hangs either side of the ticket-counter opening.
+  posterBox(PLAYBILL[1], ax0 + .16, CF + 2.55, ACZ - 4.3, PI / 2, 1.45, 2.18);
   posterBox(4, ax0 + .16, CF + 2.55, ACZ, PI / 2, 1.9, 2.85);                          // hero Graduation, west wall facing the lobby
-  posterBox(PLAYBILL[1], ax1 - .16, CF + 2.35, az0 + 2.6, -PI / 2, 1.45, 2.18);        // east segments either side of the lobby opening
-  posterBox(PLAYBILL[2], ax1 - .16, CF + 2.35, az1 - 2.6, -PI / 2, 1.45, 2.18);
+  posterBox(PLAYBILL[2], ax0 + .16, CF + 2.55, ACZ + 4.3, PI / 2, 1.45, 2.18);
   // ground floor kiosks along the walls
   const KI = [[ax0 + 1.4, ACZ - 4.5, PI / 2, 12], [ax0 + 1.4, ACZ + 4.5, PI / 2, 24], [ACX - 4, az1 - 1.4, PI, 13], [ACX + 4, az0 + 1.4, 0, 25]];
   for (const [x, z, ry, sg] of KI) { at(x, WALK, z, ry);
