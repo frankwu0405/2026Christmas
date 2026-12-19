@@ -59,6 +59,7 @@ body.touring #act{bottom:max(176px,calc(env(safe-area-inset-bottom) + 164px))}  
 #tour{padding:10px 14px}#ttitle{font-size:15px}}
 .actb:active{transform:scale(.95)}
 </style>
+<link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
@@ -94,6 +95,33 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
   P.parse = function (...a) { if (!this.__img) { this.__img = 1; this.register(p => { const l = new THREE.TextureLoader(p.options.manager); l.setCrossOrigin(p.options.crossOrigin); l.setRequestHeader(p.options.requestHeader); p.textureLoader = l; return { name: 'IMG_TEXTURES' }; }); } return parse.apply(this, a); }; }
 {
 const $ = id => document.getElementById(id); window.__stage='building the town'; const withTimeout=(p,ms,label)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(label+' timed out')),ms))]);
+const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy cap: 2 on phones, 4 desktop (was hard 4, poster 8)
+/* One global GLB decode queue, concurrency 1 (parallel decode froze phones; ~12 timer chains used to
+   run at once). Priority: Sydney 0, Frank 1, hero crew 2, crowd 3, near props 5, far props 6.
+   Fetched bytes are cached/shared by URL (loadDyn reuses the instanced loaders' download); each
+   consumer still parses its own scene, so nobody's scale/position mutation leaks into another user.
+   A failed fetch/parse evicts its cache entry, so a retry really retries (no poisoned promise). */
+const _DQ = { q: [], busy: false }, _BUF = {}; let _glbL = null;
+const glbLoader = () => _glbL ||= import('three/addons/libs/meshopt_decoder.module.js')
+  .then(md => { const l = new GLTFLoader(); l.setMeshoptDecoder(md.MeshoptDecoder); return l; })
+  .catch(e => { _glbL = null; throw e; });
+function fetchBuf(url) { if (!_BUF[url]) { _BUF[url] = fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); });
+  _BUF[url].catch(() => delete _BUF[url]);
+  setTimeout(() => delete _BUF[url], 90000); } return _BUF[url]; }   // share bytes across near-simultaneous users, then let go
+async function _pumpDQ() { if (_DQ.busy) return; const job = _DQ.q.shift(); if (!job) return; _DQ.busy = true;
+  try { job.res(await job.fn()); } catch (e) { job.rej(e); }
+  _DQ.busy = false; await new Promise(r => requestAnimationFrame(r)); _pumpDQ(); }   // yield a frame between decodes
+function loadGLB(url, prio = 5) { const bufP = fetchBuf(url); bufP.catch(() => {});   // bytes fetch in parallel; only decode is serial
+  return new Promise((res, rej) => {
+  _DQ.q.push({ prio, res, rej, fn: async () => { const [l, buf] = await Promise.all([glbLoader(), bufP]);
+    return withTimeout(l.parseAsync(buf.slice(0), url.replace(/[^/]*$/, '')), 15000, url); } });
+  _DQ.q.sort((a, b) => a.prio - b.prio); _pumpDQ(); }); }
+/* zone-gated prop loads: resolve after the old timer delay AND once the camera is within dist of a
+   placement, so a shop's props decode as she approaches it, not all in the first two seconds */
+function waitNear(list, delay, xi = 0, dist = 34) { return new Promise(res => { const t0 = performance.now();
+  const chk = () => { if (performance.now() - t0 >= delay &&
+      list.some(e => Math.hypot(e[xi] - camera.position.x, e[xi + 2] - camera.position.z) < dist)) res();
+    else setTimeout(chk, 350); }; chk(); }); }
 const V3 = THREE.Vector3, PI = Math.PI;
 let seed = 20261224;
 const rand = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -105,7 +133,7 @@ const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
 const noise2 = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
   const a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
 
-try { await Promise.race([document.fonts.load('800 40px Nunito'), new Promise(r => setTimeout(r, 1500))]); } catch (_) {}
+try { await Promise.race([document.fonts.load('800 40px Nunito'), new Promise(r => setTimeout(r, 400))]); } catch (_) {}
 
 
 
@@ -152,7 +180,7 @@ function support(x, z, y) {
 function edgeNear(x, z, y, mx, mz) { for (const d of [.9, .55]) if (surf(x + mx * d, z + mz * d, y, .3) === null) return d; return 0; }
 /* ---------- textures (painted on canvas) ---------- */
 const cv = (n, m = n) => { const c = document.createElement('canvas'); c.width = n; c.height = m; return c; };
-function toTex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; }
+function toTex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; return t; }
 function heightToNormal(c, str) {
   const N = c.width, src = c.getContext('2d').getImageData(0, 0, N, N).data, o = cv(N), g = o.getContext('2d'), im = g.createImageData(N, N), D = im.data;
   const h = (x, y) => src[((((y + N) % N) * N) + ((x + N) % N)) * 4] / 255;
@@ -350,6 +378,7 @@ function makePosters() { const c = cv(1024, 1024), g = c.getContext('2d');
   const rg = g.createRadialGradient(830, 868, 0, 830, 868, 120); rg.addColorStop(0, 'rgba(255,200,120,.35)'); rg.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = rg; g.fillRect(700, 760, 260, 220);
   return toTex(c); }
 
+window.__stage='painting signs';
 const TX = {
   plaza: makeTiles(512, 4, 4, [[30, 5, 50], [28, 4, 45], [220, 4, 47], [32, 6, 54], [26, 5, 41]], '#2c2a28', 1.6, false),
   wood: makeWood(), facade: makeFacade(), post: makePosters(), carpet: makeCarpet(),
@@ -362,13 +391,21 @@ const TX = {
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const DPR_MAX = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.3 : 1.6); let DPR = DPR_MAX;
+/* adaptive governor: EMA frame time, first 5 s and >100 ms decode hitches ignored, steps DOWN after
+   2 s sustained <45 fps and back UP after 5 s sustained >55 fps, at most one change per 3 s.
+   A step trades resolution first, then population (crowd cap + hero-crew range) — never geometry. */
+const GOV = { tier: 0, ema: 16.7, slow: 0, fast: 0, lastChange: -99,
+  dpr: [DPR_MAX, Math.max(.85, DPR_MAX - .15), Math.max(.85, DPR_MAX - .3), .85],
+  pop: [1, .78, .57, .43], heroR: [12, 10, 9, 8] };
+function applyTier(t) { GOV.tier = clamp(t, 0, 3); GOV.slow = GOV.fast = 0; GOV.lastChange = T;
+  DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); resize(); }
 renderer.setPixelRatio(DPR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 const FOG = new THREE.Color('#3f3350'), FOG_D = 0.0145;
 scene.fog = new THREE.FogExp2(FOG, FOG_D);
 scene.background = FOG.clone();
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 900);   // near 0.2, not 0.1: the follow camera never comes closer than ~0.3 m to a surface, and this doubles depth precision (less flicker on phone GPUs)
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 900); camera.position.set(0, 3.2, 33);   // near 0.2, not 0.1: the follow camera never comes closer than ~0.3 m to a surface, and this doubles depth precision (less flicker on phone GPUs)
 scene.add(new THREE.HemisphereLight('#6a78b0', '#3a2a36', 0.32));
 const moon = new THREE.DirectionalLight('#a9bcff', 0.3); moon.position.set(-30, 50, -40); scene.add(moon);
 
@@ -430,7 +467,19 @@ const LIGHTS = [], HALOS = [], WIRES = [], LAMPS = [];
 // interiors are merged per zone and hidden when the camera is far away
 const ANIM = [];
 const SIG = { walk: [], stop: [], red: [], amber: [], green: [] };   // per-frame updates: f(T, dt)
-let ZONE = null; const ZONES = []; const zone = (cx, cz, r, y = 2) => (ZONE = { cx, cy: y, cz, r, meshes: [] }, ZONES.push(ZONE), ZONE);
+let ZONE = null; const ZONES = [];
+/* A zone is an AABB (interior rect) + a camera-Y band, not a 26 m circle: the circle kept 6-7 shop
+   interiors drawn from street centre and ignored height, so 2F cinema zones were 'on' from the
+   street below. box = [x0,x1,z0,z1]; exp = [west, east, z] slack beyond the rect (street side gets
+   12.5 m so the interior still shows through glass from street centre); yBand = camera heights that
+   can see in. 2 m hysteresis on switch-off. Circle fallback kept for any unboxed zone. */
+const zone = (cx, cz, r, y = 2, box = null, exp = [7, 7, 7], yBand = null) =>
+  (ZONE = { cx, cy: y, cz, r, box, exp, yBand: yBand || [y - 3.5, y + 3.5], meshes: [] }, ZONES.push(ZONE), ZONE);
+function zoneOn(z, cam) { const slack = z.on ? 2 : 0;
+  if (cam.y < z.yBand[0] - slack || cam.y > z.yBand[1] + slack) return false;
+  if (z.box) return cam.x > z.box[0] - z.exp[0] - slack && cam.x < z.box[1] + z.exp[1] + slack &&
+    cam.z > z.box[2] - z.exp[2] - slack && cam.z < z.box[3] + z.exp[2] + slack;
+  return Math.hypot(cam.x - z.cx, cam.z - z.cz) < z.r + slack; }
 const CM = new THREE.Matrix4();
 const SNOW = '#f4f7ff';
 function std(g) {
@@ -844,7 +893,7 @@ function shopShell(sh) {
       bm = new THREE.Mesh(plane(sw, sw / 4).translate(0, 0, .012).applyMatrix4(CM), mt);
     bm.name = 'pochacco-house-banner'; bm.visible = false; scene.add(bm);
     new THREE.TextureLoader().load('assets/pochacco-house-banner.jpg',
-      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); mt.map = t; mt.needsUpdate = true; bm.visible = true; },
+      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(ANISO, renderer.capabilities.getMaxAnisotropy()); mt.map = t; mt.needsUpdate = true; bm.visible = true; },
       undefined, () => { scene.remove(bm); bm.geometry.dispose(); mt.dispose(); });
   }
   add('trim', box(sw + .25, sw / 4 + .25, .028).translate(0, 0, -.026), GOLD); CM.identity();   // frame sits 1 cm in front of the band and 1.2 cm behind the sign (it used to share the band's face and flicker)
@@ -1371,7 +1420,10 @@ const DRESS = {
     sh.wall = '#3a1c18'; sh.dado = '#1e1210'; sh.floor = ['wood', '#5a3a28']; sh.lc = [1, .62, .4]; sh.li = 1.25;
   }
 };
-for (const sh of SHOPS) { const zc = (sh.z0 + sh.z1) / 2; sh.zone = zone(sh.s * (XS + DEEP / 2), zc, 26, 2.5);
+for (const sh of SHOPS) { const zc = (sh.z0 + sh.z1) / 2;
+  // interior rect (dine runs deep into the building); street-side slack 12.5, deep side 2, z sides 6
+  const deep = sh.kind === 'dine' ? 30.5 : XS + DEEP, bx = [Math.min(sh.s * XS, sh.s * deep), Math.max(sh.s * XS, sh.s * deep)];
+  sh.zone = zone(sh.s * (XS + DEEP / 2), zc, 26, 2.5, [bx[0], bx[1], sh.z0, sh.z1], sh.s < 0 ? [2, 12.5, 6] : [12.5, 2, 6]);
   DRESS[sh.kind]({ ...sh, X: v => sh.s * v, zc, len: sh.z1 - sh.z0, set wall(v) { sh.wall = v; }, set dado(v) { sh.dado = v; }, set trim(v) { sh.trim = v; }, set floor(v) { sh.floor = v; }, set lc(v) { sh.lc = v; }, set tint(v) { sh.tint = v; }, set li(v) { sh.li = v; } });
   ZONE = null; shopShell(sh); }
 const lbeam = (a, b, ...r) => beam(a.clone().applyMatrix4(CM), b.clone().applyMatrix4(CM), ...r);   // beam() between points given in the current local frame
@@ -1649,7 +1701,7 @@ for (let z = -14; z > -80; z -= 4) strand(new V3(8.7, F2 - .35, z), new V3(11.4,
     if (a >= cc) { const mt = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 1.08, 1.05) }),
         pm = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.4), mt);
       pm.position.set(fx - .39, WALK + 1.9, pz); pm.rotation.y = PI / 2; pm.name = 'poster-graduation'; scene.add(pm);
-      new THREE.TextureLoader().load('assets/poster-graduation.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; mt.map = t; mt.needsUpdate = true; });
+      new THREE.TextureLoader().load('assets/poster-graduation.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; mt.map = t; mt.needsUpdate = true; });
       light(fx + .7, WALK + 2.0, pz, [1, .82, .55], .7, 4, 'led'); } }
   add('trim', box(.5, 1.6, pz1 - pz0).translate(fx + .05, F1 - .8, (pz0 + pz1) / 2), '#0d0c12');
   add('glow', box(.06, .12, pz1 - pz0 - .4).translate(fx + .32, F1 - .05, (pz0 + pz1) / 2), [2.8, 2.0, 1.1]);
@@ -1699,7 +1751,7 @@ const mkEsc = (z0, z1, up) => { const E = { x0: -43.2, x1: -30, z0, z1, up, fl: 
 const ESC = mkEsc(-82.1, -80.3, 1), ESC_DN = mkEsc(2 * ACZ + 80.3, 2 * ACZ + 82.1, 0), ESCS = [ESC, ESC_DN];
 const ESC_ANIMS = [];
 {
-  zone(ACX, ACZ, 34, 6);
+  zone(ACX, ACZ, 34, 6, [ax0, ax1, az0, az1], [7, 7, 7], [0, 16]);   // atrium is 3 storeys: any camera height inside it
   const escGap = (x, z, y) => y < 7 && ESCS.some(E => x > E.notch[0] && x < ACX && z > E.notch[2] && z < E.notch[3]);
   const oval = (k, y, rx = ERX, rz = ERZ) => [ACX + Math.cos(k) * rx, y, ACZ + Math.sin(k) * rz];
   GROUND.push([ax0, ax1, az0, az1]);
@@ -1866,7 +1918,7 @@ const ESC_ANIMS = [];
 
 /* ---------- the silver giant holding the neon globe ---------- */
 {
-  zone(ACX, ACZ, 38, 6);
+  zone(ACX, ACZ, 38, 6, [ax0, ax1, az0, az1], [7, 7, 7], [0, 16]);
   const SV = '#e4e8ee', DK = '#8a909c', ox = ACX, oz = ACZ, P = (x, y, z) => new V3(ox + x, WALK + y, oz + z);
   // plinth with a glowing ring and a low rail
   add('trim', cyl(2.3, 2.5, .8, 32).translate(ox, WALK + .4, oz), '#1c1b24'); add('glow', new THREE.TorusGeometry(2.42, .05, 6, 48).rotateX(PI / 2).translate(ox, WALK + .75, oz), [1.4, .7, 2.4]);
@@ -1928,7 +1980,7 @@ const ESC_ANIMS = [];
 
 /* ---------- 2F: the ticket lobby, between the atrium and the street ---------- */
 {
-  zone(-19, ACZ, 27, CF + 2);
+  zone(-19, ACZ, 27, CF + 2, [ax1, -11.65, az0 + .65, az1 - .65], [7, 7, 7], [CF - 1, F2 + 2]);
   const lx0 = ax1, lx1 = -11.65, lz0 = az0 + .65, lz1 = az1 - .65, lc = (lz0 + lz1) / 2;
   deck({ x0: lx0, x1: lx1 + .25, z0: lz0, z1: lz1, h0: CF, h1: CF, lights: 0 });
   add('conc', box(lx1 - lx0 + 1, .5, lz1 - lz0).translate((lx0 + lx1) / 2 - .5, CF - .25, lc), '#d8d0c4');
@@ -2013,7 +2065,7 @@ const ESC_ANIMS = [];
 /* ---------- 2F east: the theatre side ---------- */
 const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM = (CZ0 + CZ1) / 2;
 {
-  zone(23, ZM, 27, CF + 2);
+  zone(23, ZM, 27, CF + 2, [CX0, CX1, CZ0, CZ1], [7, 7, 7], [CF - 1, F2 + 2]);
   STAFF.push([21.6, ZM, -PI / 2, 'cinema', CF]);    // an usher by the auditorium doors
   { const seller = [20.65, ZM - .9, -PI / 2, 'cinema', CF];   // popcorn seller behind the concessions counter, facing the heroes
     seller.post = 'popcorn'; seller.hi = 'Popcorn? · 爆米花嗎？'; seller.clip = ''; STAFF.push(seller); }
@@ -2077,7 +2129,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
     g.font = 'italic 700 74px Georgia,serif'; g.fillText('Our Movie Night', w / 2, h * .36); g.shadowBlur = 8; g.font = `700 40px ${CJK}`; g.fillText('我們的電影之夜', w / 2, h * .55);
     g.font = '600 24px Nunito,sans-serif'; g.fillStyle = '#f4e6d8'; g.globalAlpha = .6 + .4 * Math.sin(T * 1.5); g.fillText('COMING SOON · 即將上映', w / 2, h * .7); g.globalAlpha = 1;
     g.restore(); stex.needsUpdate = true; }
-  drawFilm(0); let lastF = 0; const ZN = ZONE; ANIM.push(T => { if (ZN.on && T - lastF > .1) { lastF = T; drawFilm(T); } });
+  drawFilm(0); let lastF = 0; const ZN = ZONE; ANIM.push(T => { if (ZN.on && camera.position.x > 11.8 && Math.abs(camera.position.y - CF) < 4.5 && T - lastF > .2) { lastF = T; drawFilm(T); } });   // 5 Hz, only from the theatre side (was 10 Hz whenever the zone was on)
   for (const [za, zb, D] of ROOMS) { const zc = (za + zb) / 2, wz = zb - za;
     // walking: a flat strip inside the door, a ramp down the aisles, a flat strip by the screen
     deck({ x0: CXW + .1, x1: TOPX + .2, z0: za + .4, z1: zb - .4, h0: CF, h1: CF, lights: 0 });
@@ -2127,7 +2179,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
   const bw = 8.2, bh = bw * 320 / 1024, by = 7.15;
   for (const [tex, z, ry, file] of [[front, AZ + .13, 0, 'arch-front.png'], [back, AZ - .13, PI, 'arch-back.png']]) { const mt = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.15, 1.12, 1.1) }), m = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), mt); m.position.set(0, by, z); m.rotation.y = ry; scene.add(m);
     // a drop-in illustration: street/assets/arch-front.png (2048 x 640) replaces the painted sign if it is there
-    fetch('assets/' + file, { method: 'HEAD' }).then(r => r.ok && new THREE.TextureLoader().load('assets/' + file, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; mt.map = t; mt.alphaTest = .45; mt.color.setRGB(1.05, 1.05, 1.05); mt.needsUpdate = true; })).catch(() => {}); }
+    fetch('assets/' + file, { method: 'HEAD' }).then(r => r.ok && new THREE.TextureLoader().load('assets/' + file, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; mt.map = t; mt.alphaTest = .45; mt.color.setRGB(1.05, 1.05, 1.05); mt.needsUpdate = true; })).catch(() => {}); }
   add('trim', box(bw + .3, bh + .3, .16).translate(0, by, AZ), '#2a0a10'); BLK.push([-bw / 2 - .2, bw / 2 + .2, AZ - .2, AZ + .2, by - bh / 2 - .2, by + bh / 2 + .2]); add('snow', rbox(bw + .3, .2, .3, .08).translate(0, by + bh / 2 + .2, AZ), SNOW);
   for (let i = 0; i <= 30; i++) { const x = -bw / 2 - .1 + i * (bw + .2) / 30; for (const zz of [AZ + .12, AZ - .12]) { halo(x, by + bh / 2 + .12, zz, i % 2 ? BULB_W : BULB_G, .2, i, 2); halo(x, by - bh / 2 - .12, zz, i % 2 ? BULB_W : BULB_G, .2, i + 1, 2); } }
   // posts wrapped in spiralling bulbs and a garland
@@ -2771,7 +2823,7 @@ function ledScreen(x, y, z, ry, w, h, k) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.15, 1.15, 1.15) }));
   m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
   at(x, y, z, ry); add('metal', box(w + .8, h + .8, .5).translate(0, 0, -.3), '#1a1c22'); light(0, 0, 2.5, [.9, .7, .8], 1.6, 9, 'led'); CM.identity();
-  SCREENS.push({ c, g: c.getContext('2d'), t, k, w: c.width, h: c.height });
+  SCREENS.push({ c, g: c.getContext('2d'), t, k, w: c.width, h: c.height, x, y, z });
 }
 ledScreen(34, 19.5, 31.65, PI, 15, 8.4, 0);
 const PIX = (() => { const c = cv(4), g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 3, 4, 1); g.fillRect(3, 0, 1, 4); return c; })();
@@ -2818,6 +2870,7 @@ function bake(pos, nor, n, wt) {
   }
   return out;
 }
+window.__stage='baking lights';
 let VERTS = 0;
 for (const m in parts) {
   if (!parts[m].length) continue;
@@ -2875,9 +2928,9 @@ for (const m in parts) {
   // approved Pochacco variants (Frank handpicked): one GLB per SKU, instanced per variant+zone.
   // Missing variant (still converting) falls back to chibi geometry so shelves never empty.
   const FILES = ['plush-1.glb', 'plush-5.glb', 'plush-9.glb', 'plush-33.glb', 'plush-S1.glb', 'plush-S2.glb', 'plush-Q1.glb'];
-  new Promise(r=>setTimeout(r,900)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const loader = new m.GLTFLoader();
-    const loadOne = async file => { try { const gl = await withTimeout(loader.loadAsync('assets/' + file),10000,file); gl.scene.updateMatrixWorld(true);
+  waitNear(PLUSH, 900, 0).then(async () => {
+    
+    const loadOne = async file => { try { const gl = await loadGLB('assets/' + file, 6); gl.scene.updateMatrixWorld(true);
       const meshes = []; gl.scene.traverse(o => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return null;
       const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = 1.2 / Math.max(sz.y, 1e-4);
       const fix = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2));
@@ -2898,9 +2951,9 @@ for (const m in parts) {
   }).catch(e => console.warn('pochacco variants not used:', e.message));
   // apparel/bag merch: CC0 one-piece GLBs (Mint), instanced per kind+zone, pastel instance tints
   const MFILES = ['merch-tee-s3.glb', 'merch-tee-s5.glb', 'merch-hoodie-s3.glb', 'merch-hoodie-s5.glb', 'merch-tote-s3.glb', 'merch-tote-s5.glb', 'merch-cap-s3.glb', 'merch-cap-s5.glb'];
-  new Promise(r=>setTimeout(r,900)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const loader = new m.GLTFLoader();
-    const loadOne = async file => { try { const gl = await withTimeout(loader.loadAsync('assets/' + file),10000,file); gl.scene.updateMatrixWorld(true);
+  waitNear(MERCH, 900, 0).then(async () => {
+    
+    const loadOne = async file => { try { const gl = await loadGLB('assets/' + file, 6); gl.scene.updateMatrixWorld(true);
       const meshes = []; gl.scene.traverse(o => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return null;
       const bb = new THREE.Box3().setFromObject(gl.scene);
       const fix = new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
@@ -2929,8 +2982,8 @@ for (const m in parts) {
       geo.setAttribute(k, new THREE.BufferAttribute(out, 3)); } return geo; };
   // red velvet rope barrier posts: CC0 one-piece GLB (3DAssets.dev), instanced per zone, warm light baked per post.
   // The model's dark under-base disc pokes through the chrome base cone as black shards at close zoom, so that part is dropped.
-  new Promise(r=>setTimeout(r,1400)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/rope-barrier-post.glb'),10000,'rope-barrier-post.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(ROPE, 1400, 0).then(async () => {
+    const gl = await loadGLB('assets/rope-barrier-post.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh && o.material.name !== 'dark') {
       const mt = patch(o.material.clone());
       if (o.material.name === 'metal') { mt.metalness = .9; mt.roughness = .3; mt.envMapIntensity = 1.5; }
@@ -2953,8 +3006,8 @@ for (const m in parts) {
   // poster light boxes: CC0 one-piece GLB (3DAssets.dev), instanced per zone, warm light baked per box.
   // The thin gold line on the poster art is modelled as a slab running through the panel and pokes out
   // of the dark back as a sliver, so its rear vertices are clamped inside the box.
-  new Promise(r=>setTimeout(r,1500)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/poster-light-box.glb'),10000,'poster-light-box.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(PBOX, 1500, 0).then(async () => {
+    const gl = await loadGLB('assets/poster-light-box.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
       const mt = patch(o.material.clone());
       if (o.material.name === 'metal') { mt.metalness = .85; mt.roughness = .32; mt.envMapIntensity = 1.4; }
@@ -2980,8 +3033,8 @@ for (const m in parts) {
     for (const [arr, entry] of PBOX_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } });
   // roses bouquet: CC-BY 3.0 one-piece GLB (Christopher F via Poly Pizza), welded/normalised to a stem-base
   // origin, 1 m tall (693 KB -> 156 KB, every triangle kept); flat shading keeps the faceted petals.
-  new Promise(r=>setTimeout(r,1600)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/roses-bouquet.glb'),10000,'roses-bouquet.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(BOUQUET, 1600, 0).then(async () => {
+    const gl = await loadGLB('assets/roses-bouquet.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
       const mt = patch((Array.isArray(o.material) ? o.material[0] : o.material).clone());
       mt.flatShading = true; mt.roughness = .62; mt.envMapIntensity = .45; mt.side = THREE.DoubleSide;
@@ -3001,8 +3054,8 @@ for (const m in parts) {
   // single red rose stems: CC-BY one-piece GLB (Erbay ÇELIK via Poly Pizza), welded to two meshes and
   // normalised to a 0.5 m stem with its base at the origin (no decimation; 1,624 tris, 184 KB -> 84 KB).
   // Instanced per zone with warm light baked per stem; the petals are double-sided so no bloom vanishes edge-on.
-  new Promise(r=>setTimeout(r,1650)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/rose.glb'),10000,'rose.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(ROSE, 1650, 0).then(async () => {
+    const gl = await loadGLB('assets/rose.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
       const mt = patch(o.material.clone()); mt.roughness = o.material.name === 'rose-red' ? .58 : .68; mt.envMapIntensity = .45;
       parts.push({ geo: dequant(o.geometry.clone()).applyMatrix4(o.matrixWorld), mat: mt }); } });
@@ -3021,8 +3074,8 @@ for (const m in parts) {
   // pink lily groups in the flower-shop front buckets: CC0 one-piece GLB (Quaternius via poly.pizza),
   // instanced with warm light baked per cluster. The source atlases were cropped to the used UV rects
   // (pink bloom + one green leaf) and resized, 1.2 MB -> 120 KB; alpha-mask, double-sided, 1 m tall.
-  new Promise(r=>setTimeout(r,1600)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/flower-group.glb'),10000,'flower-group.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(FLOWER, 1600, 0).then(async () => {
+    const gl = await loadGLB('assets/flower-group.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
       const mt = patch(o.material.clone()); mt.roughness = .85; mt.metalness = 0; mt.envMapIntensity = .35;
       if (o.material.name === 'Leaves') mt.color.setRGB(.82, .9, .78); // take the daylight green down into the plum dusk
@@ -3042,8 +3095,8 @@ for (const m in parts) {
   // orchid in white pot: CC-BY 3.0 one-piece GLB (Poly by Google via poly.pizza), 4,926 tris / 159 KB as
   // downloaded, so no decimation. Two multi-material meshes, so each geometry group becomes its own part;
   // normalised to 1 m tall with the pot base at y, instanced per zone with warm light baked per plant.
-  new Promise(r=>setTimeout(r,1700)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/orchid-in-white-pot.glb'),10000,'orchid-in-white-pot.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(ORCHID, 1700, 0).then(async () => {
+    const gl = await loadGLB('assets/orchid-in-white-pot.glb', 6); gl.scene.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = 1 / Math.max(sz.y, 1e-4);
     const fix = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2));
     const parts = []; gl.scene.traverse(o => { if (!o.isMesh) return;
@@ -3071,8 +3124,8 @@ for (const m in parts) {
   // downloaded, so no decimation. Normalised to 1 m tall like the merch, instanced per zone with warm light
   // baked in; the thin blades are double-sided so they never vanish edge-on or from behind. If the file is
   // missing the cafe corner vase simply stands empty.
-  new Promise(r=>setTimeout(r,1800)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/pastel-plume-flowers.glb'),10000,'pastel-plume-flowers.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(PLUME, 1800, 0).then(async () => {
+    const gl = await loadGLB('assets/pastel-plume-flowers.glb', 6); gl.scene.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = 1 / Math.max(sz.y, 1e-4);
     const fix = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2));
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
@@ -3095,9 +3148,9 @@ for (const m in parts) {
   // poly.pizza), meshopt-compressed. Selectively decimated 42,387 -> 15,038 tris (2.9 MB -> 180 KB):
   // the tangled wire, star and baubles gave up the triangles while the lettering, box and nutcracker
   // were kept whole, so XMAS DEC'S still reads at phone zoom. Warm light baked per placement.
-  new Promise(r=>setTimeout(r,1700)).then(()=>Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')])).then(async ([m, md]) => {
-    const loader = new m.GLTFLoader(); loader.setMeshoptDecoder(md.MeshoptDecoder);
-    const gl = await withTimeout(loader.loadAsync('assets/xmas-decorations-box.glb'),10000,'xmas-decorations-box.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(DECS, 1700, 0).then(async () => {
+    
+    const gl = await loadGLB('assets/xmas-decorations-box.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
       const mt = patch(o.material.clone()); mt.roughness = .85; mt.metalness = 0; mt.envMapIntensity = .32;
       if (!mt.transparent) mt.side = THREE.DoubleSide; // thin cardboard flaps read from both sides
@@ -3117,11 +3170,11 @@ for (const m in parts) {
   // approved asset-board props (one-piece GLBs, meshopt-packed): popcorn cart, baseball caps, popcorn
   // kettle, stove oven, pot of stew, candlesticks, wine glasses, POS, card readers, sunflowers. Normalised to 1 m
   // tall, centred, base at y, front +Z; instanced per file+zone with warm light baked per placement.
-  new Promise(r=>setTimeout(r,1900)).then(()=>Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')])).then(async ([m, md]) => {
-    const loader = new m.GLTFLoader(); loader.setMeshoptDecoder(md.MeshoptDecoder);
+  waitNear(PROPS, 1900, 1).then(async () => {
+    
     const files = [...new Set(PROPS.map(e => e[0]))];
     const loadOne = async file => { try {
-      const gl = await withTimeout(loader.loadAsync('assets/' + file), 10000, file); gl.scene.updateMatrixWorld(true);
+      const gl = await loadGLB('assets/' + file, 6); gl.scene.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = 1 / Math.max(sz.y, 1e-4);
       const fix = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2));
       const parts = []; gl.scene.traverse(o => { if (!o.isMesh) return;
@@ -3152,8 +3205,8 @@ for (const m in parts) {
   // instanced with warm light baked per vase. Dead UVs stripped and the mesh quantised
   // (155 KB -> 61 KB, no simplification, so the bell silhouette is untouched); 1 m tall, stem-base origin.
   // Double-sided so the hollow bells never read see-through from underneath at phone zoom.
-  new Promise(r=>setTimeout(r,2000)).then(()=>import('three/addons/loaders/GLTFLoader.js')).then(async m => {
-    const gl = await withTimeout(new m.GLTFLoader().loadAsync('assets/bell-flower-purple.glb'),10000,'bell-flower-purple.glb'); gl.scene.updateMatrixWorld(true);
+  waitNear(BELL, 2000, 0).then(async () => {
+    const gl = await loadGLB('assets/bell-flower-purple.glb', 6); gl.scene.updateMatrixWorld(true);
     const parts = []; gl.scene.traverse(o => { if (o.isMesh) {
       const mt = patch(o.material.clone()); mt.roughness = .82; mt.metalness = 0; mt.envMapIntensity = .35; mt.side = THREE.DoubleSide;
       if (o.material.name === 'Green_BellFlowers') mt.color.setRGB(.82, .9, .78); // take the daylight green down into the plum dusk
@@ -3491,11 +3544,13 @@ addEventListener('resize', resize); resize();
 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
-const clock = new THREE.Clock(); let frames = 0, acc = 0, slowFor = 0, fastFor = 0, T = 0, scrT = -1;
+const clock = new THREE.Clock(); let frames = 0, acc = 0, T = 0, scrT = -1;
 const camPos = new V3(), tgt = new V3();
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
+let ctxLost = false;
 function frame() {
   requestAnimationFrame(frame);  // schedule first: one exception must never freeze the game permanently
+  if (ctxLost) { clock.getDelta(); return; }   // dead context: hold still until restored, don't render into it
   const raw = clock.getDelta(), dt = Math.min(raw, .05); T += dt;
   let jx = joy.x, jy = joy.y;
   if (keys.KeyW || keys.ArrowUp) jy = -1; if (keys.KeyS || keys.ArrowDown) jy = 1; if (keys.KeyA || keys.ArrowLeft) jx = -1; if (keys.KeyD || keys.ArrowRight) jx = 1;
@@ -3555,18 +3610,29 @@ function frame() {
     if (want) l.intensity = Math.min(7, l.intensity + dt * 18);
     else { l.intensity = Math.max(0, l.intensity - dt * 18); if (l.intensity === 0) { for (let i = 0; i < PL.length; i++) if (!PL.some(o => o.userData.at === LAMPS[i])) { l.userData.at = LAMPS[i]; l.position.copy(LAMPS[i]); break; } } } }
   // interiors: only the rooms near the camera are drawn (2 m of slack before a room switches off, so it can't blink on and off at the edge)
-  for (const z of ZONES) { const dz = Math.hypot(camera.position.x - z.cx, camera.position.z - z.cz), on = z.on ? dz < z.r + 2 : dz < z.r; if (on !== z.on) { z.on = on; for (const m of z.meshes) m.visible = on; } }
+  for (const z of ZONES) { const on = zoneOn(z, camera.position); if (on !== z.on) { z.on = on; for (const m of z.meshes) m.visible = on; } }
   moveCars(dt); for (const f of ANIM) f(T, dt); peopleTick(dt, PV.sp);
-  if (T - scrT > 1 / 6) { scrT = T; for (const s of SCREENS) drawScreen(s, T); }
+  if (T - scrT > 1 / 3) { scrT = T; for (const s of SCREENS)   // 3 Hz, and only while it can be seen (in front of it, within 110 m)
+    if ((s.x - camera.position.x) * (tgt.x - camera.position.x) + (s.z - camera.position.z) * (tgt.z - camera.position.z) > 0 &&
+        Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 110) drawScreen(s, T); }
   haloMat.uniforms.t.value = T; snowMat.uniforms.t.value = T; snowMat.uniforms.c.value.copy(camera.position); scene.userData.tower.uniforms.t.value = T;
   scene.userData.red.material.opacity = Math.sin(T * 3) > .2 ? 1 : .3;
   renderer.render(scene, camera);
   if (!frame.shown) { frame.shown = true; window.__stage='ready'; setTimeout(() => $('load').classList.add('off'), 150); }
   frames++; acc += raw;
-  if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps'; if (fps < 45 && DPR > .85) { DPR = Math.max(.85, DPR - .25); renderer.setPixelRatio(DPR); resize(); } frames = 0; acc = 0; }
+  if (T > 5 && raw < .1) GOV.ema += (raw * 1000 - GOV.ema) * .05;   // ignore boot + decode hitches: they used to demote DPR permanently
+  if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps'; frames = 0; acc = 0;
+    if (T > 5 && T - GOV.lastChange >= 3) {
+      if (GOV.ema > 22.2) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }
+      else if (GOV.ema < 18.2) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }
+      else GOV.slow = GOV.fast = 0; } }
 }
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); window.__loadFail && window.__loadFail('The 3D view ran out of graphics memory.'); $('load').classList.remove('off'); });
-window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length }),
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true;
+  const l = $('load'); l.innerHTML = '<p>Restoring Christmas Town…</p>'; l.classList.remove('off'); });
+canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; clock.getDelta();
+  if (frame.shown) $('load').classList.add('off'); else $('load').innerHTML = '<p>Lighting up Christmas Town…</p>';
+  applyTier(GOV.tier + 1); });   // come back one tier lighter: whatever exhausted the GPU is still nearby
+window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length, zonesOn: ZONES.filter(z => z.on).length, zones: ZONES.length, tier: GOV.tier, dpr: DPR }),
   place: (x, z, y0, p = .3, h = null, frankMark = null, zoomStop = null) => { PV.x = PV.z = PV.sp = 0; P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI;
     if (zoomStop) zoom = zoomT = zoomStop;   // authored framing is deterministic, never inherited pinch zoom
     camera.position.set(x + Math.sin(yaw) * Math.cos(pitch) * zoom, Math.max(vy + 1.5 + Math.sin(pitch) * zoom, vy + .4), z + Math.cos(yaw) * Math.cos(pitch) * zoom);   // parked at the final follow spot: no sweep through glass/props
@@ -3634,10 +3700,11 @@ const ROLE_CLIP = { barista: 'pour', gift: 'wrap', chef: 'stir', waiter: 'serve'
 const ROLE_HI = { barista: 'Hot cocoa? · 來杯熱可可？', gift: 'Shall I wrap it? · 幫你包起來？', chef: 'Bon appétit · 請慢用', waiter: 'Table for two? · 兩位嗎？',
   bartender: 'What can I shake for you? · 想喝點什麼？', vendor: 'Welcome in! · 歡迎光臨', cinema: 'Two tickets? · 兩張票嗎？', santa: 'Ho ho ho! Merry Christmas · 聖誕快樂', caroler: '♪ Silent night… ♪' };
 let LIB = null, SKU = null;
-const libs = () => LIB ||= Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('three/addons/utils/SkeletonUtils.js')])
-  .then(([G, M, S]) => { const l = new G.GLTFLoader(); l.setMeshoptDecoder(M.MeshoptDecoder); SKU = S; return l; });
+const libs = () => { if (!LIB) { LIB = import('three/addons/utils/SkeletonUtils.js').then(S => { SKU = S; return S; });
+  LIB.catch(() => { LIB = null; }); } return LIB; };
 const SRC = {};
-const source = f => SRC[f] ||= libs().then(l => withTimeout(l.loadAsync('chars/' + f + '.glb'),15000,f+'.glb')).then(g => {
+const PRIO = { sydney: 0, frank: 1 };
+function source(f) { if (!SRC[f]) { SRC[f] = loadGLB('chars/' + f + '.glb', PRIO[f] ?? 2).then(g => {
   // measure the body only: emote props ride along hidden (scale 0), and a hidden prop parked at y = -1 would
   // otherwise stretch the box a metre down and shrink the whole character to fit the height
   g.scene.updateMatrixWorld(true); const bb = new THREE.Box3();
@@ -3647,6 +3714,7 @@ const source = f => SRC[f] ||= libs().then(l => withTimeout(l.loadAsync('chars/'
   // a little self-light from their own paint so faces stay readable in the night street
   g.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (!m.userData.lit && m.color) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .22; } } });   // same soft self-light on textured and plain parts (hands, cuffs), so plain parts don't read dark at night
   return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
+    SRC[f].catch(() => delete SRC[f]); } return SRC[f]; }   // a timed-out load must not poison every retry
 const LOOPABLE = /^(idle|walk|run|play|handhold_.+|bags_.+)$/;   // only these clips are authored to loop; other emotes clamp on end pose
 class Person {
   constructor(s, height, kind) {
@@ -3693,13 +3761,16 @@ class Person {
     a.reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; a.fadeIn(.2).play(); this.cur = n; this.busy = Math.max(.6, a.getClip().duration - .25); }
   update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base; this.cur && this.acts[this.cur].fadeOut(.3); this.cur = null; this.play(b); } this.mixer.update(dt); }
 }
-const person = (role, h) => source(ROLE_FILE[role]).then(s => new Person(s, h, role === 'sydney' ? 'her' : 'frank'));
+const person = (role, h) => Promise.all([source(ROLE_FILE[role]), libs()]).then(([s]) => new Person(s, h, role === 'sydney' ? 'her' : 'frank'));
+/* hero load with backoff retry: one failed fetch used to mean placeholder Sydney / no Frank all night */
+function loadHero(role, h, apply, fails = 0) { person(role, h).then(apply).catch(e => {
+  console.warn(role, 'not loaded, retrying:', e.message);
+  setTimeout(() => loadHero(role, h, apply, fails + 1), Math.min(30000, 2000 * 2 ** fails)); }); }
 
 /* Sydney */
-person('sydney', 1.62).then(p => {
+loadHero('sydney', 1.62, p => {
   for (const c of player.children) if (!(c.geometry && c.geometry.type === 'PlaneGeometry')) c.visible = false;
-  player.add(p.wrap); PEOPLE.sydney = p;
-}).catch(e => console.warn('Sydney not loaded:', e.message));
+  player.add(p.wrap); PEOPLE.sydney = p; });
 
 /* Frank walks a step behind her, on her left */
 const FR = { x: -1, z: 28, y: WALK, face: PI, stuck: 0, p: null, vx: 0, vz: 0, sp: 0, lean: 0, spotI: 0, spotT: 0 };
@@ -3754,7 +3825,7 @@ function steerPoint(tx, tz, dt) {
 }
 PEOPLE.snap = mark => { const [x, z] = mark || frankSpot(), h = support(x, z, Y); FR.x = x; FR.z = z; FR.y = h ?? Y; FR.face = face; FR.stuck = 0; FR.vx = FR.vz = FR.sp = 0;
   FR.spotI = 0; FR.spotT = 0; FR.path = null; FR.detour = 0; };   // no stale follow-offset/path from free roam
-person('frank', 1.78).then(p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); }).catch(e => console.warn('Frank not loaded:', e.message));
+loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); });
 function frankTick(dt) {
   const p = FR.p; if (!p) return;
   if (window.__act && window.__act.lock) { p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face; p.update(dt); return; }
@@ -3831,16 +3902,32 @@ const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz
 CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, path: [[-3.6, -4], [-3.6, -36], [3.6, -36], [3.6, -4]], seg: 0, sp: 1.05 },
   { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, ring: [0, -47, 5.6], a: PI, sp: .45 });
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
+/* one loader for every crew path (ambient, staffAt, staffReady): failure resets loading and backs
+   off, so the next time she nears the counter the hero model really is fetched again */
+function ensureCrew(c) { if (c.p || c.loading || T < (c.retryAt || 0)) return; c.loading = true;
+  person(c.role, 1.78).then(p => { c.p = p; c.loading = false; p.role = c.role; p.post = c.post;
+      if (c.post === 'popcorn' || c.post === 'popcornCart') p.propOff.add('*');
+      scene.add(p.wrap); p.wrap.visible = !!c.on; })
+    .catch(e => { c.loading = false; c.fails = (c.fails || 0) + 1;
+      c.retryAt = T + Math.min(30, 2 ** c.fails); console.warn(c.role, 'not loaded, will retry:', e.message); }); }
 function crewUpdate(dt) {
   if (crewTick++ % 10 === 0) {
     // sequence-held staff are excluded from the draw cap: a waiter mid bar-trip
-    // (or Santa mid-photo) must never vanish while his props stay in the air
+    // (or Santa mid-photo) must never vanish while his props stay in the air.
+    // Distance-tiered heroes: full model only within GOV.heroR (or held/serving); beyond that the
+    // slim crew-copy stands at the counter. Santa/caroler have no slim copy, so the nearer roamer
+    // is cap-exempt within 20 m — he can no longer pop out of existence behind two shop staff.
     const heldCrew = CREW.filter(c => window.__act && window.__act.staffHold && window.__act.staffHold.has(c));
-    const live = [...heldCrew, ...CREW.filter(c => !heldCrew.includes(c) && (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && Math.hypot(c.x - P.x, c.z - P.z) < 28)
-      .sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, MAXCREW)];
+    const dist = c => Math.hypot(c.x - P.x, c.z - P.z);
+    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 20)
+      .sort((a, b) => dist(a) - dist(b)).slice(0, 1);
+    const live = [...heldCrew, ...roamers, ...CREW.filter(c => !heldCrew.includes(c) && !roamers.includes(c) &&
+        (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && (dist(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
+      .sort((a, b) => dist(a) - dist(b)).slice(0, Math.max(1, MAXCREW - (GOV.tier >= 2 ? 1 : 0)))];
     // start fetching a role's model a little before it is needed, so they are standing there when she walks in
-    CREW.filter(c=>Math.hypot(c.x-P.x,c.z-P.z)<32).sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z)).slice(0,2).forEach(c=>source(ROLE_FILE[c.role]).catch(()=>{}));
-    for (const c of CREW) { const on = live.includes(c); if (on && !c.p && !c.loading) { c.loading = true; person(c.role, 1.78).then(p => { c.p = p; p.role = c.role; p.post = c.post; if (c.post === 'popcorn' || c.post === 'popcornCart') p.propOff.add('*'); scene.add(p.wrap); p.wrap.visible = c.on; }).catch(e => console.warn(c.role, 'not loaded:', e.message)); }
+    CREW.filter(c => dist(c) < GOV.heroR[GOV.tier] + 8).sort((a, b) => dist(a) - dist(b)).slice(0, 2)
+      .forEach(c => source(ROLE_FILE[c.role]).catch(() => {}));
+    for (const c of CREW) { const on = live.includes(c); if (on) ensureCrew(c);
       c.on = on; if (c.p) c.p.wrap.visible = on; }
   }
   for (const c of CREW) {
@@ -3976,7 +4063,7 @@ $('tend').onclick = () => tourClose();
 window.__tour = { go: tourGo, close: tourClose, stops: TOUR, get i() { return tourI; }, get wander() { return tourWander; } };   // debug/testing hook
 
 /* ---------- the crowd: shoppers, diners, queues and moviegoers ----------
-   chars/crowd/*.glb are slim stand-ins baked from outfits/modeled: one skinned mesh each (about 4k triangles, one draw),
+   chars/crowd/*.glb are slim stand-ins baked from outfits/modeled: one skinned mesh each (about 24k triangles, one draw — measured, not 4k),
    colours in the vertices and one shared face picture. A model loads the first time someone wearing it comes near.
    Only the nearest few are drawn; far or off-screen people animate less often, and seated people hardly at all. */
 const CROWD = [], CR_SKIP = [], NOCROWD = /nocrowd/.test(location.search);
@@ -4010,9 +4097,10 @@ function extra(m, x, z, o = {}) {
 const SIT_FWD = .07;   // hips just forward of the seat's middle, so the knees clear its front edge and the shins hang in front of it
 const sitAt = (m, x, z, ry, seat, o = {}) => extra(m, x + Math.sin(ry) * SIT_FWD, z + Math.cos(ry) * SIT_FWD, Object.assign({ ry, seat, mode: 'sit' }, o));
 let CFACE = null; const CSRC = {};
-const crowdSrc = n => CSRC[n] ||= libs().then(l => withTimeout(l.loadAsync('chars/crowd/' + n + '.glb'), 15000, n + '.glb')).then(g => {
+function crowdSrc(n) { if (!CSRC[n]) { CSRC[n] = Promise.all([loadGLB('chars/crowd/' + n + '.glb', 3), libs()]).then(([g]) => {
   if (!CFACE) { CFACE = new THREE.TextureLoader().load('chars/crowd/face.jpg'); CFACE.colorSpace = THREE.SRGBColorSpace; CFACE.flipY = false; CFACE.wrapS = THREE.RepeatWrapping; }
   g.scene.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g.scene); return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
+  CSRC[n].catch(() => delete CSRC[n]); } return CSRC[n]; }
 // one Lambert program for everyone: face from the shared picture, the rest from vertex colours; clothes (alpha 0) take a hue turn
 function crowdMat(hue, val) {
   const m = new THREE.MeshLambertMaterial({ map: CFACE, vertexColors: true }), u = { uHue: { value: hue }, uVal: { value: val }, uSelf: { value: .24 } };
@@ -4574,14 +4662,22 @@ function crowdTick(dt) {
     // sequence/director actors get draw priority (serving clerk, queue, photo,
     // performer/audience, chat, anyone holding an item or waving) and anyone
     // already drawn gets hysteresis, so the cap boundary does not blink people
-    const bonus = e => (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) +
+    // crewCopy hosts get +100: a host at her own counter must never rank below the cap and vanish
+    // while her sequence spot is still offered. Hosts also stay eligible through glass at a diagonal
+    // (zone off but within 22 m), since the tighter zone AABBs switch off sooner than the old circle.
+    const bonus = e => (e.kind === 'crewCopy' ? 100 : 0) + (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) +
       (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 5 : 0) + (e.on ? 2 : 0);
-    const pick2 = CROWD.filter(e => !e.tourHold && (!e.zone || e.zone.on) && !(e.crew && e.crew.on && e.crew.p) &&
-      (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR)
-      .sort((a, b) => (a.d - bonus(a)) - (b.d - bonus(b))).slice(0, CR_MAX);
-    for (const e of crowdLive) if (!pick2.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
-    for (const e of pick2) { e.on = true; if (e.obj) e.obj.visible = true; else if (!e.loading) { e.loading = true; crowdSrc(e.m).then(s => MAKEQ.push([e, s])).catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; delete CSRC[e.m]; }); } }
-    crowdLive = pick2; }
+    const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
+      (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
+      (!e.zone || e.zone.on || (e.kind === 'crewCopy' && e.d < 22 && Math.abs(e.y - Y) < 3)))
+      .sort((a, b) => (a.d - bonus(a)) - (b.d - bonus(b)));
+    const cap = Math.max(6, Math.round(CR_MAX * GOV.pop[GOV.tier]));
+    // at emergency tiers hosts may not take the whole cap: the street keeps at least 3 crowd
+    const hosts = pick2.filter(e => e.kind === 'crewCopy').slice(0, cap <= 8 ? cap - 3 : cap);
+    const pick3 = [...hosts, ...pick2.filter(e => !hosts.includes(e))].slice(0, cap);
+    for (const e of crowdLive) if (!pick3.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
+    for (const e of pick3) { e.on = true; if (e.obj) e.obj.visible = true; else if (!e.loading) { e.loading = true; crowdSrc(e.m).then(s => MAKEQ.push([e, s])).catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; delete CSRC[e.m]; }); } }
+    crowdLive = pick3; }
   for (let i = 0; i < 1 && MAKEQ.length; i++) { const [e, s] = MAKEQ.shift(); crowdMake(e, s); }
   _crF.setFromProjectionMatrix(_crM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   if (crSim) return;
@@ -5453,19 +5549,13 @@ const procStep = (who, pose, dur, hold = false, procDur = dur) => step(dur, () =
 function staffAt(role, x, z) {
   let best = null, bd = 1e9;
   for (const c of CREW) if (c.role === role) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
-  if (best && !best.p && !best.loading) { best.loading = true;
-    person(role, 1.78).then(p => { best.p = p; p.role = role; p.post = best.post;
-      if (best.post === 'popcorn' || best.post === 'popcornCart') p.propOff.add('*');
-      scene.add(p.wrap); p.wrap.visible = true; best.on = true; }).catch(() => {}); }
+  if (best) ensureCrew(best);
   if (best) { best.on = true; if (best.p) best.p.wrap.visible = true; }
   return best;
 }
 function staffAtPost(post) {   // by post tag, so a moved post cannot retarget a sequence to the wrong staffer
   const c = CREW.find(v => v.post === post); if (!c) return null;
-  if (!c.p && !c.loading) { c.loading = true;
-    person(c.role, 1.78).then(p => { c.p = p; p.role = c.role; p.post = c.post;
-      if (c.post === 'popcorn' || c.post === 'popcornCart') p.propOff.add('*');
-      scene.add(p.wrap); p.wrap.visible = true; c.on = true; }).catch(() => {}); }
+  ensureCrew(c);
   c.on = true; if (c.p) c.p.wrap.visible = true; return c;
 }
 const staffClip = (role, x, z, clip, dur = .1) => { const c = staffAt(role, x, z);
@@ -5558,7 +5648,7 @@ const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0, t = 0;   // target angl
   return step(dur, k => { c.ry = r0 + angDiff(r0, t) * ease(k); }, () => { r0 = c.ry; t = Math.atan2(tx - c.x, tz - c.z); ACT.staffHold.add(c); }); };
 const staffRelease = c => doStep(() => ACT.staffHold.delete(c));
 const staffReady = c => { let t = 0; return { dyn: () => (c.p || t > 8) ? 0 : 99,
-  start() { t = 0; ACT.staffHold.add(c); }, update(k, dt) { t += dt; } }; };
+  start() { t = 0; ACT.staffHold.add(c); ensureCrew(c); }, update(k, dt) { t += dt; if (!c.p) ensureCrew(c); } }; };   // retry really is in flight during the wait
 
 /* --- persistent states + proximity spots --- */
 const SPOTS2 = [];
@@ -5680,7 +5770,7 @@ function loadDyn(name, file, home, h, ry = 0) {
   const g = new THREE.Group(); g.position.set(...home); g.rotation.y = ry;
   g.userData.home = new V3(...home); g.userData.homeRy = ry; g.userData.name = name;
   scene.add(g); DYN[name] = g;
-  libs().then(l => l.loadAsync('assets/' + file)).then(gl => {
+  waitNear([[home[0], 0, home[2]]], 0, 0, 30).then(() => loadGLB('assets/' + file, 5)).then(gl => {
     gl.scene.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(gl.scene), sz = bb.getSize(new V3()), k = h / Math.max(sz.y, 1e-4);
     gl.scene.scale.setScalar(k);
@@ -6752,14 +6842,14 @@ spot(0, -14, WALK, 42, '🤝 Hold hands', toggleHandhold,
 let pianist = null, pianistLoading = false;
 function ensurePianist() {
   if (pianist || pianistLoading) return; pianistLoading = true;
-  libs().then(l => withTimeout(l.loadAsync('../outfits/modeled/frank_pianist_3d.glb'), 20000, 'pianist'))
+  Promise.all([loadGLB('../outfits/modeled/frank_pianist_3d.glb', 4), libs()]).then(([g]) => g)
     .then(g => { const s = { g, h: 1.0, y0: 0 };
       pianist = new Person(s, 1.78, 'frank');
       pianist.wrap.position.set(PIANO_SEAT[0], PIANO_SEAT[1] - .28, PIANO_SEAT[2]);  // wrap .40: hands on keys, soles on plinth
       pianist.wrap.rotation.y = PIANO_SEAT[3];
       scene.add(pianist.wrap); pianist.emote('play', true);
       pianist.acts.play.setLoop(THREE.LoopPingPong, Infinity);   // play seam is 74 deg: hands reverse at each end instead of snapping (C3 re-author removes this)
-      ANIM.push((t2, dt2) => { if (pianist) pianist.update(dt2); });
+      ANIM.push((t2, dt2) => { if (!pianist) return; const near = Math.hypot(camera.position.x - PIANO_SEAT[0], camera.position.z - PIANO_SEAT[2]) < 26 && camera.position.y < 5; pianist.wrap.visible = near; if (near) pianist.update(dt2); });
     }).catch(e => { pianistLoading = false; console.warn('pianist', e.message); });
 }
 /* fireworks burst over the tree */
