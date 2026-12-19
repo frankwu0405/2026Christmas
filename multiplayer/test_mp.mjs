@@ -35,7 +35,7 @@ function relayMessage(ws, raw) {
   const msg = JSON.parse(raw);
   if (!['state', 'emote', 'handhold', 'midnight', 'ping', 'act'].includes(msg.t)) return; // mirror worker whitelist
   if (msg.t === 'act') { // mirror worker act validation + reconstruction
-    const phases = ['propose','ack','refuse','start','cancel','skip','end','clear'];
+    const phases = ['propose','ack','refuse','start','cancel','skip','unskip','end','clear'];
     const reasons = ['busy','far','hands','state','unknown','timeout'];
     if (!phases.includes(msg.phase) || !/^[a-z0-9-]{1,40}$/.test(msg.id || '') ||
         !/^[a-z0-9]{4,16}$/.test(msg.nonce || '') || raw.length > 512) return;
@@ -321,9 +321,50 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   await sleep(10);
   ok(!b.events.some((e) => e.t === 'act' && e.phase === 'cancel'), 'act cancel held while socket down');
   a.MP._ws.readyState = 1;
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank',
+    peers: [{ role: 'sydney', x: 1, y: 0.2, z: 20, ry: 3, speed: 0 }] });
+  await sleep(10);
+  ok(b.events.some((e) => e.t === 'act' && e.phase === 'cancel'),
+     'fresh act cancel flushed on welcome with partner present');
+  a.MP.close(); b.MP.close();
+}
+
+// 9. round14: unskip relay, actNonce in state, stale queued clear expiry,
+// queued terminal dropped when welcome has no partner.
+{
+  const a = makeClient({ role: 'frank', room: 'act2' });
+  const b = makeClient({ role: 'sydney', room: 'act2' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  a.MP.sendAct('skip', 'tree-hug', 'nonce123');
+  a.MP.sendAct('unskip', 'tree-hug', 'nonce123');
+  await sleep(10);
+  ok(b.events.filter((e) => e.t === 'act').map((e) => e.phase).join(',') === 'skip,unskip',
+     'skip and unskip both relayed (partner does not stay at 6x)');
+  a.MP.sendState({ ...state(0, 20), act: 'tree-hug', actNonce: 'nonce123' }, true);
+  await sleep(10);
+  for (let i = 0; i < 20; i++) b.tick();
+  ok(b.remotes.at(-1) && b.remotes.at(-1).actNonce === 'nonce123',
+     'state actNonce relayed for reconciliation with the real nonce');
+  // stale queued clear (>10 s) must not land on a later hug
+  a.MP._ws.readyState = 0;
+  a.MP.sendAct('clear', 'tree-hug', 'stale123');
+  a.clock.now += 11000;
+  a.MP._ws.readyState = 1;
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank',
+    peers: [{ role: 'sydney', x: 1, y: 0.2, z: 20, ry: 3, speed: 0 }] });
+  await sleep(10);
+  ok(!b.events.some((e) => e.t === 'act' && e.phase === 'clear'),
+     'stale queued clear expired, not flushed on welcome');
+  // fresh queued clear with no partner on welcome: dropped, not held over
+  a.MP._ws.readyState = 0;
+  a.MP.sendAct('clear', 'tree-hug', 'fresh123');
+  a.MP._ws.readyState = 1;
   a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [] });
   await sleep(10);
-  ok(b.events.some((e) => e.t === 'act' && e.phase === 'cancel'), 'act cancel flushed on welcome');
+  ok(!b.events.some((e) => e.t === 'act' && e.phase === 'clear') && !a.MP._pendingAct,
+     'queued clear dropped when welcome has no partner');
   a.MP.close(); b.MP.close();
 }
 

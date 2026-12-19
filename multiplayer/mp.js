@@ -37,7 +37,7 @@
     (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
   const sanitiseRoom = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 16);
   const EMOTES = new Set(['wave', 'heart', 'clap']);
-  const ACT_PHASES = new Set(['propose', 'ack', 'refuse', 'start', 'cancel', 'skip', 'end', 'clear']);
+  const ACT_PHASES = new Set(['propose', 'ack', 'refuse', 'start', 'cancel', 'skip', 'unskip', 'end', 'clear']);
   const ACT_REASONS = new Set(['busy', 'far', 'hands', 'state', 'unknown', 'timeout']);
   const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -98,6 +98,7 @@
       state: ['idle', 'walk', 'run'].includes(m.state) ? m.state : 'idle',
       role: m.role, handhold: !!m.handhold,
       act: typeof m.act === 'string' && /^[a-z0-9-]{1,40}$/.test(m.act) ? m.act : null,
+      actNonce: typeof m.actNonce === 'string' && /^[a-z0-9]{4,16}$/.test(m.actNonce) ? m.actNonce : null,
       build: typeof m.build === 'string' ? m.build.slice(0, 32) : null,
       seq: Number.isInteger(m.seq) ? m.seq : null,
     };
@@ -137,6 +138,7 @@
     MP._lastEmoteAt = 0; MP._lastEmoteName = null;   // spam guards are per partner session:
     MP._lastHandholdAt = 0; MP._lastHandholdOn = null;   // a (re)joiner's first event is never a duplicate
     MP._lastMidnightAt = 0;
+    MP._lastActKey = ''; MP._lastActAt = 0;   // act dedupe is per partner session too
   }
 
   function handle(msg) {
@@ -178,7 +180,10 @@
         sendRaw({ t: 'handhold', role: MP.role, on: MP._pendingHandhold });   // a lost let-go left the partner holding one-sided (state:false never releases)
         MP._pendingHandhold = null;
       }
-      if (MP._pendingAct) { sendRaw(MP._pendingAct); MP._pendingAct = null; }   // terminal cancel/clear queued while down: partner must not stay locked in the beat
+      if (MP._pendingAct) {   // terminal cancel/clear queued while down: partner must not stay locked in the beat —
+        const p = MP._pendingAct; MP._pendingAct = null;   // but only if fresh and a partner is actually here: a stale clear must not kick a later hug
+        if (MP.peerPresent && performance.now() - p.at < 10000) sendRaw(p.msg);
+      }
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
       return;
     }
@@ -220,6 +225,7 @@
     } else if (msg.t === 'peer-leave' || msg.t === 'away') {
       if (msg.role && msg.role !== other()) return;
       const was = MP.peerPresent;
+      MP._pendingAct = null;   // queued terminal was for the partner who just left: never land it on the next session
       clearPeer();
       MP._mockReplied = false;
       status('connected');
@@ -264,7 +270,7 @@
     const now = performance.now();
     // Adaptive rate: 15 Hz moving, 2 Hz idle heartbeat (liveness for the
     // partner's stale check), 0.5 Hz alone. State changes send immediately.
-    const key = st.state + '|' + (st.handhold ? 1 : 0);
+    const key = st.state + '|' + (st.handhold ? 1 : 0) + '|' + (st.act || '') + '|' + (st.actNonce || '');   // act start/end sends now, not up to 500 ms later (that lag fed the finished-beat re-run)
     const interval = st.speed > .14 ? 66 : MP.peerPresent ? 500 : 2000;
     if (!force && key === MP._lastSentKey && now - MP._lastSend < interval) return;
     // Never queue stale positions behind a stalled socket: the next tick
@@ -280,6 +286,7 @@
       x: st.x, y: st.y, z: st.z, ry: st.ry, speed: st.speed,
       state: st.state, lean: st.lean || 0, handhold: !!st.handhold,
       act: typeof st.act === 'string' ? st.act : null,
+      actNonce: typeof st.actNonce === 'string' ? st.actNonce : null,
     });
   };
   MP.sendEmote = function (name) {
@@ -300,7 +307,8 @@
     if (!sendRaw(msg)) {
       // Ephemeral phases expire with the moment; terminal cancel/clear/end
       // queue latest-wins (handhold pattern) so a reconnect converges.
-      if (phase === 'cancel' || phase === 'clear' || phase === 'end') MP._pendingAct = msg;
+      if (phase === 'cancel' || phase === 'clear' || phase === 'end')
+        MP._pendingAct = { msg, at: performance.now() };   // expires on welcome (10 s): see handle()
       return false;
     }
     return true;
@@ -316,6 +324,7 @@
     const now = performance.now();
     if (MP.peerPresent && MP._lastRemoteAt && now - MP._lastRemoteAt > 4000 && !MP._staleFired) {
       MP._staleFired = true;
+      MP._pendingAct = null;   // stale session's queued terminal dies with it
       clearPeer();
       status('connected');
       emit({ t: 'peer-stale', role: other() });
@@ -356,7 +365,7 @@
     if (now - MP._lastRemoteAt > 1500) speed = 0; // freeze-frame: stop run-in-place
     MP._remote = {
       x, y, z, ry, speed, lean: b.lean || 0, state: b.state,
-      role: b.role, build: b.build, handhold: !!b.handhold, act: b.act || null,
+      role: b.role, build: b.build, handhold: !!b.handhold, act: b.act || null, actNonce: b.actNonce || null,
     };
     MP.onRemote(MP._remote);
   };

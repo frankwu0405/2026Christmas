@@ -141,7 +141,7 @@ GLUE = r'''
   }
   function peerGone(kind) {
     buildWarn = '';
-    pendingHoldUntil = 0; holdSuppress = false; emoteQ.remote = null; actPending = null; actActive = null; actArmed = null;   // a queued partner emote must not play on the AI companion after they leave
+    pendingHoldUntil = 0; holdSuppress = false; emoteQ.remote = null; actPending = null; actActive = null; actArmed = null; actSuppress = null; lastStateKind = null;   // a queued partner emote must not play on the AI companion after they leave
     window.__MP_PEER = false;
     window.__MP_REMOTE = null;
     window.__MP_GRACE = performance.now() + 5000; // companion holds still, no teleport into AI-follow
@@ -164,8 +164,10 @@ GLUE = r'''
   MP.onEvent = function (ev) {
     var sc = scene();
     if (ev.t === 'welcome') {
+      var hadPeer = window.__MP_PEER;
       window.__MP_PEER = MP.peerPresent;
       window.__MP_GRACE = 0;
+      if (!MP.peerPresent && (hadPeer || actActive || actPending || actArmed)) peerGone('stale');   // partner left while backgrounded: no stale act/handhold blocking the next join (solo AI hold untouched: hadPeer gate; peerGone re-arms the grace)
       try { sessionStorage.removeItem('mp-role-flips-' + MP.room); } catch (e) {}
       syncUrl(); refreshStatus();
       if (MP.peerPresent && window.__tour && document.getElementById('tour').classList.contains('on')) window.__tour.close();   // tour framing must not snap the partner avatar
@@ -258,7 +260,13 @@ GLUE = r'''
     ['forehead', '💗 Forehead boop', 22, -125.6], ['feed', '🍰 Feed each other', -13.5, -5.2],
     ['selfie', '🤳 Selfie by the tree', 0, -53.8], ['wish', '✨ Make a wish at the tree', 0, null],
   ];
-  var actByKey = {}, actPending = null, actArmed = null, actActive = null, actSuppress = '';
+  var actByKey = {}, actPending = null, actArmed = null, actActive = null, actSuppress = null;
+  // actSuppress = {key, nonce} of a beat we just finished/cancelled/cleared:
+  // reconciliation must not re-run it from the partner's stale act state.
+  // Cleared only when the partner's act goes null or changes key/nonce.
+  function suppressAct(key, nonce) { if (key) actSuppress = { key: key, nonce: nonce || null }; }
+  function actNonceMatch(active, ev) { return active && active.key === ev.id &&
+    (active.nonce === ev.nonce || active.nonce === 'recon000'); }   // recon-joined (old partner build, no actNonce in state): partner terminal still lands
   var actNonce = function () { return Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, 'x'); };
   function actSpot(key) { return actByKey[key] || null; }
   function actFree(sc) { return sc && !sc.ACT.run && !sc.ACT.state && !sc.ACT.handhold; }
@@ -273,7 +281,7 @@ GLUE = r'''
     window.__mpActAllow = nonce;
     try { sc.bagsAsideNow(); spot._mpOrig(); } finally { window.__mpActAllow = null; }
     if (!sc.ACT.run && !sc.ACT.state) {   // fn refused locally (gate inside): do not strand the partner
-      actActive = null; MP.sendAct('end', key, nonce); return false;
+      actActive = null; suppressAct(key, nonce); MP.sendAct('end', key, nonce); return false;
     }
     return true;
   }
@@ -329,25 +337,41 @@ GLUE = r'''
     } else if (ev.phase === 'cancel') {
       if (actPending && actPending.nonce === ev.nonce) actPending = null;
       if (actArmed && actArmed.nonce === ev.nonce) actArmed = null;
-      if (actActive && actActive.nonce === ev.nonce) {
-        actSuppress = ev.nonce;
+      if (actNonceMatch(actActive, ev)) {
+        suppressAct(ev.id, ev.nonce);
         if (sc && sc.ACT.run) sc.cancelSeq();
       }
-    } else if (ev.phase === 'skip') {
-      if (actActive && actActive.nonce === ev.nonce && sc && sc.ACT.run) sc.setSkip(true);
+    } else if (ev.phase === 'skip' || ev.phase === 'unskip') {
+      if (actNonceMatch(actActive, ev) && sc && sc.ACT.run) sc.setSkip(ev.phase === 'skip');
     } else if (ev.phase === 'end') {
-      if (actActive && actActive.nonce === ev.nonce) actSuppress = ev.nonce;
+      if (actNonceMatch(actActive, ev)) suppressAct(ev.id, ev.nonce);
       if (actArmed && actArmed.nonce === ev.nonce) actArmed = null;
     } else if (ev.phase === 'clear') {
-      // Partner left the hug/wish hold state: leave ours too, never frozen.
+      // Partner left the hug/wish/photo hold: leave ours too, never frozen —
+      // but only the beat we actually share (nonce match). A clear for a
+      // solo hug, an echo, or a stale queued clear must not kick a new hold.
+      if (!actNonceMatch(actActive, ev)) return;
+      suppressAct(ev.id, ev.nonce); actActive = null; lastStateKind = null;
       if (sc && sc.ACT.state && (sc.ACT.state.kind === 'hug' || sc.ACT.state.kind === 'wish' || sc.ACT.state.kind === 'photo')) {
         sc.heroesIdle(); sc.setState(null); sc.forceRefresh();
       }
-      if (actActive && actActive.key === ev.id) actActive = null;
     }
   }
-  window.__mpSeqControl = function (kind) {
-    if (actActive && MP.peerPresent) MP.sendAct(kind, actActive.key, actActive.nonce);
+  window.__mpSeqControl = function (kind, on) {
+    if (!actActive || !MP.peerPresent) return;
+    if (kind === 'cancel') suppressAct(actActive.key, actActive.nonce);
+    MP.sendAct(kind === 'skip' ? (on ? 'skip' : 'unskip') : kind, actActive.key, actActive.nonce);
+  };
+  // Purely-local held exits together (own Drink/Eat, own trash, pocket,
+  // set-down): wrap the button so runSeq's together-gate lets this one
+  // sequence through. It moves only the local hero — share/hand-over/
+  // put-back/till stay gated, so nobody is trapped holding a drink on join.
+  window.__mpLocalBtn = function (b) {
+    return { ...b, fn: function () { window.__mpLocalAllow = true;
+      try { b.fn(); } finally { window.__mpLocalAllow = false; } } };
+  };
+  window.__mpLocalExit = function (b) {   // own edible/trash only, never Ask-Frank/share
+    return b.edible && !/Ask Frank|Frank throws/.test(b.label) ? window.__mpLocalBtn(b) : null;
   };
   function actWrapSpots() {
     var sc = scene(); if (!sc || !sc.spots || actWrapSpots.done) return;
@@ -411,22 +435,31 @@ GLUE = r'''
     actWrapSpots();
     // Exit sync: hug/wish/photo hold state left locally -> partner leaves too.
     var kindNow = sc.ACT.state ? sc.ACT.state.kind : null;
-    if (MP.peerPresent && lastStateKind && !kindNow &&
+    if (MP.peerPresent && actActive && lastStateKind && !kindNow &&
         (lastStateKind === 'hug' || lastStateKind === 'wish' || lastStateKind === 'photo'))
-      MP.sendAct('clear', actActive ? actActive.key : 'tree-hug', actActive ? actActive.nonce : 'clear000');
+      MP.sendAct('clear', actActive.key, actActive.nonce);   // only a shared beat clears the partner: no solo-hug clear, no echo (receiving clear nulls actActive first)
     if (kindNow) lastStateKind = kindNow; else if (!actActive) lastStateKind = null;
     // End detection + missed-start reconciliation from partner state.
     if (actActive) {
       if (sc.ACT.run) actActive.sawRun = true;
       else if (actActive.sawRun && !sc.ACT.state) {
         MP.sendAct('end', actActive.key, actActive.nonce);
-        actSuppress = actActive.nonce; actActive = null; lastStateKind = null;
-      } else if (!actActive.sawRun && performance.now() - actActive.started > 4000 && !sc.ACT.state) actActive = null;
+        suppressAct(actActive.key, actActive.nonce); actActive = null; lastStateKind = null;
+      } else if (!actActive.sawRun && performance.now() - actActive.started > 4000 && !sc.ACT.state) {
+        suppressAct(actActive.key, actActive.nonce); actActive = null;   // never started here: do not recon-loop into it
+      }
     } else if (MP.peerPresent && window.__MP_REMOTE && window.__MP_REMOTE.act && !actPending && !actArmed &&
         actFree(sc)) {
-      var rk = window.__MP_REMOTE.act, rsp = actSpot(rk);
-      if (rsp && actNear(sc, rsp)) actRun(rk, 'recon000');   // start event dropped: join from state, handhold-style
+      var rk = window.__MP_REMOTE.act, rn = window.__MP_REMOTE.actNonce, rsp = actSpot(rk);
+      var suppressed = actSuppress && actSuppress.key === rk &&
+        (!actSuppress.nonce || !rn || actSuppress.nonce === rn || actSuppress.nonce === 'recon000');
+      if (!suppressed && rsp && actNear(sc, rsp))
+        actRun(rk, rn || 'recon000');   // start event dropped: join from state with the partner's real nonce (recon000 only vs old builds)
     }
+    if (actSuppress && window.__MP_REMOTE &&
+        (!window.__MP_REMOTE.act || window.__MP_REMOTE.act !== actSuppress.key ||
+         (actSuppress.nonce && actSuppress.nonce !== 'recon000' && window.__MP_REMOTE.actNonce && window.__MP_REMOTE.actNonce !== actSuppress.nonce)))
+      actSuppress = null;   // partner's stale act cleared/changed: a fresh beat may reconcile again
     if (prevPos && dt > 0) {
       var inst = Math.hypot(sc.P.x - prevPos[0], sc.P.z - prevPos[1]) / dt;
       effSp += (Math.min(inst, 5) - effSp) * Math.min(1, dt * 10);
@@ -462,6 +495,7 @@ GLUE = r'''
       x: sc.P.x, y: sc.Y, z: sc.P.z, ry: sc.face, speed: effSp,
       state: effSp > 2 ? 'run' : effSp > .14 ? 'walk' : 'idle',
       lean: sc.lean, handhold: sc.ACT.handhold, act: actActive ? actActive.key : null,
+      actNonce: actActive ? actActive.nonce : null,
     });
     if (sc.ACT.handhold) {
       // An emote gesture returns to idle base; re-apply the hold clip after it.
@@ -654,7 +688,7 @@ def main():
         "  // exit (stand up / get off / let go) may still sequence, so nobody is\n"
         "  // trapped seated by a join; a holding state's sequences (put-back,\n"
         "  // Show Frank) puppet the partner and stay gated like the rest.\n"
-        "  if (window.__MP_PEER && !window.__mpActAllow && !(ACT.state && ACT.state.lockMove)) { say2('Together mode: this one is solo for now · 這個先自己來'); return false; }\n"
+        "  if (window.__MP_PEER && !window.__mpActAllow && !window.__mpLocalAllow && !(ACT.state && ACT.state.lockMove)) { say2('Together mode: this one is solo for now · 這個先自己來'); return false; }\n"
         "  if (!opts.checkpoint && !opts.cancel)\n"
         "    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕ kept in MP regen (was dropped: solo/waiting sequences had no cancel at all)\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
@@ -673,14 +707,26 @@ def main():
                    "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label) continue;",
                    "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label) continue;")
-    html = replace(html, "holding-extra buttons gated together",
+    # Holding extras together: only the local hero's own edible/trash exits
+    # (Drink/Eat/Throw away, second hand included) — Show/Pay/share stay gated.
+    html = replace(html, "holding-extra local exits together",
                    "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (ACT.state && ACT.state.prop === prop) continue;",
-                   "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
+                   "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (ACT.state && ACT.state.prop === prop) continue;")
-    html = replace(html, "pocket/set-down buttons gated together",
+    html = replace(html, "holding-extra filter together",
+                   "    for (const b of extrasOf(prop)) {",
+                   "    for (let b of extrasOf(prop)) { if (window.__MP_PEER) {"
+                   " if (ACT.held.get(prop).person !== PEOPLE.sydney) continue;"
+                   " b = window.__mpLocalExit(b); if (!b) continue; }")
+    # Pocket/set-down together: local hero's own pocket + set-down only
+    # (keepsake/ticket pocket, unpaid item set down here); take-out/show/
+    # in-bag/pick-up stay gated like the rest.
+    html = replace(html, "pocket/set-down local exits together",
                    "  for (const b of pocketButtons(locked)) btns.push(b);",
-                   "  for (const b of pocketButtons(locked || window.__MP_PEER)) btns.push(b);")
+                   "  for (const b of pocketButtons(locked)) { if (window.__MP_PEER &&"
+                   " !(/^(pocket|setdown):/.test(b.id || '') && b.who === 'sydney')) continue;"
+                   " btns.push(window.__MP_PEER ? window.__mpLocalBtn(b) : b); }")
     html = replace(
         html, "proximity spots gated together (handhold stays)",
         "  const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&",
@@ -913,13 +959,17 @@ def main():
          "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? 15.8 : 14.9, -8.15]], frk: [[window.__MP_ROLE === 'frank' ? 14.9 : 15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it"),
     ]:
         html = replace(html, name, old, new)
-    # Holding-state buttons (Show/Put back) are couple sequences: hide them
-    # together like the held-prop loops, instead of dead buttons that only
-    # caption. LockMove exits stay.
+    # Holding-state buttons together: Show/Put back/share are couple
+    # sequences and stay hidden, but the local hero's own Drink/Eat/Throw
+    # away stay live — joining while she holds a drink must not trap her
+    # hands. LockMove exits stay.
     html = replace(
-        html, "holding state buttons gated together",
+        html, "holding state local exits together",
         "  if (ACT.state && ACT.state.buttons) ACT.state.buttons().forEach((b, i) =>",
-        "  if (ACT.state && ACT.state.buttons && !(window.__MP_PEER && ACT.state.kind === 'holding')) ACT.state.buttons().forEach((b, i) =>")
+        "  if (ACT.state && ACT.state.buttons) (window.__MP_PEER && ACT.state.kind === 'holding'"
+        " ? (ACT.held.get(ACT.state.prop)?.person === PEOPLE.sydney"
+        " ? ACT.state.buttons().map(b => window.__mpLocalExit(b)).filter(Boolean) : [])"
+        " : ACT.state.buttons()).forEach((b, i) =>")
     # Hold hands must not route through the bags-aside sequence (gated
     # together): glue drops companion bags instantly via bagsAsideNow.
     html = replace(
@@ -972,11 +1022,24 @@ window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSk
     html = replace(
         html, "seqctl cancel/skip broadcast together",
         "seqCancelEl.onclick = () => { SFX.ui(); cancelSeq(); }; }",
-        "seqCancelEl.onclick = () => { SFX.ui(); if (window.__mpSeqControl) window.__mpSeqControl('cancel'); cancelSeq(); }; }")
+        "seqCancelEl.onclick = () => { SFX.ui(); if (cancelSeq() && window.__mpSeqControl) window.__mpSeqControl('cancel'); }; }")   # broadcast only a cancel that actually took (noCancel/checkpoint-in-flight refuses stay local)
     html = replace(
         html, "seqctl skip broadcast together",
         "seqSkipEl.onclick = () => { SFX.ui(); setSkip(!ACT.skip); }; }",
-        "seqSkipEl.onclick = () => { SFX.ui(); if (window.__mpSeqControl && !ACT.skip) window.__mpSeqControl('skip'); setSkip(!ACT.skip); }; }")
+        "seqSkipEl.onclick = () => { SFX.ui(); const on = !ACT.skip; setSkip(on);"
+        " if (window.__mpSeqControl && !!ACT.skip === on) window.__mpSeqControl('skip', on); }; }")   # skip AND unskip broadcast, only when the toggle took
+    html = replace(html, "throw-away own walk together",
+                   "      ...(support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));",
+                   "      ...(!window.__MP_PEER && support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));"
+                   "   // together: she bins her own trash alone, partner is never puppet-walked to the bin")
+    html = replace(html, "throw-away Frank floor gate solo only",
+                   "  if (Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }\n"
+                   "  const steps = [], bagsFirst =",
+                   "  if (!window.__MP_PEER && Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }\n"
+                   "  const steps = [], bagsFirst =")
+    html = replace(html, "local drink/eat bag-exempt together",
+                   "const bagExempt = /Throw away|",
+                   "const bagExempt = /Drink|Eat|Frank sips|Throw away|")   # own Drink/Eat needs no Frank hands: never route it through the gated bags-aside sequence together
     html = replace(html, "glue before </body>", "</script>\n</body>\n</html>",
                    "</script>\n" + GLUE.strip() + "\n</body>\n</html>")
 
