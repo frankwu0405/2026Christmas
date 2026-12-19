@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json', KEEP = 'xt-unlock-v1';
+  const VAULT = 'memories/vault.json?v=2', KEEP = 'xt-unlock-v1'; // versioned: returning visits unlock from HTTP cache; bump when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -15,7 +15,7 @@
   /* ---------------- look ---------------- */
   const SERIF = '"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif', SANS = '"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
   const css = `
-  .mem-veil{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:18px;background:rgba(14,8,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .45s}
+  .mem-veil{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));overflow:auto;background:rgba(14,8,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .45s}
   .mem-veil.on{opacity:1}
   .mem-paper{position:relative;width:min(92vw,400px);max-height:86vh;overflow:auto;background:#f7efe1;color:#2b1c14;font-family:${SERIF};
     padding:26px 24px 22px;box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 0 0 1px rgba(120,80,40,.18),inset 0 0 60px rgba(160,110,60,.12);
@@ -39,7 +39,7 @@
   .mem-btn.ghost{background:none;color:#8c1d2a;box-shadow:none;font-weight:700;padding:8px 10px;margin-top:6px}
   .mem-lock .mem-title{text-align:center} .mem-lock p{text-align:center;margin:0 0 16px;font-size:15px;color:#5a3a2a}
   .mem-digits{display:flex;gap:7px;justify-content:center;margin:6px 0 4px}
-  .mem-digits input{width:40px;height:52px;text-align:center;font:700 24px ${SERIF};color:#2b1c14;background:#fffaf1;border:0;border-bottom:2px solid #8c1d2a;border-radius:4px 4px 0 0;outline:none}
+  .mem-digits input{width:min(44px,13vw);height:56px;flex:none;text-align:center;font:700 24px ${SERIF};color:#2b1c14;background:#fffaf1;border:0;border-bottom:2px solid #8c1d2a;border-radius:4px 4px 0 0;outline:none}
   .mem-digits input:focus{background:#fff;box-shadow:0 0 0 2px rgba(140,29,42,.25)}
   .mem-err{min-height:20px;text-align:center;font:700 13px ${SANS};color:#b3202c;margin-top:6px}
   .mem-shake{animation:mem-shake .4s} @keyframes mem-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
@@ -98,20 +98,42 @@
   /* ---------------- the vault ---------------- */
   let DATA = null, vaultP = null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  // a failed fetch is not cached: one transient error must not make every retry say "missing" all session
-  const getVault = () => vaultP || (vaultP = fetch(VAULT, { cache: 'no-store' })
+  // a failed/hanging fetch is not cached and times out: one stall must not lock the town or wedge retries
+  const getVault = () => vaultP || (vaultP = fetch(VAULT, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined })
     .then(r => r.ok ? r.json() : (vaultP = null, null)).catch(() => (vaultP = null, null)));
+  // persist the derived non-extractable CryptoKey in IndexedDB, never the digits themselves
+  const idb = (mode, fn) => new Promise(res => { try {
+    const rq = indexedDB.open('xt-memories-v1', 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('k');
+    rq.onerror = () => res(null);
+    rq.onsuccess = () => { try { const tx = rq.result.transaction('k', mode), st = tx.objectStore('k'), r = fn(st);
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } };
+  } catch (e) { res(null); } });
+  async function decryptWith(key) {
+    const v = await getVault(); if (!v) return 'missing';
+    try {
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.ct));
+      DATA = JSON.parse(new TextDecoder().decode(pt));
+      document.dispatchEvent(new CustomEvent('xt-unlocked'));
+      hideRelock();
+      return 'ok';
+    } catch (e) { return 'wrong'; }
+  }
   async function tryCode(code) {
-    const v = await getVault(); if (!v || !crypto.subtle) return 'missing';
+    if (!crypto.subtle) return 'missing';   // check before downloading 1.7MB to find out
+    const v = await getVault(); if (!v) return 'missing';
     try {
       const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
       const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.ct));
-      DATA = JSON.parse(new TextDecoder().decode(pt));
-      document.dispatchEvent(new CustomEvent('xt-unlocked'));   // the town hangs the photo-booth strips on its wall
-      try { localStorage.setItem(KEEP, code); } catch (e) {}
-      return 'ok';
+      const r = await decryptWith(key);
+      if (r === 'ok') { idb('readwrite', st => st.put(key, 'unlock')); try { localStorage.removeItem(KEEP); } catch (e) {} }
+      return r;
     } catch (e) { return 'wrong'; }
+  }
+  async function tryStoredKey() {
+    if (!crypto.subtle) return 'missing';
+    const key = await idb('readonly', st => st.get('unlock'));
+    return key ? decryptWith(key) : 'missing';
   }
 
   /* ---------------- the unlock, asked once when the game opens ---------------- */
@@ -122,25 +144,44 @@
     const p = $('div', 'mem-paper mem-lock');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Christmas Town</div>
       <div class="mem-title">給 Sydney</div><p>進小鎮之前，先回答一個問題：<br>我們的交往紀念日是？</p>
-      <div class="mem-digits">${'<input inputmode="numeric" maxlength="1" autocomplete="off">'.repeat(6)}</div><div class="mem-err"></div>
-      <button class="mem-btn">打開</button>`;
-    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), go = p.querySelector('button');
+      <div class="mem-digits">${[1,2,3,4,5,6].map(n => `<input inputmode="numeric" pattern="[0-9]" maxlength="1" autocomplete="${n===1?'one-time-code':'off'}" aria-label="紀念日第 ${n} 碼">`).join('')}</div>
+      <div class="mem-hint">六位數字 · 年 年 月 月 日 日</div><div class="mem-err" role="alert"></div>
+      <button class="mem-btn">打開</button><button class="mem-btn ghost">先逛逛，等等再想</button>`;
+    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), [go, skip] = p.querySelectorAll('.mem-btn'); getVault(); // prefetch while she types
     ins.forEach((el, i) => {
-      el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(-1); if (el.value && i < 5) ins[i + 1].focus(); if (ins.every(x => x.value)) submit(); });
+      el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(-1); if (el.value && i < 5) ins[i + 1].focus(); if (ins.every(x => x.value)) setTimeout(submit, 350); }); // beat to fix a last-digit typo
       el.addEventListener('keydown', e => { if (e.key === 'Backspace' && !el.value && i) ins[i - 1].focus(); if (e.key === 'Enter') submit(); });
       el.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6); if (t.length) { e.preventDefault(); t.split('').forEach((d, k) => ins[k] && (ins[k].value = d)); if (t.length === 6) submit(); } });
     });
     let busy = false;
     async function submit() {
       const code = ins.map(x => x.value).join(''); if (busy || code.length < 6) return; busy = true; err.textContent = '打開中…';
-      const r = await tryCode(code); busy = false;
+      let r; try { r = await tryCode(code); } finally { busy = false; }
       if (r === 'ok') { h.close(); const f = pending; pending = null; setTimeout(() => { say('歡迎來到聖誕小鎮 · Merry Christmas'); f && f(); }, 500); return; }
       err.textContent = r === 'missing' ? '回憶還在路上，等一下再試試' : '不是這個喔，再想想';
-      p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins.forEach(x => x.value = ''); ins[0].focus();
+      p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins[0].focus(); ins[0].select(); // keep digits: trying another format must not mean retyping
     }
     go.onclick = submit;
+    skip.onclick = () => { h.close(); say('想起來的時候，點右上角的 💌'); showRelock(); };
     const h = show(p); setTimeout(() => ins[0].focus(), 500);
   }
+
+  /* ---------------- re-entry after skipping ---------------- */
+  let relockBtn = null;
+  function showRelock() {
+    if (DATA || relockBtn) return;
+    relockBtn = $('button', null, '💌');
+    relockBtn.setAttribute('aria-label', '打開回憶');
+    relockBtn.style.cssText = 'position:fixed;top:max(52px,calc(env(safe-area-inset-top) + 52px));right:12px;z-index:15;width:48px;height:48px;border-radius:999px;border:1px solid rgba(255,220,170,.5);background:rgba(40,18,28,.72);font-size:22px';
+    relockBtn.onclick = () => lock();
+    document.body.appendChild(relockBtn);
+  }
+  function hideRelock() { if (relockBtn) { relockBtn.remove(); relockBtn = null; } }
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => {
+    const veil = document.querySelector('.mem-veil'); if (!veil) return;
+    const kb = innerHeight - visualViewport.height > 120;
+    veil.style.alignItems = kb ? 'start' : ''; veil.style.paddingTop = kb ? '8vh' : '';
+  });
 
   /* ---------------- the photo-booth strips ---------------- */
   function gallery(id) {
@@ -226,8 +267,9 @@
 
   // ask once, as soon as the town has loaded; a returning visit on the same phone opens by itself
   (async () => {
-    try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {}
-    const wait = setInterval(() => { const l = document.getElementById('load'); if (window.__town && window.__town.pos && (!l || l.classList.contains('off'))) { clearInterval(wait); setTimeout(lock, 900); } }, 300);
+    if ((await tryStoredKey()) === 'ok') return;
+    try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {} // legacy plaintext migrates to CryptoKey + is deleted in tryCode
+    const wait = setInterval(() => { const l = document.getElementById('load'); if (window.__town && window.__town.pos && (!l || l.classList.contains('off'))) { clearInterval(wait); setTimeout(lock, 2600); } }, 300); // let the spawn vista land first
   })();
 
   window.MEM = {
