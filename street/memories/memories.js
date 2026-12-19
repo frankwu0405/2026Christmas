@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=5', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=6', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };

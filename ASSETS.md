@@ -59,6 +59,7 @@ a license; the flip-private-after-the-gift plan stands.
 | plush-1.glb, plush-5.glb, plush-9.glb, plush-33.glb, plush-S1.glb, plush-S1-lo.glb, plush-S2.glb, plush-S2-lo.glb | Plush variants | NOT RECORDED | SOURCE_URL_NEEDED | NOT RECORDED | | normalised/meshopt | NO |
 | S3/S5 print art (baked into merch-*.glb textures) | Halloween pumpkin / susu prints | NOT RECORDED | SOURCE_URL_NEEDED | NOT RECORDED | | baked into fabric texture | NO |
 | pochacco-house-banner.jpg | Pochacco House banner | Frank-supplied | — | Personal gift art; Sanrio IP in subject | | downsized | NO |
+| qingxin-qiquan-banner.jpg | 清心齊全 shop banner | Frank-supplied | — | Personal gift art | | downsized 1024x256, EXIF stripped | NO |
 | poster-graduation.jpg | "The Graduation" poster | Frank Wu (own artwork, logos/billing included) | — | Own work | | downsized | Owner's call |
 | poster-syd-land.jpg | "雪梨來愛你 / Syd Syd Land" poster | Frank Wu (own artwork, logos/billing included) | — | Own work | | downsized 896x1344, EXIF stripped | Owner's call |
 | street/chars/crowd/face.jpg | Crowd face texture | NOT RECORDED | SOURCE_URL_NEEDED | NOT RECORDED | | — | NO |
