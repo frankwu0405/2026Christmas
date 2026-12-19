@@ -3888,7 +3888,7 @@ function frame() {
     else if ((h = support(P.x, nz, Y)) !== null) { P.z = nz; Y = h; PV.x *= .4; }
     else { PV.x *= .5; PV.z *= .5; }
     if (typeof CROWD !== 'undefined') for (const e of [...CROWD, ...(typeof CREW !== 'undefined' ? CREW.filter(c => c.path || c.ring) : [])]) {   // Sydney is solid too: slide round bodies (queue/staff/crowd + Santa/caroler, who have no slim CROWD copy), never phase
-      if (Math.abs((e.y || 0) - Y) > 2) continue;
+      if (e.tourHold || Math.abs((e.y || 0) - Y) > 2) continue;   // hidden tour-held actors are not invisible walls
       const dx = P.x - e.x, dz = P.z - e.z, d = Math.hypot(dx, dz), R = .58;
       if (d > .001 && d < R) { const px = e.x + dx / d * R, pz = e.z + dz / d * R;
         if (support(px, pz, Y) !== null) { P.x = px; P.z = pz; } } }
@@ -4185,7 +4185,7 @@ function frankTick(dt) {
     const dx = sx - FR.x, dz = sz - FR.z, d = Math.hypot(dx, dz);
     let dvx = PV.x + dx * 5, dvz = PV.z + dz * 5;
     if (typeof CROWD !== 'undefined') for (const e of [...CROWD, ...CREW.filter(c => c.path || c.ring)]) {   // handhold no longer bypasses crowd/roamer repulsion
-      if (Math.abs((e.y || 0) - FR.y) > 2) continue;
+      if (e.tourHold || Math.abs((e.y || 0) - FR.y) > 2) continue;
       const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
       if (ed > .01 && ed < .9) { dvx += ex / ed * (.9 - ed) * 3.2; dvz += ez / ed * (.9 - ed) * 3.2; } }
     if (FR.stuck > .4 && d > .05) { const sgn = FR.detour || 1;   // sidestep round a heater / table corner
@@ -4204,7 +4204,7 @@ function frankTick(dt) {
     else if (support(FR.x, FR.z, FR.y) === null) { FR.x = nx; FR.z = nz; FR.stuck = 0; }   // starting inside furniture: walk out along the path
     else { FR.vx *= .5; FR.vz *= .5; FR.stuck += dt; }
     if (typeof CROWD !== 'undefined') for (const e of [...CROWD, ...CREW.filter(c => c.path || c.ring)]) {   // hard boundary too: soft repulsion alone let the pair drag Frank through Santa/caroler
-      if (Math.abs((e.y || 0) - FR.y) > 2) continue;
+      if (e.tourHold || Math.abs((e.y || 0) - FR.y) > 2) continue;
       const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
       if (ed > .01 && ed < .57) { const px = e.x + ex / ed * .57, pz = e.z + ez / ed * .57;
         if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
@@ -4300,19 +4300,31 @@ function crewUpdate(dt) {
       const onSlot = typeof QUEUES !== 'undefined' && Object.values(QUEUES).some(Q => Q.slots.some(([sx, sz]) => Math.hypot(c.x - sx, c.z - sz) < .9));
       const near = Math.hypot(c.x - P.x, c.z - P.z) < 4.0 && Math.abs(Y - c.y) < 1.2 && !onSlot,   // height gate: no freezing for Sydney on the 2F terrace; onSlot: keep patrolling out of a queue slot instead of parking in the line
         held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
-      if (held) { /* staged by an interaction */ } else if (!near) { c.turnUsed = 0;   // same people-aware steering as the crowd: round heroes and walkers, never through them
+      if (held) { c.moving = 0;   // staged by an interaction: never march in place while the couple walks up
+        if (c.p && (c.p.cur === 'walk' || c.p.cur === 'run' || c.p.cur === 'loco') && c.p.busy <= 0) c.p.emote('idle', true); }
+      else if (!near) { c.turnUsed = 0;   // same people-aware steering as the crowd: round heroes and walkers, never through them
         if (c.path) { const [tx, tz] = c.path[c.seg]; if (crMove(c, tx, tz, dt, c.sp, .3)) c.seg = (c.seg + 1) % c.path.length; }
         else { const look = c.a + .28; crMove(c, c.ring[0] + Math.cos(look) * c.ring[2], c.ring[1] + Math.sin(look) * c.ring[2], dt, c.sp, .18);
           c.a = Math.atan2(c.z - c.ring[1], c.x - c.ring[0]); }   // ring angle follows where he actually is, avoidance included
-        mv = c.moving > .14 ? 1 : 0; }
-      else { c.moving = 0; c.vel = 0; c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4); }
-      if (c.p && !held) c.p.play(mv ? 'walk' : 'idle');   // staged: don't reset base under a staffEmote (dropped to idle mid-photopose)
+        mv = c.moving; }
+      else { c.moving = 0; c.vel = 0; c.ry += angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4);
+        // close-up behaviour, not an idle stare: she sings (book up) while they are near, he ho-hos once
+        if (c.role === 'caroler' && c.p && c.p.busy <= 0 && c.p.cur !== 'sing') c.p.emote('sing', 'hold');
+        if (c.role === 'santa' && c.p && c.p.busy <= 0 && T - c.hi > 14 && !tourOn() &&
+            Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) < .6 &&   // turned to them first, never ho-ho to their back
+            !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size)))) {
+          c.hi = T; c.look = 4; c.p.gesture('hoho'); say(c.hiText || ROLE_HI[c.role]);
+          if (window.__act && __act.met) __act.met[c.role] = true; } }
+      if (c.p && !held && c.p.busy <= 0 && !(near && c.role === 'caroler' && c.p.cur === 'sing'))
+        c.p.loco(mv, dt, { walkL: .83, runL: 1.53 }, 'idle');   // ground-speed stride: caroler no longer cycles 1.84x too fast; staged emote never reset
     }
     if (c.homeWalk && !(window.__act && window.__act.staffHold && window.__act.staffHold.has(c))) {
       // ambient return to post (scan usher): heroes are already free; she walks her lane home
       const [tx, tz] = c.homeWalk[0];
-      if (c.p && c.on && !c._hw) { c._hw = true; c.p.emote('walk', true); if (c.p.acts.walk) c.p.acts.walk.timeScale = 1.35 / .83; }
+      if (c.p && c.on && !c._hw) { c._hw = true; c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }
+      c.turnUsed = 0;   // crew turn budget resets per slice like the crowd's, or a returning usher glides sideways
       if (crMove(c, tx, tz, dt, 1.35, .07)) c.homeWalk.shift();
+      if (c.p && c.on) c.p.loco(c.moving || 0, dt, { walkL: .83, runL: 1.53 }, 'idle');
       if (!c.homeWalk.length) { c.homeWalk = null; c._hw = false; c.ry = c.homeRy; if (c.p) c.p.emote('idle', true); }
       if (c.copy && c.copy.obj && c.on && c.p) c.copy.obj.visible = false;   // no slim twin left standing at her post
       if (c.p && c.on) { c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt); }
@@ -4333,7 +4345,7 @@ function crewUpdate(dt) {
     // while a sequence holds staff (staffHold leak fix)
     if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && dist < 3.0 && T - c.hi > 14 && c.p.busy <= 0) {
       if (Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
-      else { c.hi = T; c.look = 4; c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(c.hiText || ROLE_HI[c.role]);
+      else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role] : 'wave'); say(c.hiText || ROLE_HI[c.role]);   // already singing to them: greet words only, no song restart
         if ((c.path || c.ring) && window.__act && __act.met) __act.met[c.role] = true; } }   // ambient hello counts: the button then uses the again-line, not a second first hello
     else if (!staged && !serving && !c.path && !c.ring && !(c.look > 0) && (c.next -= dt) <= 0) { c.next = R(6, 12); if (c.clip !== '') c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // no ambient work gesture while looking at her   // popcorn seller has no sell clip: idle/wave only, never usher-pointing behind the counter
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
@@ -4387,8 +4399,10 @@ let tourI = -1, tourWander = false, tourBusy = false;
 function tourOn() { return $('tour').classList.contains('on'); }
 const clearSay = () => { sayT = 0; sayEl.classList.remove('on'); };
 function tourHoldCrowd(kinds) {   // ambient actors whose marks intersect the stop step out of the shot
+  let changed = false;
   for (const e of CROWD) { const h = !!(kinds && kinds.includes(e.kind));
-    if (h !== !!e.tourHold) { e.tourHold = h; if (h && e.obj) e.obj.visible = false; if (h) e.on = false; } } }
+    if (h !== !!e.tourHold) { e.tourHold = h; changed = true; if (h && e.obj) e.obj.visible = false; if (h) e.on = false; } }
+  if (changed) crowdPickT = 9; }   // repick next tick: unheld actors are drawn (or cap-hidden far away) before they are solid again
 window.__tourHold = () => tourOn() && tourI >= 0 && !tourWander && !(window.__act && (__act.lock || __act.handhold));
 function tourRender() {
   const st = TOUR[tourI]; if (!st) return;
@@ -4775,7 +4789,7 @@ function crHashBuild(dt = 1 / 60) {
   CR_FRAME++; CR_HASH.clear();
   const put = o => { const key = (Math.floor(o.x / CR_CELL) + 512) * 2048 + (Math.floor(o.z / CR_CELL) + 512);
     let a = CR_HASH.get(key); if (!a) CR_HASH.set(key, a = []); a.push(o); };
-  for (const e of CROWD) { crVelTrack(e, dt); put(e); }   // seated included: a diner is as solid as a walker
+  for (const e of CROWD) { crVelTrack(e, dt); if (!e.tourHold) put(e); }   // seated included: a diner is as solid as a walker; tour-held are hidden, so never solid
   if (typeof CREW !== 'undefined') for (const c of CREW) if (c.path || c.ring) { crVelTrack(c, dt); put(c); }   // Santa + caroler (other crew have slim copies in CROWD)
   CR_HEROES[0].x = P.x; CR_HEROES[0].z = P.z; CR_HEROES[0].y = Y;
   CR_HEROES[1].x = FR.x; CR_HEROES[1].z = FR.z; CR_HEROES[1].y = FR.y;
@@ -4817,7 +4831,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // progress watchdog: veering round furniture must never orbit/trap forever (queue
   // leave lanes, rope gaps) — after 2.5s without closing on the target, take the
   // authored heading straight for a moment, then probe again. People stay solid throughout.
-  if (!e._pt || Math.abs(e._pt[0] - tx) > .01 || Math.abs(e._pt[1] - tz) > .01) { e._pt = [tx, tz]; e._pd = d; e._ptT = 0; e._detourN = 0; }
+  if (!e._pt || Math.abs(e._pt[0] - tx) > .01 || Math.abs(e._pt[1] - tz) > .01) { e._pt = [tx, tz]; e._pd = d; e._ptT = 0; e._detourN = 0; e.detourT = 0; e.blockedT = 0; }   // a detour chosen for the old target must not steer the new lane
   // no progress for 2.5 s: request a detour, never a licence to walk through furniture
   // (probeOff used to phase movers through counters/walls for ~1 m; queues just wait)
   if (d < e._pd - .05) { e._pd = d; e._ptT = 0; }
@@ -5011,6 +5025,7 @@ const staffHeldQ = (role, hx, hz) => !!(window.__act && window.__act.staffHold &
   [...window.__act.staffHold].some(c => c.role === role && (hx === undefined || Math.hypot((c.hx ?? c.x) - hx, (c.hz ?? c.z) - hz) < 1.5)));
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
+    if (Q.members.some(e => e.tourHold)) continue;   // held line freezes in place: no invisible shuffle into the tour mark
     if (Q.freeze && Q.freeze()) {   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
       if (!(window.__act && window.__act.state && window.__act.state.kind === 'queue'))
         Q.members.forEach((e, i) => { const vt = (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots)
@@ -5084,6 +5099,7 @@ function crPhotoTick(dt) {
   crFlash.material.opacity = Math.max(0, crFlash.material.opacity - dt * 7); crFlash.visible = crFlash.material.opacity > .01;
   crFlash.scale.setScalar(1 + (1 - crFlash.material.opacity) * 2.2);
   for (const g of PHOTOS) { const cam = g.cam, spot = g.spots[g.spot];
+    if (cam.tourHold) continue;   // held shoot freezes whole: no invisible photographer/subjects crossing the shot
     g.phaseT -= dt;
     const subjectsChat = () => g.subjects.forEach((e, i) => { if (e.reactT > 0) return;
       const o = g.subjects[1 - i];
@@ -5246,6 +5262,7 @@ function crowdTick(dt) {
   crHashBuild(dt); crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
   // everyone's loop keeps running whether drawn or not, so nobody freezes mid-gesture off-screen
   for (const e of CROWD) { e.t += dt;
+    if (e.tourHold) { e.moving = 0; continue; }   // hidden actors neither move nor block while held
     e.poseAmt = clamp(e.poseAmt + (e.pose ? dt * 3.2 : -dt * 3.2), 0, 1);
     if (e.clipHold && (e.clipHold.t -= dt) <= 0) e.clipHold = null;
     if (e.propBlankT > 0) e.propBlankT -= dt;
@@ -5287,17 +5304,20 @@ function crowdTick(dt) {
     // hosts used to take the whole phone cap (6 hosts, 0 street crowd = invisible-solid people)
     const bonus = e => (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) + (e.seq ? 7 : 0) +
       (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 5 : 0) + (e.on ? 2 : 0);
+    const heroD = e => Math.min(Math.hypot(e.x - P.x, e.z - P.z), Math.hypot(e.x - FR.x, e.z - FR.z));
+    const nearHero = e => heroD(e) < 2.6 && Math.abs(e.y - Y) < 2.5;   // bodies the couple can touch are never cap-hidden: no bumping into empty air
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
-      (!e.zone || e.zone.on || (e.kind === 'crewCopy' && e.d < 22 && Math.abs(e.y - Y) < 3)))
+      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 22 && Math.abs(e.y - Y) < 3)))
       .sort((a, b) => (a.d - bonus(a)) - (b.d - bonus(b)));
-    const cap = Math.max(6, Math.round(CR_MAX * GOV.pop[GOV.tier]));
+    const must = pick2.filter(nearHero).sort((a, b) => heroD(a) - heroD(b));
+    const cap = Math.max(6, Math.round(CR_MAX * GOV.pop[GOV.tier]), must.length);   // cap overflows only for the must-draw set
     // reserve only hosts Sydney could actually be served by (near her, not just near camera);
     // far hosts fill leftover slots last, after all real crowd
-    const hosts = pick2.filter(e => e.kind === 'crewCopy' &&
+    const hosts = pick2.filter(e => e.kind === 'crewCopy' && !must.includes(e) &&
       Math.hypot(e.x - P.x, e.z - P.z) < 9 && Math.abs(e.y - Y) < 3).slice(0, 2);
-    const rest = pick2.filter(e => !hosts.includes(e));
-    const pick3 = [...hosts, ...rest.filter(e => e.kind !== 'crewCopy'),
+    const rest = pick2.filter(e => !hosts.includes(e) && !must.includes(e));
+    const pick3 = [...must, ...hosts, ...rest.filter(e => e.kind !== 'crewCopy'),
                    ...rest.filter(e => e.kind === 'crewCopy')].slice(0, cap);
     for (const e of crowdLive) if (!pick3.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick3) { e.on = true; if (e.obj) e.obj.visible = true;
@@ -5313,7 +5333,8 @@ function crowdTick(dt) {
   for (const e of crowdLive) { if (!e.obj) continue; e.acc += dt;
     if (e.itemMeshes) for (const [kind, m] of Object.entries(e.itemMeshes)) m.visible = e.holding === kind;   // not frustum-gated: no stale item on re-entry
     crowdPlace(e);
-    if (heroQueue && e.qname === 'dine') { e.wantClip = e.moving > .14 ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .28); }   // qname, not e.q (crSeatPose owns e.q); no stale lookdown phone through the hero shuffle
+    if (heroQueue && e.qname === 'dine') { e.wantClip = (e._shuffle || e.moving > .14) ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .28);
+      if (e.acts.walk) e.acts.walk.timeScale = clamp(e.moving, .12, 1.6) / (.83 * e.h / 1.78); }   // qname, not e.q (crSeatPose owns e.q); stride at shuffle ground speed
     else {   // the hero queue interaction drives those people itself
       // wave only once roughly facing the hero (was waving to their back for ~.5 s while turning)
       const waveOk = e.reactT > 0 && (e.reactX === undefined ||
@@ -6144,7 +6165,7 @@ Person.prototype.update = function (dt) {
     for (const [n, b] of Object.entries(this.propBones))
       b.scale.setScalar(allow.has(n) && !this.propOff.has(n) && !this.propOff.has('*') ? 1 : 0);
   } else if (this.role === 'santa' && this.propBones.bell) {
-    this.propBones.bell.scale.setScalar(this.cur === 'hoho' || this.cur === 'walk' ? 1 : 0);   // bell while patrolling/ho-ho, restored explicitly (mixer may skip a constant scale track)
+    this.propBones.bell.scale.setScalar(['hoho', 'walk', 'idle', 'loco'].includes(this.cur) ? 1 : 0);   // bell stays in his hand stopping/starting/idle, restored explicitly (mixer may skip a constant scale track)
   } else if (this.role && this.role in STAFF_PROP_CLIP) {
     const dynInHand = [...ACT.held.values()].some(h => h.person === this);
     const _dp = (typeof DYN !== 'undefined') && DYN[{barista:'cafeCup',gift:'giftBox',cinema:'ticket'}[this.role]];
@@ -6705,7 +6726,9 @@ ACT.staffHold = new Set();
 function staffWalk(c, pts, speed = 1.35) {
   let w = null, total = 1;
   return { isWalk: true, dyn: () => (w && w.i < w.pts.length) ? ACT.t + .5 : total,   // finish the lane however long steering round people took
-    start() { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false; c.on = true;   // stale ambient homeWalk must not resume from wherever a sequence leaves him if (c.p) { c.p.wrap.visible = true; c.p.emote('walk', true); if (c.p.acts.walk) c.p.acts.walk.timeScale = speed / .83 * (ACT.skip ? 6 : 1); }
+    start() { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false; c.on = true;   // stale ambient homeWalk must not resume from wherever a sequence leaves him
+      c.vel = 0; c.moving = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.turnUsed = 0; c.avHx = undefined;   // no stale detour/turn budget from a cancelled lane
+      if (c.p) { c.p.wrap.visible = true; c.p.busy = 0; c.p.held = null; }   // walk clip itself is loco(c.moving) in update: feet match ground speed, blocked staff stop marching
       const P = typeof pts === 'function' ? pts() : pts;   // lazy lane: cleanup routes from his real spot at step start
       w = { pts: P, i: 0 }; let [x, z] = [c.x, c.z], L = 0;
       for (const [tx, tz] of P) { L += Math.hypot(tx - x, tz - z); x = tx; z = tz; }
@@ -6714,17 +6737,20 @@ function staffWalk(c, pts, speed = 1.35) {
       const [tx, tz] = w.pts[w.i];
       // same people-aware steering as the crowd: round heroes/queues/bartender, never through them
       if (typeof crMove === 'function') { const n = Math.max(1, Math.ceil(dt / .05));   // substep under skip fast-forward
-        for (let i = 0; i < n && w.i < w.pts.length; i++) if (crMove(c, w.pts[w.i][0], w.pts[w.i][1], dt / n, speed, .07)) w.i++;
+        for (let i = 0; i < n && w.i < w.pts.length; i++) { c.turnUsed = 0;   // turn budget is per crMove dt slice, never spent for the whole session
+          if (crMove(c, w.pts[w.i][0], w.pts[w.i][1], dt / n, speed, .07)) w.i++; }
+        if (c.p) c.p.loco(c.moving || 0, dt, { walkL: .83, runL: 1.53 }, 'idle');
         return; }
       const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
       if (d < .07) { w.i++; return; }
-      const st = Math.min(d, speed * dt); c.x += dx / d * st; c.z += dz / d * st;
+      const st = Math.min(d, speed * dt); c.x += dx / d * st; c.z += dz / d * st; c.moving = st / Math.max(dt, 1e-4);
+      if (c.p) c.p.loco(c.moving, dt, { walkL: .83, runL: 1.53 }, 'idle');
       crNeighbors({ x: c.x, z: c.z, y: c.y }, o => { if (o.hero || o.crew === c) return;   // waiter steers round diners, never through them
         const ox = c.x - o.x, oz = c.z - o.z, od = Math.hypot(ox, oz);
         if (od < .57 && od > .01) { const nx = o.x + ox / od * .57, nz = o.z + oz / od * .57;
           if (support(nx, nz, c.y) !== null) { c.x = nx; c.z = nz; } } });
       c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 7); },
-    end() { if (c.p) c.p.emote('idle', true); } };
+    end() { c.moving = 0; c.vel = 0; if (c.p) c.p.emote('idle', true); } };
 }
 const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0, t = 0;   // target angle at step start, not build time: preceding staffWalk steps move c first
   return step(dur, k => { c.ry = r0 + angDiff(r0, t) * ease(k); }, () => { r0 = c.ry; t = Math.atan2(tx - c.x, tz - c.z); ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); }); };
@@ -6875,11 +6901,11 @@ function refreshAct() {
   for (const [bid, el] of [...actPool]) if (!keep.has(bid)) { el.remove(); actPool.delete(bid); }
 }
 /* generic put-back: walk to the prop's home marks and place it exactly home */
-function putBack(prop, sydPath, frkPath, sydFace, frkFace, reachWho = 'sydney', pose = 'reach') {
+function putBack(prop, sydPath, frkPath, sydFace, frkFace, reachWho = 'sydney', pose = 'reach', at = null) {
   const fn = () => runSeq([
     walkTo({ syd: sydPath, frk: frkPath, sydFace, frkFace }),
     procStep(reachWho, pose, .5, false, 1.0),
-    doStep(() => { detach(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], prop.userData.homeRy);
+    doStep(() => { detach(prop, at || [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], prop.userData.homeRy);   // at: real counter surface in reach, never a teleport to a machine home behind the counter
       if (ACT.state && ACT.state.prop === prop) setState(null); }),
     wait(.5)], () => refreshAct());
   fn.mark = sydPath[sydPath.length - 1]; return fn;
@@ -7306,10 +7332,10 @@ for (const [prop, label, verb] of [[DYN.hotdog, 'the hot dog', '🌭 Eat'], [DYN
   registerHolding(prop, label, [{ label: verb, fn: () => runSeq([clipStep('sydney', verb.includes('Drink') ? 'drink' : 'eat', 2.4)]) }], concPutBack(prop));
 registerHolding(DYN.cafeCupF, "Frank's cocoa",
   [{ label: '☕ Frank sips', fn: () => runSeq([clipStep('frank', 'drink', 2.2)]) }],
-  putBack(DYN.cafeCupF, [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2, 'frank'));
+  putBack(DYN.cafeCupF, [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2, 'frank', 'reach', [-18.0, WALK + 1.06, -4.95]));   // Frank's counter spot: refill detection finds it there
 registerHolding(DYN.cafeCup, 'the cocoa',
   [{ label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) }],
-  putBack(DYN.cafeCup, [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2));
+  putBack(DYN.cafeCup, [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2, 'sydney', 'reach', [-18.0, WALK + 1.06, -5.85]));
 registerHolding(DYN.vendorCup, 'the cocoa',
   [{ label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) }],
   putBack(DYN.vendorCup, [[-5.42, -15.3]], [[-5.42, -14.25]], -PI / 2, -1.94));
@@ -7415,7 +7441,8 @@ const CAFE = { table: [-14.1, -0.9], cupSpot: [-13.74, WALK + .76, -0.68], cupSp
   treatSpot: [-13.95, WALK + .76, -1.12] };   // .48 top: cup spots on her/his half, clear of the rim
 spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
   const c = staffAt('barista', -18.85, -5.7), hadBags = frkBagsOnly();
-  const refill = Math.hypot(DYN.cafeCup.position.x + 18.0, DYN.cafeCup.position.z + 5.85) < .1;
+  const refill = Math.hypot(DYN.cafeCup.position.x + 18.0, DYN.cafeCup.position.z + 5.85) < .1;   // her cup waiting on the counter (put-back / cancelled order)
+  const refillF = Math.hypot(DYN.cafeCupF.position.x + 18.0, DYN.cafeCupF.position.z + 4.95) < .1;   // Frank's cup on his counter spot likewise
   const frankCup = frkFree() && !ACT.held.has(DYN.cafeCupF);   // Frank gets his own cup when his hands are free
   runSeq([
     staffReady(c),
@@ -7440,16 +7467,21 @@ spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
     doStep(() => say2('Careful, it is hot · 小心燙')),
     ...staffPlace(c, DYN.cafeCup, [-18.0, WALK + 1.06, -5.85]),   // counter centre: .7 m from the barista, not .9
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', -1); }),   // pour suppression released; heroTake adds her own
-    doStep(() => { DYN.cafeCup.userData.home.set(-18.0, WALK + 1.06, -5.85); }),
     ...heroTake('sydney', DYN.cafeCup, 'R', [0, -.02, .05], 'prop_cup'),
     doStep(() => say2(frankCup ? 'One for Sydney · Sydney 的' : 'Hot cocoa — one to share · 熱可可，一起喝')),
     ...(frankCup ? [   // second pour for Frank, same machine, his own cup
+      ...(refillF ? [staffWalk(c, [[-18.7, -4.95]]), staffFace(c, -17.62, -4.95, .4),   // fetch his counter cup back to the machine first, no arc across the counter
+        ...staffFetch(c, DYN.cafeCupF, 'R', [0, -.06, .04]),
+        staffWalk(c, [[-18.85, -2.5]]), staffFace(c, -18.28, -2.35, .4),
+        ...staffPlace(c, DYN.cafeCupF, [-18.28, WALK + 1.06, -2.35])] : []),
       staffWalk(c, [[-18.85, -2.5]]), staffFace(c, -18.28, -2.35, .4),
+      doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // same baked-twin suppression as Sydney's pour
       staffClip('barista', -18.85, -2.5, 'pour', 2.0),
       ...staffFetch(c, DYN.cafeCupF, 'R', [0, -.06, .04]),
       staffWalk(c, [[-18.7, -4.95]]), staffFace(c, -17.12, -4.95, .4),
       doStep(() => say2('And one for Frank · Frank 的')),
       ...staffPlace(c, DYN.cafeCupF, [-18.0, WALK + 1.06, -4.95]),
+      doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', -1); }),
       ...heroTake('frank', DYN.cafeCupF, 'R', [0, -.02, .05], 'prop_cup')] : []),
     ...bagsAttachNowSteps(hadBags),   // back in his hands at the counter, not wherever the tap happened
     staffWalk(c, [[-18.85, -5.7]]), staffFace(c, -17.12, -5.85, .4), staffRelease(c),   // back on her post: slim copy never hops .18 m
@@ -7485,15 +7517,31 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
     doStep(() => { seated = true; say2('Warm hands, warm heart · 暖暖的'); window.MEM && MEM.card('cafe'); }),
   ], () => seated ? setState(cafeSeatedState(cup, cupF)) : refreshAct(),
   { label: 'cafe-sit', checkpoint: true, homeStaff: false,
-    cleanup: () => seated ? []   // both seated: cancel completes the seating, done installs the state
-      : sydSeated ? [   // Sydney seated, Frank not: stand her back up, chairs slide home (never teleport under her)
-          par([procStep('frank', 'pullchair', 1.15), slideChair('cafeE', [-12.65, -0.9, -PI / 2], 1.15),
-            standUp('sydney', [-12.95, -0.9])]),
-          walkTo({ syd: [[-12.6, -1.9]], sydFace: -PI / 2 }),
-          par([slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8), slideChair('cafeW', [-14.83, -0.9, PI / 2], .8)])]
-      : [par([slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8), slideChair('cafeW', [-14.83, -0.9, PI / 2], .8)])],
-    onCancel: () => { if (!seated) setState(null); } });
-  // cups stay where they physically are (hand or cupSpot); bags stay down with their Pick-up button
+    cleanup: () => { if (seated) return [];   // both seated: cancel completes the seating, done installs the state
+      const sydSat = sydSeated || (PEOPLE.sydney && PEOPLE.sydney.base === 'sit');   // ✕ during the no-cancel sit step: physically seated, flag not landed
+      const frkSat = PEOPLE.frank && PEOPLE.frank.base === 'sit';
+      const atSpot = (prop, spotAt) => !ACT.held.has(prop) &&
+        Math.hypot(prop.position.x - spotAt[0], prop.position.z - spotAt[2]) < .4;
+      // cups set down on the table go back in their owners' hands before anyone stands/leaves: never stranded with no holding state
+      const cupBackS = cup && atSpot(DYN.cafeCup, CAFE.cupSpot)
+        ? [procStep('sydney', 'reach', .8, false, 1.0),
+           doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];
+      const cupBackF = cupF && atSpot(DYN.cafeCupF, CAFE.cupSpotF)
+        ? [procStep('frank', 'reach', .8, false, 1.0),
+           doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];
+      const steps = [...cupBackF];
+      if (frkSat) steps.push(par([standUp('frank', [-15.38, -0.9]), slideChair('cafeW', [-15.38, -0.9, PI / 2], 1.15)]));
+      steps.push(...cupBackS);
+      if (sydSat) steps.push(   // Sydney seated, Frank not: stand her back up, chairs slide home (never teleport under her)
+        par([procStep('frank', 'pullchair', 1.15), slideChair('cafeE', [-12.65, -0.9, -PI / 2], 1.15),
+          standUp('sydney', [-12.95, -0.9])]),
+        walkTo({ syd: [[-12.6, -1.9]], sydFace: -PI / 2 }));
+      steps.push(par([slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8), slideChair('cafeW', [-14.83, -0.9, PI / 2], .8)]));
+      return steps; },
+    onCancel: () => { if (!seated) {
+      if (ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) setState(holdingState(DYN.cafeCup, 'the cocoa'));
+      else setState(null); } } });
+  // bags stay down with their Pick-up button
 }, () => P.x < -11.8 && heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) && !(ACT.state && ACT.state.kind === 'seated'),
   { hands: () => heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) });   // only the café cups come to the table
 /* hands-full hint: order/sit gates must say why they vanished */
@@ -7524,12 +7572,19 @@ function deliverCafe(item, cup, cupF) {
     staffFace(c, -14.1, -0.9, .4), staffRelease(c),
   ], () => refreshAct(),
   { label: 'cafe-deliver', checkpoint: true, homeStaff: false,
-    cleanup: () => Math.hypot(c.x + 18.85, c.z + 5.7) > .6
-      ? [staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3), staffFace(c, -14.1, -0.9, .4), staffRelease(c)] : [],
+    cleanup: () => {   // phase-aware: behind-counter fetch, carrying, and at-table cancels each route home honestly
+      const held = ACT.held.get(prop)?.person === c.p, behind = c.x < -17.4, steps = [];
+      if (held) steps.push(   // treat back in the case before she returns to post: no backstop teleport
+        staffWalk(c, behind ? [[-18.85, home.z]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, home.z]], 1.3),
+        staffFace(c, home.x, home.z, .4),
+        ...staffPlace(c, prop, [home.x, home.y, home.z]));
+      if (held || Math.hypot(c.x + 18.85, c.z + 5.7) > .6) steps.push(
+        staffWalk(c, behind || held ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3),
+        staffFace(c, -14.1, -0.9, .4), staffRelease(c));
+      return steps; },
     onCancel: () => { if (!treat.delivered && !ACT.held.has(prop) &&
         Math.hypot(prop.position.x - CAFE.treatSpot[0], prop.position.z - CAFE.treatSpot[2]) < .4)
-        treat.delivered = true;   // placed, flag step not reached: physical truth, retry must not re-deliver
-      staffHome(c, treat.delivered ? [] : [prop]); } });
+        treat.delivered = true; } });   // placed, flag step not reached: physical truth, retry must not re-deliver
   if (ok) setState(cafeSeatedState(cup, cupF, treat));   // one order per sit from the tap; a refused runSeq installs nothing
 }
 function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
@@ -7567,7 +7622,8 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
     { label: '🧍 Stand up', fn: () => { let stood = false;
         const c = staffAt('barista', -18.85, -5.7);
         runSeq([
-        ...(treat && !phase.treatCleared ? [   // barista clears the treat back to its case home first — nothing left for the next sitter
+        ...(treat && treat.delivered && !phase.treatCleared &&
+            Math.hypot(treat.prop.position.x - CAFE.treatSpot[0], treat.prop.position.z - CAFE.treatSpot[2]) < .4 ? [   // only a treat physically on the table is cleared: never fetched from its case home
           staffReady(c),
           staffWalk(c, [[-18.85, -0.2], [-14.6, -0.2], [-14.1, -0.25]], 1.3), staffFace(c, -13.95, -1.12, .4),
           doStep(() => say2('Let me clear that · 我來收')),
@@ -7575,8 +7631,8 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, treat.prop.userData.home.z]], 1.3),
           staffFace(c, treat.prop.userData.home.x, treat.prop.userData.home.z, .4),
           ...staffPlace(c, treat.prop, [treat.prop.userData.home.x, treat.prop.userData.home.y, treat.prop.userData.home.z]),
-          staffWalk(c, [[-18.85, -5.7]], 1.3), staffFace(c, -14.1, -0.9, .4), staffRelease(c),
-          doStep(() => phase.treatCleared = true)] : []),
+          doStep(() => phase.treatCleared = true),   // latched at the place: ✕ on her walk back never re-fetches it from the case
+          staffWalk(c, [[-18.85, -5.7]], 1.3), staffFace(c, -14.1, -0.9, .4), staffRelease(c)] : []),
         ...(cup && !phase.cupTaken ? [procStep('sydney', 'reach', .8),
           doStep(() => { attach(DYN.cafeCup, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_cup'); phase.cupTaken = true; })] : []),
         ...(cupF && !phase.cupFTaken ? [procStep('frank', 'reach', .8),
@@ -7602,11 +7658,19 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           const sydUp = phase.sydUp || (PEOPLE.sydney && PEOPLE.sydney.base !== 'sit');
           const frkUp = phase.frankUp || (PEOPLE.frank && PEOPLE.frank.base !== 'sit');
           const steps = [];
+          if (treat && !phase.treatCleared && !ACT.held.has(treat.prop) &&
+              Math.hypot(treat.prop.position.x - treat.prop.userData.home.x,
+                         treat.prop.position.z - treat.prop.userData.home.z) < .4)
+            phase.treatCleared = true;   // already back in the case: retry stand must not fetch it out again
           if (treat && !phase.treatCleared && ACT.held.get(treat.prop)?.person === c.p)
             steps.push(staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, treat.prop.userData.home.z]], 1.3),
               staffFace(c, treat.prop.userData.home.x, treat.prop.userData.home.z, .4),
               ...staffPlace(c, treat.prop, [treat.prop.userData.home.x, treat.prop.userData.home.y, treat.prop.userData.home.z]),
+              doStep(() => phase.treatCleared = true),
               staffWalk(c, [[-18.85, -5.7]], 1.3), staffRelease(c));
+          else if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)   // ✕ en route to the table: she returns by the north-end lane, never stranded there
+            steps.push(staffWalk(c, c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3),
+              staffFace(c, -14.1, -0.9, .4), staffRelease(c));
           if (sydUp) steps.push(slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8));
           if (frkUp) steps.push(slideChair('cafeW', [-14.83, -0.9, PI / 2], .8));
           return steps; },
@@ -7627,21 +7691,25 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
   let adv = 0;
   const st = { kind: 'queue', lockMove: true, buttons: () => [
     ...(adv < 3 ? [{ label: '👣 Shuffle forward', fn: () => { const myAdv = adv + 1;
-        const inside = [[-12.55, -58.6], [-12.55, -59.35], [-12.55, -60.1]][myAdv - 1];
+        const inside = [[-12.55, -56.9], [-12.55, -57.65], [-12.55, -58.4]][myAdv - 1];   // inside guests wait north of the host marks, never on Sydney's greet spot
         let movers = null;
         const crowdStep = { dur: 2.1,
           start() { const q = CROWD.filter(e => e.qname === 'dine' && !e.qin).sort((a, b) => a.z - b.z);   // qname: e.q was overwritten by crSeatPose, so the crowd never shuffled
-            movers = q.map((e, i) => ({ e, x0: e.x, z0: e.z, head: i === 0 }));
-            for (const m of movers) if (m.e.obj) crowdPlay(m.e, 'walk', .25); },
-          update(k) { const t = ease(k); for (const m of movers) { const e = m.e;
-            if (m.head) { const pts = [[m.x0, m.z0], [-10.6, -56.6], [-11.5, -57.7], inside];
+            // absolute slot targets: cancel/retry converges to the same slots instead of subtracting another .75 m
+            movers = q.map((e, i) => ({ e, x0: e.x, z0: e.z, head: i === 0,
+              tx: i === 0 ? inside[0] : -10.6, tz: i === 0 ? inside[1] : -56.0 + (i - 1) * .75 }));
+            for (const m of movers) { m.e._shuffle = true; if (m.e.obj) crowdPlay(m.e, 'walk', .25); } },
+          update(k, dt) { const t = ease(k); for (const m of movers) { const e = m.e, ox = e.x, oz = e.z;
+            if (m.head) { const pts = m.z0 < -57.2 ? [[m.x0, m.z0], inside]   // retry after ✕ past the door: straight to the inside mark, never back out
+                : [[m.x0, m.z0], [-10.6, -56.6], [-11.5, -57.7], inside];
               let L = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]); seg.push(l); L += l; }
               let d = t * L; for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const u = seg[i] ? Math.min(1, d / seg[i]) : 1;
                 e.x = lerp(pts[i][0], pts[i+1][0], u); e.z = lerp(pts[i][1], pts[i+1][1], u);
-                e.ry = Math.atan2(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]); break; } d -= seg[i]; } }
-            else { e.z = m.z0 - .75 * t; e.ry = PI; }
+                e.ry += angDiff(e.ry, Math.atan2(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1])) * Math.min(1, dt * 5); break; } d -= seg[i]; } }
+            else { e.x = lerp(m.x0, m.tx, t); e.z = lerp(m.z0, m.tz, t); e.ry = PI; }
+            e.moving = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, 1e-4);   // render loop picks walk from measured ground speed, never idle-glides
             if (e.obj) crowdPlace(e); } },
-          end(cancelled) { for (const m of movers) { if (m.e.obj) crowdPlay(m.e, 'idle', .3);
+          end(cancelled) { for (const m of movers) { m.e.moving = 0; m.e._shuffle = false; if (m.e.obj) crowdPlay(m.e, 'idle', .3);
             if (m.head && !cancelled) { m.e.qin = myAdv; m.e.ry = -PI / 2; if (m.e.obj) crowdPlace(m.e); } } } };   // ✕: head never entered, qin stays unset
         if (runSeq([par([walkTo({ syd: [[-10.6, -51.45 - myAdv * .75]], frk: [[-10.6, -50.6 - myAdv * .75]],
           sydFace: PI, frkFace: PI, speed: .5 }), crowdStep])], null,
@@ -7695,12 +7763,16 @@ const wWait = c => [staffWalk(c, TO_WAIT, 1.45), staffFace(c, -25.8, -45.4, .5)]
 /* the bartender notices props being taken from / returned to his bar: face the waiter, shake */
 const bartenderReact = (x, z) => doStep(() => {
   const b = CREW.find(v => v.role === 'bartender');
-  if (b) { b.serveUntil = T + 3; b.serveX = x; b.serveZ = z; b.serveGestured = false; } });
+  if (!b) return;
+  b.serveUntil = T + 3; b.serveX = x; b.serveZ = z; b.serveGestured = false;
+  if (b.copy) { b.copy.clipHold = { name: 'shake', t: 3 }; b.copy.holdX = x; b.copy.holdZ = z; } });   // slim copy reacts too when the full model is not drawn
 /* the pass chef notices courses leaving his pass: face the waiter, stir */
 const chefReact = (x, z) => doStep(() => {
   const b = CREW.filter(v => v.role === 'chef')
     .sort((a, b2) => Math.hypot(a.x + 14.35, a.z + 61.9) - Math.hypot(b2.x + 14.35, b2.z + 61.9))[0];
-  if (b) { b.serveUntil = T + 3; b.serveX = x; b.serveZ = z; b.serveGestured = false; } });
+  if (!b) return;
+  b.serveUntil = T + 3; b.serveX = x; b.serveZ = z; b.serveGestured = false;
+  if (b.copy) { b.copy.clipHold = { name: 'stir', t: 3 }; b.copy.holdX = x; b.copy.holdZ = z; } });   // slim copy faces the waiter and stirs, like crewServe
 /* waiter waypoint graph (checkpoint-cleanup returns from wherever ✕ landed
    him): nodes are his real marks, edges his authored lanes — never a
    straight line through tables or the kitchen block */
@@ -7739,11 +7811,15 @@ function rsvCleanup(c, entries = []) {
     Math.hypot(e.prop.position.x - e.tableAt[0], e.prop.position.z - e.tableAt[1]) < .4;
   const atPut = e => !ACT.held.has(e.prop) &&
     Math.hypot(e.prop.position.x - e.put[0], e.prop.position.z - e.put[2]) < .4;
+  const atFrom = e => e.fromAt && !ACT.held.has(e.prop) &&   // already carried to its origin surface (menus on mantel, stage not yet advanced)
+    Math.hypot(e.prop.position.x - e.fromAt[0], e.prop.position.z - e.fromAt[1]) < .4;
   for (const e of entries) if (atPut(e) && e.after) steps.push(doStep(e.after));   // already home (boundary after put): flag/onTable truth still lands, no mantel->hand teleport on retry
-  const todo = entries.filter(e => (!e.onlyIf || e.onlyIf()) && !atPut(e) && (heldByWaiter(e.prop) || onTable(e)))
+  const todo = entries.filter(e => (!e.onlyIf || e.onlyIf()) && !atPut(e) && (heldByWaiter(e.prop) || onTable(e) || atFrom(e)))
     .sort((a, b) => (heldByWaiter(b.prop) ? 1 : 0) - (heldByWaiter(a.prop) ? 1 : 0));   // held first: hands free before table grabs
   for (const e of todo) {
-    if (onTable(e)) steps.push(staffWalk(c, () => wPath(c, 'table'), 1.45), staffFace(c, -25.8, -45.4, .45),
+    const from = atFrom(e), onT = onTable(e);   // captured now: cleanup steps execute later, prop positions will have changed
+    if (onT || from) steps.push(staffWalk(c, () => wPath(c, from ? (e.fromDest || 'mantel') : 'table'), 1.45),
+      staffFace(c, e.prop.position.x, e.prop.position.z, .45),
       wGrab(c, e.prop, e.side, e.off || [0, -.05, .05], e.suppress || 'prop_tray'));
     steps.push(staffWalk(c, () => [...wPath(c, e.dest), ...(e.dest === 'pass' ? [[-15.9, e.put[2]]] : [])], 1.5),
       staffFace(c, e.put[0], e.put[2], .45));
@@ -7768,24 +7844,47 @@ function leadFollow(c, pts, speed = 1.28, y = WALK, camFollow = true) {
       const u = seg[i] ? Math.min(1, s / seg[i]) : 1, dx = P0[i + 1][0] - P0[i][0], dz = P0[i + 1][1] - P0[i][1], d = seg[i] || 1;
       return [P0[i][0] + dx * u - dz / d * lat, P0[i][1] + dz * u + dx / d * lat, Math.atan2(dx, dz)]; } s -= seg[i]; }
     return [...P0[P0.length - 1], c.ry]; };
-  let t = 0, s0 = null, f0 = null;
+  let t = 0, arcT = 0, s0 = null, f0 = null, prev = null;
   const turn = (cur, want, dt) => cur + clamp(angDiff(cur, want), -2.4 * dt, 2.4 * dt);
-  return { isWalk: true, dur: L / speed + 1.6,
-    start() { t = 0; s0 = [P.x, P.z]; f0 = [FR.x, FR.z]; ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false;
-      if (c.p) { c.p.wrap.visible = true; c.p.emote('walk', true); if (c.p.acts.walk) c.p.acts.walk.timeScale = speed / .83 * (ACT.skip ? 6 : 1); }
-      if (PEOPLE.sydney) { PEOPLE.sydney.emote('walk', true); if (PEOPLE.sydney.acts.walk) PEOPLE.sydney.acts.walk.timeScale = speed / .70 * (ACT.skip ? 6 : 1); }
-      if (PEOPLE.frank) { PEOPLE.frank.emote('walk', true); if (PEOPLE.frank.acts.walk) PEOPLE.frank.acts.walk.timeScale = speed / .83 * (ACT.skip ? 6 : 1); } },
-    update(k, dt) { t += dt; const arc = Math.min(L, Math.max(0, t - .5) * speed), blend = ease(clamp(t / 1.4, 0, 1));
-      const [wx, wz, wf] = at(arc, 0); c.x = wx; c.z = wz; c.ry = turn(c.ry, wf, dt);
-      const follow = (s, lat, from, set, getF, setF) => { const [tx, tz, tf] = at(s, lat);
+  const total = L / speed + 1.6;
+  return { isWalk: true, dyn: () => (ACT.cancelReq || arcT > total) ? total : ACT.t + .5,   // lane blocked by a person: wait for it to clear, never phase; ✕ still reaches cleanup
+    start() { t = 0; arcT = 0; s0 = [P.x, P.z]; f0 = [FR.x, FR.z]; prev = [c.x, c.z, P.x, P.z, FR.x, FR.z];
+      ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false;
+      c.vel = 0; c.moving = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.turnUsed = 0; c.avHx = undefined;
+      for (const pp of [c.p, PEOPLE.sydney, PEOPLE.frank]) if (pp) { pp.wrap.visible = true; pp.busy = 0; pp.held = null; } },
+    update(k, dt) { t += dt;
+      // waiter steers to his arc point with the crowd steering (round diners/queue, never through);
+      // the arc clock pauses while he is blocked short of it, so the couple waits behind him instead of piling in
+      let arc = Math.min(L, Math.max(0, arcT - .5) * speed);
+      const [ax, az] = at(arc, 0);
+      if (!(arc > .2 && Math.hypot(ax - c.x, az - c.z) > .45 && (c.moving || 0) < speed * .35)) arcT += dt;
+      arc = Math.min(L, Math.max(0, arcT - .5) * speed);
+      const [wx, wz, wf] = at(Math.min(L, arc + .35), 0);   // lookahead point on his own lane, steering does the rest
+      const n = Math.max(1, Math.ceil(dt / .05));
+      for (let i = 0; i < n; i++) { c.turnUsed = 0; crMove(c, wx, wz, dt / n, speed, .07); }
+      const blend = ease(clamp(t / 1.4, 0, 1));
+      const project = (get, set) => {   // heroes slide round bodies on the lane, same hard radius as free roam, twice for squeezes
+        for (let pass = 0; pass < 2; pass++) for (const e of [...CROWD, ...CREW.filter(v => v.path || v.ring)]) {
+          if (e.tourHold || (e.crew && e.crew === c) || Math.abs((e.y || 0) - y) > 2) continue;
+          const [hx, hz] = get(), dx = hx - e.x, dz = hz - e.z, d = Math.hypot(dx, dz), R = .58;
+          if (d > .001 && d < R) { const px = e.x + dx / d * R, pz = e.z + dz / d * R;
+            if (support(px, pz, y) !== null) set(px, pz); } } };
+      const follow = (s, lat, from, set, get, getF, setF) => { const [tx, tz, tf] = at(s, lat);
         const nx = lerp(from[0], tx, blend), nz = lerp(from[1], tz, blend);
-        if (support(nx, nz, y) !== null || blend < 1) set(nx, nz);
+        if (support(nx, nz, y) !== null) set(nx, nz);   // unsupported follow point: wait where they are, never dragged through furniture
+        project(get, set);
         setF(turn(getF(), tf, dt)); };
-      follow(arc - 1.15, .14, s0, (x, z) => { P.x = x; P.z = z; Y = vy = y; }, () => face, v => { face = v; });
-      follow(arc - 2.15, -.14, f0, (x, z) => { FR.x = x; FR.z = z; FR.y = y; }, () => FR.face, v => { FR.face = v; });
+      follow(arc - 1.15, .14, s0, (x, z) => { P.x = x; P.z = z; Y = vy = y; }, () => [P.x, P.z], () => face, v => { face = v; });
+      follow(arc - 2.15, -.14, f0, (x, z) => { FR.x = x; FR.z = z; FR.y = y; }, () => [FR.x, FR.z], () => FR.face, v => { FR.face = v; });
+      // stride from measured displacement for all three: blend/catch-up/blocked never skates
+      const spOf = (x, z, i) => Math.hypot(x - prev[i], z - prev[i + 1]) / Math.max(dt, 1e-4);
+      if (c.p) c.p.loco(spOf(c.x, c.z, 0), dt, { walkL: .83, runL: 1.53 }, 'idle');
+      if (PEOPLE.sydney) PEOPLE.sydney.loco(spOf(P.x, P.z, 2), dt, { walkL: .70, runL: 1.30 }, 'idle');
+      if (PEOPLE.frank) PEOPLE.frank.loco(spOf(FR.x, FR.z, 4), dt, { walkL: .83, runL: 1.53 }, 'idle');
+      prev = [c.x, c.z, P.x, P.z, FR.x, FR.z];
       if (camFollow) { yaw += angDiff(yaw, wf + PI + .42) * Math.min(1, dt * 1.7); pitch = lerp(pitch, .26, Math.min(1, dt * 2));
         zoomT = lerp(zoomT, 5.2, Math.min(1, dt * 1.5)); } },
-    end() { if (c.p) c.p.emote('idle', true);
+    end() { c.moving = 0; c.vel = 0; if (c.p) c.p.emote('idle', true);
       if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true);
       if (PEOPLE.frank) PEOPLE.frank.emote('idle', true); } };
 }
@@ -7813,6 +7912,13 @@ function seatBoth(c, setPhase = () => {}) {
 }
 function seatCancelCleanup(c, phase, leadOutHeroes) {
   if (phase === 'bothSeated') return rsvCleanup(c, []);   // both seated: cancel completes the seating, waiter to his mark
+  const atHost = Math.hypot(c.x - WT.host[0], c.z - WT.host[1]) < 1.0 &&
+                 Math.hypot(P.x + 12.35, P.z + 59.5) < 2.0;
+  if (leadOutHeroes && atHost && phase !== 'sydSeated')   // ✕ before the lead lane started: stay at the host, never tour the restaurant and back
+    return [par([slideChair('rsvE', [-24.85, -45.4, -PI / 2], .8),
+                 slideChair('rsvW', [-26.75, -45.4, PI / 2], .8)]),
+            staffFace(c, -11.5, -57.7, .5),
+            doStep(() => { RSV.stage = 'greeted'; })];
   const nearTable = Math.hypot(P.x + 25.8, P.z + 45.4) < 4.5;
   const out = leadOutHeroes
     ? [doStep(() => say2('Of course — this way back · 好的，這邊請回')),
@@ -7937,10 +8043,12 @@ function rsvSeatedState() {
   const menuEntries = dest => [
     { prop: DYN.menuS, side: 'L', dest, put: dest === 'mantel' ? [-30.52, WALK + 1.61, -44.7] : [-25.52, TOP, -45.75],
       putRy: dest === 'mantel' ? PI / 2 : PI, tableAt: [-25.52, -45.75],
+      ...(dest === 'table' ? { fromAt: [-30.52, -44.7], fromDest: 'mantel' } : {}),   // order ✕ after menus reached the mantel: cleanup fetches them back to the table
       onlyIf: () => RSV.stage === (dest === 'mantel' ? 'menu' : 'order'),
       after: () => { RSV.menus = dest !== 'mantel'; } },   // menus flag follows where the menus physically ended
     { prop: DYN.menuF, side: 'R', dest, put: dest === 'mantel' ? [-30.52, WALK + 1.645, -44.7] : [-26.08, TOP, -45.75],
       putRy: dest === 'mantel' ? PI / 2 : PI, tableAt: [-26.08, -45.75],
+      ...(dest === 'table' ? { fromAt: [-30.52, -44.7], fromDest: 'mantel' } : {}),
       onlyIf: () => RSV.stage === (dest === 'mantel' ? 'menu' : 'order'),
       after: () => { RSV.menus = dest !== 'mantel'; } }];
   const bottleEntry = (dest, stage) => ({ prop: DYN.bottle, side: 'R', dest,
@@ -8426,6 +8534,10 @@ function hotpotSeatedState(phase = {}) {
   const LANE = [[18.95, -77.2], [15.6, -76.8], [14.1, -72.4]];   // round the counter's south end, between the tables, to the hero table's south side
   const LANE_BACK = [...LANE].reverse().concat([[19.0, -74.8]]);
   const TO_FRIDGE = [[15.6, -76.8], [17.2, -76.8], [17.2, -72.5], [18.15, -72.5]];   // west of the counter, clear of its corner and the fridge block
+  const FRIDGE_TO_POST = [[17.2, -72.5], [17.2, -76.8], [18.95, -77.2], [19.0, -74.8]];
+  const POST_TO_FRIDGE = [[18.95, -77.2], [17.2, -76.8], [17.2, -72.5], [18.15, -72.5]];
+  const chefHomeRoute = c => c.x > 16.5   // east/west-lane cancels return round the counter's south end, never diagonally through the shop
+    ? (c.z > -73.5 ? FRIDGE_TO_POST : [[17.2, -76.8], [18.95, -77.2], [19.0, -74.8]]) : LANE_BACK;
   const orderFn = () => { const c = chef(); runSeq([
       staffReady(c),
       staffWalk(c, LANE, 1.3), staffFace(c, 14.1, -71.2, .45),
@@ -8441,12 +8553,21 @@ function hotpotSeatedState(phase = {}) {
       staffWalk(c, LANE_BACK, 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c),
     ], () => refreshAct(),
     { label: 'hotpot-order', checkpoint: true, homeStaff: false,
-      cleanup: () => Math.hypot(c.x - 19.0, c.z + 74.8) > .6
-        ? [staffWalk(c, LANE_BACK, 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c)] : [],
+      cleanup: () => {   // phase-aware: holding tray -> fridge first; at fridge -> south-end lane home; at table -> lane back
+        const held = ACT.held.get(DYN.hpTray)?.person === c.p;
+        const nearFridge = Math.hypot(c.x - 18.15, c.z + 72.5) < 1.2, steps = [];
+        if (held) steps.push(
+          staffWalk(c, nearFridge ? [[18.15, -72.5]] : c.x > 17.5 ? POST_TO_FRIDGE : TO_FRIDGE, 1.3),
+          staffFace(c, 18.72, -72.5, .4),
+          ...staffPlace(c, DYN.hpTray, [18.72, WALK + 1.02, -72.5]),
+          staffWalk(c, FRIDGE_TO_POST, 1.3));
+        else if (Math.hypot(c.x - 19.0, c.z + 74.8) > .6)
+          steps.push(staffWalk(c, chefHomeRoute(c), 1.3));
+        if (steps.length) steps.push(staffFace(c, 14.1, -71.2, .4), staffRelease(c));
+        return steps; },
       onCancel: () => { if (!HP.served && !ACT.held.has(DYN.hpTray) &&
           Math.hypot(DYN.hpTray.position.x - 14.1, DYN.hpTray.position.z + 71.2) < .4) {
-          HP.served = true; HP.stage = 'pay'; }   // tray placed, flag step not reached
-        staffHome(c, HP.served ? [] : [DYN.hpTray]); } }); };
+          HP.served = true; HP.stage = 'pay'; } } }); };   // tray placed, flag step not reached
   const payFn = () => { const c = chef(); runSeq([
       staffReady(c),
       staffWalk(c, LANE, 1.3), staffFace(c, 14.66, -71.2, .45),
@@ -8475,7 +8596,8 @@ function hotpotSeatedState(phase = {}) {
     { label: '🧍 Stand up', fn: () => {
         if (HP.served && !HP.paid) { say2('先結帳 · The bill first'); payFn(); return; }   // no unpaid stand-up
         const c = chef(); let stood = false; runSeq([
-        ...(HP.served && !phase.trayCleared ? [   // chef clears the tray back to the fridge before they stand
+        ...(HP.served && !phase.trayCleared &&
+            Math.hypot(DYN.hpTray.position.x - 14.1, DYN.hpTray.position.z + 71.2) < .4 ? [   // only a tray physically on the table is cleared: never fetched from the fridge
           staffReady(c),
           staffWalk(c, LANE, 1.3), staffFace(c, 14.1, -71.2, .45),
           doStep(() => say2('我來收桌 · Let me clear that')),
@@ -8503,11 +8625,16 @@ function hotpotSeatedState(phase = {}) {
         cleanup: () => { const sydUp = phase.sydUp || (PEOPLE.sydney && PEOPLE.sydney.base !== 'sit');
           const frkUp = phase.frankUp || (PEOPLE.frank && PEOPLE.frank.base !== 'sit');
           const steps = [];
+          if (!phase.trayCleared && !ACT.held.has(DYN.hpTray) &&
+              Math.hypot(DYN.hpTray.position.x - 18.72, DYN.hpTray.position.z + 72.5) < .4) {
+            HP.served = false; phase.trayCleared = true; }   // already in the fridge: retry stand must not fetch it out again
           if (HP.served && !phase.trayCleared && ACT.held.get(DYN.hpTray)?.person === c.p)
-            steps.push(staffWalk(c, TO_FRIDGE, 1.3), staffFace(c, 18.72, -72.5, .4),
+            steps.push(staffWalk(c, c.x > 17.5 ? POST_TO_FRIDGE : TO_FRIDGE, 1.3), staffFace(c, 18.72, -72.5, .4),
               ...staffPlace(c, DYN.hpTray, [18.72, WALK + 1.02, -72.5]),
               doStep(() => { HP.served = false; phase.trayCleared = true; }),
-              staffWalk(c, [[17.2, -72.5], [17.2, -76.8], [18.95, -77.2], [19.0, -74.8]], 1.3), staffRelease(c));
+              staffWalk(c, FRIDGE_TO_POST, 1.3), staffRelease(c));
+          else if (Math.hypot(c.x - 19.0, c.z + 74.8) > .6)   // ✕ en route to the table: chef returns home, never stranded there
+            steps.push(staffWalk(c, chefHomeRoute(c), 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c));
           if (sydUp) steps.push(slideChair('hpS', [13.37, -71.2, PI / 2], .8));
           if (frkUp) steps.push(slideChair('hpB', [14.83, -71.2, -PI / 2], .8));
           return steps; },
@@ -9064,22 +9191,23 @@ spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
       if (window.MEM) MEM.card('steps', midnight); else midnight(); } },
   { label: 'corner', cancel: () => { SFX.duck(SFX.bed()); heroesIdle(); setState(null); } });   // intimacy duck must not outlive ✕
 }, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'hug'));
-function stageScore(tx, tz, ry) {   // null = unusable; lower score wins. Marks, separate lanes and camera all standable.
+function stageScore(tx, tz, ry, listen = false) {   // null = unusable; lower score wins. Marks, separate lanes and camera all standable.
   const fx = Math.sin(ry), fz = Math.cos(ry), rx = Math.cos(ry), rz = -Math.sin(ry);
   // centre shifts: Santa's roam path crosses the picnic-table block, so the
   // beside-him marks can be inside furniture — stage the couple in front of
   // him instead of refusing. Lane/camera fallbacks likewise: a bench under
   // the 5.2 m camera point must not refuse a photo in open street.
-  for (const shift of [.1, .9, 1.7]) {
-   const m = [[tx - rx * .68 + fx * shift, tz - rz * .68 + fz * shift],
-              [tx + rx * .68 + fx * shift, tz + rz * .68 + fz * shift]];
+  for (const shift of listen ? [1.15] : [.25, .9, 1.7]) {   // Santa trio .82 to the side (arms clear), .25 in front; listeners stand in front facing her, not beside her
+   const side = listen ? .55 : .82;
+   const m = [[tx - rx * side + fx * shift, tz - rz * side + fz * shift],
+              [tx + rx * side + fx * shift, tz + rz * side + fz * shift]];
    if (!m.every(([x, z]) => support(x, z, WALK) !== null)) continue;
    for (const [viaD, viaR, camD] of [[2.3, 1.7, 5.2], [1.7, 1.3, 4.4], [1.3, 1.0, 3.6], [1.0, .8, 3.0]]) {
     const via = [[tx + fx * (shift + viaD) - rx * viaR, tz + fz * (shift + viaD) - rz * viaR],
                  [tx + fx * (shift + viaD) + rx * viaR, tz + fz * (shift + viaD) + rz * viaR]];
     const cam = [tx + fx * (shift + camD), tz + fz * (shift + camD)];
     if (![...via, cam].every(([x, z]) => support(x, z, WALK) !== null)) continue;
-    let s = (5.2 - camD) * .35 + (shift - .1) * .3;
+    let s = (5.2 - camD) * .35 + (shift - .25) * .3;
     for (const [x, z] of [...m, cam])   // crowd/queue proximity penalty, never reject
       for (const e of CROWD) { const d = Math.hypot(e.x - x, e.z - z); if (d < 1.2) s += (1.2 - d) * 3; }
     s += Math.abs(angDiff(ry, Math.atan2(P.x - tx, P.z - tz))) * .5;   // prefer facing the couple
@@ -9093,7 +9221,7 @@ function roamerSpot(role, label, clip, say, listen = false) {
   const run = () => {
     const tx = c.x, tz = c.z, again = ACT.met[role];
     const stage = Array.from({ length: 16 }, (_, i) => i * PI / 8 - PI)
-      .map(ry => stageScore(tx, tz, ry)).filter(Boolean).sort((a, b) => a.s - b.s)[0];
+      .map(ry => stageScore(tx, tz, ry, listen)).filter(Boolean).sort((a, b) => a.s - b.s)[0];
     if (!stage) { say2(listen ? '太擠了，等一下再聽 · Too crowded for a song'
       : '太擠了，等一下再拍 · Too crowded for a photo'); return; }   // never unsupported marks
     const { ry, fx, fz, m, via } = stage;
