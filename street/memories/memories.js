@@ -1,6 +1,6 @@
 /* Christmas Town · memories layer
    A classic script loaded before the town's module. It owns everything personal:
-   - the unlock at the arch (their anniversary, six digits), which decrypts vault.json in the browser
+   - the unlock when the game opens (their anniversary, six digits, asked once), which decrypts vault.json in the browser
    - the memory cards (plush shop, café, dinner, the steps photo, midnight)
    - the menus (the pistachio café and Étoile's Christmas dinner)
    - the midnight moment
@@ -105,8 +105,8 @@
     } catch (e) { return 'wrong'; }
   }
 
-  /* ---------------- the unlock at the arch ---------------- */
-  let lockShown = false, skipped = false, pending = null;
+  /* ---------------- the unlock, asked once when the game opens ---------------- */
+  let pending = null;
   function lock(after) {
     if (DATA) { after && after(); return; }
     pending = after || pending;
@@ -114,8 +114,8 @@
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Christmas Town</div>
       <div class="mem-title">給 Sydney</div><p>進小鎮之前，先回答一個問題：<br>我們的交往紀念日是？</p>
       <div class="mem-digits">${'<input inputmode="numeric" maxlength="1" autocomplete="off">'.repeat(6)}</div><div class="mem-err"></div>
-      <button class="mem-btn">打開</button><button class="mem-btn ghost">先逛逛</button>`;
-    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), [go, later] = p.querySelectorAll('button');
+      <button class="mem-btn">打開</button>`;
+    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), go = p.querySelector('button');
     ins.forEach((el, i) => {
       el.addEventListener('input', () => { el.value = el.value.replace(/\D/g, '').slice(-1); if (el.value && i < 5) ins[i + 1].focus(); if (ins.every(x => x.value)) submit(); });
       el.addEventListener('keydown', e => { if (e.key === 'Backspace' && !el.value && i) ins[i - 1].focus(); if (e.key === 'Enter') submit(); });
@@ -129,14 +129,14 @@
       err.textContent = r === 'missing' ? '回憶還在路上，等一下再試試' : '不是這個喔，再想想';
       p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins.forEach(x => x.value = ''); ins[0].focus();
     }
-    go.onclick = submit; later.onclick = () => { skipped = true; pending = null; h.close(); };
+    go.onclick = submit;
     const h = show(p); setTimeout(() => ins[0].focus(), 500);
   }
 
   /* ---------------- memory cards ---------------- */
   const seen = new Set();
   function card(id, then, force) {
-    if (!DATA) { if (!skipped || force) lock(() => card(id, then, force)); else then && then(); return; }
+    if (!DATA) { then && then(); return; }
     const m = DATA[id]; if (!m || (seen.has(id) && !force)) { then && then(); return; }
     seen.add(id);
     const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
@@ -199,14 +199,15 @@
   /* ---------------- watching where she walks ---------------- */
   setInterval(() => {
     const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
-    // crossing into the arch: ask once, unless she chose to look around first
-    if (!DATA && !lockShown && !open && z < 6 && z > -4 && Math.abs(x) < 8) { lockShown = true; lock(); }
     // into the plush shop (left side, third shop)
     if (DATA && !open && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
   }, 500);
 
-  // a returning visit on the same phone opens by itself
-  try { const k = localStorage.getItem(KEEP); if (k) tryCode(k); } catch (e) {}
+  // ask once, as soon as the town has loaded; a returning visit on the same phone opens by itself
+  (async () => {
+    try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {}
+    const wait = setInterval(() => { const l = document.getElementById('load'); if (window.__town && window.__town.pos && (!l || l.classList.contains('off'))) { clearInterval(wait); setTimeout(lock, 900); } }, 300);
+  })();
 
   window.MEM = {
     lock, card, menu: k => (k === 'cafe' ? cafeMenu() : dineMenu()), midnight: goMidnight,

@@ -13,7 +13,7 @@ A mobile-first three.js free-roam scene, laid out after the VieShow pedestrian s
 - Phone: the left half of the screen is a joystick (push further to run, up to 3.2 m/s); drag anywhere else to look around.
 - Computer: WASD or the arrow keys to walk, Shift to run, drag to look.
 - **約會導覽 / Tour** (top button): the Christmas Eve walk in nine stops, with Frank's captions: across the road, the arch, the plush shop, the pistachio café, dinner at Étoile, the tree, their corner on the steps, the midnight show and late-night hotpot. Free roam keeps working the whole time.
-- **Memories** (`memories/`): `memories.js` asks for their anniversary at the arch and decrypts `vault.json` in the browser (PBKDF2 + AES-GCM); the words and photos are only in the vault, never in plain text here. It shows the memory cards (plush shop, café, dinner, the steps photo, midnight, hotpot), the café and Étoile menus, and runs the midnight moment. The vault is built outside the repo from Frank's private content file.
+- **Memories** (`memories/`): `memories.js` asks for their anniversary once, as soon as the town opens, and decrypts `vault.json` in the browser (PBKDF2 + AES-GCM); the words and photos are only in the vault, never in plain text here. It shows the memory cards (plush shop, café, dinner, the steps photo, midnight, hotpot), the café and Étoile menus, and runs the midnight moment. The vault is built outside the repo from Frank's private content file.
 - Walk near a shop worker, Santa or the caroler and they greet you. Reach the tree and Frank says Merry Christmas.
 - Add `?fps` to the address to show the frame counter (hidden by default).
 
