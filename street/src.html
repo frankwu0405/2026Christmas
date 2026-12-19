@@ -62,12 +62,12 @@ button:focus-visible{outline:2px solid #ffd79a;outline-offset:2px}
 <body>
 <div id="load"><p>Lighting up Christmas Town…</p></div>
 <canvas id="c"></canvas>
-<div id="top"><span class="pill">Christmas Town</span><span class="pill" id="fps">– fps</span><span class="sp"></span><button class="pill" id="tourb" aria-pressed="false">✨ Date tour</button><button class="pill" id="ib" aria-label="Credits">ⓘ</button></div>
+<div id="top"><span class="pill">Christmas Town</span><span class="pill" id="fps">– fps</span><span class="sp"></span><button class="pill" id="tourb" aria-pressed="false">✨ Date tour</button><button class="pill" id="soundb" aria-label="Sound on or off" aria-pressed="true">🔊</button><button class="pill" id="ib" aria-label="Credits">ⓘ</button></div>
 <div id="tour"><div id="tstep"></div><div id="ttitle"></div><div id="tcap"></div><div class="trow"><button class="pill" id="tend">Free roam</button><button class="pill tnext" id="tnext">Next stop ›</button></div></div>
 <div id="say"></div>
 <div id="hint"><span>Drag on the left to walk — push to the edge to run · drag on the right to look<br>Cross the road to the arch, then explore the stalls and every shop. The cinema is through the lit doorway on the left, under the red bridge</span></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="cred"><b>Christmas Town.</b> Laid out after a real pedestrian street in Taipei's 信義 district. Every shop, cinema and sign name is made up, and the other films are placeholders. “The Graduation” poster by Frank Wu.<br>Night sky lighting: “Dikhololo Night” HDRI from <a href="https://polyhaven.com">Poly Haven</a> (CC0), via pmndrs/assets. Red velvet rope barrier post and poster light box by 3DAssets.dev (CC0). Pastel Plume Flowers by Danni Bittman (<a href="https://poly.pizza/m/eLVv17bTyB-">Poly Pizza</a>, CC-BY 3.0). Single red rose by Erbay ÇELIK (CC-BY 3.0), via Poly Pizza. Orchid in White Pot by Poly by Google (CC-BY 3.0), via <a href="https://poly.pizza/m/59BuDmuEYIZ">poly.pizza</a>. Roses bouquet in the flower shop: “Roses Bouquet (red bunch)” by Christopher F (<a href="https://poly.pizza/m/1SUvEuQWCD2">Poly Pizza</a>, CC-BY 3.0). Box of Christmas Decorations by Jakers_H (<a href="https://poly.pizza/m/bUypzCDIYHe">Poly Pizza</a>, CC-BY 3.0). Popcorn Cart by Don Carson, Baseball Cap and Sunflower by Poly by Google, POS Machine and Card Reader by J-Toastie (all CC-BY 3.0 via Poly Pizza). Purple bell flowers in the cafe by Zsky (<a href="https://poly.pizza/m/1baaAXcdzZ">Poly Pizza</a>, CC-BY 3.0). Popcorn kettle machine by 3DAssets.dev (CC0). Pot of Stew by Kenney (CC0), via <a href="https://poly.pizza/m/LdMz9bs08D">Poly Pizza</a>. 3D engine: three.js (MIT). Buildings, the tower, trees, lights, screens and snow are hand-built for this page.<br><button class="pill" id="cb" style="margin-top:10px">Close</button></div>
+<div id="cred"><b>Christmas Town.</b> Laid out after a real pedestrian street in Taipei's 信義 district. Every shop, cinema and sign name is made up, and the other films are placeholders. “The Graduation” poster by Frank Wu.<br>Night sky lighting: “Dikhololo Night” HDRI from <a href="https://polyhaven.com">Poly Haven</a> (CC0), via pmndrs/assets. Red velvet rope barrier post and poster light box by 3DAssets.dev (CC0). Pastel Plume Flowers by Danni Bittman (<a href="https://poly.pizza/m/eLVv17bTyB-">Poly Pizza</a>, CC-BY 3.0). Single red rose by Erbay ÇELIK (CC-BY 3.0), via Poly Pizza. Orchid in White Pot by Poly by Google (CC-BY 3.0), via <a href="https://poly.pizza/m/59BuDmuEYIZ">poly.pizza</a>. Roses bouquet in the flower shop: “Roses Bouquet (red bunch)” by Christopher F (<a href="https://poly.pizza/m/1SUvEuQWCD2">Poly Pizza</a>, CC-BY 3.0). Box of Christmas Decorations by Jakers_H (<a href="https://poly.pizza/m/bUypzCDIYHe">Poly Pizza</a>, CC-BY 3.0). Popcorn Cart by Don Carson, Baseball Cap and Sunflower by Poly by Google, POS Machine and Card Reader by J-Toastie (all CC-BY 3.0 via Poly Pizza). Purple bell flowers in the cafe by Zsky (<a href="https://poly.pizza/m/1baaAXcdzZ">Poly Pizza</a>, CC-BY 3.0). Popcorn kettle machine by 3DAssets.dev (CC0). Pot of Stew by Kenney (CC0), via <a href="https://poly.pizza/m/LdMz9bs08D">Poly Pizza</a>. Music and sound effects are original and synthesized live with WebAudio (no audio files). 3D engine: three.js (MIT). Buildings, the tower, trees, lights, screens and snow are hand-built for this page.<br><button class="pill" id="cb" style="margin-top:10px">Close</button></div>
 <script type="text/plain" id="hdri">__HDRI__</script>
 <script>
 window.__stage='downloading engine';
@@ -4468,6 +4468,253 @@ if (!NOCROWD) {
 }
 
 
+
+/* ================= sound design (all synthesized, no audio files) =================
+   An original music-box waltz seems to play from speakers along Main Street:
+   silent south of the arch, full on the street, muffled/faded by depth inside
+   shops and the restaurant, and completely silent in the ticket lobby and
+   theatre. Cars, wind, footsteps and interaction sounds are generated too. */
+const SFX = (() => {
+  let ac = null, master, musicBus, musicFilter, musicPan, ambBus, sfxBus;
+  let carGain, carPan, carFilter, windGain, escGain, carouGain;
+  let muted = false; try { muted = localStorage.getItem('christmas-town-muted') === '1'; } catch (_) {}
+  let step = 0, nextNote = 0, schedTimer = 0, lastZoneAt = 0, stepAcc = 0, lastPos = null, bellAt = 0;
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  // Original 16-bar waltz (not a carol arrangement): [chord tones, melody quarters]
+  const SONG = [
+    [[48,52,55],[72,76,79]], [[43,47,50],[74,71,74]], [[45,48,52],[76,72,69]], [[40,43,47],[71,67,71]],
+    [[41,45,48],[77,72,69]], [[48,52,55],[76,72,67]], [[50,53,57],[74,69,74]], [[43,47,50],[71,74,79]],
+    [[48,52,55],[79,76,72]], [[43,47,50],[74,71,67]], [[45,48,52],[69,72,76]], [[40,43,47],[74,71,67]],
+    [[41,45,48],[69,72,77]], [[43,47,50],[74,71,74]], [[48,52,55],[76,72,67]], [[43,47,50],[71,74,72]]];
+  function noiseBuffer() {
+    const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0);
+    let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + .04 * w) / 1.04; d[i] = (w * .55 + last * 1.8) * .55; }
+    return b;
+  }
+  let NOISE = null;
+  function loopNoise(type, freq, q, gain) {
+    const src = ac.createBufferSource(); src.buffer = NOISE; src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ac.createGain(); g.gain.value = 0; src.connect(f).connect(g); src.start();
+    return { src, f, g };
+  }
+  function init() {
+    if (ac) { if (ac.state === 'suspended' && !muted) ac.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC(); NOISE = noiseBuffer();
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.ratio.value = 5; comp.attack.value = .01; comp.release.value = .25;
+    master = ac.createGain(); master.gain.value = muted ? 0 : .9; master.connect(comp).connect(ac.destination);
+    musicFilter = ac.createBiquadFilter(); musicFilter.type = 'lowpass'; musicFilter.frequency.value = 6800; musicFilter.Q.value = .4;
+    musicPan = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
+    musicBus = ac.createGain(); musicBus.gain.value = 0;
+    musicBus.connect(musicFilter).connect(musicPan).connect(master);
+    ambBus = ac.createGain(); ambBus.gain.value = .8; ambBus.connect(master);
+    sfxBus = ac.createGain(); sfxBus.gain.value = .9; sfxBus.connect(master);
+    const car = loopNoise('bandpass', 420, .7); carGain = car.g; carFilter = car.f;
+    carPan = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); carGain.connect(carPan).connect(ambBus);
+    const wind = loopNoise('lowpass', 520, .5); windGain = wind.g; windGain.connect(ambBus);
+    const esc = loopNoise('bandpass', 190, 2.2); escGain = esc.g; escGain.connect(ambBus);
+    const escOsc = ac.createOscillator(), escOscG = ac.createGain();
+    escOsc.type = 'sine'; escOsc.frequency.value = 92; escOscG.gain.value = .18;
+    escOsc.connect(escOscG).connect(escGain); escOsc.start();
+    const carou = loopNoise('bandpass', 760, 1.1); carouGain = carou.g; carouGain.connect(ambBus);
+    nextNote = ac.currentTime + .08; step = 0;
+    schedTimer = setInterval(schedule, 90); schedule();
+    updateButton();
+  }
+  function tone(freq, t, dur, vol, type = 'sine', dest = sfxBus, slide = 0) {
+    if (!ac || muted) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .012);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + dur + .05);
+    o.onended = () => { o.disconnect(); g.disconnect(); };
+  }
+  function noiseHit(t, dur, vol, freq, type = 'bandpass', q = 1, dest = sfxBus, slideTo = 0) {
+    if (!ac || muted) return;
+    const src = ac.createBufferSource(); src.buffer = NOISE; src.playbackRate.value = .75 + Math.random() * .5;
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    const g = ac.createGain(); g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(.02, dur * .25));
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    src.connect(f).connect(g).connect(dest); src.start(t, Math.random() * 1.4); src.stop(t + dur + .05);
+    src.onended = () => { src.disconnect(); f.disconnect(); g.disconnect(); };
+  }
+  function musicBox(midi, t, vol = .16) {
+    tone(mf(midi), t, 1.15, vol, 'sine', musicBus);
+    tone(mf(midi) * 3.01, t, .38, vol * .22, 'sine', musicBus);
+    tone(mf(midi) * 5.02, t, .16, vol * .07, 'sine', musicBus);
+  }
+  function pad(midi, t, dur) {
+    const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+    o.type = 'triangle'; o.frequency.value = mf(midi); f.type = 'lowpass'; f.frequency.value = 1250;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.026, t + .35);
+    g.gain.setValueAtTime(.026, t + dur - .3); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(f).connect(g).connect(musicBus); o.start(t); o.stop(t + dur + .05);
+    o.onended = () => { o.disconnect(); f.disconnect(); g.disconnect(); };
+  }
+  function schedule() {
+    if (!ac || muted) { if (ac) nextNote = Math.max(nextNote, ac.currentTime + .08); return; }
+    const eighth = 60 / 96 / 2; // gentle 96 bpm waltz
+    while (nextNote < ac.currentTime + .38) {
+      const bar = Math.floor(step / 6) % SONG.length, beat = step % 6, [chord, melody] = SONG[bar], t = nextNote;
+      if (beat === 0) { for (const n of chord) pad(n + 12, t, eighth * 6); tone(mf(chord[0]), t, .9, .055, 'triangle', musicBus); }
+      if (beat === 4) tone(mf(chord[0] + 7), t, .55, .032, 'triangle', musicBus);
+      if (beat % 2 === 0) musicBox(melody[beat / 2], t, .145);
+      if (beat === 3 || beat === 5) musicBox(melody[(beat - 1) / 2] + 12, t, .035); // sparkle echo
+      if (beat === 2 || beat === 4) { // sleigh-bell tick on beats 2 and 3
+        noiseHit(t, .09, .018, 6800, 'highpass', .7, musicBus);
+        noiseHit(t + .055, .07, .011, 8200, 'highpass', .7, musicBus);
+      }
+      step++; nextNote += eighth;
+    }
+  }
+  function zoneMix() {
+    const x = P.x, z = P.z, y = Y;
+    const arch = smooth(2.2, -1.6, z); // no Main Street music before the arch
+    let music = arch, cutoff = 6800, car = 1, wind = .55;
+    const depth = Math.max(0, Math.abs(x) - XS); // metres inside a shop/restaurant
+    if (y < 3 && z < 3.5 && z > -82 && Math.abs(x) > XC) {
+      const arcade = Math.abs(x) <= XS ? .84 : Math.exp(-depth / 3.1);
+      music *= Math.max(.07, arcade); cutoff = Math.max(850, 6800 * Math.exp(-depth * .30));
+      car *= Math.exp(-depth / 2.4); wind *= .28;
+    }
+    if (z <= -82 && y < 3) music *= .55;
+    // Cinema corridor fades to silence; ticket lobby + theatre are fully silent.
+    if (x < -XS && z < -65.4 && z > -86) {
+      const into = clamp01((-XS - x) / 6.5);
+      music *= (1 - into) * .38; cutoff = Math.min(cutoff, 2600 - into * 1900);
+      car *= (1 - into) * .25; wind *= .12;
+      if (x < -18 || y > 3) { music = 0; car = 0; wind = .025; }
+    }
+    if (y > 3 && z < -64 && z > -86) { // bridge / ticket / theatre level
+      if (x > 8.5) { music = 0; car = 0; wind = .025; }
+      else if (x > -11.7) { music = arch * .24; cutoff = 3600; car *= .18; wind = .35; }
+      else { music = 0; car = 0; wind = .025; }
+    }
+    if (y > 3 && !(z < -64 && z > -86)) { music *= .38; cutoff = Math.min(cutoff, 3800); car *= .25; }
+    // Cars belong to the road south of the arch and fade deep into town.
+    car *= z > 2.2 ? 1 : Math.exp(-(2.2 - z) / 17);
+    return { music: clamp01(music), cutoff, car: clamp01(car), wind };
+  }
+  function setParam(param, value, tc = .22) { if (param) param.setTargetAtTime(value, ac.currentTime, tc); }
+  function tick(dt) {
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    if (now - lastZoneAt > .09) {
+      lastZoneAt = now;
+      const zm = zoneMix();
+      setParam(musicBus.gain, zm.music * .92, .28);
+      setParam(musicFilter.frequency, zm.cutoff, .28);
+      if (musicPan.pan) setParam(musicPan.pan, Math.max(-.38, Math.min(.38, -P.x / 34)), .3);
+      // nearest moving car: gentle tyre/engine wash, panned by where it is
+      let best = null, bd = 1e9;
+      for (const c of CARS) { if (c.park) continue; const d = Math.hypot(c.p - P.x, c.c - P.z); if (d < bd) { bd = d; best = c; } }
+      const carVol = best ? zm.car * .16 * Math.exp(-Math.max(0, bd - 7) / 24) * Math.min(1, (best.cur ?? best.v) / 7) : 0;
+      setParam(carGain.gain, carVol, .18);
+      setParam(carFilter.frequency, 330 + Math.min(520, (best ? (best.cur ?? best.v) : 0) * 48), .25);
+      if (carPan.pan && best) setParam(carPan.pan, Math.max(-.85, Math.min(.85, (best.p - P.x) / 26)), .12);
+      setParam(windGain.gain, zm.wind * .035, .4);
+      const escD = Math.min(Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -81.2 - P.z),
+                            Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -67.8 - P.z));
+      const onEsc = P.x > -44.5 && P.x < -28.8 && (Math.abs(P.z + 81.2) < 1.4 || Math.abs(P.z + 67.8) < 1.4);
+      setParam(escGain.gain, onEsc ? .055 : .035 * Math.exp(-escD / 5), .18);
+      const cd = Math.hypot(P.x, P.z + 47);
+      setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3), .3);
+      if (cd < 15 && now > bellAt) { bellAt = now + .62; musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .018 * Math.exp(-cd / 12)); }
+    }
+    // Footsteps from actual travelled distance (free roam and authored walks alike)
+    if (lastPos) {
+      const moved = Math.hypot(P.x - lastPos[0], P.z - lastPos[1]);
+      if (moved > .001 && moved < 1.2) {
+        stepAcc += moved;
+        const stride = PV.sp > 2.05 ? .92 : .60;
+        if (stepAcc >= stride) { stepAcc %= stride; footstep(); }
+      }
+    }
+    lastPos = [P.x, P.z];
+  }
+  function footstep() {
+    if (!ac || muted) return;
+    const t = ac.currentTime, indoor = Math.abs(P.x) > XS && P.z < 3.5;
+    const theatre = Y > 3 && P.x > 11.5 && P.z < -64;
+    if (theatre) { noiseHit(t, .13, .020, 420, 'lowpass', .6); return; } // carpet
+    if (indoor || Y > 3) { noiseHit(t, .09, .030, 1250, 'bandpass', 1.4); tone(118, t, .07, .012, 'sine'); return; }
+    if (isRoad(P.x, P.z)) { noiseHit(t, .10, .034, 1900, 'bandpass', 1.1); tone(92, t, .08, .014, 'sine'); return; }
+    noiseHit(t, .16, .052, 950, 'bandpass', .75, sfxBus, 520); // snow crunch
+    noiseHit(t + .035, .11, .026, 2300, 'highpass', .7);
+  }
+  function ui() { if (!ac || muted) return; const t = ac.currentTime; tone(880, t, .09, .035, 'sine'); tone(1318, t + .035, .11, .026, 'sine'); }
+  function chair() { const t = ac.currentTime; noiseHit(t, .34, .055, 620, 'bandpass', 2.2, sfxBus, 390); noiseHit(t + .28, .12, .035, 240, 'lowpass', .8); }
+  function cup() { const t = ac.currentTime; tone(2093, t, .32, .045); tone(2960, t, .2, .022); noiseHit(t + .08, .16, .014, 5200, 'highpass', .8); }
+  function register() { const t = ac.currentTime; tone(1568, t, .12, .04, 'square'); tone(2093, t + .09, .16, .04, 'square'); noiseHit(t + .2, .18, .035, 3400, 'bandpass', 2); tone(2637, t + .24, .28, .035); }
+  function door() { const t = ac.currentTime; tone(196, t, .55, .035, 'sawtooth', sfxBus, 72); noiseHit(t + .48, .09, .045, 1500, 'bandpass', 2.4); }
+  function paper() { const t = ac.currentTime; noiseHit(t, .28, .045, 2800, 'bandpass', .8, sfxBus, 1500); noiseHit(t + .16, .2, .03, 3600, 'bandpass', .8); }
+  function glass() { const t = ac.currentTime; tone(2637, t, .55, .045); tone(3520, t + .02, .4, .025); }
+  function shutter() { const t = ac.currentTime; noiseHit(t, .05, .07, 3200, 'bandpass', 2); noiseHit(t + .09, .06, .055, 2200, 'bandpass', 2); }
+  function piano() {
+    const t = ac.currentTime + .05, notes = [72,76,79,84,79,76,74,79];
+    notes.forEach((n, i) => { tone(mf(n), t + i * .34, 1.5, .075, 'triangle'); tone(mf(n) * 2, t + i * .34, .8, .018, 'sine'); });
+    [48,52,55].forEach(n => tone(mf(n), t, 2.8, .035, 'triangle'));
+  }
+  function label(text) {
+    init(); if (!ac || muted) return;
+    const s = text.toLowerCase();
+    if (/sit|stand up|get off|ride the carousel/.test(s)) chair();
+    else if (/cocoa|drink|sip|vendor/.test(s)) cup();
+    else if (/pay|till|ticket|scan|bill|check in/.test(s)) register();
+    else if (/door|head inside|follow the waiter/.test(s)) door();
+    else if (/gift|bags|book|card|browse|hoodie|cap|ornament|chocolat|menu|order/.test(s)) paper();
+    else if (/toast|wine|refill/.test(s)) glass();
+    else if (/photo/.test(s)) shutter();
+    else if (/piano/.test(s)) piano();
+    else if (/firework/.test(s)) { /* firework() itself booms */ }
+    else if (/escalator|ride down/.test(s)) { const t = ac.currentTime; noiseHit(t, .7, .045, 210, 'bandpass', 2.4, sfxBus, 330); }
+    else if (/carousel/.test(s)) { const t = ac.currentTime; [84,88,91].forEach((n,i) => musicBox(n, t + i * .16, .05)); }
+    else ui();
+  }
+  function firework() {
+    init(); if (!ac || muted) return;
+    for (let b = 0; b < 3; b++) {
+      const t = ac.currentTime + .55 + b * .45; // light first, sound a beat later
+      tone(72, t, .85, .16, 'sine', sfxBus, -38);
+      noiseHit(t, .75, .13, 260, 'lowpass', .7, sfxBus, 90);
+      for (let i = 0; i < 14; i++) noiseHit(t + .18 + Math.random() * .85, .045, .018 + Math.random() * .02, 2600 + Math.random() * 3200, 'highpass', .8);
+    }
+  }
+  function updateButton() {
+    const b = document.getElementById('soundb'); if (!b) return;
+    b.textContent = muted ? '🔇' : '🔊'; b.setAttribute('aria-pressed', String(!muted));
+    b.title = muted ? 'Sound off' : 'Sound on';
+  }
+  function toggle() {
+    muted = !muted; try { localStorage.setItem('christmas-town-muted', muted ? '1' : '0'); } catch (_) {}
+    if (!muted) init();
+    if (ac) { master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .06); if (!muted) { ac.resume(); nextNote = Math.max(nextNote, ac.currentTime + .08); ui(); } }
+    updateButton();
+  }
+  addEventListener('pointerdown', init, { passive: true });
+  addEventListener('keydown', init);
+  document.addEventListener('visibilitychange', () => { if (ac && !document.hidden && !muted) ac.resume(); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button.pill');
+    if (b && b.id !== 'soundb') { init(); ui(); }
+  });
+  const sb = document.getElementById('soundb');
+  if (sb) sb.onclick = e => { e.stopPropagation(); toggle(); };
+  updateButton();
+  return { tick, label, firework, ui, zoneMix, toggle,
+    state: () => ({ ready: !!ac, muted, music: musicBus ? musicBus.gain.value : 0,
+      cutoff: musicFilter ? musicFilter.frequency.value : 0, car: carGain ? carGain.gain.value : 0 }) };
+})();
+window.__sfx = SFX;
+
 /* ================= contextual interactions (persistent state) =================
    Rules (Frank, 2026-12-18): every interaction is grounded in the real scene
    geometry — counters, tables, chairs, seats, escalator steps — with marks
@@ -4833,7 +5080,7 @@ function refreshAct() {
   btns.forEach((b, i) => { const el = document.createElement('button'); el.className = 'actb' + (i === 0 ? ' primary' : '');
     const m = b.label.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|↩|🤝)\s*(.*)$/u);
     el.innerHTML = '<span class="ic">' + (m ? m[1] : '✨') + '</span><span>' + (m ? m[2] : b.label) + '</span>';
-    el.onclick = () => { hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; }
+    el.onclick = () => { SFX.label(b.label); hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; }
       el.disabled = true; setTimeout(() => el.disabled = false, 600); b.fn(); };
     actEl.appendChild(el); });
 }
@@ -5909,6 +6156,7 @@ function ensurePianist() {
 /* fireworks burst over the tree */
 const FW = [];
 function firework() {
+  SFX.firework();
   for (let b = 0; b < 3; b++) {
     const n = 160, pos = new Float32Array(n * 3), vel = [];
     const cx = (b - 1) * 6, cy = 11 + b * 1.6, cz = -63.5;   // inside the authored camera frame, over the tree's shoulders
@@ -5933,7 +6181,7 @@ window.__spots = SPOTS2; window.__actTick = actTick; window.__refreshAct = refre
 window.__P = P; window.__dyn = DYN; window.__chairs = CHAIRS; window.__car = CAR; window.__esc = ESC;
 
 function peopleTick(dt, mag) {
-  actTick(dt); fireworkTick(dt);
+  SFX.tick(dt); actTick(dt); fireworkTick(dt);
   if (ACT.state && ACT.state.tick && !ACT.run) ACT.state.tick(dt);
   if ((peopleTick._ra = (peopleTick._ra || 0) + dt) > .12) { peopleTick._ra = 0; refreshAct(); }
   const s = PEOPLE.sydney;
