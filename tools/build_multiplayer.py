@@ -342,9 +342,9 @@ def main():
                    "const P = new V3(window.__MP_ROLE === 'frank' ? -.8 : .8, 0, 26.6);"
                    "  /* MP: role-offset spawn, the couple never merge into one avatar */")
     html = replace(html, "hero load priority by identity",
-                   "const PRIO = { sydney: 0, frank: 1 };",
-                   "const PRIO = window.__MP_ROLE === 'frank' ? { frank: 0, sydney: 1 }"
-                   " : { sydney: 0, frank: 1 };  // MP: local hero loads first")
+                   "const PRIO = { sydney: 0, frank: 1, pianist: 4 };",
+                   "const PRIO = window.__MP_ROLE === 'frank' ? { frank: 0, sydney: 1, pianist: 4 }"
+                   " : { sydney: 0, frank: 1, pianist: 4 };  // MP: local hero loads first")
     html = replace(html, "local hero identity",
                    "loadHero('sydney', 1.62, p => {",
                    "loadHero(window.__MP_ROLE, window.__MP_ROLE === 'frank' ? 1.78 : 1.62, p => {")
