@@ -2345,12 +2345,21 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
     for (const [a, b] of [[-220, -4.5], [4.5, 220]]) add('conc', box(b - a, .17, .32).translate((a + b) / 2, .085, z - s * .16), '#8d8c88');
     add('conc', box(9, .05, .32).translate(0, .025, z - s * .16), '#8d8c88');
   }
-  // lane markings: double yellow centre line, dashed white lanes, stop lines
+  // lane markings, Taiwan style (right-hand traffic: westbound on the north half, eastbound on the south):
+  // double yellow centre line, dashed white lane lines, solid white edge lines, stop lines on the APPROACH side
   for (const dz of [-.12, .12]) for (const [a, b] of [[-90, -4.6], [4.6, 90]]) add('conc', box(b - a, .012, .1).translate((a + b) / 2, .006, 15.2 + dz), [1.3, 1.0, .35]);
-  for (const zl of [12.55, 17.85]) for (let x = -90; x < 90; x += 9) { if (Math.abs(x + 2) < 8) continue; add('conc', box(4, .012, .12).translate(x + 2, .006, zl), '#d8d8d2'); }
-  for (const [x, z0, z1] of [[-5.1, 8.3, 15.1], [5.1, 15.3, 22.1]]) add('conc', box(.3, .012, z1 - z0).translate(x, .006, (z0 + z1) / 2), '#e4e4de');
-  // zebra crosswalk: long bars run the way she walks across the road (north-south), side by side across its width
-  for (let x = -3.6; x <= 3.61; x += .9) add('conc', box(.45, .014, 13.3).translate(x, .007, 15.2), [1.05, 1.05, 1.02]);
+  for (const zl of [12.55, 17.85]) for (let x = -90; x < 90; x += 9) { if (x < 5.5 && x + 4 > -5.5) continue; add('conc', box(4, .012, .12).translate(x + 2, .006, zl), '#d8d8d2'); }
+  for (const ze of [8.35, 22.05]) for (const [a, b] of [[-90, -4.6], [4.6, 90]]) add('conc', box(b - a, .012, .1).translate((a + b) / 2, .006, ze), '#d8d8d2');
+  // stop lines: eastbound (south half) stops west of the crossing, westbound (north half) stops east of it
+  for (const [x, z0, z1] of [[-5.1, 15.3, 22.1], [5.1, 8.3, 15.1]]) add('conc', box(.35, .012, z1 - z0).translate(x, .006, (z0 + z1) / 2), '#e4e4de');
+  // direction arrows in each approach lane, pointing the way traffic travels
+  const arrow = (x, z, dir) => { const s = new THREE.Shape(); s.moveTo(-1.5, -.22); s.lineTo(.4, -.22); s.lineTo(.4, -.62); s.lineTo(1.6, 0); s.lineTo(.4, .62); s.lineTo(.4, .22); s.lineTo(-1.5, .22); s.closePath();
+    const g = new THREE.ShapeGeometry(s).rotateX(-PI / 2); if (dir < 0) g.rotateY(PI); add('conc', g.translate(x, .008, z), '#e4e4de'); };
+  for (const x of [-16, -40]) for (const z of [16.6, 19.3]) arrow(x, z, 1);
+  for (const x of [16, 40]) for (const z of [11.2, 13.9]) arrow(x, z, -1);
+  // sleeper-pattern crosswalk (枕木紋): white bars run PARALLEL to traffic flow (east-west), repeated across
+  // the road so she steps bar-gap-bar walking north-south; bar 7.6 m long, .4 wide, .47 gaps (Taiwan spec)
+  for (let z = 8.75; z <= 21.7; z += .87) add('conc', box(7.6, .014, .4).translate(0, .007, z), [1.05, 1.05, 1.02]);
   // black and yellow bollards along the curbs
   const bollard = (x, z) => {
     at(x, WALK, z);
@@ -2361,32 +2370,37 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
   };
   for (let x = -10.6; x <= 10.7; x += 1.7) if (Math.abs(x) > 4.9) bollard(x, 7.55);
   for (let x = -25; x <= 25.1; x += 1.8) if (Math.abs(x) > 4.9) bollard(x, 22.95);
-  // traffic signals at the four corners of the crosswalk
-  const signal = (x, z, face) => {
-    at(x, WALK, z, face);
+  // traffic signals at the four corners of the crosswalk. The two heads face different road users:
+  // the pedestrian head faces ACROSS the road (far-side, toward people about to cross), the vehicle
+  // head faces the oncoming traffic on its half of the road (north side -> westbound, south -> eastbound).
+  const signal = (x, z, pedFace, vehFace) => {
+    at(x, WALK, z);
     add('metal', cyl(.09, .11, 4.2, 8).translate(0, 2.1, 0), '#2e3238');
-    add('trim', rbox(.42, .78, .3, .05).translate(0, 2.7, .2), '#1d1f23');
+    const R = (g, ry) => g.rotateY(ry);
+    add('trim', R(rbox(.42, .78, .3, .05).translate(0, 2.7, .2), pedFace), '#1d1f23');
     // pedestrian head (walking figure on top, standing figure below) and traffic head (red, amber, green); the lit lamps cycle in the frame loop
-    add('trim', box(.3, .3, .02).translate(0, 2.88, .355), '#0c0e10'); add('trim', box(.3, .3, .02).translate(0, 2.52, .355), '#0c0e10');
+    add('trim', R(box(.3, .3, .02).translate(0, 2.88, .355), pedFace), '#0c0e10'); add('trim', R(box(.3, .3, .02).translate(0, 2.52, .355), pedFace), '#0c0e10');
     const walkG = [], stopG = [];
     { const P = (gx, gy, w, h, r = 0) => walkG.push(box(w, h, .01).rotateZ(r).translate(gx, 2.88 + gy, .37));
       walkG.push(new THREE.CircleGeometry(.025, 10).translate(.01, 2.88 + .1, .371)); P(0, .02, .035, .11, -.15); P(-.03, -.07, .025, .1, .5); P(.035, -.075, .025, .1, -.4); P(-.03, .03, .022, .08, .9); P(.03, .02, .022, .08, -.8); }
     { const P = (gx, gy, w, h) => stopG.push(box(w, h, .01).translate(gx, 2.52 + gy, .37)); stopG.push(new THREE.CircleGeometry(.025, 10).translate(0, 2.52 + .1, .371)); P(0, .01, .04, .12); P(-.015, -.09, .02, .1); P(.015, -.09, .02, .1); }
-    for (const g of walkG) add('trim', g.clone(), '#10261a'); for (const g of stopG) add('trim', g.clone(), '#3a1612');
-    add('trim', rbox(.36, 1.0, .32, .05).translate(0, 3.85, .2), '#1d1f23');
-    for (const [y, c] of [[4.18, '#3a1612'], [3.86, '#2e2612'], [3.54, '#10261a']]) add('trim', new THREE.CircleGeometry(.11, 14).translate(0, y, .37), c);
-    for (const y of [4.18, 3.86, 3.54]) add('trim', box(.3, .03, .14).translate(0, y + .13, .43), '#14161a');
-    const lamp = (geoms, col, dz) => { const g = mergeGeometries(geoms.map(q => q.toNonIndexed ? (q.index ? q.toNonIndexed() : q) : q)).translate(0, 0, dz).applyMatrix4(CM);
+    for (const g of walkG) add('trim', R(g.clone(), pedFace), '#10261a'); for (const g of stopG) add('trim', R(g.clone(), pedFace), '#3a1612');
+    add('trim', R(rbox(.36, 1.0, .32, .05).translate(0, 3.85, .2), vehFace), '#1d1f23');
+    for (const [y, c] of [[4.18, '#3a1612'], [3.86, '#2e2612'], [3.54, '#10261a']]) add('trim', R(new THREE.CircleGeometry(.11, 14).translate(0, y, .37), vehFace), c);
+    for (const y of [4.18, 3.86, 3.54]) add('trim', R(box(.3, .03, .14).translate(0, y + .13, .43), vehFace), '#14161a');
+    const lamp = (geoms, col, ry) => { const g = mergeGeometries(geoms.map(q => q.toNonIndexed ? (q.index ? q.toNonIndexed() : q) : q)).translate(0, 0, .004).rotateY(ry).applyMatrix4(CM);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, toneMapped: false })); m.visible = false; scene.add(m); return m; };
-    SIG.walk.push(lamp(walkG, '#7dffb0', .004)); SIG.stop.push(lamp(stopG, '#ff5a3c', .004));
-    SIG.red.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 4.18, .37)], '#ff3a26', .004));
-    SIG.amber.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 3.86, .37)], '#ffb21e', .004));
-    SIG.green.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 3.54, .37)], '#3dff8a', .004));
-    add('snow', rbox(.4, .08, .34, .03).translate(0, 4.39, .2), SNOW);
-    add('trim', new THREE.TorusGeometry(.22, .07, 5, 12).translate(0, 1.9, .12), '#2c5c3a'); add('trim', box(.12, .22, .05).translate(0, 1.66, .17), '#c4262e');
+    SIG.walk.push(lamp(walkG, '#7dffb0', pedFace)); SIG.stop.push(lamp(stopG, '#ff5a3c', pedFace));
+    SIG.red.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 4.18, .37)], '#ff3a26', vehFace));
+    SIG.amber.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 3.86, .37)], '#ffb21e', vehFace));
+    SIG.green.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 3.54, .37)], '#3dff8a', vehFace));
+    add('snow', R(rbox(.4, .08, .34, .03).translate(0, 4.39, .2), vehFace), SNOW);
+    add('trim', R(new THREE.TorusGeometry(.22, .07, 5, 12).translate(0, 1.9, .12), pedFace), '#2c5c3a'); add('trim', R(box(.12, .22, .05).translate(0, 1.66, .17), pedFace), '#c4262e');
     CM.identity(); CIRC.push([x, z, .25]);
   };
-  signal(-4.75, 7.5, PI); signal(4.75, 7.5, PI); signal(-4.75, 23.05, 0); signal(4.75, 23.05, 0);
+  // north corners: ped head faces south (+z) to the start sidewalk, vehicle head faces east (+x) to westbound drivers
+  // south corners: ped head faces north (-z) to the arch side, vehicle head faces west (-x) to eastbound drivers
+  signal(-4.75, 7.5, 0, PI / 2); signal(4.75, 7.5, 0, PI / 2); signal(-4.75, 23.05, PI, -PI / 2); signal(4.75, 23.05, PI, -PI / 2);
 
   // the start sidewalk: street trees, lamps, planters and a reindeer light sculpture
   for (const x of [-23.5, 14, 21.5]) streetTree(x, 24.4);
@@ -2665,7 +2679,8 @@ const SPOT = [22, -128.9];
 
 /* ---------- moving cars and parked taxis ---------- */
 const LANES = [[11.2, -1], [13.9, -1], [16.6, 1], [19.3, 1]];
-const PARKED = [[13, 8.95, '#f2c21b'], [19.5, 8.95, '#f2c21b'], [-14.5, 8.95, '#1c1f26'], [10.5, 21.45, '#f2c21b'], [-24, 21.45, '#ecebe6']];
+// parked at the kerb on their direction's right side, clear of the crosswalk (no parking within 10 m of it)
+const PARKED = [[17.5, 8.95, '#f2c21b'], [24, 8.95, '#f2c21b'], [-18, 8.95, '#1c1f26'], [17, 21.45, '#f2c21b'], [-24, 21.45, '#ecebe6']];
 
 /* ---------- the skyline around the block ---------- */
 {
@@ -3281,13 +3296,16 @@ const carDet = new THREE.InstancedMesh((() => { const gs = []; const put = (g, c
   carBody.count = carDet.count = CARS.length; carBody.frustumCulled = carDet.frustumCulled = false; scene.add(carBody, carDet);
 }
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 1), _p = new V3();
-// signal cycle: cars green 14 s, amber 3 s, then red while people cross for 9 s
+// signal cycle: cars green 14 s, amber 3 s, then red 9 s while people cross —
+// walking figure for the first 6 s, then the standing figure flashes for 3 s clearance before cars go
 const CYC = 26; let sigPhase = -1;
 function moveCars(dt) {
-  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : 2;
+  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 23 ? 2 : 3;
   if (ph !== sigPhase) { sigPhase = ph;
-    for (const m of SIG.green) m.visible = ph === 0; for (const m of SIG.amber) m.visible = ph === 1; for (const m of SIG.red) m.visible = ph === 2;
-    for (const m of SIG.walk) m.visible = ph === 2; for (const m of SIG.stop) m.visible = ph !== 2; }
+    for (const m of SIG.green) m.visible = ph === 0; for (const m of SIG.amber) m.visible = ph === 1; for (const m of SIG.red) m.visible = ph >= 2;
+    for (const m of SIG.walk) m.visible = ph === 2; for (const m of SIG.stop) m.visible = ph < 2; }
+  if (ph === 3) { const on = (ct * 2) % 1 < .55; for (const m of SIG.stop) m.visible = on; }
+  const carRed = ph >= 2;
   for (const car of CARS) {
     if (!car.park) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
