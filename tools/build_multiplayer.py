@@ -537,6 +537,9 @@ def main():
                    "    if (ACT.state && ACT.state.prop === prop) continue;",
                    "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (ACT.state && ACT.state.prop === prop) continue;")
+    html = replace(html, "pocket/set-down buttons gated together",
+                   "  for (const b of pocketButtons(locked)) btns.push(b);",
+                   "  for (const b of pocketButtons(locked || window.__MP_PEER)) btns.push(b);")
     html = replace(
         html, "proximity spots gated together (handhold stays)",
         "  const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&",
