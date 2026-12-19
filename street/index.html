@@ -127,7 +127,7 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=14"></script>
+<script src="memories/memories.js?v=15"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -152,7 +152,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261219c';
+const BUILD = '20261219d';
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -7823,10 +7823,11 @@ function nearestBinPathBack(route, ax, az) {
    that left must re-install the thing still in her other hand (its Show extra
    otherwise demotes behind the cap), and never touch a seated/riding state. */
 const restoreHeldState = () => {
+  if (ACT.state && ACT.state.lockMove) { refreshAct(); return; }   // seated/queue/riding/hug owns the slot: a held-prop restore must never unlock her mid-state
   const stProp = ACT.state && ACT.state.prop, stHolder = stProp && ACT.held.get(stProp)?.person;
   if (stProp && (stHolder === PEOPLE.sydney ||
       (stHolder === PEOPLE.frank && (stProp === DYN.cafeCupF || BAG_PROPS().includes(stProp))))) {
-    refreshAct(); return; }   // Frank-held hand-over prop is NOT her holding state (Show/Hug/Drink + baked twin would return); his own cup/bags states are real
+    refreshAct(); return; }   // Frank-held hand-over prop is NOT her holding state; his own cup/bags states are real
   const e = [...ACT.held].reverse().find(([, h]) => h.person === PEOPLE.sydney);   // newest held, not first-inserted (bags-put-back with two held demoted the newest)
   if (e) setState(holdingState(e[0], e[0].userData.label || 'it'));
   else if (ACT.state && ACT.state.kind === 'holding') setState(null); else refreshAct(); };
@@ -7963,6 +7964,14 @@ function checkoutSeq(item) {
   const wrapFee = items.filter(it => (it.userData.shopItem || it.userData.name) === 'giftBox').length * 60;   // wrapping NT$60 per gift box, matching the per-item scan caption
   const total = items.reduce((a, it) => a + priceOf(it), 0) + wrapFee;
   let paid = false;
+  const slotZ = (() => {   // counter slots by holder, not side alone: Sydney north mark / Frank south mark, so a
+    const slots = items.length <= 2 ? [-36.05, -36.55]   // same-side pair (her R + his R after a hand-over) never stacks
+      : items.length === 3 ? [-35.85, -36.35, -36.85] : [-35.7, -36.2, -36.7, -37.2];   // up to four: her two + his two
+    if (items.length === 1) return [holders[0] === 'frank' || sides[0] === 'L' ? -36.55 : -36.05];   // single: nearest slot to its holder's mark
+    const rank = items.map((it, i) => i).sort((a, b) =>
+      (holders[a] === holders[b] ? (sides[a] === sides[b] ? a - b : sides[a] === 'R' ? -1 : 1)
+        : holders[a] === 'sydney' ? -1 : 1));
+    const out = []; rank.forEach((itemIdx, r) => out[itemIdx] = slots[Math.min(r, slots.length - 1)]); return out; })();
   const placeSteps = items.flatMap((it, i) => {
     const sd = sides[i];
     const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[holders[i]] &&
@@ -7970,8 +7979,7 @@ function checkoutSeq(item) {
     const pose = sd === 'L' ? (otherBusy ? 'reachLHoldR' : 'reachL') : (otherBusy ? 'reachHoldL' : 'reach');
     return [procStep(holders[i], pose, .45, false, .9),
       doStep(() => { if (ACT.held.get(it)?.person === PEOPLE[holders[i]])
-          detach(it, [-18.5, WALK + 1.06, { 'sydneyR': -35.98, 'sydneyL': -36.25,
-            'frankR': -36.52, 'frankL': -36.79 }[holders[i] + sd]], 0);   // deepened counter x; one slot per hand: Sydney R + Frank R used to stack
+          detach(it, [-18.5, WALK + 1.06, slotZ[i]], 0);   // deepened counter x; holder-rank slots: same-side hands never stack, up to four items
         if (!i) say2(items.length > 1 ? 'These, please · 這些，謝謝' : 'This one, please · 這個，謝謝'); }),
       wait(.45)]; });
   return runSeq([
@@ -10265,7 +10273,7 @@ function ticketPutBack() {
         else detach(DYN.ticket, [-18.6, CF + 1.16, -83.35], 0);
         DYN.ticket.userData.scanned = false; DYN.ticket.userData.pocketed = false; DYN.ticket.userData.show = null;
         if (ACT.state && ACT.state.prop === DYN.ticket)
-          setState(ACT.held.has(DYN.popcorn) ? holdingState(DYN.popcorn, 'the popcorn') : null); }),
+          if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); }),
       wait(.45)], () => refreshAct()); };
   fn.mark = [-18.6, -82.45, CF]; return fn;
 }
@@ -10305,8 +10313,8 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
           DYN.ticket.userData.putBack = ticketPutBack(); restoreHeldState(); }   // cancel after taking them: pocket, never stranded in hand
       else { DYN.ticket.userData.scanned = false; DYN.ticket.userData.show = null;
         if (paid) refundCaption();   // paid at the tap, no ticket taken: money back, said out loud
-        setState(ACT.held.has(DYN.popcorn) ? holdingState(DYN.popcorn, 'the popcorn') : null); } } });
-}, () => P.z > -82.9 && cineHands() && !ACT.held.has(DYN.ticket) && !DYN.ticket.userData.pocketed, { hands: () => cineHands() });   // any concession first is fine, no rebuy over a held/pocketed ticket; customer side only
+        if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); } } });
+}, () => P.z > -82.9 && cineHands() && !ACT.held.has(DYN.ticket) && !DYN.ticket.userData.pocketed, { hands: () => cineHands() });   // Frank-carried concessions allowed; customer side only
 spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of concessions, customer side (was behind counter, staff lane)
   const c = staffAtPost('usher') || staffAt('cinema', 21.6, ZM);   // by post: a returning usher is never swapped for the seller
   const heldSide = ACT.held.get(DYN.ticket)?.person === PEOPLE.sydney ? ACT.held.get(DYN.ticket).side : null;
