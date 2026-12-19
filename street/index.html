@@ -89,6 +89,8 @@ window.__stage=</script>
 <script>
 window.__stage=</script>
 <script>
+window.__stage=</script>
+<script>
 window.__stage='downloading engine';
 window.__loadFail=function(msg){var l=document.getElementById('load');if(!l||l.classList.contains('off'))return;
  l.innerHTML='<div style="text-align:center;padding:24px;max-width:520px"><p>Christmas Town could not finish loading.</p><p style="font-size:14px;opacity:.85;margin:12px 0">'+msg+'</p><button class="pill" onclick="location.href=location.pathname+\'?r=\'+Date.now()">Try again</button></div>';};
@@ -4054,7 +4056,8 @@ function tourRender() {
 function tourBlocked() {   // never teleport out of a seated/riding/hug state, mid-sequence, or hand-in-hand
   if (window.__act && (__act.run || (__act.state && __act.state.lockMove) || __act.handhold)) {
     say('先站起來再逛 · Stand up first, then tour'); return true; } return false; }
-function tourGo(i) {
+let tourGen = 0;
+function tourGo(i) { const gen = ++tourGen;
   if (tourBusy || tourBlocked()) return;
   tourI = clamp(i, 0, TOUR.length - 1);   // no modulo wrap: the last Next finishes instead
   const st = TOUR[tourI];
@@ -4062,14 +4065,14 @@ function tourGo(i) {
   joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on');
   for (const k in keys) keys[k] = false;   // a held stick/key must not walk her straight off the stop
   $('fade').style.opacity = 1;   // honest fade teleport, never a sweep through glass/props/crowd
-  setTimeout(() => {
+  setTimeout(() => { if (gen !== tourGen || !tourOn()) { $('fade').style.opacity = 0; tourBusy = false; return; }   // closed during fade: no teleport after exit
     window.__town.place(st.at[0], st.at[1], st.at[2], st.at[3], st.at[4] ?? null, st.frank, st.zoom);   // position, yaw, pitch, zoom, Frank mark: atomic
     tourHoldCrowd(st.hold); tourRender(); refreshAct();
     $('fade').style.opacity = 0; tourBusy = false;
   }, 190);
   tourRender();
 }
-function tourClose() {
+function tourClose() { tourGen++; tourBusy = false; $('fade').style.opacity = 0;
   $('tour').classList.remove('on'); document.body.classList.remove('touring');
   $('tourb').setAttribute('aria-pressed', 'false'); clearSay(); tourHoldCrowd(null); refreshAct();
 }   // tourI is kept: reopening resumes at the same stop
@@ -5700,7 +5703,8 @@ const glassBuild = g => { g.add(dynCyl(.012, .012, .11, '#d8e2ea', 0, .055, 0), 
 
 /* --- held props: attached to a hand every frame until put back --- */
 function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = null) {
-  if (!person) return;
+  if (!person) return false;
+  for (const [q, h] of ACT.held) if (q !== prop && h.person === person && h.side === side) return false;   // one prop per hand, never two in one fist
   ACT.held.set(prop, { person, side, off, ryOff, from: prop.position.clone(), fromRy: prop.rotation.y, t: 0 });   // arc from where it was, never snap into the hand
   if (suppress) { const who = person === PEOPLE.frank ? 'frank' : person === PEOPLE.sydney ? 'sydney' : null;
     const list = Array.isArray(suppress) ? suppress : [suppress];
@@ -5741,7 +5745,7 @@ const doStep = fn => step(.05, () => {}, fn);
 function runSeq(steps, done) {
   if (ACT.run) return false;
   ACT.handhold = false;
-  ACT.lock = true; ACT.steps = steps.slice(); ACT.t = 0; ACT.done = done || null;
+  ACT.lock = true; ACT.skip = false; ACT.steps = steps.slice(); ACT.t = 0; ACT.done = done || null;
   ACT.run = ACT.steps[0] || null;
   if (ACT.run && ACT.run.start) ACT.run.start();
   refreshAct(); return true;
@@ -5756,6 +5760,7 @@ function cancelSeq() {   // F: a running sequence can be skipped; state exits st
 window.__act.cancel = cancelSeq; window.__act.handsFree = handsFree;
 function actTick(dt) {
   if (!ACT.run) return;
+  if (ACT.skip) dt *= 6;   // ⏭ fast-forward: side effects fire in order, props never teleport
   ACT.t += dt; const s = ACT.run;
   const dur = s.dyn ? s.dyn() : s.dur;
   const k = dur > 0 ? clamp(ACT.t / dur, 0, 1) : 1;
@@ -5994,7 +5999,8 @@ function toggleHandhold() {
   actShown = ''; refreshAct();
 }
 function refreshAct() {
-  if (ACT.run) { if (actShown !== 'run') { actEl.innerHTML = ''; actShown = 'run'; } return; }
+  if (ACT.run) { if (actShown !== 'run') { actEl.innerHTML = '<button class="actb" id="skipb"><span class="ic">⏭</span><span>快轉</span></button>';
+      actEl.querySelector('#skipb').onclick = () => { ACT.skip = true; }; actShown = 'run'; } return; }
   if ($('cred').classList.contains('on')) {   // credits own the bottom of the phone; the tour card is compact and act buttons stay live above it (free roam primary)
     if (actShown !== 'overlay') { actEl.innerHTML = ''; actShown = 'overlay'; } return; }
   const btns = [], locked = !!(ACT.state && ACT.state.lockMove);
@@ -6709,7 +6715,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => runSeq([
 spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   if (window.MEM && typeof MEM.gallery === 'function' && MEM.gallery('booth')) return;
   say2('拍貼還鎖著 · Still locked');
-}, () => P.x > 11.8 && sydFree());
+}, () => P.x > 11.8 && P.z > -9.3 && sydFree() && frkFree());
 spot(14.6, -40.7, WALK, 3.0, '📖 Pick a book', () => {
   runSeq([
     walkTo({ syd: [[14.55, -40.7]], frk: [[14.55, -39.6]], sydFace: PI / 2, frkFace: 2.85,
