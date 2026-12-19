@@ -66,6 +66,7 @@ body.touring #act{bottom:max(176px,calc(env(safe-area-inset-bottom) + 164px))}  
 <div id="load"><p>Lighting up Christmas Town…</p></div>
 <canvas id="c"></canvas>
 <div id="top"><span class="pill">Christmas Town</span><span class="pill" id="fps">– fps</span><span class="sp"></span><button class="pill" id="tourb" aria-pressed="false">✨ 約會導覽</button><button class="pill" id="soundb" aria-label="Sound on or off" aria-pressed="true">🔊</button><button class="pill" id="ib" aria-label="Credits">ⓘ</button></div>
+<script>try{if(localStorage.getItem('christmas-town-muted')==='1'){var sb0=document.getElementById('soundb');sb0.textContent='🔇';sb0.setAttribute('aria-pressed','false');}}catch(e){}</script>
 <div id="tour" aria-live="polite"><div id="tstep"></div><div id="ttitle"></div><div id="tcap"></div><div class="trow"><button class="pill" id="tprev" aria-label="上一站">‹ 上一站</button><button class="pill" id="trestart" aria-label="重新開始導覽">↺</button><button class="pill" id="tend">自由逛逛</button><button class="pill tnext" id="tnext">下一站 ›</button></div></div>
 <div id="fade"></div>
 <div id="say"></div>
@@ -4977,13 +4978,17 @@ const SFX = (() => {
   const clamp01 = v => Math.max(0, Math.min(1, v));
   const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
   const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  // trim: per-track loudness match to ~-20 LUFS (measured: Waltz -20.4, Deck -16.9,
+  // Carol -22.8, Overture -14.3) so track changes no longer jump up to 8.5 LU.
+  // Carol also starts past its near-silent 6 s intro so the change is not a hole.
   const PLAYLIST = [
-    { src: 'assets/music-1-waltz-flowers.mp3', title: 'Waltz of the Flowers' },
-    { src: 'assets/music-2-deck-halls.mp3', title: 'Deck the Halls' },
-    { src: 'assets/music-3-carol-bells.mp3', title: 'Carol of the Bells' },
-    { src: 'assets/music-4-miniature-overture.mp3', title: 'Miniature Overture' }];
+    { src: 'assets/music-1-waltz-flowers.mp3', title: 'Waltz of the Flowers', trim: 1.05 },
+    { src: 'assets/music-2-deck-halls.mp3', title: 'Deck the Halls', trim: .70 },
+    { src: 'assets/music-3-carol-bells.mp3', title: 'Carol of the Bells', trim: 1.38, start: 6 },
+    { src: 'assets/music-4-miniature-overture.mp3', title: 'Miniature Overture', trim: .52 }];
   const XFADE = 4; // seconds of crossfade between tracks
-  let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, crossfading = false, lastPlayTry = 0;
+  let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, crossfading = false, crossfadeUntil = 0, lastPlayTry = 0;
+  const badTracks = new Set(); let pendingLabel = null;
   function noiseBuffer() {
     const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0);
     let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + .04 * w) / 1.04; d[i] = (w * .55 + last * 1.8) * .55; }
@@ -4997,13 +5002,21 @@ const SFX = (() => {
     return { src, f, g };
   }
   function init() {
-    if (ac) { if (ac.state === 'suspended' && !muted) ac.resume(); return; }
+    if (ac) { // a gesture is the one moment a suspended context / rejected play() can recover
+      if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {});
+      if (!muted && !document.hidden) {
+        if (musicStarted) tryPlay(decks[activeDeck]);
+        else if (decks[0] && decks[0].idx < 0) preloadTrack(decks[0], 0);
+      }
+      return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ac = new AC(); NOISE = noiseBuffer();
+    ac.resume().catch(() => {}); // pointerdown creation can still land suspended (iOS)
+    ac.onstatechange = () => { if (ac.state !== 'running' && !document.hidden && !muted) ac.resume().catch(() => {}); };
     const comp = ac.createDynamicsCompressor();
     comp.threshold.value = -18; comp.ratio.value = 5; comp.attack.value = .01; comp.release.value = .25;
     master = ac.createGain(); master.gain.value = muted ? 0 : .9; master.connect(comp).connect(ac.destination);
-    musicFilter = ac.createBiquadFilter(); musicFilter.type = 'lowpass'; musicFilter.frequency.value = 6800; musicFilter.Q.value = .4;
+    musicFilter = ac.createBiquadFilter(); musicFilter.type = 'lowpass'; musicFilter.frequency.value = 10000; musicFilter.Q.value = .4;
     musicPan = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain();
     musicBus = ac.createGain(); musicBus.gain.value = 0;
     musicBus.connect(musicFilter).connect(musicPan).connect(master);
@@ -5018,6 +5031,7 @@ const SFX = (() => {
     escOsc.connect(escOscG).connect(escGain); escOsc.start();
     const carou = loopNoise('bandpass', 760, 1.1); carouGain = carou.g; carouGain.connect(ambBus);
     decks = [makeDeck(), makeDeck()];
+    if (!muted) preloadTrack(decks[0], 0); // Waltz buffers from first touch; start stays arch-gated
     updateButton();
   }
   function tone(freq, t, dur, vol, type = 'sine', dest = sfxBus, slide = 0) {
@@ -5050,160 +5064,260 @@ const SFX = (() => {
     const audio = new Audio(); audio.preload = 'none';
     const gain = ac.createGain(); gain.gain.value = 0;
     ac.createMediaElementSource(audio).connect(gain).connect(musicBus);
-    const deck = { audio, gain, idx: -1 };
+    const deck = { audio, gain, idx: -1, lastCt: -1, stallSince: 0, retried: false, resumeAt: 0 };
     audio.addEventListener('ended', () => { // fallback if a crossfade was missed
       if (decks[activeDeck] === deck && !crossfading && musicStarted && !muted) advance(1.2);
     });
+    audio.addEventListener('error', () => { // a failed MP3 must not silence the street for the session
+      if (deck.idx < 0) return;
+      if (!musicStarted) { deck.idx = -1; return; } // arch crossing retries the first track
+      badTracks.add(deck.idx);
+      if (decks[activeDeck] === deck && !muted)
+        setTimeout(() => { if (musicStarted && decks[activeDeck] === deck) { crossfading = false; advance(1.2); } },
+          crossfading ? 650 : 0);
+    });
+    audio.addEventListener('canplay', () => {
+      if (deck.resumeAt > 1 && Math.abs(audio.currentTime - deck.resumeAt) > 2)
+        try { audio.currentTime = deck.resumeAt; } catch (_) {}
+      deck.resumeAt = 0;
+    });
     return deck;
+  }
+  function preloadTrack(deck, idx) {
+    if (deck.idx === idx) return;
+    deck.idx = idx; deck.retried = false; deck.lastCt = -1; deck.stallSince = 0;
+    deck.audio.preload = 'auto'; deck.audio.src = PLAYLIST[idx].src; deck.audio.load();
+  }
+  function nextIdx(from) { // next playable track, skipping ones that errored
+    for (let i = 1; i <= PLAYLIST.length; i++) { const n = (from + i) % PLAYLIST.length;
+      if (!badTracks.has(n)) return n; }
+    return -1;
   }
   function tryPlay(deck) {
     const p = deck.audio.play();
     if (p && p.catch) p.catch(() => {}); // retried from tick until the browser allows it
   }
+  // Equal-power fades: exponential ramps dipped to -36 dB combined at the midpoint
+  // (a near-silent hole); sin/cos curves keep total power constant through the fade.
+  function fadeCurve(from, to, up) {
+    return Float32Array.from({ length: 33 }, (_, i) => {
+      const t = i / 32, e = up ? Math.sin(t * Math.PI / 2) : 1 - Math.cos(t * Math.PI / 2);
+      return Math.max(.0001, from + (to - from) * e); });
+  }
   function startTrack(deck, idx, fadeIn) {
-    if (deck.idx !== idx) { deck.idx = idx; deck.audio.src = PLAYLIST[idx].src; }
-    try { deck.audio.currentTime = 0; } catch (_) {}
-    const t = ac.currentTime;
+    if (deck.idx !== idx) preloadTrack(deck, idx);
+    const startAt = PLAYLIST[idx].start || 0;
+    if (deck.audio.currentTime < startAt || deck.audio.currentTime > startAt + 2)
+      try { deck.audio.currentTime = startAt; } catch (_) {}
+    deck.retried = false; deck.lastCt = -1; deck.stallSince = 0;
+    const t = ac.currentTime, target = .85 * (PLAYLIST[idx].trim || 1);
     deck.gain.gain.cancelScheduledValues(t);
-    deck.gain.gain.setValueAtTime(Math.max(.0001, deck.gain.gain.value), t);
-    deck.gain.gain.exponentialRampToValueAtTime(.85, t + fadeIn);
+    deck.gain.gain.setValueCurveAtTime(fadeCurve(Math.min(deck.gain.gain.value, target), target, true), t, fadeIn);
     tryPlay(deck);
   }
   function ensureMusic() { // first arch crossing starts track 1; never before
     if (!ac || muted || musicStarted) return;
-    musicStarted = true; trackIdx = 0; activeDeck = 0;
-    startTrack(decks[0], 0, 2.5);
+    const first = badTracks.has(0) ? nextIdx(0) : 0;
+    if (first < 0) return;
+    musicStarted = true; trackIdx = first; activeDeck = 0;
+    startTrack(decks[0], first, 2.5);
   }
   function advance(fade) {
+    const ni = nextIdx(trackIdx);
+    if (ni < 0) { musicStarted = false; return; } // every track failed: a later arch crossing retries
     const from = decks[activeDeck], to = decks[1 - activeDeck];
-    trackIdx = (trackIdx + 1) % PLAYLIST.length;
-    crossfading = true;
+    trackIdx = ni; crossfading = true; crossfadeUntil = performance.now() + fade * 1000 + 400;
     const t = ac.currentTime;
     from.gain.gain.cancelScheduledValues(t);
-    from.gain.gain.setValueAtTime(Math.max(.0001, from.gain.gain.value), t);
-    from.gain.gain.exponentialRampToValueAtTime(.0001, t + fade);
+    from.gain.gain.setValueCurveAtTime(fadeCurve(from.gain.gain.value, .0001, false), t, fade);
     startTrack(to, trackIdx, fade);
     activeDeck = 1 - activeDeck;
     setTimeout(() => { from.audio.pause(); crossfading = false; }, fade * 1000 + 150);
   }
   function playlistTick() {
-    if (!musicStarted || muted || crossfading) return;
-    const deck = decks[activeDeck], a = deck.audio;
-    if (a.paused && ac.currentTime - lastPlayTry > 1) { lastPlayTry = ac.currentTime; tryPlay(deck); }
+    if (!musicStarted || muted) return;
+    if (crossfading) { // a throttled setTimeout in a hidden tab must not block the playlist forever
+      if (performance.now() > crossfadeUntil) crossfading = false; else return; }
+    const deck = decks[activeDeck], a = deck.audio, wall = performance.now();
+    if (a.paused && wall - lastPlayTry > 1000) { lastPlayTry = wall; tryPlay(deck); }
+    // stall watchdog: unpaused but currentTime frozen >3.5 s -> reload once, then skip
+    if (!a.paused && !a.ended && !document.hidden) {
+      if (Math.abs(a.currentTime - deck.lastCt) > .01) { deck.lastCt = a.currentTime; deck.stallSince = wall; }
+      else if (deck.stallSince && wall - deck.stallSince > 3500) {
+        deck.stallSince = wall;
+        if (!deck.retried) { deck.retried = true; deck.resumeAt = a.currentTime; a.load(); tryPlay(deck); }
+        else { badTracks.add(trackIdx); advance(1.2); return; }
+      }
+    } else deck.stallSince = wall;
     if (!isFinite(a.duration) || !a.duration) return;
-    const remain = a.duration - a.currentTime;
-    if (remain < 30) { // preload only the next track, late: no 7 MB upfront
-      const nxt = decks[1 - activeDeck], ni = (trackIdx + 1) % PLAYLIST.length;
-      if (nxt.idx !== ni) { nxt.idx = ni; nxt.audio.preload = 'auto'; nxt.audio.src = PLAYLIST[ni].src; }
-    }
-    if (remain <= XFADE && !a.paused) advance(XFADE);
+    const remain = a.duration - a.currentTime, ni = nextIdx(trackIdx);
+    if (ni >= 0 && remain < 30) preloadTrack(decks[1 - activeDeck], ni); // only the next track, late
+    // crossfade only into a buffered deck; otherwise hold and let 'ended' advance
+    if (remain <= XFADE && !a.paused && ni >= 0 && decks[1 - activeDeck].audio.readyState >= 3) advance(XFADE);
   }
   function zoneMix() {
-    const x = P.x, z = P.z, y = Y;
+    const x = P.x, z = P.z, y = Y, ax = Math.abs(x);
     const arch = smooth(2.2, -1.6, z); // no Main Street music before the arch
-    let music = arch, cutoff = 6800, car = 1, wind = .55;
-    const depth = Math.max(0, Math.abs(x) - XS); // metres inside a shop/restaurant
-    if (y < 3 && z < 3.5 && z > -82 && Math.abs(x) > XC) {
-      const arcade = Math.abs(x) <= XS ? .84 : Math.exp(-depth / 3.1);
-      music *= Math.max(.07, arcade); cutoff = Math.max(850, 6800 * Math.exp(-depth * .30));
-      car *= Math.exp(-depth / 2.4); wind *= .28;
+    let music = arch, cutoff = 10000, car = 1, wind = .55;
+    const depth = Math.max(0, ax - XS); // metres inside a shop/restaurant
+    if (y < 3 && z < 3.5 && z > -100 && ax > XC) {
+      // continuous through the arcade: 1 -> .84 across the columns, then the shop
+      // depth curve starts AT .84 (it used to restart at 1.0 just inside the door)
+      const at = smooth(XC, 10.5, ax);
+      const inside = .84 * Math.exp(-depth / 3.1);
+      const factor = ax <= XS ? 1 + (.84 - 1) * at : inside;
+      music *= Math.max(depth > 10 ? .03 : .07, factor);
+      cutoff = ax <= XS ? 10000 + (6800 - 10000) * at : Math.max(850, 6800 * Math.exp(-depth * .30));
+      car *= Math.exp(-depth / 2.4);
+      wind *= (1 + (.28 - 1) * at) * Math.exp(-depth / 6); // deep rooms lose the arcade wind too
     }
-    if (z <= -82 && y < 3) music *= .55;
+    if (z <= -82 && y < 3) music *= .55; // north plaza / tree corner, arcade muffle now applies there too
     // Cinema corridor fades to silence; ticket lobby + theatre are fully silent.
-    if (x < -XS && z < -65.4 && z > -86) {
-      const into = clamp01((-XS - x) / 6.5);
-      music *= (1 - into) * .38; cutoff = Math.min(cutoff, 2600 - into * 1900);
-      car *= (1 - into) * .25; wind *= .12;
+    if (x < -XS && z < -63.5 && z > -86) { // widened: the atrium south strip used to leak faint music
+      const into = clamp01((-XS - x) / 6.5), fade = smooth(0, .35, into);
+      music *= (1 - into) * (1 - .62 * fade); // .38 factor fades in, no -7 dB lurch at the portal
+      cutoff = Math.min(cutoff, 6800 + ((2600 - into * 1900) - 6800) * fade);
+      car *= (1 - into) * (1 - .75 * fade); wind *= 1 + (.12 - 1) * fade;
       if (x < -18 || y > 3) { music = 0; car = 0; wind = .025; }
     }
-    if (y > 3 && z < -64 && z > -86) { // bridge / ticket / theatre level
-      if (x > 8.5) { music = 0; car = 0; wind = .025; }
-      else if (x > -11.7) { music = arch * .24; cutoff = 3600; car *= .18; wind = .35; }
-      else { music = 0; car = 0; wind = .025; }
+    if (y > 3 && z < -63.5 && z > -86) { // bridge / ticket / theatre level
+      if (x > 11.4) { music = 0; car = 0; wind = .025; } // theatre proper (door plane), terrace stays open-air
+      else if (x > -11.55) { music = arch * .24; cutoff = 3600; car *= .18; wind = .35; } // bridge + east terrace
+      else { music = 0; car = 0; wind = .025; } // ticket lobby, step on the bridge side of its door
     }
-    if (y > 3 && !(z < -64 && z > -86)) { music *= .38; cutoff = Math.min(cutoff, 3800); car *= .25; }
+    if (y > 3 && !(z < -63.5 && z > -86)) { music *= .38; cutoff = Math.min(cutoff, 3800); car *= .25; }
     // Cars belong to the road south of the arch and fade deep into town.
     car *= z > 2.2 ? 1 : Math.exp(-(2.2 - z) / 17);
     return { music: clamp01(music), cutoff, car: clamp01(car), wind };
   }
   function setParam(param, value, tc = .22) { if (param) param.setTargetAtTime(value, ac.currentTime, tc); }
   function tick(dt) {
-    if (!ac || muted) return;
-    const now = ac.currentTime;
-    if (now - lastZoneAt > .09) {
-      lastZoneAt = now;
+    if (!ac) return;
+    if (muted || document.hidden) { lastPos = [P.x, P.z]; stepAcc = 0; return; }
+    const wall = performance.now() / 1000; // zone logic must not freeze with a suspended audio clock
+    if (wall - lastZoneAt > .09) {
+      lastZoneAt = wall;
       const zm = zoneMix();
       if (zm.music > .03) ensureMusic();
       playlistTick();
       setParam(musicBus.gain, zm.music * .92, .28);
       setParam(musicFilter.frequency, zm.cutoff, .28);
-      if (musicPan.pan) setParam(musicPan.pan, Math.max(-.38, Math.min(.38, -P.x / 34)), .3);
-      // nearest moving car: gentle tyre/engine wash, panned by where it is
-      let best = null, bd = 1e9;
-      for (const c of CARS) { if (c.park) continue; const d = Math.hypot(c.p - P.x, c.c - P.z); if (d < bd) { bd = d; best = c; } }
-      const carVol = best ? zm.car * .16 * Math.exp(-Math.max(0, bd - 7) / 24) * Math.min(1, (best.cur ?? best.v) / 7) : 0;
+      // camera-relative pan: right vector is (cos yaw, -sin yaw); street speakers sit at x=0
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      if (musicPan.pan) setParam(musicPan.pan,
+        Math.max(-.38, Math.min(.38, -P.x * rx / Math.max(8, Math.abs(P.x)))), .3);
+      // two loudest cars summed (a stopped car no longer masks moving ones), idle floor,
+      // panned by camera-relative bearing
+      const cars = [];
+      for (const c of CARS) { if (c.park) continue;
+        const dx = c.p - P.x, dz = c.c - P.z, d = Math.hypot(dx, dz);
+        const vol = zm.car * .16 * Math.exp(-Math.max(0, d - 7) / 24) *
+          Math.max(.18, Math.min(1, (c.cur ?? c.v) / 7));
+        cars.push({ vol, pan: d > .1 ? (dx * rx + dz * rz) / d : 0, spd: c.cur ?? c.v }); }
+      cars.sort((a, b) => b.vol - a.vol);
+      const top = cars.slice(0, 2), carVol = top.reduce((a, c) => a + c.vol, 0);
       setParam(carGain.gain, carVol, .18);
-      setParam(carFilter.frequency, 330 + Math.min(520, (best ? (best.cur ?? best.v) : 0) * 48), .25);
-      if (carPan.pan && best) setParam(carPan.pan, Math.max(-.85, Math.min(.85, (best.p - P.x) / 26)), .12);
+      setParam(carFilter.frequency, 330 + Math.min(520, (top[0] ? top[0].spd : 0) * 48), .25);
+      if (carPan.pan && carVol > 0) setParam(carPan.pan,
+        Math.max(-.85, Math.min(.85, top.reduce((a, c) => a + c.pan * c.vol, 0) / carVol)), .12);
       setParam(windGain.gain, zm.wind * .035, .4);
       const escD = Math.min(Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -81.2 - P.z),
                             Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -67.8 - P.z));
       const onEsc = P.x > -44.5 && P.x < -28.8 && (Math.abs(P.z + 81.2) < 1.4 || Math.abs(P.z + 67.8) < 1.4);
-      setParam(escGain.gain, onEsc ? .055 : .035 * Math.exp(-escD / 5), .18);
+      const escWall = zm.music === 0 && P.x > -11.5 ? 0 : P.x < -18 ? 1 : P.x < -11.5 ? .5 : .18;
+      setParam(escGain.gain, (onEsc ? .055 : .035 * Math.exp(-escD / 5)) * escWall, .18);
       const cd = Math.hypot(P.x, P.z + 47);
-      setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3), .3);
-      if (cd < 15 && now > bellAt) { bellAt = now + .62; musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .018 * Math.exp(-cd / 12)); }
+      const carouZone = zm.music === 0 ? 0 : Math.abs(P.x) > XS ? .35 : 1; // no wash through shop/theatre walls
+      setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3) * carouZone, .3);
+      const now = ac.currentTime;
+      if (cd < 15 && now > bellAt) { bellAt = now + .62; musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14)); }
     }
-    // Footsteps from actual travelled distance (free roam and authored walks alike)
+    // Footsteps from actual travelled distance — but never while the escalator belt
+    // or the carousel horse is moving her (that used to crunch on every ride)
+    const riding = (typeof ACT !== 'undefined' && ACT.state && ACT.state.kind === 'riding') ||
+                   (typeof ACT !== 'undefined' && ACT.escRiding);
+    if (riding) { stepAcc = 0; lastPos = [P.x, P.z]; return; }
     if (lastPos) {
       const moved = Math.hypot(P.x - lastPos[0], P.z - lastPos[1]);
       if (moved > .001 && moved < 1.2) {
         stepAcc += moved;
-        const stride = PV.sp > 2.05 ? .92 : .60;
-        if (stepAcc >= stride) { stepAcc %= stride; footstep(); }
+        const speed = dt > 0 ? moved / dt : 0;
+        const stride = speed > 2.05 ? .65 : .38; // ~half the walk/run cycle: one footfall per step
+        if (stepAcc >= stride) { stepAcc %= stride; footstep(Math.max(.7, Math.min(1.15, .7 + speed * .15))); }
       }
     }
     lastPos = [P.x, P.z];
   }
-  function footstep() {
+  function footstep(vs = 1) {
     if (!ac || muted) return;
     const t = ac.currentTime, indoor = Math.abs(P.x) > XS && P.z < 3.5;
+    const arcade = !indoor && Math.abs(P.x) > XC && P.z < 3.5 && P.z > -82 && Y < 3;
     const theatre = Y > 3 && P.x > 11.5 && P.z < -64;
-    if (theatre) { noiseHit(t, .13, .020, 420, 'lowpass', .6); return; } // carpet
-    if (indoor || Y > 3) { noiseHit(t, .09, .030, 1250, 'bandpass', 1.4); tone(118, t, .07, .012, 'sine'); return; }
-    if (isRoad(P.x, P.z)) { noiseHit(t, .10, .034, 1900, 'bandpass', 1.1); tone(92, t, .08, .014, 'sine'); return; }
-    noiseHit(t, .16, .052, 950, 'bandpass', .75, sfxBus, 520); // snow crunch
-    noiseHit(t + .035, .11, .026, 2300, 'highpass', .7);
+    if (theatre) { noiseHit(t, .13, .020 * vs, 420, 'lowpass', .6); return; } // carpet
+    if (indoor || Y > 3) { noiseHit(t, .09, .030 * vs, 1250, 'bandpass', 1.4); tone(118, t, .07, .012 * vs, 'sine'); return; }
+    if (arcade) { noiseHit(t, .09, .024 * vs, 1100, 'bandpass', 1.2); tone(110, t, .07, .010 * vs, 'sine'); return; } // covered paving, not snow
+    if (isRoad(P.x, P.z) && Math.abs(P.x) < XS) { noiseHit(t, .10, .034 * vs, 1900, 'bandpass', 1.1); tone(92, t, .08, .014 * vs, 'sine'); return; }
+    noiseHit(t, .16, .052 * vs, 950, 'bandpass', .75, sfxBus, 520); // snow crunch
+    noiseHit(t + .035, .11, .026 * vs, 2300, 'highpass', .7);
   }
   function ui() { if (!ac || muted) return; const t = ac.currentTime; tone(880, t, .09, .035, 'sine'); tone(1318, t + .035, .11, .026, 'sine'); }
   function chair() { const t = ac.currentTime; noiseHit(t, .34, .055, 620, 'bandpass', 2.2, sfxBus, 390); noiseHit(t + .28, .12, .035, 240, 'lowpass', .8); }
   function cup() { const t = ac.currentTime; tone(2093, t, .32, .045); tone(2960, t, .2, .022); noiseHit(t + .08, .16, .014, 5200, 'highpass', .8); }
-  function register() { const t = ac.currentTime; tone(1568, t, .12, .04, 'square'); tone(2093, t + .09, .16, .04, 'square'); noiseHit(t + .2, .18, .035, 3400, 'bandpass', 2); tone(2637, t + .24, .28, .035); }
+  function register() { const t = ac.currentTime; tone(1568, t, .12, .04, 'triangle'); tone(2093, t + .09, .16, .04, 'triangle'); noiseHit(t + .2, .18, .035, 3400, 'bandpass', 2); tone(2637, t + .24, .28, .035); }
   function door() { const t = ac.currentTime; tone(196, t, .55, .035, 'sawtooth', sfxBus, 72); noiseHit(t + .48, .09, .045, 1500, 'bandpass', 2.4); }
   function paper() { const t = ac.currentTime; noiseHit(t, .28, .045, 2800, 'bandpass', .8, sfxBus, 1500); noiseHit(t + .16, .2, .03, 3600, 'bandpass', .8); }
   function glass() { const t = ac.currentTime; tone(2637, t, .55, .045); tone(3520, t + .02, .4, .025); }
   function shutter() { const t = ac.currentTime; noiseHit(t, .05, .07, 3200, 'bandpass', 2); noiseHit(t + .09, .06, .055, 2200, 'bandpass', 2); }
   function piano() {
+    const vs = Math.max(.35, Math.min(1, .35 + zoneMix().music)); // heard through the room, not at click level
     const t = ac.currentTime + .05, notes = [72,76,79,84,79,76,74,79];
-    notes.forEach((n, i) => { tone(mf(n), t + i * .34, 1.5, .075, 'triangle'); tone(mf(n) * 2, t + i * .34, .8, .018, 'sine'); });
-    [48,52,55].forEach(n => tone(mf(n), t, 2.8, .035, 'triangle'));
+    notes.forEach((n, i) => { tone(mf(n), t + i * .34, 1.5, .075 * vs, 'triangle'); tone(mf(n) * 2, t + i * .34, .8, .018 * vs, 'sine'); });
+    [48,52,55].forEach(n => tone(mf(n), t, 2.8, .035 * vs, 'triangle'));
   }
+  function clap() { const t = ac.currentTime;
+    for (let i = 0; i < 3; i++) noiseHit(t + i * .16, .07, .05, 1700, 'bandpass', 1.1); }
+  function crunch() { const t = ac.currentTime;
+    noiseHit(t, .12, .045, 2600, 'bandpass', .8, sfxBus, 1400); noiseHit(t + .14, .1, .035, 2100, 'bandpass', .8); }
+  function softThump() { const t = ac.currentTime; tone(160, t, .3, .04, 'sine', sfxBus, -60);
+    noiseHit(t, .22, .02, 500, 'lowpass', .7); }
+  function rustle() { const t = ac.currentTime; noiseHit(t, .5, .03, 900, 'bandpass', .6, sfxBus, 500); }
+  function carol() { const t = ac.currentTime + .05; // a few music-box notes of Silent Night
+    [67,69,67,64, 67,69,67,64].forEach((n, i) => musicBox(n + 12, t + i * .42, .05)); }
   function label(text) {
     init(); if (!ac || muted) return;
     const s = text.toLowerCase();
-    if (/sit|stand up|get off|ride the carousel/.test(s)) chair();
-    else if (/cocoa|drink|sip|vendor/.test(s)) cup();
-    else if (/pay|till|ticket|scan|bill|check in/.test(s)) register();
-    else if (/door|head inside|follow the waiter/.test(s)) door();
-    else if (/gift|bags|book|card|browse|hoodie|cap|ornament|chocolat|menu|order/.test(s)) paper();
-    else if (/toast|wine|refill/.test(s)) glass();
-    else if (/photo/.test(s)) shutter();
-    else if (/piano/.test(s)) piano();
-    else if (/firework/.test(s)) { /* firework() itself booms */ }
+    if (/firework/.test(s)) { /* firework() itself booms */ }
+    else if (/ride the carousel|carousel wave/.test(s)) { const t = ac.currentTime;
+      [84,88,91,96].forEach((n,i) => musicBox(n, t + i * .16, .05)); }
+    else if (/get off|sit|stand up|坐下來/.test(s)) chair();
     else if (/escalator|ride down/.test(s)) { const t = ac.currentTime; noiseHit(t, .7, .045, 210, 'bandpass', 2.4, sfxBus, 330); }
+    else if (/caroler/.test(s)) carol();
+    else if (/santa/.test(s)) { shutter(); const t = ac.currentTime;
+      [0,.22,.44].forEach((d,i) => tone(196 - i * 18, t + d, .18, .035, 'triangle')); } // ho, ho, ho
+    else if (/photo|在我們的角落/.test(s)) shutter();
+    else if (/piano/.test(s)) piano();
+    else if (/clap/.test(s)) clap();
+    else if (/popcorn|eat|taste|sample|開動/.test(s)) crunch();
+    else if (/serve dinner/.test(s)) { paper(); glass(); }
+    else if (/toast|wine|refill|pour/.test(s)) glass();
+    else if (/ornament/.test(s)) { const t = ac.currentTime; tone(3136, t, .5, .035); tone(4186, t + .03, .35, .02); }
+    else if (/hug pochacco|tree hug/.test(s)) { softThump(); rustle(); }
+    else if (/hold hands|let go|warm hands/.test(s)) softThump();
+    else if (/smell the roses|flowers/.test(s)) { const t = ac.currentTime;
+      noiseHit(t, .45, .022, 1400, 'bandpass', .7, sfxBus, 2400); tone(880, t + .3, .3, .02); }
+    else if (/join the queue|shuffle/.test(s)) { const t = ac.currentTime;
+      noiseHit(t, .18, .03, 800, 'bandpass', .8); noiseHit(t + .22, .18, .03, 750, 'bandpass', .8); }
+    else if (/look around|look at the tower|wave/.test(s)) { const t = ac.currentTime;
+      tone(659, t, .14, .025, 'sine'); tone(880, t + .12, .18, .022, 'sine'); }
+    else if (/check in|checks in|follow the waiter|head inside|holds the door/.test(s)) { paper(); door(); }
+    else if (/pay|till|ticket|scan|bill/.test(s)) register();
+    else if (/order|menu|看菜單|browse|gift|bags|book|card|hoodie|cap|chocolat|show frank|receive/.test(s)) paper();
+    else if (/drink|sip|cocoa/.test(s)) cup();
     else if (/carousel/.test(s)) { const t = ac.currentTime; [84,88,91].forEach((n,i) => musicBox(n, t + i * .16, .05)); }
     else ui();
   }
+  function queueLabel(text) { pendingLabel = text; } // fired at the contact moment, not the click
+  function firePending() { if (pendingLabel) { const t = pendingLabel; pendingLabel = null; label(t); } }
   function firework() {
     init(); if (!ac || muted) return;
     for (let b = 0; b < 3; b++) {
@@ -5223,16 +5337,22 @@ const SFX = (() => {
     if (!muted) init();
     if (ac) { master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .06);
       if (muted) decks.forEach(d => d.audio.pause());
-      else { ac.resume(); if (musicStarted) tryPlay(decks[activeDeck]); ui(); } }
+      else { ac.resume(); if (musicStarted) tryPlay(decks[activeDeck]); else if (decks[0] && decks[0].idx < 0) preloadTrack(decks[0], 0); ui(); } }
     updateButton();
   }
   addEventListener('pointerdown', init, { passive: true });
   addEventListener('keydown', init);
+  function hideAudio() { if (!ac) return;
+    master.gain.setTargetAtTime(0, ac.currentTime, .05); // ambience loops too, not just the decks
+    decks.forEach(d => d.audio.pause()); }
   document.addEventListener('visibilitychange', () => {
     if (!ac) return;
-    if (document.hidden) decks.forEach(d => d.audio.pause());
-    else if (!muted) { ac.resume(); if (musicStarted) tryPlay(decks[activeDeck]); }
+    if (document.hidden) hideAudio();
+    else if (!muted) { if (performance.now() > crossfadeUntil) crossfading = false;
+      master.gain.setTargetAtTime(.9, ac.currentTime, .08);
+      ac.resume().catch(() => {}); if (musicStarted) tryPlay(decks[activeDeck]); }
   });
+  addEventListener('pagehide', hideAudio);
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button.pill');
     if (b && b.id !== 'soundb') { init(); ui(); }
@@ -5240,9 +5360,14 @@ const SFX = (() => {
   const sb = document.getElementById('soundb');
   if (sb) sb.onclick = e => { e.stopPropagation(); toggle(); };
   updateButton();
-  return { tick, label, firework, ui, zoneMix, toggle,
-    state: () => ({ ready: !!ac, muted, track: PLAYLIST[trackIdx].title, trackIdx, musicStarted,
+  return { tick, label, queueLabel, firePending, firework, ui, zoneMix, toggle,
+    state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
+      musicStarted, crossfading, badTracks: [...badTracks],
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
+      readyState: decks.length ? decks[activeDeck].audio.readyState : 0,
+      currentTime: decks.length ? decks[activeDeck].audio.currentTime : 0,
+      deckGain: decks.length ? decks[activeDeck].gain.gain.value : 0,
+      master: master ? master.gain.value : 0,
       music: musicBus ? musicBus.gain.value : 0,
       cutoff: musicFilter ? musicFilter.frequency.value : 0, car: carGain ? carGain.gain.value : 0 }) };
 })();
@@ -5444,8 +5569,8 @@ function actTick(dt) {
   if (k >= 1) {
     if (s.end) s.end();
     ACT.steps.shift(); ACT.t = 0; ACT.run = ACT.steps[0] || null;
-    if (ACT.run) { if (ACT.run.start) ACT.run.start(); }
-    else { ACT.lock = !!(ACT.state && ACT.state.lockMove);
+    if (ACT.run) { if (ACT.run.start) ACT.run.start(); if (!ACT.run.isWalk) SFX.firePending(); }
+    else { SFX.firePending(); ACT.lock = !!(ACT.state && ACT.state.lockMove);
       const d = ACT.done; ACT.done = null; if (d) d(); refreshAct(); }
   }
 }
@@ -5496,7 +5621,7 @@ function walkTo(o) {
     }
     w.done = true; return true;
   }
-  return { dyn: () => ((S && !S.done) || (F && !F.done)) ? ACT.t + .5 : total,   // finish the walk, however long sliding round a corner took
+  return { isWalk: true, dyn: () => ((S && !S.done) || (F && !F.done)) ? ACT.t + .5 : total,   // finish the walk, however long sliding round a corner took
     start() {
       S = mk(o.syd); F = mk(o.frk);
       const len = (w, a) => { if (!w) return 0; let [x, z] = a.get(), L = 0;
@@ -5647,7 +5772,7 @@ function staffWalk(c, pts, speed = 1.35) {
 const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0, t = 0;   // target angle at step start, not build time: preceding staffWalk steps move c first
   return step(dur, k => { c.ry = r0 + angDiff(r0, t) * ease(k); }, () => { r0 = c.ry; t = Math.atan2(tx - c.x, tz - c.z); ACT.staffHold.add(c); }); };
 const staffRelease = c => doStep(() => ACT.staffHold.delete(c));
-const staffReady = c => { let t = 0; return { dyn: () => (c.p || t > 8) ? 0 : 99,
+const staffReady = c => { let t = 0; return { isWalk: true, dyn: () => (c.p || t > 8) ? 0 : 99,
   start() { t = 0; ACT.staffHold.add(c); ensureCrew(c); }, update(k, dt) { t += dt; if (!c.p) ensureCrew(c); } }; };   // retry really is in flight during the wait
 
 /* --- persistent states + proximity spots --- */
@@ -5688,8 +5813,9 @@ function refreshAct() {
   btns.forEach((b, i) => { const el = document.createElement('button'); el.className = 'actb' + (i === 0 ? ' primary' : '');
     const m = b.label.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|↩|🤝)\s*(.*)$/u);
     el.innerHTML = '<span class="ic">' + (m ? m[1] : '✨') + '</span><span>' + (m ? m[2] : b.label) + '</span>';
-    el.onclick = () => { SFX.label(b.label); hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; }
-      el.disabled = true; setTimeout(() => el.disabled = false, 600); b.fn(); };
+    el.onclick = () => { SFX.ui(); hideHint(); if (!PEOPLE.sydney || !PEOPLE.frank) { say2('One moment…'); return; }
+      el.disabled = true; setTimeout(() => el.disabled = false, 600); b.fn();
+      if (ACT.run && ACT.run.isWalk) SFX.queueLabel(b.label); else SFX.label(b.label); };
     actEl.appendChild(el); });
 }
 /* generic put-back: walk to the prop's home marks and place it exactly home */
@@ -6609,7 +6735,7 @@ function escalatorRide(hug, down = false) {
   let phase = 0, t = 0;
   const x0 = down ? -42.55 : -30.35, xTop = down ? -30.35 : -42.55, dur = Math.abs(xTop - x0) / E.belt;
   return { dur,
-    start() { phase = 0; t = 0; face = FR.face = faceV;
+    start() { phase = 0; t = 0; ACT.escRiding = true; face = FR.face = faceV;
       procHold(PEOPLE.sydney, 3.2, POSES.rail); procHold(PEOPLE.frank, hug ? 3.2 : dur, POSES.rail);
       say2(hug ? 'One step lower, as always · 老樣子' : 'Hold the rail · 扶好扶手'); },
     update(k, dt) { t += dt;
@@ -6625,7 +6751,7 @@ function escalatorRide(hug, down = false) {
           PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); } }
       else face += angDiff(face, faceV) * Math.min(1, dt * 3.2);
     },
-    end() { face = FR.face = faceV; if (PEOPLE.sydney) PEOPLE.sydney.proc = null;
+    end() { ACT.escRiding = false; face = FR.face = faceV; if (PEOPLE.sydney) PEOPLE.sydney.proc = null;
       if (PEOPLE.frank) PEOPLE.frank.proc = null; } };
 }
 for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escalator', false]])
@@ -6666,7 +6792,7 @@ let dt0 = .016;
    while it is far, creeping as it arrives, so it never stops short of the
    mark (the old speedT=0 froze Sydney floating beside a stopped horse) */
 function waitHorse(follow) {
-  return { dur: 40, update(k, dt) { dt0 = dt; if (follow) follow();
+  return { isWalk: true, dur: 40, update(k, dt) { dt0 = dt; if (follow) follow();
       const a = ((-CAR.ang) % (2 * PI) + 2 * PI) % (2 * PI);
       const diff = ((PI / 2 - a) % (2 * PI) + 2 * PI) % (2 * PI);   // radians still to travel
       CAR.speedT = diff > 1.2 && diff < 5.9 ? .6 : diff > .03 && diff < 5.9 ? Math.max(.05, diff * .55) : 0;
