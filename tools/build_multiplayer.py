@@ -193,7 +193,7 @@ GLUE = r'''
     else if (ev.t === 'act') onAct(ev);
     else if (ev.t === 'handhold') {
       if (!sc) return;
-      if (ev.on && (sc.ACT.lock || sc.ACT.state || companionBlocked(sc))) {
+      if (ev.on && !holdFree(sc)) {   // holding only a pocketable keepsake / bags is free: pocketNow below tucks it away first
         // Hands full / seated / mid-sequence: refuse honestly instead of
         // grabbing with a prop in the palm. The false event converges the
         // initiator (their holdSuppress stops state resurrection).
@@ -214,7 +214,7 @@ GLUE = r'''
           return;
         }
       } else { pendingHoldUntil = 0; holdSuppress = true; }
-      if (ev.on) sc.bagsAsideNow();   // companion bags down beside them before the palms meet
+      if (ev.on) { sc.pocketNow(); sc.bagsAsideNow(); }   // keepsake pocketed + companion bags down beside them before the palms meet
       sc.setHandhold(ev.on);
     } else if (ev.t === 'midnight') {
       localMidnight = true;
@@ -261,7 +261,12 @@ GLUE = r'''
   var actByKey = {}, actPending = null, actArmed = null, actActive = null, actSuppress = '';
   var actNonce = function () { return Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, 'x'); };
   function actSpot(key) { return actByKey[key] || null; }
-  function actFree(sc) { return sc && !sc.ACT.run && !sc.ACT.state && !sc.ACT.handhold; }
+  function actFree(sc) { return sc && !sc.ACT.run && !sc.ACT.handhold &&
+    (!sc.ACT.state || (sc.ACT.state.kind === 'holding' && sc.keepsakeHands && sc.keepsakeHands())); }
+  // holding only a pocketable keepsake (strip/puppy/owned ornament) or bags
+  // never blocks a shared beat or handhold: actRun/__mpToggleHandhold pocket
+  // it instantly first (caption via pocketDo), the together-mode exit solo
+  // gets from autoPocketSteps. A non-pocketable in hand still refuses.
   function actNear(sc, spot) {
     var r = window.__MP_REMOTE; if (!r) return false;
     return Math.hypot(r.x - spot.x, r.z - spot.z) < spot.r + 2.5 && Math.abs(r.y - spot.y) < 2.2 &&
@@ -271,7 +276,7 @@ GLUE = r'''
     var sc = scene(), spot = actSpot(key); if (!sc || !spot) return false;
     actActive = { key: key, nonce: nonce, started: performance.now(), sawRun: false };
     window.__mpActAllow = nonce;
-    try { sc.bagsAsideNow(); spot._mpOrig(); } finally { window.__mpActAllow = null; }
+    try { sc.pocketNow(); sc.bagsAsideNow(); spot._mpOrig(); } finally { window.__mpActAllow = null; }
     if (!sc.ACT.run && !sc.ACT.state) {   // fn refused locally (gate inside): do not strand the partner
       actActive = null; MP.sendAct('end', key, nonce); return false;
     }
@@ -281,7 +286,9 @@ GLUE = r'''
     var sc = scene(), spot = actSpot(key); if (!sc || !spot) return;
     if (!MP.peerPresent) { spot._mpOrig(); return; }   // solo/waiting: full AI-companion beat
     if (actPending || actActive || actArmed) { sc.say('One moment together first · 先把這個做完'); return; }
-    if (!actFree(sc)) { sc.say(sc.ACT.handhold ? 'Let go first · 先放手' : 'Finish this first · 先把手上的事做完'); return; }
+    if (!actFree(sc)) { sc.say(sc.ACT.handhold ? 'Let go first · 先放手'
+      : sc.ACT.state && sc.ACT.state.kind === 'holding' ? 'Hands full first · 先把手上的東西放下'
+      : 'Finish this first · 先把手上的事做完'); return; }
     if (!actNear(sc, spot)) { sc.say('Stand together first · 先站到一起再開始'); return; }
     var nonce = actNonce();
     actPending = { key: key, nonce: nonce, at: performance.now() };
@@ -304,7 +311,8 @@ GLUE = r'''
         if (ev.nonce > actPending.nonce) return actRefuse(ev.id, ev.nonce, 'busy');
         actPending = null;
       }
-      if (!sc || !actFree(sc)) return actRefuse(ev.id, ev.nonce, sc && sc.ACT.state ? 'state' : 'busy');
+      if (!sc || !actFree(sc)) return actRefuse(ev.id, ev.nonce,
+        sc && sc.ACT.state && sc.ACT.state.kind === 'holding' ? 'hands' : sc && sc.ACT.state ? 'state' : 'busy');
       if (!actNear(sc, spot)) return actRefuse(ev.id, ev.nonce, 'far');
       if (spot.when && !spot.when()) return actRefuse(ev.id, ev.nonce, 'state');
       actArmed = { key: ev.id, nonce: ev.nonce, at: performance.now() };
@@ -362,11 +370,11 @@ GLUE = r'''
   }
 
   /* ---- handhold: broadcast, proximity-gated, auto-release ---- */
-  function companionBlocked(sc) {   // companion avatar holding a non-bag prop locally: palms are not free either
-    for (var e of sc.ACT.held.entries()) if (e[1].person === sc.PEOPLE.frank &&
-      ['bagA', 'bagB', 'shopBag'].indexOf(e[0].userData.name) < 0) return true;
-    return false;
+  function companionBlocked(sc) {   // either avatar holding a non-pocketable, non-bag prop locally: palms are not free
+    return !(sc.keepsakeHands && sc.keepsakeHands());
   }
+  function holdFree(sc) { return sc && !sc.ACT.lock && !companionBlocked(sc) &&
+    (!sc.ACT.state || (sc.ACT.state.kind === 'holding' && sc.keepsakeHands && sc.keepsakeHands())); }
   window.__mpToggleHandhold = function () {
     var sc = scene(); if (!sc) return;
     if (sc.ACT.handhold) {
@@ -375,7 +383,7 @@ GLUE = r'''
       if (MP.peerPresent) MP.setHandhold(false);
       return;
     }
-    if (sc.ACT.lock || sc.ACT.state) { sc.say('Hands full first · 先把手上的東西放下'); return; }
+    if (!holdFree(sc)) { sc.say('Hands full first · 先把手上的東西放下'); return; }   // holding only a keepsake/bags pockets/asides below, never a refusal
     if (MP.peerPresent && companionBlocked(sc)) { sc.say('Partner hands full first · 等對方手空下來'); return; }   // companion avatar holding a non-bag prop locally: do not grab, then get refused
     if (MP.peerPresent) {
       var r = window.__MP_REMOTE;
@@ -383,10 +391,10 @@ GLUE = r'''
         sc.say('Stand beside your partner first · 站到身邊再牽手');
         return;
       }
-      sc.bagsAsideNow();   // companion bags go down beside them: the bags-aside sequence is gated together and must not block the hold
+      sc.pocketNow(); sc.bagsAsideNow();   // keepsake pocketed + companion bags down beside them: both sequences are gated together and must not block the hold
       sc.setHandhold(true);
       MP.setHandhold(true);
-    } else { sc.bagsAsideNow(); window.__mpSoloOnce = true; try { sc.toggleHandhold(); } finally { window.__mpSoloOnce = false; } } // waiting/solo: street approach + identity clips
+    } else { sc.pocketNow(); sc.bagsAsideNow(); window.__mpSoloOnce = true; try { sc.toggleHandhold(); } finally { window.__mpSoloOnce = false; } } // waiting/solo: street approach + identity clips
   };
   window.__mpHandholdCleared = function () { pendingHoldUntil = 0; holdSuppress = true; if (MP.peerPresent) MP.setHandhold(false); };
 
@@ -442,14 +450,13 @@ GLUE = r'''
     if (MP.peerPresent && window.__MP_REMOTE) {
       var rr = window.__MP_REMOTE;
       if (!rr.handhold && performance.now() > pendingHoldUntil) holdSuppress = false;
-      if (!sc.ACT.handhold && !holdSuppress && !sc.ACT.lock && !sc.ACT.state &&
+      if (!sc.ACT.handhold && !holdSuppress && holdFree(sc) &&
           (rr.handhold || performance.now() < pendingHoldUntil) &&
-          Math.hypot(rr.x - sc.P.x, rr.z - sc.P.z) < 1.6 && Math.abs(rr.y - sc.Y) < .8 && !companionBlocked(sc)) {
+          Math.hypot(rr.x - sc.P.x, rr.z - sc.P.z) < 1.6 && Math.abs(rr.y - sc.Y) < .8) {
         pendingHoldUntil = 0;
-        sc.bagsAsideNow();
+        sc.pocketNow(); sc.bagsAsideNow();   // keepsake pocketed before the palms meet, same as the explicit event
         sc.setHandhold(true);
-      } else if (!sc.ACT.handhold && !holdSuppress && rr.handhold &&
-          (sc.ACT.lock || sc.ACT.state || companionBlocked(sc))) {
+      } else if (!sc.ACT.handhold && !holdSuppress && rr.handhold && !holdFree(sc)) {
         // Reconciliation must refuse like the explicit event does, or the
         // initiator holds one-sided (speed-capped, hold clip) until the
         // separation release. holdSuppress makes this fire once, not per frame.
@@ -959,6 +966,12 @@ window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSk
   get lean() { return PV.lean; }, say: say2,
   forceRefresh() { actShown = ''; refreshAct(); },
   bagsAsideNow() { if (frkBagsOnly()) { setBagsDown(); ACT.bagsAside = true; watchBagsPickup(); } },   // bags beside the companion for a handhold; watch defers through the hold, partner-return attach together
+  keepsakeHands() { return [...ACT.held.entries()].every(([q, h]) =>
+      (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank) || isPocketable(q) || BAG_PROPS().includes(q)); },   // every occupied hero hand is pocketable or a bag: pocketNow + bagsAsideNow free all four
+  pocketNow() { let n = 0; for (const [prop, h] of [...ACT.held])   // together-mode keepsake exit: pocket instantly, said out loud (pocketDo caption); solo uses the reach sequence
+      if ((h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(prop)) {
+        pocketDo(prop, h.person === PEOPLE.frank ? 'frank' : 'sydney'); n++; }
+    return n; },
   gesture(who, name) { const p = who === 'remote' ? PEOPLE.frank : PEOPLE.sydney;
     if (ACT.lock || ACT.state || ACT.handhold) return false;   // no emote through a held prop / seated state / held hand (queue retries, then drops)
     if (!p || p.busy > 0 || !p.acts[name]) return false; p.gesture(name); return p.busy > 0; },
