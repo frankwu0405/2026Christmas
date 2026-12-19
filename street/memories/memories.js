@@ -129,6 +129,21 @@
 
   /* ---------------- the vault ---------------- */
   let DATA = null, vaultP = null;
+  // Frank's cinema posters: a second file sealed with the same key as the vault (same salt), fetched only after
+  // the unlock so the first load stays light. Resolved next to this script so the multiplayer page finds it too.
+  let KEY = null, POSTERS = null, postersP = null;
+  const HERE = (document.currentScript && document.currentScript.src) || location.href;
+  const POSTERS_URL = new URL('posters.json?v=1', new URL('.', HERE)).href;   // bump when posters.json is rebuilt
+  function loadPosters() {
+    if (POSTERS || postersP || !KEY) return;
+    postersP = (async () => { try {
+      const r = await fetch(POSTERS_URL); if (!r.ok) return;
+      const v = await r.json();
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, KEY, b64(v.ct));
+      POSTERS = JSON.parse(new TextDecoder().decode(pt));
+      document.dispatchEvent(new CustomEvent('xt-posters'));
+    } catch (e) {} finally { postersP = null; } })();
+  }
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   // Cache the ciphertext (already public) in Cache Storage keyed by the
   // versioned URL: Pages' short max-age otherwise re-downloads 1.73 MB on
@@ -164,6 +179,7 @@
       const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.ct));
       if (shouldCommit && !shouldCommit()) return 'stale';   // skipped/displaced mid-submit: never unlock behind her back
       DATA = JSON.parse(new TextDecoder().decode(pt));
+      KEY = key; loadPosters();
       document.dispatchEvent(new CustomEvent('xt-unlocked'));
       hideRelock(); payMidnightCard(); payStepsCard();
       return 'ok';
@@ -390,7 +406,7 @@
   })();
 
   window.MEM = {
-    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null,
     get relockVisible() { return !!relockBtn; }, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
