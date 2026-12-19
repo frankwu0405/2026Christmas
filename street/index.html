@@ -67,6 +67,18 @@ body.touring #act{bottom:max(176px,calc(env(safe-area-inset-bottom) + 164px))}  
 @media (max-height:430px){body.touring #act{bottom:max(140px,calc(env(safe-area-inset-bottom) + 128px));gap:4px}
 body.touring .actb{min-height:36px}body.touring .actb.primary{min-height:40px}}   /* 568x320 touring: cap-3 stack clears top bar + tour card */
 .actb:active{transform:scale(.95)}
+/* collapsible actions: <=3 pills ever (2 primary + More); the rest live in
+   this compact sheet above the pills, scrollable, never blocking the scene */
+.actb.seqctl{min-height:44px;padding:6px 14px 6px 8px;font-size:13.5px;gap:8px}
+.actb.seqctl .ic{width:28px;height:28px;font-size:15px}
+.actb.more{border-style:dashed}
+#actSheet{pointer-events:auto;width:min(78vw,330px);max-height:min(380px,calc(100dvh - 348px));min-height:132px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:20px;border:1px solid rgba(255,214,150,.32);background:linear-gradient(165deg,rgba(58,38,60,.88),rgba(22,17,40,.86));-webkit-backdrop-filter:blur(14px) saturate(1.35);backdrop-filter:blur(14px) saturate(1.35);box-shadow:0 12px 36px rgba(0,0,0,.55);animation:actIn .22s cubic-bezier(.2,1.4,.4,1)}
+#actSheet .sheet-hd{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 0;font-size:12px;font-weight:800;color:#ffd79a;letter-spacing:.02em}
+#actSheet .sheet-x{pointer-events:auto;flex:none;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,214,150,.35);background:rgba(255,232,196,.12);color:#ffe9c7;font:inherit;font-weight:800;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.actb.trayrow{width:100%;min-height:46px;padding:7px 14px 7px 9px;font-size:13.5px;gap:8px;border-radius:15px;animation:none}
+.actb.trayrow .ic{width:28px;height:28px;font-size:15px}
+body.touring #actSheet{max-height:min(340px,calc(100dvh - 424px))}
+@media (max-height:500px){#actSheet{max-height:calc(100dvh - 252px)}body.touring #actSheet{max-height:calc(100dvh - 302px)}}
 </style>
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
@@ -6652,7 +6664,8 @@ function resyncSuppress() {
 function seqPersons() { const out = [PEOPLE.sydney, PEOPLE.frank].filter(Boolean);
   for (const c of ACT.staffHold || []) if (c.p) out.push(c.p);
   for (const c of ACT.seqStaff || []) if (c.p && !out.includes(c.p)) out.push(c.p); return out; }
-function setSkip(on) { if (!!ACT.skip === !!on) { ACT.skip = !!on; return; }
+function setSkip(on) { if (!ACT.run) { ACT.skip = false; return; }   // ⏭ with no sequence is a no-op, never a latched 6x for the next one
+  if (!!ACT.skip === !!on) { ACT.skip = !!on; return; }
   ACT.skip = !!on;
   for (const pp of seqPersons()) if (pp.busy > 0 && isFinite(pp.busy)) pp.busy *= on ? 1 / 6 : 6;   // busy counts real dt: a skipped clip must not leave the hero gesture-blocked seconds after the sequence ends
   for (const pp of seqPersons()) if (pp.cur && pp.acts[pp.cur])
@@ -6711,6 +6724,8 @@ function finishCheckpointCancel(cur) {   // registry cleanup, then done(true): s
   ACT.lock = !!(ACT.state && ACT.state.lockMove) || !!ACT.run;   // done/onCancel may have started a sequence
   if (!ACT.run) { resyncSuppress(); applyCarry(); }   // never re-add carry over a just-started clip step
   if (ACT.bagsAside && ACT.bagsDown && typeof watchBagsPickup === 'function') watchBagsPickup();
+  if (!ACT.run && ACT.state && ACT.state.kind === 'holding' &&
+      ACT.held.get(ACT.state.prop)?.person !== PEOPLE.sydney) restoreHeldState();   // no phantom holding state for a prop nobody holds
   actShown = ''; refreshAct(); return true;
 }
 const handsFree = person => ![...ACT.held.values()].some(h => h.person === person);   // occupied-hands gate (F)
@@ -6748,12 +6763,17 @@ function cancelSeq(force = false) {   // default-deny: unregistered sequences ar
   ACT.escRiding = false;
   if (!(ACT.state && ACT.state.kind === 'riding') && typeof CAR !== 'undefined' && CAR.speedT < .3) CAR.speedT = MIDNIGHT ? .18 : .35;
   try { cleanup(); } catch (e) { ACT.log.push(['seq-cancel', String(e)]); }   // registered: props/chairs/door/staff home, pre-sequence state restored
+  if (!ACT.run) for (const [prop, h] of [...ACT.held])   // backstop, same as checkpoint cancel: nothing stays in a sequence staffer's hand
+    if (staff.some(c => c.p === h.person) && prop.userData.home)
+      detach(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], prop.userData.homeRy);
   resyncSuppress();
   ACT.lock = !!(ACT.state && ACT.state.lockMove) || !!ACT.run;
   if (d) { try { d(true); } catch (e) { ACT.log.push(['seq-done', String(e)]); } }   // done is cancel-aware; dropping it left state logic dead
   ACT.lock = !!(ACT.state && ACT.state.lockMove) || !!ACT.run;
   if (!ACT.run) { resyncSuppress(); applyCarry(); }
   if (ACT.bagsAside && ACT.bagsDown && typeof watchBagsPickup === 'function') watchBagsPickup();   // bags-aside auto-pickup must survive ✕
+  if (!ACT.run && ACT.state && ACT.state.kind === 'holding' &&
+      ACT.held.get(ACT.state.prop)?.person !== PEOPLE.sydney) restoreHeldState();   // no phantom holding state after instant ✕ either
   actShown = ''; refreshAct(); return true;
 }
 /* cancel-cleanup helpers (closures run at cancel time, after every registry exists) */
@@ -6777,16 +6797,34 @@ window.__act.cancelMode = () => !ACT.run ? null : ACT.cleaning ? 'cleaning'
   : ACT.cancelFn && !ACT.run.noCancel ? 'instant' : null;   // registered instant ✕ exists on greet/clip/par steps too, not only walks
 function actTick(dt) {
   if (!ACT.run) return;
-  const gen = ACT.seqGen, rawDt = dt;
-  if (ACT.skip) dt *= 6;   // ⏭ fast-forward: side effects fire in order, props never teleport
-  ACT.t += dt; const s = ACT.run;
-  const dur = s.dyn ? s.dyn() : s.dur;
-  const k = dur > 0 ? clamp(ACT.t / dur, 0, 1) : 1;
-  if (s.update) { try { s.update(k, dt, rawDt); }
-    catch (e) { ACT.log.push(['seq-update', String(e)]); cancelSeq(true); return; } }   // a throw must not soft-lock with lock=true forever
-  if (gen !== ACT.seqGen) return;   // force-cancel inside update() (staffReady dead host): old frame must not shift a new sequence's steps
-  if (k >= 1) {
-    if (s.end) { try { s.end(); }
+  /* ⏭ substepping: the frame budget (6x under skip) is spent in <=rawDt
+     slices, leftover carries across step boundaries, so short steps
+     (doStep/wait/clip beats) actually fast-forward several-per-frame in
+     order instead of one-transition-per-frame; side effects fire in
+     sequence, props never teleport. ✕ on a dyn/long step ends that step
+     now (cancelled=true: no facing snap, no mid-transfer attach) and runs
+     cleanup — waiting for a blocked walk's boundary read as "cancel does
+     nothing". noCancel steps (sit/stand/door/ride) still finish, FF'd. */
+  const rawDt = dt, speed = ACT.skip ? 6 : 1;
+  let budget = dt * speed, guard = 0;
+  while (ACT.run && budget > 1e-9 && guard++ < 48) {
+    const gen = ACT.seqGen, s = ACT.run;
+    const dur = s.dyn ? s.dyn() : s.dur;
+    const cancelNow = !!(ACT.cancelReq && !ACT.cleaning && !s.noCancel &&
+      (s.dyn || (dur || 0) - ACT.t > 1.2));
+    let k;
+    if (cancelNow) k = 1;
+    else {
+      const remain = dur > 0 ? dur - ACT.t : 0;
+      const chunk = remain > 0 ? Math.min(budget, remain, rawDt) : Math.min(budget, rawDt);
+      ACT.t += chunk; budget -= chunk;
+      k = dur > 0 ? clamp(ACT.t / dur, 0, 1) : 1;
+      if (s.update) { try { s.update(k, chunk, chunk / speed); }   // rawDt slice: real-time waits (staffReady) still count real seconds under ⏭
+        catch (e) { ACT.log.push(['seq-update', String(e)]); cancelSeq(true); return; } }   // a throw must not soft-lock with lock=true forever
+      if (gen !== ACT.seqGen) return;   // force-cancel inside update() (staffReady dead host): old frame must not shift a new sequence's steps
+      if (k < 1) { if (chunk <= 0) break; continue; }
+    }
+    if (s.end) { try { s.end(cancelNow || undefined); }
       catch (e) { ACT.log.push(['seq-end', String(e)]); cancelSeq(true); return; } }
     if (gen !== ACT.seqGen) return;
     ACT.steps.shift(); ACT.t = 0;
@@ -6798,12 +6836,12 @@ function actTick(dt) {
       if (!ACT.run) { finishCheckpointCancel(null); return; }
       if (ACT.run.start) { try { ACT.run.start(); }
         catch (e) { ACT.log.push(['seq-start', String(e)]); cancelSeq(true); return; } }
-      refreshAct(); return; }
+      refreshAct(); continue; }   // cleanup steps spend the same FF budget
     ACT.run = ACT.steps[0] || null;
     if (ACT.run) { if (ACT.run.start) { try { ACT.run.start(); }
         catch (e) { ACT.log.push(['seq-start', String(e)]); cancelSeq(true); return; } }
       if (!ACT.run.isWalk) SFX.firePending(); }
-    else if (ACT.cleaning) { SFX.firePending(); finishCheckpointCancel(null); }
+    else if (ACT.cleaning) { SFX.firePending(); finishCheckpointCancel(null); return; }
     else { SFX.firePending(); ACT.seqGen = (ACT.seqGen || 0) + 1;
       ACT.skip = false; ACT.cancelFn = null; ACT.seqLabel = ''; resetClipScales();
       ACT.seqOpts = null; ACT.seqStaff = null; ACT.seqSpawned = null;
@@ -6813,7 +6851,7 @@ function actTick(dt) {
       if (d) { try { d(false); } catch (e) { ACT.log.push(['seq-done', String(e)]); } }
       ACT.lock = !!(ACT.state && ACT.state.lockMove) || !!ACT.run;
       if (!ACT.run) { resyncSuppress(); applyCarry(); }
-      refreshAct(); }
+      refreshAct(); return; }
   }
 }
 const say2 = t => say(t, 3.4);
@@ -7068,7 +7106,21 @@ function setState(s) { ACT.state = s; ACT.lock = !!(s && s.lockMove) || !!ACT.ru
   if (!s && !ACT.run) camLiftT = 0;   // Let go / Done restores the head-height follow cam
   refreshAct(); }
 let actShown = '', actSpotOrder = [];   // previous proximity-spot order, for primary-only hysteresis
-let actPage = 0, actPageKey = '';   // overflow paging: every button reachable, musts on page 1
+let actTrayOpen = false;   // More sheet: overflow actions, exits pinned at its top, every button reachable in one tap
+let seqSkipEl = null, seqCancelEl = null, actSheetEl = null;
+const hideSeqCtls = () => { if (seqSkipEl) seqSkipEl.remove(); if (seqCancelEl) seqCancelEl.remove(); };
+/* partition ranked actions: <=3 pills visible incl. More; bags/inspect always
+   collapse into the tray; tray order pins musts (exits/put-backs/till/bags-up)
+   first so they are never lost, only one tap deeper */
+function actPartition(ranked) {
+  const trayOnly = b => b.tray || /Inspect from bag|Set the bags down|Pick the bags up|Put back the bags?\b/.test(b.label);
+  const eligible = ranked.filter(b => !trayOnly(b));
+  const visible = (ranked.length <= 3 && eligible.length === ranked.length)
+    ? ranked.slice() : eligible.slice(0, 2);
+  const tray = ranked.filter(b => !visible.includes(b))
+    .sort((a, b) => ((b.must ? 1 : 0) - (a.must ? 1 : 0)) || (a.prio - b.prio) || (a._i - b._i));
+  return { visible, tray };
+}
 let actHold = false; const actPool = new Map(), actPtrs = new Set();   // keyed button nodes: reuse, never replay entry animation
 actEl.addEventListener('pointerdown', e => { actPtrs.add(e.pointerId); actHold = true; });   // freeze the stack under her thumb
 const actRelease = e => { actPtrs.delete(e.pointerId);
@@ -7105,21 +7157,35 @@ function refreshAct() {
       ACT.pendingSpawned = []; }
     const checkpoint = !!(ACT.seqOpts && ACT.seqOpts.checkpoint);
     const busy = ACT.cleaning || ACT.cancelReq;
-    const canCancel = !ACT.run.noCancel && (checkpoint || !!ACT.cancelFn);
+    const canCancel = busy || (!ACT.run.noCancel && (checkpoint || !!ACT.cancelFn));
     const key = 'run:' + (ACT.skip ? 'ff' : '-') + ':' + (canCancel ? 'x' : '-') + ':' + (busy ? 'busy' : '-');
-    if (actShown !== key) { actPool.clear();
-      actEl.innerHTML = '<button class="actb" id="skipb" aria-pressed="' + !!ACT.skip + '"><span class="ic">⏭</span><span>' +
-        (ACT.skip ? '快轉中' : '快轉') + '</span></button>' +
-        (canCancel ? '<button class="actb" id="cancelb"' + (busy ? ' disabled' : '') + '><span class="ic">✕</span><span>' +
-          (busy ? '取消中…' : '取消') + '</span></button>' : '');
-      actEl.querySelector('#skipb').onclick = () => setSkip(!ACT.skip);   // true toggle, staff clips included
-      const cb = actEl.querySelector('#cancelb'); if (cb) cb.onclick = () => cancelSeq();
+    /* persistent ⏭/✕ nodes, updated in place and REMOVED the moment no
+       sequence runs: the old innerHTML pair was never taken down on the
+       non-run path, so dead 快轉/取消 pills lingered over the action stack
+       doing nothing (Frank's 7-pill screenshot). In-place updates also mean
+       a node is never swapped between pointerdown and pointerup. */
+    if (!seqSkipEl) { seqSkipEl = document.createElement('button'); seqSkipEl.id = 'skipb';
+      seqSkipEl.className = 'actb seqctl'; seqSkipEl.innerHTML = '<span class="ic">⏭</span><span></span>';
+      seqSkipEl.onclick = () => { SFX.ui(); setSkip(!ACT.skip); }; }   // true toggle, staff clips included
+    if (!seqCancelEl) { seqCancelEl = document.createElement('button'); seqCancelEl.id = 'cancelb';
+      seqCancelEl.className = 'actb seqctl'; seqCancelEl.innerHTML = '<span class="ic">✕</span><span></span>';
+      seqCancelEl.onclick = () => { SFX.ui(); cancelSeq(); }; }
+    if (actShown !== key || !seqSkipEl.isConnected) {
+      actTrayOpen = false; if (actSheetEl) actSheetEl.remove();
+      for (const el of actPool.values()) el.remove();   // action pills yield to seq controls, nodes kept for reuse
+      seqSkipEl.setAttribute('aria-pressed', String(!!ACT.skip));
+      seqSkipEl.lastChild.textContent = ACT.skip ? '快轉中' : '快轉';
+      seqCancelEl.disabled = busy;
+      seqCancelEl.lastChild.textContent = busy ? '取消中…' : '取消';
+      actEl.appendChild(seqSkipEl);   // column-reverse: ⏭ bottom, ✕ above it
+      if (canCancel) actEl.appendChild(seqCancelEl); else seqCancelEl.remove();
       actShown = key; } return; }
   if (ACT.pendingSpawned && ACT.pendingSpawned.length) {   // spawn happened but runSeq refused: no doubled shelf model
     for (const inst of ACT.pendingSpawned) if (!ACT.held.has(inst) && !inst.userData.owned) scene.remove(inst);
     ACT.pendingSpawned = []; }
+  hideSeqCtls();   // no active sequence: ⏭/✕ hidden, always
   if ($('cred').classList.contains('on')) {   // credits own the bottom of the phone; the tour card is compact and act buttons stay live above it (free roam primary)
-    if (actShown !== 'overlay') { actPool.clear(); actEl.innerHTML = ''; actShown = 'overlay'; } return; }
+    if (actShown !== 'overlay') { actTrayOpen = false; actEl.replaceChildren(); actShown = 'overlay'; } return; }
   if (actHold) return;   // a finger is on the stack: the button touched is the button that fires
   const btns = [], locked = !!(ACT.state && ACT.state.lockMove);
   /* priority classes under the cap (stable sort, authored order inside a
@@ -7168,7 +7234,7 @@ function refreshAct() {
     btns.push({ id: s.id, label: s.label, fn: s.fn, info,
       prio: s.prio ?? (/pays at the till/.test(s.label) ? 1 : info ? 4 : 2),
       must: /pays at the till/.test(s.label) }); }
-  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, label: '🛍️ Set the bags down', fn: () =>
+  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>
     runSeq([procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; say2('Bags down here · 先放這裡'); })], () => refreshAct()) });
   const bagsDist = ACT.bagsDown ? Math.hypot(ACT.bagsDown[0] - P.x, ACT.bagsDown[1] - P.z) : 0;
@@ -7177,14 +7243,14 @@ function refreshAct() {
   if (!locked && ACT.bagsDown && (frkFree() || frkBagsOnly() || ACT.bagsWanted) &&   // wanted + hands full: button stays, tap names the blocker instead of vanishing
       (bagsDist < 7 || heldShopItems().length || ACT.bagsWanted ||
        document.body.classList.contains('touring')))   // far bags still recoverable when they block the till/tour, labelled with the walk
-    btns.push({ id: 'bagsup', prio: 1, must: true,
+    btns.push({ id: 'bagsup', prio: 1, must: true, tray: true,
       label: '🛍️ Pick the bags up' + (bagsDist > 7 || bagsFloor
         ? ' (' + (bagsDist > 7 ? Math.round(bagsDist) + 'm' : '') +
           (bagsDist > 7 && bagsFloor ? ' · ' : '') + bagsFloor + ')' : ''), fn: pickBagsUp });
   if (!locked && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed && freeHand(PEOPLE.sydney))
     btns.push({ id: 'ticketout', prio: 1, must: true, label: '🎟️ Take out the tickets', fn: () => unpocketTicket() });   // pocketed stub never strands: exit-class recovery, never cap-hidden behind the overflow pill
   if (!locked && ACT.purchases && ACT.purchases.length)   // all-unloaded (restore): button stays, tap says still loading instead of vanishing
-    btns.push({ id: 'inspect', prio: 5, label: '🔍 Inspect from bag', fn: () => {
+    btns.push({ id: 'inspect', prio: 5, tray: true, label: '🔍 Inspect from bag', fn: () => {
       const cands = ACT.purchases.map((q, i) => [q, i]).filter(([q]) => q.userData.loaded !== false);
       if (!cands.length) { say2('還在載入 · Still loading'); return; }
       const bagHere = (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) &&
@@ -7201,62 +7267,73 @@ function refreshAct() {
           : 'Frank 先放下手上的東西 · Frank needs a free hand for the bags');
         return; }
       inspectPurchase(cands[cands.length - 1][1]); } });   // newest LOADED, not newest (mixed restore opened a blank clone)
-  /* cap by viewport height: touring short phones get 3, landscape/short 4, tall portrait 6;
-     >4 switches to compact pills so the stack never runs off the top.
+  /* collapsible actions (Frank: 7 pills blocked the view): at most 3 pills
+     ever — up to 2 primary + a More pill opening a compact sheet with the
+     rest (exits/put-backs/till pinned at its top, bags/inspect always in
+     there). Portrait, landscape and touring all share the same cap; the
+     sheet scrolls instead of the stack growing.
      Near the till the spot (Frank pays / Bags first / Hands full) already
      says it: suppress the duplicate Pay-at-the-till extra there. */
   const nearTill = Math.hypot(P.x + 16.4, P.z + 36.6) < 2.8 && Math.abs(Y - WALK) < 2.2;   // == till spot radius: the 2.8-3.4 annulus suppressed the pay extra before any till spot showed (no pay button at all)
   const ranked = btns.filter(b => !(nearTill && /^💳 Pay at the till/.test(b.label)))   // prefix: the two-item extra carries a （左手） suffix and survived exact-match suppression beside Frank-pays
     .map((b, i) => ({ ...b, _i: i })).sort((a, b) => (a.prio - b.prio) || (a._i - b._i));
-  const cap = document.body.classList.contains('touring') && innerHeight < 700 ? 3   // touring card + caption leave room for 3 at any short height; paging keeps the rest reachable
-    : innerHeight < 560 ? 4 : innerHeight < 700 ? 5 : 6;
-  const pageKey = ranked.map(b => b.id ?? b.label).sort().join('|') + ':' + cap;   // set, not order: spot-order churn while walking must not snap page 2 back under her thumb
-  if (pageKey !== actPageKey) { actPageKey = pageKey; actPage = 0; }   // world changed (walked away / rotated): back to page 1
-  const limit = ranked.length > cap ? cap - 1 : cap;   // the overflow pill reserves the last slot: rendered total (pill included) never exceeds cap
-  const pages = Math.max(1, Math.ceil(ranked.length / limit));
-  actPage = Math.min(actPage, pages - 1);
-  const kept0 = [...ranked.filter(b => b.must).slice(0, limit),
-    ...ranked.filter(b => !b.must)].slice(0, limit)   // musts first on page 1, as before
-    .sort((a, b) => (a.prio - b.prio) || (a._i - b._i));
-  const rest = ranked.filter(b => !kept0.includes(b));   // prio order preserved inside each page
-  const kept = actPage === 0 ? kept0 : rest.slice((actPage - 1) * limit, actPage * limit);
-  const hidden = ranked.length - kept0.length;
-  btns.length = 0; btns.push(...kept);
-  if (pages > 1) btns.push({ id: 'more:' + actPage + ':' + hidden, info: true, prio: 9,
-    label: actPage < pages - 1
-      ? '➕ 還有 ' + (rest.length - actPage * limit) + ' 個 · ' + (rest.length - actPage * limit) + ' more'
-      : '➕ 收起 · Show fewer',
-    fn: () => { actPage = (actPage + 1) % pages; actHold = false; actShown = ''; refreshAct(); } });   // actHold=false: click lands inside the 250 ms release window and refreshAct would early-return
-  actEl.classList.toggle('compact', btns.length > 4);
-  const key = '#' + btns.map(b => (b.id ?? '') + ':' + b.label).join('|');   // label changes re-render (bags distance counts down); '#' so forceRefresh (actShown='') always rebuilds, even to empty
+  const { visible, tray } = actPartition(ranked);
+  if (!tray.length) actTrayOpen = false;
+  const pills = [...visible];
+  if (tray.length) pills.push({ id: 'more', info: true, prio: 9,
+    label: '⋯ ' + (actTrayOpen ? '收起 · Less' : '更多 · More (' + tray.length + ')' +
+      (tray.some(b => b.must) ? ' ↩' : '') +   // an exit/put-back/till waits inside: say so on the pill
+      (tray.some(b => b.tray) ? ' 🛍️' : '')),
+    fn: () => { actTrayOpen = !actTrayOpen; } });
+  const rows = actTrayOpen ? tray : [];
+  actEl.classList.remove('compact');   // <=3 pills: full-size primaries, no compact stack
+  const key = '#' + pills.map(b => (b.id ?? '') + ':' + b.label).join('|') +
+    (actTrayOpen ? '§' + rows.map(b => (b.id ?? '') + ':' + b.label).join('|') : '');   // label changes re-render (bags distance counts down); '#' so forceRefresh (actShown='') always rebuilds, even to empty
   if (key === actShown) return; actShown = key;
   // keyed rebuild: reuse nodes by stable id (spot id, not label: two spots can
   // share a label), append new, remove departed — no animation replay, no jump
   const keep = new Set();
-  btns.forEach((b, i) => { let bid = b.id ?? b.label; if (keep.has(bid)) bid += '#' + i; keep.add(bid);
+  const renderBtn = (b, cls, parent) => { let bid = b.id ?? b.label; if (keep.has(bid)) bid += '#' + keep.size; keep.add(bid);
     let el = actPool.get(bid);
     if (!el) { el = document.createElement('button'); actPool.set(bid, el); el._label = null; }
-    el.className = 'actb' + (i === 0 && actPage === 0 && !b.info ? ' primary' : '') + (b.info ? ' info' : '');   // primary red stays page-1/prio-driven, not page 2's first button
+    el.className = cls;
     if (el._label !== b.label) { el._label = b.label;
-      const m = b.label.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|↩|🤝)\s*(.*)$/u);
+      const m = b.label.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|↩|🤝|⋯)\s*(.*)$/u);
       el.innerHTML = '<span class="ic">' + (m ? m[1] : '✨') + '</span><span>' + (m ? m[2] : b.label) + '</span>'; }
     el.onclick = () => { SFX.ui(); hideHint();
+      if (b.id === 'more') { b.fn(); actHold = false; actShown = ''; refreshAct(); return; }   // actHold=false: click lands inside the 250 ms release window
       if (!PEOPLE.sydney || !PEOPLE.frank) {   // name the missing hero once she has waited
         say2(performance.now() - heroStart > 10000
           ? (!PEOPLE.sydney ? 'Sydney' : 'Frank') + ' is still on the way\u2026 \u00b7 \u9023\u7dda\u6709\u9ede\u6162'
           : 'One moment\u2026'); return; }
       el.disabled = true; setTimeout(() => el.disabled = false, 600);
+      actTrayOpen = false; actHold = false; actShown = '';   // choosing any action collapses the sheet
       /* Frank with bags in hand: set them beside his legs before any action
          that needs his hands, pick them up when it (and any hold state) ends.
          Seated/queue/till spots handle bags inside their own sequences. */
-      const bagExempt = /Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Table for two|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out the tickets|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開|還有|收起/;   // café order sets bags down at the counter inside its own seq; hands-full is say-only
+      const bagExempt = /Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Table for two|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out the tickets|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開|更多|收起/;
       if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
         const fn = b.fn;
         runSeq(bagsAsideSteps(), cancelled => { if (!cancelled) fn(); watchBagsPickup(); },
           { checkpoint: true, cleanup: () => [] });   // ✕ while setting bags down never starts the action
       } else b.fn();
-      if (ACT.run && ACT.run.isWalk) SFX.queueLabel(b.label); else SFX.label(b.label); };
-    actEl.appendChild(el); });   // appendChild moves reused nodes into order without recreating them
+      if (ACT.run && ACT.run.isWalk) SFX.queueLabel(b.label); else SFX.label(b.label);
+      if (!ACT.run) refreshAct(); };   // say-only/state actions: sheet visibly collapses, pills re-derive
+    parent.appendChild(el); };   // appendChild moves reused nodes into order without recreating them
+  pills.forEach((b, i) => renderBtn(b,
+    'actb' + (i === 0 && !b.info ? ' primary' : '') + (b.info ? ' info' : '') + (b.id === 'more' ? ' more' : ''), actEl));
+  if (actTrayOpen && rows.length) {
+    if (!actSheetEl) { actSheetEl = document.createElement('div'); actSheetEl.id = 'actSheet';
+      actSheetEl.setAttribute('role', 'group'); actSheetEl.setAttribute('aria-label', '更多動作 · More actions'); }
+    const hd = document.createElement('div'); hd.className = 'sheet-hd';
+    hd.innerHTML = '<span>更多動作 · More actions</span>';
+    const x = document.createElement('button'); x.className = 'sheet-x'; x.textContent = '✕';
+    x.setAttribute('aria-label', '收起 · Close');
+    x.onclick = () => { SFX.ui(); actTrayOpen = false; actHold = false; actShown = ''; refreshAct(); };
+    hd.appendChild(x); const sheetScroll = actSheetEl.scrollTop; actSheetEl.replaceChildren(hd);
+    rows.forEach(b => renderBtn(b, 'actb trayrow' + (b.info ? ' info' : ''), actSheetEl));
+    actEl.appendChild(actSheetEl); actSheetEl.scrollTop = sheetScroll;   // column-reverse: sheet rides above the <=3 pills; scroll survives label re-renders
+  } else if (actSheetEl) actSheetEl.remove();
   for (const [bid, el] of [...actPool]) if (!keep.has(bid)) { el.remove(); actPool.delete(bid); }
 }
 /* pickup arrival guard: a walk that gave up (queue/crowd-blocked mark) cancels
@@ -9027,7 +9104,7 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
   let heard = false;
   const gate = st => ({ dyn: () => heard ? (st.dyn ? st.dyn() : st.dur) : 0,   // empty bench: listen/clap steps collapse instead of applauding nobody
     start() { if (heard && st.start) st.start(); }, update(k, dt, r) { if (heard && st.update) st.update(k, dt, r); },
-    end() { if (heard && st.end) st.end(); } });
+    end(cancelled) { if (heard && st.end) st.end(cancelled); } });   // ✕ fans through the gate: no transfer/clip end firing as success
   runSeq([
     walkTo({ syd: [[-20.15, -54.15]], frk: [[-21.3, -54.2]],
       sydFace: faceTo(-20.15, -54.15, -20.4, -51.7), frkFace: faceTo(-21.3, -54.2, -20.4, -51.7),
