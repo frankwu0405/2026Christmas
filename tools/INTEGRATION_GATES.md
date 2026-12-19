@@ -26,6 +26,10 @@ python3 tools/check.py --exec
 #    served (meshopt decoded with the phone decoder), vs baseline.
 python3 tools/shipped_gate.py
 #    A fix that improves numbers: regenerate baseline in the same commit.
+#    Also regenerate when the PROCS pose definitions themselves change
+#    (2026-12-19 neutral-idle re-aim: unchanged santa/caroler/pianist
+#    "regressed" on the new cheer abduction probe alone; crowd cliffs
+#    83-449 -> 38-77 in the same batch). Note the reason in the commit.
 python3 tools/shipped_gate.py --write-baseline
 
 # 4. Stride + mixer simulation (crowd setWalk/throttle, Person.loco).

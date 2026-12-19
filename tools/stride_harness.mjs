@@ -8,9 +8,10 @@
 //      FAILS if they drift from what is simulated here (no silent
 //      re-implementation rot);
 //   2. simulates crowd stride (setWalk + hysteresis + mixer throttle
-//      r=1/2/3 at 9/18 m, banked acc capped 0.6 s) and Person.loco
+//      r=1/2/3 at 9/18 m for non-moving only -- a moving person is
+//      never throttled, banked acc capped 0.6 s) and Person.loco
 //      (phase-by-distance, amp clamp, weight smoothing tau, walk/run
-//      timeScale=0 with time=phase*duration, idle timeScale=1) through
+//      timeScale=0 with time=warpPhase(phase)*duration, idle timeScale=1) through
 //      a mock AnimationMixer/Action with three.js semantics
 //      (action.time += dt * timeScale, looping);
 //   3. asserts from rendered state: planted-foot skate < 5% of cycle,
@@ -31,8 +32,13 @@ const src = readFileSync(join(REPO, 'street/src.html'), 'utf8');
 const REQUIRED = [
   [/const fwdSp = locoSp\(e\), cycleL = \.466 \*/, 'crowd cycleL=.466*k'],
   [/const ampT = clamp\(Math\.abs\(walkSp\) \/ \.72, \.18, 1\)/, 'crowd amp clamp .18..1, /0.72'],
-  [/e\.acts\.walk\.timeScale = clamp\(walkSp, -1\.6, 1\.6\) \/ \(cycleL \* e\._ampS\)/,
-   'crowd timeScale clamp +-1.6/(cycleL*amp)'],
+  [/clamp\(walkSp, -1\.6, 1\.6\) \* dt \* mult \/ \(cycleL \* e\._ampS\)/,
+   'crowd phase rate clamp +-1.6/(cycleL*amp) (phase-driven, stance-warped)'],
+  [/e\.acts\.walk\.timeScale = 0;\s*\n\s*e\.acts\.walk\.time = warpPhase\(e\._wph\)/,
+   'crowd walk time=warpPhase(_wph)*duration'],
+  [/const WALK_WARP = \[\[0,0\],\[\.062,\.101\]/, 'WALK_WARP stance table present'],
+  [/\(e\.moving \|\| 0\) > \.1 \|\| e\.wantClip === 'walk'\) \? 1/,
+   'never throttle a moving mixer (r=1)'],
   [/const walking = Math\.abs\(walkSp\) > \.045 \|\| \(e\.cur === 'walk' && Math\.abs\(walkSp\) > \.025\)/,
    'walk hysteresis .045 enter / .025 exit'],
   [/e\.d < 9 \? 1 : e\.d < 18 \? 2 : 3/, 'mixer throttle r=1/2/3 at 9/18m'],
@@ -41,8 +47,8 @@ const REQUIRED = [
   [/const amp = clamp\(sp \/ \.72, \.18, 1\)/, 'Person.loco amp clamp'],
   [/this\.phase = \(\(this\.phase \|\| 0\) \+ sp \* dt \//, 'Person.loco phase by distance'],
   [/const wa = Math\.min\(1, dt \* 11\)/, 'Person.loco weight smoothing tau'],
-  [/this\.acts\.walk\.timeScale = 0; this\.acts\.walk\.time = this\.phase/,
-   'Person.loco walk time=phase*duration'],
+  [/this\.acts\.walk\.timeScale = 0; this\.acts\.walk\.time = warpPhase\(this\.phase\)/,
+   'Person.loco walk time=warpPhase(phase)*duration'],
   [/walkL: \.466, runL: 1\.24/, 'staff nat walkL=.466 runL=1.24'],
   [/const raw = clock\.getDelta\(\), dt = Math\.min\(raw, \.05\)/, 'frame dt clamp 0.05'],
 ];
