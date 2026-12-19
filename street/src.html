@@ -3750,6 +3750,7 @@ class Person {
   fadeLoco() { if (this.cur === 'loco') for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) this.acts[n].fadeOut(.22); }
   play(n) { this.base = n; if (this.busy > 0 || this.cur === n || !this.acts[n]) return;
     if (!LOOPABLE.test(n)) { this.emote(n, 'hold'); return; }
+    this.held = null;   // a looping clip replaces any clamped hold; never leave held stale
     this.fadeLoco(); if (this.cur && this.cur !== 'loco') this.acts[this.cur].fadeOut(.25); this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(.25).play(); this.cur = n; }
   /* locomotion blend: idle/walk/run weights by ground speed, one shared stride
      phase advanced by distance travelled / blended cycle length, so the planted
@@ -4170,7 +4171,7 @@ function crPropOn(e, group, want) {
     case 'businessman': return group === 'briefcase' ? !['photo', 'cheer', 'clap'].includes(e.pose)
       : group === 'phone' ? (want === 'commute' || e.pose === 'lookdown') && !e.holding : false;
     case 'security': return want === 'patrol' || want === 'walk' || e.pose === 'radio' || e.pose === 'scan';   // on duty incl. walking the patrol leg; off only for wave/idle chat
-    case 'photographer': return want === 'shoot' || e.moving > .14;   // camera up, or carried while repositioning; not screen-check/idle/wave
+    case 'photographer': return true;   // only ever at a photo spot: camera stays in hand through check/move/aim/shoot/relax (wave still hides it via reactT above)
     case 'performer': return want === 'strum' || want === 'wave' || e.pose === 'bow' || e.pose === 'chat';   // no guitar vanishing between song and bow (no stand to put it on)
     case 'student': return want === 'sip' && !e.holding && e.seatAct !== 'drink';   // seated drinkers hold the crItem cup instead (one cup only)
     case 'hipster': return want === 'coffee' && !e.holding && e.seatAct !== 'drink';
@@ -4319,6 +4320,8 @@ const CR_POSE = {
     b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },
   showArmL: (b, w, t, e) => { b.upper_armL?.rotateX(.78 * w); b.forearmL?.rotateX(.18 * w); b.upper_armR?.rotateX(.4 * w); b.forearmR?.rotateX(.34 * w);
     b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },   // garment stack/hoodie is in handL
+  aimCam: (b, w) => { b.upper_armL?.rotateX(1.15 * w); b.forearmL?.rotateX(.5 * w);
+    b.upper_armR?.rotateX(.7 * w); b.forearmR?.rotateX(.6 * w); b.head?.rotateX(-.05 * w); },   // both hands up on the camera while aiming, not empty-hand idle
   photo: (b, w, t, e) => { b.upper_armR?.rotateX(2.55 * w); b.forearmR?.rotateX(.35 * w); b.upper_armL?.rotateX(.45 * w); b.forearmL?.rotateX(.85 * w);
     b.head?.rotateZ(.12 * w); b.chest?.rotateZ(-.05 * w); },
   cheer: (b, w, t) => { b.upper_armR?.rotateX(2.7 * w); b.upper_armL?.rotateX(2.7 * w); b.forearmR?.rotateX(Math.sin(t * 7) * .25 * w);
@@ -4518,7 +4521,8 @@ function crSeqTick(e, dt) {
   if (!e.seq) return;
   if (e.holdT > 0) { e.holdT -= dt; e.pose = null; e.clipNow = null; e.moving = 0;
     crFacePt(e, e.holdX, e.holdZ, dt, 2.4); e.homeRy = e.ry; return; }   // serving a customer: face them, no seq overlay on clipHold
-  const seq = e.seq, s = seq[e.si]; if (!s) { e.si = 0; return; }
+  const seq = e.seq, s = seq[e.si]; if (!s) { e.si = 0; e.moving = 0; return; }
+  if (s[0] !== 'go') e.moving = 0;   // arrival leaves moving~=speed; without this the render loop picks 'walk' over clipNow/pose for the whole step (march in place)
   e.st += dt; let done = false;
   switch (s[0]) {
     case 'go': e.pose = null; e.clipNow = null; done = crMove(e, s[1], s[2], dt, s[3] || e.sp || 1.02); break;
@@ -4536,7 +4540,7 @@ function crSeqTick(e, dt) {
       e.pose = null; e.clipNow = null; done = e.sitAmt <= 0 && e.st > .75; if (done) e.seat = undefined; break; }
   }
   if (done && e.seq === seq) { e.si++; e.st = 0;   // an 'fn' step may have handed over to a queue / new routine
-    if (e.si >= seq.length) { if (e.seqLoop) e.si = 0; else { e.seq = null; e.clipNow = null; e.pose = null; e.mode = 'stand'; } } }
+    if (e.si >= seq.length) { if (e.seqLoop) e.si = 0; else { e.seq = null; e.clipNow = null; e.pose = null; e.mode = 'stand'; e.moving = 0; } } }
 }
 /* queues: ordered slots, the head is served and leaves, everyone else shuffles
    forward one slot in order (staggered, walking), the served person loops
@@ -4582,8 +4586,9 @@ function crQueueTick(dt) {
         Q.members.forEach((e, i) => { const vt = (i === 0 && Q.vacate) ? Q.vacate : null;
           if (vt && Math.hypot(e.x - vt[0], e.z - vt[1]) > .09) { e.pose = null; e.clipNow = null; crMove(e, vt[0], vt[1], dt, .85); return; }
           e.moving = 0; e.clipNow = null;
-          e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'chat' : 'scan';
-          if (Q.face) crFacePt(e, Q.face[0], Q.face[1], dt, 2.0); e.homeRy = e.ry; });
+          e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan';   // waiting, not gesturing at the back of a head
+          const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;   // head faces the counter, the line faces forward
+          if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 2.0); e.homeRy = e.ry; });
       continue; }
     // anyone taken inside by the hero interaction leaves the line for good (for now)
     for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 50; e.noProbe = false; e.qname = null; }   // out of the line: furniture probe back on, separation back on
@@ -4618,9 +4623,9 @@ function crQueueTick(dt) {
         const cyc = (e.t + e.ph * 3) % 11;
         if (i === 0) e.pose = Q.phase === 'serving'
           ? (Q.phaseT > .9 ? 'order' : 'reach')   // order while it's made, reach for the handover
-          : (cyc < 4 ? Q.headPose : cyc < 7 ? 'scan' : 'chat');   // order, then wait like a person
-        else if (cyc < 2.2) e.pose = 'lookdown';
-        else if (cyc < 4.4) e.pose = 'chat';
+          : (cyc < 4 ? Q.headPose : cyc < 7 ? 'scan' : 'sway');   // order, then wait like a person
+        else if (cyc < 2.2) e.pose = e.m === 'businessman' ? 'lookdown' : 'scan';   // phone mime only if he has a phone
+        else if (cyc < 4.4) e.pose = 'sway';   // not chatting at the back of a head
         else if (cyc < 6.5) e.pose = 'scan';
       }
     });
@@ -4634,7 +4639,7 @@ function crChatTick(dt) {
     g.members.forEach((e, i) => { if (e.reactT > 0 || e.asideT > 0) return;
       const sp = g.members[g.sp];
       if (i === g.sp) { crFacePt(e, g.cx, g.cz, dt, 1.8); e.pose = 'chat'; e.clipNow = null; }   // talking, not shooting/sipping mid-sentence
-      else { crFacePt(e, sp.x, sp.z, dt, 1.8); e.pose = (e.t + e.ph) % 7 < 2 ? 'chat' : 'sway'; e.clipNow = null; }
+      else { crFacePt(e, sp.x, sp.z, dt, 1.8); e.pose = (e.t + e.ph) % 7 < 2 ? 'scan' : 'sway'; e.clipNow = null; }   // listeners listen; only the speaker gestures
       e.homeRy = e.ry; e.moving = 0;
     });
   }
@@ -4663,10 +4668,10 @@ function crPhotoTick(dt) {
         cam.pose = null; cam.clipNow = null; subjectsChat();
         const arrived = crMove(cam, spot[0], spot[1], dt, .95);
         if (arrived) { g.phase = 'aim'; g.phaseT = .8; }
-        else if (g.phaseT <= 0) { g.phase = 'relax'; g.phaseT = 2.4; }  // never shoot mid-walk
+        else if (g.phaseT <= 0) { g.phase = 'check'; g.phaseT = 2.2; }  // blocked: retry same angle; subjects don't swap for a photo never taken
         break; }
       case 'aim':     // raise camera, subjects turn to the spot (fixed, not his live pos)
-        cam.pose = null; cam.clipNow = null; cam.moving = 0;
+        cam.pose = 'aimCam'; cam.clipNow = null; cam.moving = 0;
         crFacePt(cam, g.sx, g.sz, dt, 2.4);
         g.subjects.forEach(e => { if (e.reactT > 0) return;
           e.pose = 'chat'; e.clipNow = null; e.moving = 0;
@@ -4682,7 +4687,7 @@ function crPhotoTick(dt) {
             cam.z + Math.cos(cam.ry) * .35);
           crFlash.material.opacity = .95; }
         g.subjects.forEach((e, i) => { if (e.reactT > 0) return;
-          e.pose = i ? 'cheer' : 'photo'; e.clipNow = null; e.moving = 0;
+          e.pose = [['photo', 'cheer'], ['cheer', 'photo'], ['photo', 'photo']][g.spot % 3][i]; e.clipNow = null; e.moving = 0;
           crFacePt(e, spot[0], spot[1], dt, 2.4); e.homeRy = e.ry; });
         if (g.phaseT <= 0) { g.phase = 'relax'; g.phaseT = 3.2;
           g.spot = (g.spot + 1) % g.spots.length;
@@ -4694,7 +4699,9 @@ function crPhotoTick(dt) {
         g.subjects.forEach(e => { if (e.reactT > 0) return;
           e.pose = null; e.clipNow = null;
           crMove(e, e.hx, e.hz, dt, .8); e.homeRy = e.ry; });
-        if (g.phaseT <= 0) { g.phase = 'check'; g.phaseT = 2.2; }
+        if (g.phaseT <= 0 && (g.phaseT < -5 ||
+            g.subjects.every(e => Math.hypot(e.x - e.hx, e.z - e.hz) < .28)))
+          { g.phase = 'check'; g.phaseT = 2.2; }   // swap must settle (or 5 s grace) before the next pose, nobody poses mid-shuffle
         break;
     }
     cam.homeRy = cam.ry;
@@ -5119,7 +5126,7 @@ if (!NOCROWD) {
         steps.push(['go', shelfX, z, .9], ['face', sh.s * (XS + DEEP), z, .45],
           ['pose', 'reach', 1.5], ['fn', e2 => setHolding(e2, true)], ['pose', 'hold', R(2.4, 3.6)],
           ['pose', 'reach', 1.3], ['fn', e2 => setHolding(e2, false)],
-          ['wait', R(.7, 1.6), null, pick(['lookdown', 'chat', 'scan'])],
+          ['wait', R(.7, 1.6), null, pick(['scan', 'sway'])],   // facing the shelf: no phone/chat mime with empty hands
           ['go', laneX, z, .95]);
       }
       steps.push(['go', laneX, doorZ, .95], ['face', shelfX, zc, .45, null, 'scan'], ['wait', R(1.6, 3), null, 'scan']);
@@ -5567,19 +5574,20 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 
 /* --- Person extensions: forced emote, prop suppression, procedural pose layer --- */
-Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end pose until explicit exit; loop=true on non-loopable means hold
+Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end pose; 'pingpong' = hold that keeps breathing (reverse/replay) instead of freezing; loop=true on non-loopable means hold
   const a = this.acts[n]; if (!a) return 0;
-  const hold = loop === 'hold' || (loop === true && !LOOPABLE.test(n));
+  const ping = loop === 'pingpong';
+  const hold = ping || loop === 'hold' || (loop === true && !LOOPABLE.test(n));
   const repeat = loop === true && !hold;
-  if (hold && this.cur === n && this.held === n) { this.base = n; this.busy = 0; return a.getClip().duration; }
+  if (hold && !ping && this.cur === n && this.held === n) { this.base = n; this.busy = 0; return a.getClip().duration; }
   const same = this.cur === n;
   if (!hold && this.held) this.base = 'idle';
   this.fadeLoco();
   if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a) this.acts[this.cur].fadeOut(.22);
   if (!same) a.reset();
-  a.setLoop(repeat ? THREE.LoopRepeat : THREE.LoopOnce, repeat ? Infinity : 1);
-  a.clampWhenFinished = !repeat; a.timeScale = 1; a.enabled = true;
-  if (a.time < a.getClip().duration) a.paused = false;
+  a.setLoop(ping ? THREE.LoopPingPong : repeat ? THREE.LoopRepeat : THREE.LoopOnce, ping || repeat ? Infinity : 1);
+  a.clampWhenFinished = !repeat && !ping; a.timeScale = 1; a.enabled = true;
+  a.paused = false;   // same-clip re-emote / hold->pingpong must unfreeze, not stay clamped paused
   if (!same || a.getEffectiveWeight() < .99) a.fadeIn(.22);
   a.play();
   this.cur = n; this.held = hold ? n : null; if (hold) this.base = n;
@@ -5691,6 +5699,22 @@ const glassBuild = g => { g.add(dynCyl(.012, .012, .11, '#d8e2ea', 0, .055, 0), 
   dynCyl(.055, .038, .1, '#7a1622', 0, .16, 0)); };
 
 /* --- held props: attached to a hand every frame until put back --- */
+/* persistent carry pose: a held prop cradles in a bent arm instead of welding
+   to a swinging fist. Proc overlay on top of idle/walk/run; a clipStep or
+   procStep gesture owns the arm while it runs, then applyCarry re-applies at
+   sequence end. Frank's bags keep the authored carryboth pose standing still
+   (overlay only while he is actually moving, when loco has cleared the hold). */
+const CARRY = { R: () => [['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0]],
+                L: () => [['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0]],
+                both: () => [['upper_arm.R', .35, 0, -.35], ['forearm.R', .55, 0, 0],
+                              ['upper_arm.L', .35, 0, .35], ['forearm.L', .55, 0, 0]] };
+function applyCarry() { for (const p of [PEOPLE.sydney, PEOPLE.frank]) { if (!p) continue;
+  const sides = [...ACT.held.values()].filter(h => h.person === p).map(h => h.side);
+  if (!sides.length) { if (p.proc && p.proc.carry) p.proc = null; continue; }
+  if (p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) continue;   // a live gesture owns the arm; seq end re-applies
+  const pose = CARRY[sides.length > 1 ? 'both' : sides[0]];
+  p.proc = { t: p.proc && p.proc.carry ? p.proc.t : 0, dur: 999, hold: true, carry: true,
+    pose: () => (p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk)) ? [] : pose() }; } }
 function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = null) {
   if (!person) return false;
   for (const [q, h] of ACT.held) if (q !== prop && h.person === person && h.side === side) return false;   // one prop per hand, never two in one fist
@@ -5700,6 +5724,7 @@ function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = 
     if (who) for (const n of list) ACT.suppress[who].add(n);
     else if (person.propOff) for (const n of list) person.propOff.add(n);   // staff: baked duplicate off while the DYN prop is in hand
     prop.userData.suppress = list; prop.userData.suppressPerson = who ? null : person; }
+  applyCarry();
 }
 function detach(prop, at = null, ry = null) {
   ACT.held.delete(prop);
@@ -5712,6 +5737,7 @@ function detach(prop, at = null, ry = null) {
       ACT.suppress.frank.delete(n); ACT.suppress.sydney.delete(n);
       for (const p of [PEOPLE.frank, PEOPLE.sydney]) { const o = p && p.wrap.getObjectByName(n); if (o) o.scale.set(1, 1, 1); } }
     prop.userData.suppress = null; }
+  applyCarry();
 }
 function heldTick() {
   for (const [prop, h] of ACT.held) { if (!h.person) continue;
@@ -5744,7 +5770,7 @@ const handBusy = (person, side) => [...ACT.held.values()].some(h => h.person ===
 function cancelSeq() {   // F: a running sequence can be skipped; state exits stay reachable
   if (!ACT.run) return false;
   ACT.steps = []; ACT.run = null; ACT.t = 0; const d = ACT.done; ACT.done = null;
-  ACT.lock = !!(ACT.state && ACT.state.lockMove); if (d) d(); refreshAct(); return true;
+  ACT.lock = !!(ACT.state && ACT.state.lockMove); if (d) d(); applyCarry(); refreshAct(); return true;
 }
 window.__act.cancel = cancelSeq; window.__act.handsFree = handsFree;
 function actTick(dt) {
@@ -5759,7 +5785,7 @@ function actTick(dt) {
     ACT.steps.shift(); ACT.t = 0; ACT.run = ACT.steps[0] || null;
     if (ACT.run) { if (ACT.run.start) ACT.run.start(); if (!ACT.run.isWalk) SFX.firePending(); }
     else { SFX.firePending(); ACT.lock = !!(ACT.state && ACT.state.lockMove);
-      const d = ACT.done; ACT.done = null; if (d) d(); refreshAct(); }
+      const d = ACT.done; ACT.done = null; if (d) d(); applyCarry(); refreshAct(); }
   }
 }
 const say2 = t => say(t, 3.4);
@@ -5864,6 +5890,7 @@ function faceEachOther(dur = .55) {
 }
 const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, () => {},
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
+    if (p && p.proc && p.proc.carry) p.proc = null;   // the clip owns both arms (show/drink/hug); carry re-applies at seq end
     if (suppress) ACT.suppress[who].add(suppress); if (p) p.emote(name, loop); },
   () => { if (!suppress) return; ACT.suppress[who].delete(suppress);
     const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney, o = p && p.wrap.getObjectByName(suppress);
@@ -5999,11 +6026,19 @@ function refreshAct() {
   if (ACT.handhold) btns.push({ label: '🤝 Let go', fn: toggleHandhold });   // letting go works anywhere, not just the street band where holding starts
   if (ACT.state && ACT.state.buttons) btns.push(...ACT.state.buttons());
   // inside a lockMove state (seated/riding/hug) only its own buttons show: a proximity spot here
-  // (caroler beside the carousel/hug) walks her out and the state tick then snaps her back
+  // (caroler beside the carousel/hug) walks her out and the state tick then snaps her back.
+  // Holding buttons derive from ACT.held, not the single ACT.state slot: acquiring
+  // popcorn / bags / sitting down must not erase Drink/Show for a prop still in hand,
+  // and a bare setState(null) exit must not strand a held prop without its buttons.
+  // Put-backs (exits) come before extras so the cap of 4 cannot push an exit off.
   for (const prop of locked ? [] : ACT.held.keys()) { const pb = prop.userData.putBack;
     if (!pb || (ACT.state && ACT.state.prop === prop) || btns.some(b => b.fn === pb)) continue;
     const m = pb.mark; if (m && Math.hypot(m[0] - P.x, m[1] - P.z) < 4.2 && Math.abs((m[2] ?? WALK) - Y) < 2.2)
       btns.push({ label: '↩ Put back ' + (prop.userData.label || prop.userData.name || 'it'), fn: pb }); }
+  for (const prop of locked ? [] : ACT.held.keys()) {
+    if (ACT.state && ACT.state.prop === prop) continue;   // its extras already came with the state buttons
+    for (const b of prop.userData.holdingExtra || [])
+      if (!btns.some(x => x.fn === b.fn)) btns.push(b); }
   const sdist = s => { const [sx, sz] = s.pos ? s.pos() : [s.x, s.z]; return Math.hypot(sx - P.x, sz - P.z); };
   const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&
       Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && (!s.when || s.when()))
@@ -6034,7 +6069,13 @@ function putBack(prop, sydPath, frkPath, sydFace, frkFace, reachWho = 'sydney', 
 }
 const sydFree = () => ![...ACT.held.values()].some(h => h.person === PEOPLE.sydney);
 const frkFree = () => ![...ACT.held.values()].some(h => h.person === PEOPLE.frank);
-function holdingState(prop, label, extra = []) { prop.userData.label = label;
+/* frozen-hold exit: a pingpong pose state with one way out, mirroring fireworks.
+   Tree/heart/arch used to clamp forever with no button until the player walked. */
+function holdExitState(kind, label) { return { kind, lockMove: true, buttons: () => [
+  { label, fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
+      if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); applyCarry(); } } ] }; }
+const heldExcept = (...ok) => [...ACT.held.keys()].every(p => ok.includes(p));   // sit/ride entry: only the handled prop may be in hand
+function holdingState(prop, label, extra = []) { prop.userData.label = label; prop.userData.holdingExtra = extra;
   return { kind: 'holding', prop, buttons: () => { const m = prop.userData.putBack && prop.userData.putBack.mark;
     const near = m && Math.hypot(m[0] - P.x, m[1] - P.z) < 4.2 && Math.abs((m[2] ?? WALK) - Y) < 2.2;
     return [...extra, ...(near ? [{ label: '↩ Put back ' + label, fn: prop.userData.putBack }] : [])]; } };
@@ -6163,7 +6204,7 @@ spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
       [[-17.12, -5.85]], [[-17.12, -4.95]], -PI / 2, -PI / 2);
     setState(holdingState(DYN.cafeCup, 'the cocoa', [
       { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); });
-}, () => P.x < -11.8 && sydFree());
+}, () => P.x < -11.8 && sydFree() && frkFree());   // Frank payphones: both his hands must be free too
 spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
   const cup = ACT.held.has(DYN.cafeCup);
   runSeq([
@@ -6178,7 +6219,7 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
     sitDown('frank', [-14.66, -0.9], PI / 2),
     doStep(() => { say2('Warm hands, warm heart · 暖暖的'); window.MEM && MEM.card('cafe'); }),
   ], () => setState(cafeSeatedState(cup)));
-}, () => P.x < -11.8 && !(ACT.state && ACT.state.kind === 'seated'));
+}, () => P.x < -11.8 && heldExcept(DYN.cafeCup) && !(ACT.state && ACT.state.kind === 'seated'));   // only the café cup comes to the table; gift/bags stay out of the sit/warm-hands
 function cafeSeatedState(cup) {
   return { kind: 'seated', lockMove: true, buttons: () => [
     { label: '📖 看菜單', fn: () => { if (window.MEM) MEM.menu('cafe'); else say2('菜單等一下再看 · One moment'); } },
@@ -6238,7 +6279,7 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
   runSeq([walkTo({ syd: [[-10.6, -51.45]], frk: [[-10.6, -50.6]], sydFace: PI, frkFace: PI,
       cam: [.45, .2, 5.2] }),
     doStep(() => say2('Worth the wait · 值得等'))], () => setState(st));
-}, () => P.x > -11.8 && !(ACT.state && ACT.state.kind === 'queue'));
+}, () => P.x > -11.8 && sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'queue'));
 /* --- the waiter: one host waiter (-13.1,-59.6, by the host stand) knows the
    reservation and runs the whole dinner as a state machine. He greets them
    facing the entrance, shows the way and leads (heroes follow his lane, never
@@ -6347,12 +6388,12 @@ function greetAtHost(sydPath, frkPath) {
 }
 spot(-12.5, -57.7, WALK, 2.9, '🍽️ Check in — reservation', () => {
   greetAtHost([[-12.35, -59.95]], [[-12.35, -59.05]]);
-}, () => RSV.stage === 'arrive' && P.x < -11.8 && P.z < -54 && P.z > -63);
+}, () => RSV.stage === 'arrive' && sydFree() && frkFree() && P.x < -11.8 && P.z < -54 && P.z > -63);
 spot(-12.5, -59.5, WALK, 2.9, '🧑‍🍳 Follow the waiter', () => {
   const c = hostWaiter();
   runSeq([walkTo({ syd: [[-12.35, -59.95]], frk: [[-12.35, -59.05]], sydFace: -PI / 2, frkFace: -PI / 2 })],
     () => leadAndSeat(c));
-}, () => RSV.stage === 'greeted' && !ACT.state && P.x > -16);
+}, () => RSV.stage === 'greeted' && sydFree() && frkFree() && !ACT.state && P.x > -16);
 spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
   const c = hostWaiter();   // wandered in alone: he still comes and seats them properly
   runSeq([staffReady(c),
@@ -6361,7 +6402,7 @@ spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
     staffWalk(c, LANE_IN, 1.55),
     ...seatBoth(c),
   ], () => setState(rsvSeatedState()));
-}, () => (RSV.stage === 'arrive' || RSV.stage === 'greeted') && P.x < -20 && P.z > -50.1 && !(ACT.state && ACT.state.kind === 'seated'));
+}, () => (RSV.stage === 'arrive' || RSV.stage === 'greeted') && sydFree() && frkFree() && P.x < -20 && P.z > -50.1 && !(ACT.state && ACT.state.kind === 'seated'));
 function rsvSeatedState() {
   const c = hostWaiter();
   const next = {
@@ -6498,7 +6539,7 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
     doStep(() => say2('Live piano · 現場鋼琴')),
     clipStep('sydney', 'clap', 1.8),
   ]);
-}, () => { if (P.x < -19.8 && P.z < -49.8) { ensurePianist(); return true; } return false; });
+}, () => { if (P.x < -19.8 && P.z < -49.8 && sydFree() && frkFree()) { ensurePianist(); return true; } return false; });   // listen pose + clap need both pairs of hands
 
 /* ================= gift shop =================
    Counter x=-17.8 (top y1.21, z-15.8..-12.8), clerk (-18.6,-14.2) facing east,
@@ -6546,6 +6587,7 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
           detach(DYN.bagB, [-17.65, WALK + 1.06, -13.72], 0);
           ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }),
       wait(.5)], () => setState(null)); pb.mark = [-17.05, -13.85]; DYN.bagA.userData.putBack = pb;
+    DYN.bagA.userData.label = 'the bags'; DYN.bagA.userData.holdingExtra = [];
     setState({ kind: 'holding', prop: DYN.bagA, buttons: () =>
       Math.hypot(-17.05 - P.x, -13.85 - P.z) < 4.2 ? [{ label: '↩ Put the bags back', fn: pb }] : [] }); });
 }, () => P.x < -11.8 && frkFree());
@@ -6556,7 +6598,7 @@ spot(-14.3, -17.6, WALK, 2.8, '👀 Browse the gifts', () => {
     par([procStep('sydney', 'browse', 2.6), procStep('frank', 'browse', 2.6)]),
     doStep(() => say2('So many ribbons · 好多緞帶')),
   ]);
-}, () => P.x < -11.8);
+}, () => P.x < -11.8 && sydFree() && frkFree());   // browse gesture is two-handed for both
 
 /* ================= plush shop =================
    Apparel rail x=-18 (bar y1.97, z-29.1..-24.7), counter x=-17.9 z-37.6..-35.2,
@@ -6616,7 +6658,7 @@ spot(-16.4, -36.6, WALK, 2.8, '💳 Frank pays at the till', () => {
     par([clipStep('frank', 'payphone', 2.2), staffPose(c, 'reach', 2.2)]),
     doStep(() => { say2('Tap · 嗶'); ACT.staffHold.delete(c); }),
   ]);
-}, () => P.x < -11.8);
+}, () => P.x < -11.8 && frkFree());   // payphone in a hand that is not already holding a bag
 
 /* ================= ornament / bakery / flowers / cart ================= */
 spot(18.2, -16.2, WALK, 3.8, '🔴 Pick an ornament', () => {
@@ -6659,7 +6701,7 @@ spot(14.8, -61.5, WALK, 2.8, '🌹 Smell the roses', () => {
     par([procStep('sydney', 'smell', 2.4), procStep('frank', 'smell', 2.4)]),
     doStep(() => say2('Fresh roses · 新鮮玫瑰')),
   ]);
-}, () => P.x > 11.8);
+}, () => P.x > 11.8 && sydFree() && frkFree());
 spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
   const c = staffAt('vendor', 18.5, -60.4);
   runSeq([
@@ -6742,7 +6784,7 @@ spot(14.1, -71.2, WALK, 2.6, '🍲 坐下來吃宵夜', () => {
     sitDown('frank', [14.66, -71.2], -PI / 2),
     doStep(() => { say2('鴛鴦鍋，一半辣一半不辣 · Midnight hotpot'); window.MEM && MEM.card('hotpot'); }),
   ], () => setState(hotpotSeatedState()));
-}, () => inHotpot() && isMidnight() && !(ACT.state && ACT.state.kind === 'seated'));
+}, () => inHotpot() && isMidnight() && sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'seated'));
 function hotpotSeatedState() {
   return { kind: 'seated', lockMove: true, buttons: () => [
     { label: '🥢 開動', fn: () => runSeq([par([procStep('sydney', 'warmhands', 2.0, true), procStep('frank', 'warmhands', 2.0, true)]),
@@ -6777,7 +6819,7 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
       [[-5.42, -15.3]], [[-5.42, -14.25]], -PI / 2, -1.94);
     setState(holdingState(DYN.vendorCup, 'the cocoa', [
       { label: '☕ Drink', fn: () => runSeq([clipStep('sydney', 'drink', 2.2)]) } ])); });
-}, () => sydFree());
+}, () => sydFree() && frkFree());   // Frank payphones at the cart too
 
 /* ================= cinema =================
    Ticket counter (-18.6,-83.35) top CF+1.16, clerk behind facing south; the
@@ -6853,7 +6895,7 @@ spot(20.9, ZM, CF, 2.8, '📲 Scan the tickets', () => {
     staffFace(c, 20.7, ZM, .45),
     staffRelease(c),
   ]);
-}, () => ACT.held.has(DYN.ticket) && !DYN.ticket.userData.scanned && P.x > 20.1);
+}, () => ACT.held.has(DYN.ticket) && heldExcept(DYN.ticket) && frkFree() && !DYN.ticket.userData.scanned && P.x > 20.1);
 spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
   if (P.x > 23.2) {   // leaving the auditorium: same leaf, held from inside
     runSeq([
@@ -6875,7 +6917,7 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
     walkTo({ frk: [[23.9, -67.15, CF]], frkFace: PI / 2 }),
     doorSwing(0, 1.1),
   ]);
-});
+}, () => frkFree());   // the door hand must be empty, not holding both bags
 spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
   const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9);
   runSeq([
@@ -6929,7 +6971,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
       ], () => setState(hasPop ? holdingState(DYN.popcorn, 'the popcorn')
         : ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null)) },
   ] }));
-}, () => P.x > 23.2 && !(ACT.state && ACT.state.kind === 'seated'));
+}, () => P.x > 23.2 && heldExcept(DYN.ticket, DYN.popcorn) && frkFree() && !(ACT.state && ACT.state.kind === 'seated'));   // ticket+popcorn are the handled props; nothing else in the seat/clap
 
 /* ================= escalators =================
    Up ESC: bottom flat x-31..-30, incline to x-42.2, top flat to -43.2,
@@ -6954,7 +6996,7 @@ function escalatorRide(hug, down = false) {
       FR.face = faceV;
       if (hug && phase === 0 && sx < -33.2) { phase = 1;
         if (PEOPLE.frank) PEOPLE.frank.proc = null;   // both arms for the hug, not one on the rail
-        PEOPLE.sydney.emote('escalatorhug_sydney', 'hold'); PEOPLE.frank.emote('escalatorhug_frank', 'hold'); }
+        PEOPLE.sydney.emote('escalatorhug_sydney', 'pingpong'); PEOPLE.frank.emote('escalatorhug_frank', 'pingpong'); }   // 4.4 s phase, 2 s clip: sway, never a frozen clamp mid-ride
       if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
         if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
           PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); } }
@@ -6974,7 +7016,8 @@ for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escala
         sydFace: PI / 2, frkFace: PI / 2 }),
       doStep(() => say2('Made it · 到囉')),
     ]);
-  }, () => Math.abs(Y - WALK) < .6);
+  }, () => Math.abs(Y - WALK) < .6 && (hug ? sydFree() && frkFree()
+      : !handBusy(PEOPLE.sydney, 'R') && !handBusy(PEOPLE.frank, 'R')));   // hug needs both pairs; plain ride needs the rail hand
 spot(-44.8, -67.8, CF, 3.4, '🛗 Ride down', () => {
   runSeq([
     walkTo({ syd: [[-45.15, -67.8, CF], [-42.55, -67.8, CF]],
@@ -6985,17 +7028,17 @@ spot(-44.8, -67.8, CF, 3.4, '🛗 Ride down', () => {
       sydFace: PI / 2, frkFace: PI / 2 }),
     doStep(() => say2('Back down · 下來囉')),
   ]);
-}, () => Math.abs(Y - CF) < .6 && P.x < -40.5);
+}, () => Math.abs(Y - CF) < .6 && P.x < -40.5 && !handBusy(PEOPLE.sydney, 'R') && !handBusy(PEOPLE.frank, 'R'));
 
 /* ================= bridge / carousel / tree / street ================= */
 spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
   runSeq([
     walkTo({ syd: [[-.45, -75.3, CF]], frk: [[.45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,
       cam: [-.27, -.3, 4.8] }),   // camera behind couple facing tower (was NW, tower out of frame)
-    par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2)]),
-    doStep(() => say2('Taipei 101 · 好美')),
+    par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2, 'pingpong')]),
+    doStep(() => { if (PEOPLE.frank) { PEOPLE.frank.base = 'idle'; PEOPLE.frank.emote('idle', true); } say2('Taipei 101 · 好美'); }),
   ]);
-}, () => Math.abs(Y - CF) < .6);
+}, () => Math.abs(Y - CF) < .6 && sydFree() && frkFree());   // lookout + point are arm gestures
 let dt0 = .016;
 /* bring horse 0 round to the south boarding point and stop there: full speed
    while it is far, creeping as it arrives, so it never stops short of the
@@ -7013,7 +7056,7 @@ spot(0, -42.3, WALK, 3.6, '🎠 Carousel wave', () => {
       cam: [.5, .22, 5.6] }),
     par([clipStep('sydney', 'wave', 2.2), clipStep('frank', 'wave', 2.2)]),
   ]);
-}, () => !(ACT.state && ACT.state.kind === 'riding'));
+}, () => sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'riding'));
 spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel', () => {
   const st = { kind: 'riding', lockMove: true, horse: 0, waveT: 0,
     tick(dt) {
@@ -7040,37 +7083,37 @@ spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel', () => {
     sitDown('sydney', [0, -44.4], -PI / 2, WALK + .35 + 1.15 + .32 - .185 * 1.62),
     doStep(() => { CAR.speedT = .35; say2('Hold on tight · 抓緊囉'); }),
   ], () => setState(st));
-}, () => !(ACT.state && ACT.state.kind === 'riding'));
+}, () => sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'riding'));   // she holds on, he waves every 3.4 s: no props in either
 const TREE_S = -56.2;
 spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
       cam: [.45, .16, 5.8] }),
-    par([clipStep('sydney', 'treehug_sydney', 2.6, 'hold'), clipStep('frank', 'treehug_frank', 2.6, 'hold')]),
+    par([clipStep('sydney', 'treehug_sydney', 2.6, 'pingpong'), clipStep('frank', 'treehug_frank', 2.6, 'pingpong')]),
     doStep(() => say2('Merry Christmas · 聖誕快樂')),
-  ]);
-}, () => !(ACT.state && ACT.state.kind === 'hug'));
+  ], () => setState(holdExitState('hug', '🤲 Let go')));
+}, () => sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'hug'));
 spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
   runSeq([
     walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,
       cam: [.15, .2, 5.0] }),
-    par([clipStep('sydney', 'heart', 2.4, 'hold'), clipStep('frank', 'heart', 2.4, 'hold')]),
+    par([clipStep('sydney', 'heart', 2.4, 'pingpong'), clipStep('frank', 'heart', 2.4, 'pingpong')]),
     doStep(() => say2('Say cheese · 笑一個')),
-  ]);
-}, () => !(ACT.state && ACT.state.kind === 'hug'));
+  ], () => setState(holdExitState('hug', '🤲 Let go')));
+}, () => sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'hug'));
 spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
       cam: [.4, -.35, 8.5] }),
-    par([clipStep('sydney', 'sidehug_sydney', 2.2, 'hold'), clipStep('frank', 'sidehug_frank', 2.2, 'hold')]),
+    par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => { firework(); say2('Fireworks · 煙火'); }),
   ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
-      if (p) { p.emote(n, 'hold'); p.base = n; }   // hold the hug until Let go, not idle apart
+      if (p) { p.emote(n, 'pingpong'); p.base = n; }   // hold the hug until Let go, not idle apart
     setState({ kind: 'hug', lockMove: true, buttons: () => [
     { label: '🎆 More fireworks', fn: () => firework() },
     { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
         if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] }); });
-}, () => !(ACT.state && ACT.state.kind === 'hug'));
+}, () => sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'hug'));
 /* their corner on the steps, Christmas 2024: the same side-hug photo in the cold wind, then the real photo
    (memories/memories.js, behind the unlock), then the clock runs past midnight and the night goes on */
 spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
@@ -7078,17 +7121,17 @@ spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
   runSeq([
     walkTo({ syd: [[sx + .32, -127.1, WALK]], frk: [[sx - .32, -127.1, WALK]], sydFace: 0, frkFace: 0,
       cam: [.15, -.05, 4.2] }),
-    par([clipStep('sydney', 'sidehug_sydney', 2.2, 'hold'), clipStep('frank', 'sidehug_frank', 2.2, 'hold')]),
+    par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => say2('Same corner, same us · 一樣的角落')),
   ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
-      if (p) { p.emote(n, 'hold'); p.base = n; }
+      if (p) { p.emote(n, 'pingpong'); p.base = n; }
     setState({ kind: 'hug', lockMove: true, buttons: () => [
       { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
           if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] });
     const midnight = () => { if (window.MEM) MEM.midnight(() => { firework(); setTimeout(firework, 900); });
       else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); firework(); setTimeout(firework, 900); say2('午夜了 · Merry Christmas'); } };
     if (window.MEM) MEM.card('steps', midnight); else midnight(); });
-}, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && !(ACT.state && ACT.state.kind === 'hug'));
+}, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'hug'));
 function roamerSpot(role, label, clip, say, listen = false) {
   const c = CREW.find(v => v.role === role);
   const o = spot(0, -30, WALK, 60, label, () => {
@@ -7115,7 +7158,8 @@ function roamerSpot(role, label, clip, say, listen = false) {
         par([staffEmote(c, 'wave', 1.6), clipStep('sydney', 'wave', 1.6),
              clipStep('frank', 'wave', 1.6)]),
         doStep(() => { if (c.p) c.p.emote(clip); say2(say); }),
-        par([clipStep('sydney', 'photopose', 2.4), clipStep('frank', 'photopose', 2.4)]),
+        par([clipStep('sydney', 'photopose', 2.4, 'pingpong'), clipStep('frank', 'photopose', 2.4, 'pingpong')]),
+        doStep(() => { for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }),
         doStep(() => ACT.staffHold.delete(c)),
       ]);
       return;
@@ -7141,7 +7185,7 @@ function roamerSpot(role, label, clip, say, listen = false) {
       doStep(() => say2('Beautiful · 好好聽')),
       doStep(() => ACT.staffHold.delete(c)),
     ]);
-  }, () => Math.hypot(c.x - P.x, c.z - P.z) < 5.5 && Math.abs(Y - WALK) < .6);
+  }, () => Math.hypot(c.x - P.x, c.z - P.z) < 5.5 && Math.abs(Y - WALK) < .6 && sydFree() && frkFree());   // wave/photo/listen/clap
   o.pos = () => [c.x, c.z];   // sort by where he really is, not the spot centre
 }
 /* the chef in the open kitchen (pass counter x=-14.9, facade glass x=-11.5):
@@ -7159,17 +7203,17 @@ spot(-10.7, -61.9, WALK, 3.2, '👨‍🍳 Wave to the chef', () => {
     staffEmote(c, 'stir', .8),
     staffRelease(c),
   ]);
-}, () => P.x > -12.4 && Math.abs(Y - WALK) < .6);
+}, () => P.x > -12.4 && Math.abs(Y - WALK) < .6 && sydFree() && frkFree());   // wave back with empty hands
 roamerSpot('santa', '🎅 Photo with Santa', 'hoho', 'Ho ho ho · 聖誕快樂');
 roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night… ♪', true);
 spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
   runSeq([
     walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,
       cam: [.12, -.3, 12.5] }),
-    par([clipStep('sydney', 'photopose', 2.4), clipStep('frank', 'photopose', 2.4)]),
+    par([clipStep('sydney', 'photopose', 2.4, 'pingpong'), clipStep('frank', 'photopose', 2.4, 'pingpong')]),
     doStep(() => say2('Christmas Town · 聖誕快樂')),
-  ]);
-}, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6);
+  ], () => setState(holdExitState('photo', '📸 Done')));
+}, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6 && sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'photo'));
 /* couple beats from the approved library, distributed so no spot stack overflows */
 const coupleBeat = (x, z, r, label, clip, d, say) => spot(x, z, WALK, r, label, () => runSeq([
   walkTo({ syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),
