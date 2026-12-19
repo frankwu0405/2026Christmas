@@ -349,11 +349,10 @@ def main():
                    "loadHero('sydney', 1.62, p => {",
                    "loadHero(window.__MP_ROLE, window.__MP_ROLE === 'frank' ? 1.78 : 1.62, p => {")
     html = replace(html, "companion hero identity",
-                   "loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p;"
-                   " scene.add(p.wrap); PEOPLE.snap(); });",
+                   "loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);",
                    "loadHero(window.__MP_ROLE === 'frank' ? 'sydney' : 'frank',"
                    " window.__MP_ROLE === 'frank' ? 1.62 : 1.78,"
-                   " p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap); PEOPLE.snap(); });")
+                   " p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);")
     html = replace(
         html, "frankTick remote branch + reconnect grace",
         "function frankTick(dt) {\n  const p = FR.p; if (!p) return;",
@@ -393,27 +392,29 @@ def main():
         html, "toggleHandhold delegates to MP glue",
         """function toggleHandhold() {
   if (ACT.handhold) {   // letting go stays instant, anywhere
-    ACT.handhold = false; say2('Let go · 放手');
+    ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say2('Let go · 放手');
+    if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags set aside for the hold come back to Frank now
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
   const begin = cancelled => { if (cancelled) { refreshAct(); return; }   // ✕ on the approach never starts the hold
-    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
+    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');
     PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
     actShown = ''; refreshAct(); };""",
         """function toggleHandhold() {
   if (window.__mpToggleHandhold) { window.__mpToggleHandhold(); return; }  // MP: proximity + broadcast
   if (ACT.handhold) {   // letting go stays instant, anywhere
-    ACT.handhold = false; say2('Let go · 放手');
+    ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say2('Let go · 放手');
+    if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
   const __me = window.__MP_ROLE, __them = __me === 'frank' ? 'sydney' : 'frank';
   const begin = cancelled => { if (cancelled) { refreshAct(); return; }
-    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
+    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; FR.hhFar = false; FR.hhFarT = 0; say2('Hand in hand · 牽手');
     PEOPLE.frank.emote('handhold_' + __them, true); PEOPLE.sydney.emote('handhold_' + __me, true);
     actShown = ''; refreshAct(); };""")
     html = replace(
         html, "runSeq gated together + handhold clear broadcast",
-        "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever\n  if (!opts.checkpoint && !opts.cancel)\n    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
+        "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever\n  if (!opts.checkpoint && !opts.cancel)\n    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)\n  if (ACT.handhold) { ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n"
         "  if (!steps.length) { if (done) done(false); return true; }   // empty-steps guard kept in MP regen (was dropped: lock=true, run=null soft-lock)\n"
         "  // MP option A: couple sequences puppet the companion, so together they\n"
@@ -423,7 +424,7 @@ def main():
         "  if (!opts.checkpoint && !opts.cancel)\n"
         "    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕ kept in MP regen (was dropped: solo/waiting sequences had no cancel at all)\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
-        "  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }")
+        "  if (ACT.handhold) { ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }")
     # refreshAct derives held-prop buttons from ACT.held in two loops with
     # the same head (915f88a): put-backs first, then holding extras. Both
     # are couple runSeqs (put-back walks both heroes home; Show Frank calls
