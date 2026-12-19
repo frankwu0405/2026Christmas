@@ -437,12 +437,13 @@ def main():
   const p = FR.p; if (!p) return;
   // MP: a present partner drives the companion; a solo sequence/state that
   // was already running when they joined finishes first (no puppeting).
-  const __strideThem = window.__MP_ROLE === 'frank' ? { walkL: .70, runL: 1.30 } : { walkL: .83, runL: 1.53 };
+  const __strideThem = window.__MP_ROLE === 'frank' ? { walkL: .432, runL: 1.16 } : { walkL: .466, runL: 1.24 };
   if (window.__MP_REMOTE && !(window.__act && (window.__act.lock || (window.__act.state && window.__act.state.lockMove)))) {   // holding (non-lockMove) must not AI-puppet the partner
     const r = window.__MP_REMOTE;
     FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry; FR.sp = r.speed || 0;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, r.lean || 0, 'YXZ');
     if (!(window.__act && window.__act.handhold)) p.loco(FR.sp, dt, __strideThem, 'idle');
+    else p.handholdStride(FR.sp, dt, __strideThem.walkL);   // remote partner's frozen hold pose gets procedural legs too
     p.update(dt); return;
   }
   if (window.__MP_GRACE && performance.now() < window.__MP_GRACE &&
@@ -528,25 +529,37 @@ def main():
         "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands') &&"
         " !(ACT.handhold && s.label === '🤝 Hold hands') &&")
     html = replace(html, "walkTo stride by identity (local slot)",
-                   "PEOPLE.sydney.acts.walk.timeScale = spd / .70 * (ACT.skip ? 6 : 1);",
-                   "PEOPLE.sydney.acts.walk.timeScale = spd / (window.__MP_ROLE === 'frank' ? .83 : .70) * (ACT.skip ? 6 : 1);")
+                   "PEOPLE.sydney.loco(fwdOf(P.x, P.z, 0, face), dt, { walkL: .432, runL: 1.16 }, 'idle');",
+                   "PEOPLE.sydney.loco(fwdOf(P.x, P.z, 0, face), dt, window.__MP_ROLE === 'frank' ? { walkL: .466, runL: 1.24 } : { walkL: .432, runL: 1.16 }, 'idle');")
     html = replace(html, "walkTo stride by identity (companion slot)",
-                   "PEOPLE.frank.acts.walk.timeScale = spd / .83 * (ACT.skip ? 6 : 1);",
-                   "PEOPLE.frank.acts.walk.timeScale = spd / (window.__MP_ROLE === 'frank' ? .70 : .83) * (ACT.skip ? 6 : 1);")
+                   "PEOPLE.frank.loco(fwdOf(FR.x, FR.z, 2, FR.face), dt, { walkL: .466, runL: 1.24 }, 'idle');",
+                   "PEOPLE.frank.loco(fwdOf(FR.x, FR.z, 2, FR.face), dt, window.__MP_ROLE === 'frank' ? { walkL: .432, runL: 1.16 } : { walkL: .466, runL: 1.24 }, 'idle');")
+    html = replace(html, "leadFollow stride by identity (local slot)",
+                   "PEOPLE.sydney.loco(spOf(P.x, P.z, 2, face), dt, { walkL: .432, runL: 1.16 }, 'idle');",
+                   "PEOPLE.sydney.loco(spOf(P.x, P.z, 2, face), dt, window.__MP_ROLE === 'frank' ? { walkL: .466, runL: 1.24 } : { walkL: .432, runL: 1.16 }, 'idle');")
+    html = replace(html, "leadFollow stride by identity (companion slot)",
+                   "PEOPLE.frank.loco(spOf(FR.x, FR.z, 4, FR.face), dt, { walkL: .466, runL: 1.24 }, 'idle');",
+                   "PEOPLE.frank.loco(spOf(FR.x, FR.z, 4, FR.face), dt, window.__MP_ROLE === 'frank' ? { walkL: .432, runL: 1.16 } : { walkL: .466, runL: 1.24 }, 'idle');")
+    html = replace(html, "companion loco stride by identity (hhFar)",
+                   "if (FR.hhFar) p.loco(FR.sp, dt, { walkL: .466, runL: 1.24 }, 'idle');",
+                   "if (FR.hhFar) p.loco(FR.sp, dt, window.__MP_ROLE === 'frank' ? { walkL: .432, runL: 1.16 } : { walkL: .466, runL: 1.24 }, 'idle');")
+    html = replace(html, "companion loco stride by identity (free)",
+                   "p.loco(clamp(FR.vx * Math.sin(FR.face) + FR.vz * Math.cos(FR.face), 0, FR.sp), dt, { walkL: .466, runL: 1.24 },",
+                   "p.loco(clamp(FR.vx * Math.sin(FR.face) + FR.vz * Math.cos(FR.face), 0, FR.sp), dt, window.__MP_ROLE === 'frank' ? { walkL: .432, runL: 1.16 } : { walkL: .466, runL: 1.24 },")
     html = replace(
         html, "peopleTick MP frame hook",
         "function peopleTick(dt, mag) {\n  SFX.tick(dt);",
         "function peopleTick(dt, mag) {\n  if (window.__mpFrame) window.__mpFrame(dt);  // MP: single tick + state send\n  SFX.tick(dt);")
     html = replace(
         html, "local loco stride by identity",
-        "s.loco(mag, dt, { walkL: .70, runL: 1.30 }, ACT.base.sydney || 'idle')",
-        "s.loco(mag, dt, window.__MP_ROLE === 'frank' ? { walkL: .83, runL: 1.53 }"
-        " : { walkL: .70, runL: 1.30 }, ACT.base.sydney || 'idle')")
+        "s.loco(fwd, dt, { walkL: .432, runL: 1.16 }, ACT.base.sydney || 'idle')",
+        "s.loco(fwd, dt, window.__MP_ROLE === 'frank' ? { walkL: .466, runL: 1.24 }"
+        " : { walkL: .432, runL: 1.16 }, ACT.base.sydney || 'idle')")
     html = replace(
-        html, "handhold clips by identity in peopleTick",
-        "sa = s.acts.handhold_sydney, fa = PEOPLE.frank.acts.handhold_frank;",
-        "sa = s.acts['handhold_' + window.__MP_ROLE],"
-        " fa = PEOPLE.frank.acts['handhold_' + (window.__MP_ROLE === 'frank' ? 'sydney' : 'frank')];")
+        html, "handhold stride by identity in peopleTick",
+        "s.handholdStride(PV.sp, dt, .432); PEOPLE.frank.handholdStride(FR.sp, dt, .466);",
+        "s.handholdStride(PV.sp, dt, window.__MP_ROLE === 'frank' ? .466 : .432);"
+        " PEOPLE.frank.handholdStride(FR.sp, dt, window.__MP_ROLE === 'frank' ? .432 : .466);")
     html = replace(
         html, "hhFar clips by identity",
         "if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }\n"
