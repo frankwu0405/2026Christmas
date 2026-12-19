@@ -4997,10 +4997,10 @@ window.__tourHold = () => tourOn() && tourI >= 0 && !tourWander && !(window.__ac
 function tourRender() {
   const st = TOUR[tourI]; if (!st) return;
   $('tstep').textContent = `第 ${tourI + 1} 站，共 ${TOUR.length} 站`;
-  if (tourWander) { $('ttitle').textContent = '自由逛逛中'; $('tcap').textContent = '想繼續的話，點「下一站」就好。'; }
+  if (tourWander) { $('ttitle').textContent = '自由逛逛中'; $('tcap').textContent = '想繼續的話，點「回到這一站」就好。'; }
   else { $('ttitle').textContent = st.t; $('tcap').textContent = st.cap; }   // leaving the corner runs midnight before stop 9, so a pre-midnight cap for mid stops could never be acted on
   $('tprev').disabled = tourI <= 0;
-  $('tnext').textContent = tourI === TOUR.length - 1 ? '完成 ✓' : '下一站 ›'; }
+  $('tnext').textContent = tourWander ? '回到這一站 ›' : tourI === TOUR.length - 1 ? '完成 ✓' : '下一站 ›'; }   // wander Next returns to this stop first, even at the last one
 function tourFrame(st, instant = false) {   // the authored framing contract, restored whole: crowd-hold, lift, duck, Frank's mark
   tourHoldCrowd(st.hold); camLiftT = st.lift || 0; if (instant) camLift = camLiftT;
   SFX.duck(st.corner ? .3 : SFX.bed());
@@ -5063,6 +5063,7 @@ $('tourb').onclick = () => {
 };
 $('tnext').onclick = () => {
   if (tourBusy || tourBlocked()) return;
+  if (tourWander) { tourGo(tourI); return; }   // wandered off (incl. last stop / refresh-restore): Next returns here, never finishes unseen
   if (tourI >= TOUR.length - 1) { tourI = -1; tourClose(); say('約會導覽結束，自由逛逛吧 · That’s the tour', 3.2); return; }
   const st = TOUR[tourI], mid = window.MEM ? MEM.isMidnight : !!window.__midnightFallback;
   if (st && st.corner && !mid) {   // leaving the corner runs the real midnight, so cinema/hotpot are post-midnight in world state too
@@ -5079,7 +5080,7 @@ $('tnext').onclick = () => {
 };
 $('tprev').onclick = () => tourGo(tourI - 1);
 $('trestart').onclick = () => tourGo(0);
-$('tend').onclick = () => tourClose();
+$('tend').onclick = () => { if (memLock || tourBusy || (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove)))) return; tourClose(); };   // keyboard focus+Enter must not unhold crowd/duck/lift under a veil or sequence (touch is veil-covered)
 window.__tour = { go: tourGo, close: tourClose, stops: TOUR, get i() { return tourI; }, get wander() { return tourWander; } };   // debug/testing hook
 
 /* ---------- the crowd: shoppers, diners, queues and moviegoers ----------
@@ -8669,13 +8670,13 @@ function autoPocketSteps() {   // a keepsake in hand never blocks an action: tap
 function pocketButtons(locked) { if (locked) return []; const btns = [];
   for (const [prop, h] of ACT.held) { if (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank) continue;
     const who = h.person === PEOPLE.frank ? 'frank' : 'sydney', nm = (prop.userData.name || 'it') + ':' + h.side;
-    if (isPocketable(prop)) btns.push({ id: 'pocket:' + nm, prio: 2, must: true,
+    if (isPocketable(prop)) btns.push({ id: 'pocket:' + nm, prio: 2, must: true, who,
       label: '👖 Put ' + pocketLabel(prop) + ' in ' + (who === 'frank' ? 'Frank’s' : 'Sydney’s') + ' pocket',
       fn: () => pocketProp(prop) });
     if (((isPocketable(prop) || (prop.userData.bagTakeout && prop.userData.owned)) && prop !== DYN.ticket) ||
         (prop.userData.shopItem === 'handbag' && prop.userData.owned)) btns.push({ id: 'inbag:' + nm, prio: 3,
       label: '🛍️ Put ' + pocketLabel(prop) + ' in the bag', fn: () => putInBag(prop) });   // owned top / her own handbag: carry as-is, or back in Frank's bag
-    if (setDownAble(prop)) btns.push({ id: 'setdown:' + nm, prio: 3,
+    if (setDownAble(prop)) btns.push({ id: 'setdown:' + nm, prio: 3, who,
       label: '⬇️ Set ' + pocketLabel(prop) + ' down here', fn: () => setDownProp(prop) }); }
   ACT.pocketList.forEach((prop, i) => { if (ACT.held.has(prop) || !prop.userData.pocketedIn) return;
     const who = prop.userData.pocketedIn, nm = (prop.userData.name || 'it') + ':' + i;
@@ -14079,6 +14080,12 @@ const saveState = () => { if (!XT_PERSIST) return; try {
       trash: !!DYN.sushiPlate.userData.trash },
     setDown: ACT.setDownList.filter(p => p.userData.shopItem).map(p =>
       [p.userData.name, p.position.x, p.position.y, p.position.z, p.rotation.y, !!p.userData.owned]),
+    heldEdible: [...ACT.held.entries()]   // a paid drink/food (or its trash) in a hero hand survives refresh, portions and all; DYN singletons only, sushi plate has its own record
+      .filter(([p, h]) => p.userData.edible && p !== DYN.sushiPlate && DYN[p.userData.name] === p &&
+        (h.person === PEOPLE.sydney || h.person === PEOPLE.frank))
+      .map(([p, h]) => [p.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney', h.side,
+        p.userData.edible.portions, !!p.userData.trash, p.userData.label || null,
+        h.off, h.ryOff || 0, p.userData.suppress || null]),
     ticketPocket: DYN.ticket.userData.pocketed
       ? { scanned: !!DYN.ticket.userData.scanned, show: DYN.ticket.userData.show || null } : null,
     mem: window.MEM && MEM.snapshot ? MEM.snapshot() : prev.mem }));
@@ -14128,7 +14135,7 @@ if (XT_PERSIST) {
             for (const ch of [...tpl.children]) item.add(ch.clone(true));
             item.traverse(o => { o.visible = true; }); item.visible = false;
             item.userData.loaded = true; refreshAct(); }, 1000); } }
-      for (const [name, who] of Array.isArray(s.pocket) ? s.pocket : []) {   // keepsake pocket survives refresh
+      for (const e of Array.isArray(s.pocket) ? s.pocket : []) { if (!Array.isArray(e)) continue; const [name, who] = e;   // keepsake pocket survives refresh; a corrupt entry must not abort the rest of restore
         if (name === 'sushiPup') { const pup = makeSushiPup();
           pup.visible = false; pup.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
           ACT.pocketList.push(pup); }
@@ -14151,7 +14158,7 @@ if (XT_PERSIST) {
         DYN.ticket.userData.show = s.ticketPocket.show || null;
         if (!ACT.pocketList.includes(DYN.ticket)) ACT.pocketList.push(DYN.ticket);
         if (!DYN.ticket.userData.scanned) DYN.ticket.userData.putBack = ticketPutBack(); }
-      for (const [name, x, y, z, ry, owned] of Array.isArray(s.setDown) ? s.setDown : []) {
+      for (const e of Array.isArray(s.setDown) ? s.setDown : []) { if (!Array.isArray(e)) continue; const [name, x, y, z, ry, owned] = e;
         if (!SHOP_META[name] || ![x, y, z, ry].every(Number.isFinite)) continue;
         const item = spawnShopItem(name);   // set down here survives refresh, pick-up button and all
         ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
@@ -14169,6 +14176,35 @@ if (XT_PERSIST) {
           pl.userData.edible.portions = Math.min(pl.userData.edible.max, num(su.portions));
           pl.userData.trash = !!su.trash || pl.userData.edible.portions <= 0;
           setEdibleVisual(pl); } }
+      for (const e of Array.isArray(s.heldEdible) ? s.heldEdible : []) {   // held drink/food/trash back in the same hand after refresh
+        if (!Array.isArray(e)) continue;
+        const [name, who, side, portions, trash, label, off, ryOff, suppress] = e;
+        const prop = DYN[name];
+        if (!prop || !prop.userData.edible || prop === DYN.sushiPlate || ACT.held.has(prop) ||
+            prop.userData.pocketedIn || prop.userData.inBag) continue;
+        const holder = who === 'frank' ? 'frank' : 'sydney';
+        let tries = 0;
+        const iv = setInterval(() => {   // heroes load async: attach once the body exists, never steal a hand filled meanwhile
+          if (ACT.held.has(prop) || ++tries > 300) { clearInterval(iv); return; }
+          const person = PEOPLE[holder]; if (!person) return;
+          const useSide = !handBusy(person, side === 'L' ? 'L' : 'R') ? (side === 'L' ? 'L' : 'R') : freeHand(person);
+          if (!useSide) { if (tries > 50) clearInterval(iv); return; }   // both hands busy for 5 s: leave it at home rather than pop in later
+          clearInterval(iv);
+          const drink = (name === 'teaCup' || name === 'teaCupF') && typeof label === 'string'
+            ? TEA_MENU.find(d => label === d[0] || label === "Frank's " + d[0]) : null;
+          if (drink) applyTeaLook(prop, drink);   // her exact cup colour/topping, not the default
+          prop.userData.disposed = false;
+          prop.userData.edible.portions = Math.min(prop.userData.edible.max,
+            Number.isFinite(portions) ? Math.max(0, Math.floor(portions)) : prop.userData.edible.max);
+          prop.userData.trash = !!trash || prop.userData.edible.portions <= 0;
+          if (typeof label === 'string' && label) prop.userData.label = label;
+          setEdibleVisual(prop);
+          prop.position.set(holder === 'frank' ? FR.x : P.x, (holder === 'frank' ? (FR.y ?? Y) : Y) + 1, holder === 'frank' ? FR.z : P.z);   // arc starts at her, not across town from its home counter
+          if (attach(prop, person, useSide,
+              Array.isArray(off) && off.length === 3 && off.every(Number.isFinite) ? off : [0, -.08, .05],
+              Number.isFinite(ryOff) ? ryOff : 0,
+              Array.isArray(suppress) || typeof suppress === 'string' ? suppress : null))
+            restoreHeldState(); }, 100); }
       if (Number.isInteger(s.tourI) && s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
         if (s.tourOn) { $('tour').classList.add('on'); document.body.classList.add('touring');
           $('tourb').setAttribute('aria-pressed', 'true');

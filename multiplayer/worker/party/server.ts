@@ -82,6 +82,8 @@ export class ChristmasTown extends Server<Env> {
       if (Math.abs(msg.x) > 200 || Math.abs(msg.z) > 200 || msg.y < -5 || msg.y > 60) return;
       if (msg.act !== null && msg.act !== undefined &&
           (typeof msg.act !== "string" || !/^[a-z0-9-]{1,40}$/.test(msg.act))) msg.act = null;
+      if (msg.actNonce !== null && msg.actNonce !== undefined &&
+          (typeof msg.actNonce !== "string" || !/^[a-z0-9]{4,16}$/.test(msg.actNonce))) msg.actNonce = null;
       // Persist last state at most 1/sec for welcome snapshots.
       const now = Date.now();
       if (!me.savedAt || now - me.savedAt > 1000) {
@@ -94,7 +96,7 @@ export class ChristmasTown extends Server<Env> {
     } else if (msg.t === "act") {
       // Shared-interaction orchestration: flat whitelisted envelope only,
       // reconstructed below so no free text / nested payload crosses.
-      const phases = ["propose", "ack", "refuse", "start", "cancel", "skip", "end", "clear"];
+      const phases = ["propose", "ack", "refuse", "start", "cancel", "skip", "unskip", "end", "clear"];
       const reasons = ["busy", "far", "hands", "state", "unknown", "timeout"];
       if (!phases.includes(msg.phase) || typeof msg.id !== "string" ||
           !/^[a-z0-9-]{1,40}$/.test(msg.id) || typeof msg.nonce !== "string" ||
