@@ -73,6 +73,11 @@ def classify(name, tris, role_objs):
         return (0.5, tris if tris<=220 else min(300,max(140,int(tris*0.2))), True, 0.0)
     if 'button' in n or '_btn' in n or 'buckle' in n or 'rivet' in n or 'aglet' in n or 'drawstring' in n:
         return (0.5, tris if tris<=120 else 90, 'button' in n or '_btn' in n, 0.0)
+    # cuff/hem rings: decimating to 560 collapsed ring verts into near-coincident
+    # pairs with different elbow weights -> 2cm fringe tris in idle (cinema crowd
+    # usher 55 arm spikes, round-12 audit). Keep hem/cuff denser.
+    if 'sleeve' in n and any(k in n for k in ('hem', 'cuff')):
+        return (0.0, 1100, False, 0.0014)
     if 'sleeve' in n:              return (0.0, 560, False, 0.0014)
     if 'trouser_leg' in n:         return (0.0, 720, False, 0.0012)
     if 'trouser_hips' in n:        return (0.0, 420, False, 0.0022)
