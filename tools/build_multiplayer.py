@@ -318,11 +318,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=3"></script>',
+        '<script src="memories/memories.js?v=4"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.endsWith('memories/vault.json')"
         "?'../street/memories/vault.json':u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=3"></script>')
+        '<script src="../street/memories/memories.js?v=4"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
@@ -377,11 +377,11 @@ def main():
   }""")
     html = replace(
         html, "handhold companion side by identity",
-        "    let tx = P.x + rx * .64, tz = P.z + rz * .64;\n"
+        "    let tx = P.x + rx * .58, tz = P.z + rz * .58;   // palms meet at .58, not .64\n"
         "    if (support(tx, tz, Y) === null)\n"
         "      for (const [r, f] of [[.3, .85], [.3, -.85], [0, 1.15], [0, -1.15]]) {",
         "    const __hs = window.__MP_ROLE === 'frank' ? -1 : 1;  // MP: Sydney companion on Frank's left (Frank L + Sydney R palms meet)\n"
-        "    let tx = P.x + rx * .64 * __hs, tz = P.z + rz * .64 * __hs;\n"
+        "    let tx = P.x + rx * .58 * __hs, tz = P.z + rz * .58 * __hs;\n"
         "    if (support(tx, tz, Y) === null)\n"
         "      for (const [r, f] of [[.3, .85], [.3, -.85], [0, 1.15], [0, -1.15]]) { const r2 = r * __hs;")
     # The fallback loop body uses r; point it at the side-flipped r2.
