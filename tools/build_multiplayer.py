@@ -578,11 +578,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=22"></script>',
+        '<script src="memories/memories.js?v=23"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=22"></script>')
+        '<script src="../street/memories/memories.js?v=23"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).

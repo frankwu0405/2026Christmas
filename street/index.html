@@ -133,7 +133,7 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=22"></script>
+<script src="memories/memories.js?v=23"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -158,7 +158,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220b';  // sliding root + round14 integration (BUILD bumped at final integration)
+const BUILD = '20261220c';  // Étoile paired menu + round14 integration
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -8023,7 +8023,7 @@ function heldTick(dt = 1 / 60) {
           WINE_STREAM.visible = true; WINE_STREAM.position.copy(mid);
           WINE_STREAM.scale.set(1, len, 1);
           WINE_STREAM.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir.normalize());
-          WINE_STREAM.material.color.set(RSV && RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '#e8c96a' : '#7a1622');
+          WINE_STREAM.material.color.set((typeof DRINK_COLORS !== 'undefined' && RSV && RSV.order && DRINK_COLORS[RSV.order.drink]) || '#7a1622');
         } else WINE_STREAM.visible = false; } }
     if (typeof DYN !== 'undefined' && (prop === DYN.glassS || prop === DYN.glassF)) {
       const sipping = h.person.proc && h.person.proc.name === 'sipGlass';
@@ -9778,13 +9778,14 @@ dynProp('cake', g => { g.add(dynCyl(.17, .17, .13, '#f6e7d0', 0, .065, 0), dynCy
 dynProp('glassS', glassBuild, [-25.68, WALK + .77, -45.72]);           // Sydney's wine glass, north service line (waiter reach .51 from outside the cloth)
 dynProp('glassF', glassBuild, [-25.92, WALK + .77, -45.72]);           // Frank's
 const GLASS_MAX = 4;
+const DRINK_COLORS = { '熱紅酒': '#7a1622', '氣泡葡萄汁': '#e8c96a', '熱蘋果香料茶': '#c47a2a' };   // Étoile paired menu drinks: pour stream + glass liquid follow the pick
 const glassVisual = g => { const liq = g.children[2], n = g.userData.sips || 0;
   const frac = g.userData.liqFrac !== undefined ? g.userData.liqFrac : Math.max(n, 0) / GLASS_MAX;
   liq.visible = frac > .02; liq.scale.y = Math.max(.02, frac);
   liq.position.y = .11 + .05 * Math.max(.02, frac); };   // level falls from the top, base stays in the bowl
 const setGlass = (full, which) => { for (const g of which ? [DYN[which]] : [DYN.glassS, DYN.glassF]) { const liq = g.children[2];
   g.userData.sips = full ? GLASS_MAX : 0; g.userData.liqFrac = full ? 1 : 0; glassVisual(g);
-  if (full) liq.material = dynMat(typeof RSV !== 'undefined' && RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '#e8c96a' : '#7a1622'); } };   // per-glass: fills during its own pour; sips are finishable, refill restores them
+  if (full) liq.material = dynMat((typeof RSV !== 'undefined' && RSV.order && DRINK_COLORS[RSV.order.drink]) || '#7a1622'); } };   // per-glass: fills during its own pour; sips are finishable, refill restores them
 const sipGlass = g => { if ((g.userData.sips || 0) > 0) { g.userData.sips--; g.userData.liqFrac = g.userData.sips / GLASS_MAX; glassVisual(g); } return g.userData.sips || 0; };
 const WINE_STREAM = (() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(.006, .004, 1, 8),
   new THREE.MeshBasicMaterial({ color: '#7a1622', transparent: true, opacity: .85 }));
@@ -11260,6 +11261,33 @@ spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
 function rsvSeatedState() {
   const c = hostWaiter();
   const homeOf = prop => [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z];
+  // Sydney picks every course on the paper menu; Frank's vegetarian plate
+  // corresponds to her pick (同一套，素食版), never a second independent order.
+  // Normalised here so a stale/partial pick can never serve an unnamed dish.
+  const DINE_OPTS = { starter: ['煙燻鮭魚', '布拉塔起司配番茄', '香煎干貝佐花椰菜泥'],
+    soup: ['南瓜濃湯', '蘑菇濃湯', '法式洋蔥湯'], main: ['菲力牛排', '香煎鴨胸佐橙汁', '奶油蒜香龍蝦'],
+    done: ['三分熟', '五分熟', '七分熟'], dessert: ['開心果提拉米蘇', '草莓千層', '巧克力熔岩蛋糕'],
+    drink: ['熱紅酒', '氣泡葡萄汁', '熱蘋果香料茶'] };
+  const pairedOrder = raw => { const o = {};
+    for (const k of Object.keys(DINE_OPTS)) o[k] = raw && DINE_OPTS[k].includes(raw[k]) ? raw[k] : DINE_OPTS[k][k === 'done' ? 1 : 0];
+    o.frank = { starter: o.starter === '香煎干貝佐花椰菜泥' ? '烤花椰菜佐堅果醬' : '布拉塔起司配番茄',
+      soup: o.soup, main: o.main === '香煎鴨胸佐橙汁' ? '茄子帕瑪森' : o.main === '奶油蒜香龍蝦' ? '松露野菇燉飯' : '蘑菇威靈頓',
+      dessert: o.dessert, drink: o.drink };
+    return o; };
+  const mainName = o => o.main === '菲力牛排' ? o.done + '的菲力牛排' : o.main;
+  const orderSay = o => `Sydney：${o.starter}、${o.soup}、${mainName(o)}、${o.dessert}、${o.drink}。Frank：素食版，${o.frank.starter}、${o.frank.soup}、${o.frank.main}、${o.frank.dessert}、${o.frank.drink}`;
+  const paintOrder = o => {   // existing course props recoloured per pick, both plates
+    const DONE = { '三分熟': '#a83a2a', '五分熟': '#8a4a2a', '七分熟': '#5f3524' };
+    DYN.starterS.children[2].material = dynMat({ '煙燻鮭魚': '#e88a6a', '布拉塔起司配番茄': '#f6f0e0', '香煎干貝佐花椰菜泥': '#f2d8a7' }[o.starter]);
+    DYN.starterF.children[2].material = dynMat(o.frank.starter === '烤花椰菜佐堅果醬' ? '#e8dcc0' : '#f6f0e0');
+    const SOUP = { '南瓜濃湯': '#e88a2a', '蘑菇濃湯': '#b49a7a', '法式洋蔥湯': '#a86a32' };
+    DYN.soupS.children[1].material = dynMat(SOUP[o.soup]); DYN.soupF.children[1].material = dynMat(SOUP[o.frank.soup]);
+    DYN.plateS.children[2].material = dynMat(o.main === '菲力牛排' ? DONE[o.done] : o.main === '香煎鴨胸佐橙汁' ? '#9a4a32' : '#c8503a');
+    DYN.plateF.children[2].material = dynMat({ '蘑菇威靈頓': '#c88a48', '茄子帕瑪森': '#7a3a5a', '松露野菇燉飯': '#d8c49a' }[o.frank.main]);
+    const DES = { '開心果提拉米蘇': ['#7a9a4a', '#5a3420'], '草莓千層': ['#f6d8dc', '#e8506a'], '巧克力熔岩蛋糕': ['#5a3420', '#3a2014'] };
+    for (const pr of [DYN.dessertS, DYN.dessertF]) {
+      pr.children[1].material = dynMat(DES[o.dessert][0]); pr.children[2].material = dynMat(DES[o.dessert][1]); }
+    DYN.bottle.children[4].material = dynMat({ '熱紅酒': '#f4efe6', '氣泡葡萄汁': '#e8c96a', '熱蘋果香料茶': '#f2d8a7' }[o.drink]); };
   const grabPair = props => props.map((p, i) => wGrab(c, p, i ? 'R' : 'L', [0, -.04, .06], ['prop_plate', 'prop_tray', 'prop_bottle']));
   const putPair = props => props.map(p => wPut(c, p, homeOf(p), p.userData.homeRy));
   /* one course trip: clear the previous course to the kitchen pass, fetch
@@ -11312,7 +11340,7 @@ function rsvSeatedState() {
     if (!toFetch.length && prevOnTable.length) steps.push(staffWalk(c, FROM_PASS, 1.5));   // cleared to the pass, nothing to fetch: come back, wWait never cuts from the pass
     steps.push(doStep(() => { RSV.stage = stage; RSV.course = course; resetCourse(course);   // fresh course, full portions (cleared plates keep their empty look until re-served)
       for (const [p] of serves) if (!RSV.onTable.includes(p)) RSV.onTable.push(p);   // already-placed split-chunk props join onTable too
-      say2(sayLine); }), ...wWait(c));
+      say2(typeof sayLine === 'function' ? sayLine() : sayLine); }), ...wWait(c));
     const entries = [
       ...serves.map(([prop, at], i) => ({ ...passEntry(prop, i % 2 ? 'R' : 'L', [at[0], at[2]],
         () => { RSV.onTable = RSV.onTable.filter(p => p !== prop); }),
@@ -11392,14 +11420,10 @@ function rsvSeatedState() {
         : [staffWalk(c, TO_MANTEL, 1.45), staffFace(c, -30.42, -45.05, .45),
            wGrab(c, DYN.notepad, 'L', [0, -.05, .05]),
            staffWalk(c, FROM_MANTEL, 1.35), staffFace(c, -25.8, -45.4, .45)]),
-      doStep(() => { RSV.order = (window.MEM && MEM.order) || RSV.order || { starter: '煙燻鮭魚', done: '五分熟', drink: '熱紅酒' };   // fresh MEM pick wins; cancelled-order stash next; default only with no MEM at all
+      doStep(() => { RSV.order = pairedOrder((window.MEM && MEM.order) || RSV.order);   // fresh MEM pick wins; cancelled-order stash next; defaults only with no pick at all
         if (window.MEM && MEM.clearOrder) MEM.clearOrder();   // consumed: a later visit cannot re-serve this pick
-        const DONE = { '三分熟': '#a83a2a', '五分熟': '#8a4a2a', '七分熟': '#5f3524' };
-        DYN.plateS.children[2].material = dynMat(DONE[RSV.order.done] || '#8a4a2a');   // doneness lands on the plate
-        DYN.starterS.children[2].material = dynMat(RSV.order.starter === '煙燻鮭魚' ? '#e88a6a' : '#f6f0e0');
-        DYN.starterF.children[2].material = dynMat('#f6f0e0');   // Frank: always burrata
-        DYN.bottle.children[4].material = dynMat(RSV.order.drink === '氣泡葡萄汁' ? '#e8c96a' : '#f4efe6');   // juice-labelled bottle
-        say2(`Christmas set: ${RSV.order.starter} · ${RSV.order.done} · ${RSV.order.drink} · Frank 素食版`); }),
+        paintOrder(RSV.order);   // both plates wear the actual picks before anything is served
+        say2(orderSay(RSV.order)); }),   // waiter repeats Sydney's order and Frank's corresponding vegetarian set back
       par([wClip(c, 'order', 2.6), procStep('sydney', 'order', 2.6, true), procStep('frank', 'order', 2.6, true)]),
       staffPose(c, 'reachL', .8),
       doStep(() => { if (ACT.held.has(DYN.notepad)) detach(DYN.notepad, [-30.42, WALK + 1.61, -45.05], PI / 2);
@@ -11415,7 +11439,7 @@ function rsvSeatedState() {
       null, rsvOpts(c, menuEntries('table'))); } },
     starter: { label: '🥗 Serve the starter', fn: serveCourse('wine', 'starter', [],
       [[DYN.breadBasket, [-25.8, TOP, -45.88]], [DYN.starterS, [-25.5, TOP + .01, -45.58]], [DYN.starterF, [-26.1, TOP + .01, -45.58]]],
-      'Bread and starters · 麵包和前菜來了') },
+      () => { const o = pairedOrder(RSV.order); return `Bread and starters · 麵包、${o.starter}、Frank 的${o.frank.starter}`; }) },
     wine: { label: '🍷 Pour the drink', fn: () => runSeq([wRejoin(c),
       ...(Math.hypot(DYN.bottle.position.x + 26.2, DYN.bottle.position.z + 45.75) < .4 && !ACT.held.has(DYN.bottle)
         ? [staffWalk(c, laneFrom(c, FROM_WAIT, []), 1.4), staffFace(c, -26.2, -45.75, .45),   // force after the put: bottle already on the table, pour from it — never arc it from the bar
@@ -11429,7 +11453,7 @@ function rsvSeatedState() {
            wGrab(c, DYN.bottle, 'R', [0, -.16, .05], ['prop_bottle', 'prop_glass', 'prop_pot', 'prop_stream_coffee', 'prop_stream_wine', 'prop_tray']),   // DYN bottle is the bottle; the aligned stream is drawn in heldTick
            staffWalk(c, FROM_BAR, 1.5)]),
       staffFace(c, -25.68, -45.72, .5),
-      doStep(() => say2(RSV.order && RSV.order.drink === '氣泡葡萄汁' ? 'Sparkling grape juice for two · 氣泡葡萄汁，兩人份' : 'Wine for Sydney · 先為 Sydney 倒酒')),
+      doStep(() => say2(`${pairedOrder(RSV.order).drink} for two · ${pairedOrder(RSV.order).drink}，兩人份，先為 Sydney 倒`)),
       pourStep(c, 'wine', 'glassS'),
       staffFace(c, -25.92, -45.72, .55), pourStep(c, 'wine', 'glassF'),
       wPut(c, DYN.bottle, [-26.2, TOP, -45.75], 0),   // north line beside Frank's plate, reach .62, clear of bread/glasses
@@ -11440,13 +11464,13 @@ function rsvSeatedState() {
         () => { if (RSV.stage === 'wine') setGlass(false); })) },   // bottle back to bar: glasses must not stay filled
     soup: { label: '🍲 Serve the soup', fn: serveCourse('food', 'soup', [DYN.starterS, DYN.starterF],
       [[DYN.soupS, [-25.5, TOP + .01, -45.58]], [DYN.soupF, [-26.1, TOP + .01, -45.58]]],
-      'Pumpkin soup · 南瓜濃湯') },
+      () => `${pairedOrder(RSV.order).soup} · 湯來了，兩人同一道`) },
     food: { label: '🍽️ Serve dinner', fn: serveCourse('dessert', 'main', [DYN.soupS, DYN.soupF],
       [[DYN.plateS, [-25.5, TOP + .01, -45.58]], [DYN.plateF, [-26.1, TOP + .01, -45.58]]],
-      'Bon appétit · 請慢用') },
+      () => { const o = pairedOrder(RSV.order); return `Bon appétit · Sydney 的${mainName(o)}，Frank 的${o.frank.main}`; }) },
     dessert: { label: '🍰 Serve dessert', fn: serveCourse('check', 'dessert', [DYN.plateS, DYN.plateF],
       [[DYN.dessertS, [-25.5, TOP + .01, -45.58]], [DYN.dessertF, [-26.1, TOP + .01, -45.58]]],
-      'Pistachio tiramisu · 開心果提拉米蘇') },
+      () => `${pairedOrder(RSV.order).dessert} · 甜點來了，兩人同一道`) },
     check: { label: '🧑‍🍳 The waiter checks in', fn: () => runSeq([wRejoin(c),
       staffWalk(c, laneFrom(c, FROM_WAIT, []), 1.4), staffFace(c, -25.8, -45.4, .45),
       doStep(() => say2('How is everything? · 還合胃口嗎')),
@@ -11607,7 +11631,7 @@ function rsvSeatedState() {
                 Math.hypot(e.prop.position.x - e.put[0], e.prop.position.z - e.put[2]) < .4) e.after(); } });
       } },
   };
-  const refillBtn = { get label() { return RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '🍾 Refill the glasses · 氣泡葡萄汁' : '🍾 Refill the glasses'; }, fn: () => runSeq([wRejoin(c),
+  const refillBtn = { get label() { return '🍾 Refill the glasses · ' + pairedOrder(RSV.order).drink; }, fn: () => runSeq([wRejoin(c),
       ...(Math.hypot(DYN.bottle.position.x + 26.2, DYN.bottle.position.z + 45.75) < .4 || ACT.held.has(DYN.bottle)
         ? [staffWalk(c, laneFrom(c, FROM_WAIT, []), 1.4), staffFace(c, -26.2, -45.75, .45),
            wGrab(c, DYN.bottle, 'R', [0, -.16, .05], ['prop_bottle', 'prop_glass', 'prop_pot', 'prop_stream_coffee', 'prop_stream_wine', 'prop_tray'])]
@@ -11618,9 +11642,11 @@ function rsvSeatedState() {
       staffFace(c, -25.68, -45.72, .5), pourStep(c, 'refill', 'glassS'),
       staffFace(c, -25.92, -45.72, .55), pourStep(c, 'refill', 'glassF'),
       wPut(c, DYN.bottle, [-26.2, TOP, -45.75], 0),
-      doStep(() => { RSV.refilled = true; say2(RSV.order && RSV.order.drink === '氣泡葡萄汁' ? 'More sparkling grape juice · 再來一點氣泡葡萄汁' : 'A little more · 再來一點'); }),
+      doStep(() => { RSV.refilled = true; say2('More ' + pairedOrder(RSV.order).drink + ' · 再來一點' + pairedOrder(RSV.order).drink); }),
       ...wWait(c) ], null, rsvOpts(c, [bottleEntry('table', RSV.stage)])) };   // no onlyIf: a second refill's ✕ returns the bottle honestly, never backstop-teleports it
-  const eatLabel = { starter: '🥗 Eat the starter', soup: '🍲 Eat the soup', main: '🍽️ Eat together', dessert: '🍰 Eat dessert' };
+  const eatLabel = course => { const o = pairedOrder(RSV.order);
+    return { starter: `🥗 Eat · ${o.starter}`, soup: `🍲 Eat · ${o.soup}`,
+      main: `🍽️ Eat together · ${mainName(o)} / ${o.frank.main}`, dessert: `🍰 Eat · ${o.dessert}` }[course] || '🍽️ Eat together'; };
   return { kind: 'seated', lockMove: true, buttons: () => [
     ...(next[RSV.stage] ? [next[RSV.stage]] : []),
     ...(RSV.wine ? [(RSV.toast && !RSV.refilled) || (DYN.glassS.userData.sips <= 0 && DYN.glassF.userData.sips <= 0) ? refillBtn : { label: '🥂 Toast', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
@@ -11640,7 +11666,7 @@ function rsvSeatedState() {
           if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); })],
         onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.68, WALK + .77, -45.72], 0);   // force-cancel bypasses cleanup: glasses never ride out in hand
           if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); } }) }] : []),
-    ...(RSV.wine && (DYN.glassS.userData.sips > 0 || DYN.glassF.userData.sips > 0) ? [{ label: RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '🥂 Sip the grape juice' : '🍷 Sip the wine', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.wine && (DYN.glassS.userData.sips > 0 || DYN.glassF.userData.sips > 0) ? [{ label: '🥂 Sip · ' + pairedOrder(RSV.order).drink, fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
         doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .20]);
@@ -11660,7 +11686,7 @@ function rsvSeatedState() {
             if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); })],
           onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.68, WALK + .77, -45.72], 0);
             if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); } }) }] : []),
-    ...(RSV.course && courseLeft(RSV.course) > 0 ? [{ label: eatLabel[RSV.course], fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.course && courseLeft(RSV.course) > 0 ? [{ label: eatLabel(RSV.course), fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true),
           step(3.0, k => { if (k > .6 && RSV._biteLeft === undefined) RSV._biteLeft = eatCourse(RSV.course); },
