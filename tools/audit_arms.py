@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Round-12 NPC arm/shoulder/elbow/wrist deformation audit (numpy only).
 
-Poses every skinned mesh of a GLB (source outfits/modeled/*.glb, or a
-gltfpack-unpacked street/chars copy) through every clip (17 samples/clip)
+Poses every skinned mesh of a GLB (source outfits/modeled/*.glb, or the
+shipped meshopt-packed street/chars/*.glb / street/chars/crowd/*.glb --
+EXT_meshopt_compression input is auto-unpacked via
+tools/meshopt_unpack.mjs with the same decoder the phone loads, so the
+audited bytes are the shipped bytes, post-decimation/quantisation) through every clip (17 samples/clip)
 plus the runtime procedural arm overlays from street/src.html (cheer/photo/
 clap/sit/hold/aimCam/radio/... applied as local rotateX/Z on idle), and
 measures, per clip, worst-sample:
@@ -18,7 +21,7 @@ arm region, and per-mesh spike breakdown at each clip's worst sample.
 
 Usage: python3 tools/audit_arms.py [--json out.json] file.glb [...]
 """
-import os, sys, json, math, argparse
+import os, sys, json, math, argparse, struct, subprocess, tempfile
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fix_npc_mesh import load, DT, NC
@@ -58,10 +61,39 @@ def qmul(a, b):
 def axis_q(axis, ang):
     q = np.zeros(4); q[axis] = math.sin(ang/2); q[3] = math.cos(ang/2); return q
 
+
+def _is_meshopt(path):
+    with open(path, 'rb') as f:
+        head = f.read(20)
+        if head[:4] != b'glTF': return False
+        ln = struct.unpack('<I', head[12:16])[0]
+        j = json.loads(f.read(ln))
+    return 'EXT_meshopt_compression' in (j.get('extensionsUsed') or [])
+
+def unpack_if_meshopt(path):
+    """-> (path_to_audit, temp_path_or_None). Shipped GLBs are meshopt-packed;
+    decode them with the vendored phone decoder instead of crashing."""
+    if not _is_meshopt(path):
+        return path, None
+    here = os.path.dirname(os.path.abspath(__file__))
+    fd, tmp = tempfile.mkstemp(suffix='.glb', prefix='audit-arms-')
+    os.close(fd)
+    r = subprocess.run(['node', os.path.join(here, 'meshopt_unpack.mjs'), path, tmp],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        os.unlink(tmp)
+        raise RuntimeError(f'meshopt unpack failed for {path} (node required): '
+                           f'{r.stderr.strip() or r.stdout.strip()}')
+    return tmp, tmp
+
 class Model:
     def __init__(self, path):
         self.path = path
-        self.j, self.buf = load(path)
+        audit_path, self._tmp = unpack_if_meshopt(path)
+        try:
+            self.j, self.buf = load(audit_path)
+        finally:
+            if self._tmp: os.unlink(self._tmp)
         j = self.j
         self.parent = {}
         for i, n in enumerate(j['nodes']):
@@ -231,18 +263,23 @@ def hand_gaps(model, posed_list, bind_list):
     return res
 
 # runtime procedural overlays (street/src.html crowd procs, w=1, worst phase)
+# mirrors street/src.html CR_POSE after the 2026-12-19 neutral-idle re-aim
+# (order matters: rotateX then rotateZ, as in the runtime)
 PROCS = {
- 'proc:cheer':  [('upper_arm.R',0,2.7),('upper_arm.L',0,2.7),('forearm.R',0,0.25),('forearm.L',0,-0.25)],
- 'proc:photo':  [('upper_arm.R',0,2.55),('forearm.R',0,0.35),('upper_arm.L',0,0.45),('forearm.L',0,0.85)],
- 'proc:clap':   [('upper_arm.R',0,0.72),('upper_arm.L',0,0.72),('forearm.R',0,0.55),('forearm.L',0,0.55),
-                 ('upper_arm.R',2,0.67),('upper_arm.L',2,-0.67)],
+ 'proc:cheer':  [('upper_arm.R',0,2.7),('upper_arm.R',2,-0.5),('upper_arm.L',0,2.7),('upper_arm.L',2,0.5),
+                 ('forearm.R',0,0.3),('forearm.L',0,-0.1)],
+ 'proc:photo':  [('upper_arm.R',0,2.6),('upper_arm.R',2,-0.5),('forearm.R',0,0.1),
+                 ('upper_arm.L',0,0.35),('upper_arm.L',2,-0.35),('forearm.L',0,0.7)],
+ 'proc:clap':   [('upper_arm.R',0,0.9),('upper_arm.L',0,0.9),('forearm.R',0,0.9),('forearm.L',0,0.9),
+                 ('upper_arm.R',2,0.72),('upper_arm.L',2,-0.72)],
  'proc:sit':    [('upper_arm.R',0,0.3),('upper_arm.L',0,0.3),('forearm.R',0,0.9),('forearm.L',0,0.9),
                  ('upper_arm.R',2,0.32),('upper_arm.L',2,-0.32)],
- 'proc:hold':   [('upper_arm.R',0,0.42),('upper_arm.R',2,0.42),('forearm.R',0,0.88),
-                 ('upper_arm.L',0,0.38),('upper_arm.L',2,-0.5),('forearm.L',0,0.78)],
- 'proc:aimCam': [('upper_arm.L',0,1.15),('forearm.L',0,0.5),('upper_arm.R',0,0.7),('forearm.R',0,0.6)],
- 'proc:radio':  [('upper_arm.R',0,0.55),('upper_arm.R',2,0.45),('forearm.R',0,0.9)],
- 'proc:reach':  [('upper_arm.R',0,0.88),('forearm.R',0,0.28)],
+ 'proc:hold':   [('upper_arm.R',0,0.55),('upper_arm.R',2,0.58),('forearm.R',0,0.9),
+                 ('upper_arm.L',0,0.55),('upper_arm.L',2,-0.58),('forearm.L',0,0.9)],
+ 'proc:aimCam': [('upper_arm.L',0,1.5),('upper_arm.L',2,-0.1),('forearm.L',0,0.7),
+                 ('upper_arm.R',0,1.3),('upper_arm.R',2,0.25),('forearm.R',0,0.9)],
+ 'proc:radio':  [('upper_arm.R',0,1.15),('upper_arm.R',2,-0.3),('forearm.R',0,1.85)],
+ 'proc:reach':  [('upper_arm.R',0,1.0),('forearm.R',0,0.35)],
  'proc:waveX':  [('upper_arm.R',0,2.2),('forearm.R',0,0.3)],  # extreme raise probe
 }
 
@@ -312,11 +349,17 @@ def audit(path, samples=13):
                 rows=rows)
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('--json'); ap.add_argument('files', nargs='+')
+    ap = argparse.ArgumentParser(); ap.add_argument('--json')
+    ap.add_argument('--samples', type=int, default=13)
+    ap.add_argument('--max-bind-err', type=float, default=None,
+                    help='fail (exit 1) if any bind_err exceeds this')
+    ap.add_argument('--max-arm-spikes', type=int, default=None,
+                    help='fail (exit 1) if any clip/proc arm_spikes exceeds this')
+    ap.add_argument('files', nargs='+')
     a = ap.parse_args()
     out = []
     for f in a.files:
-        r = audit(f); out.append(r)
+        r = audit(f, samples=a.samples); out.append(r)
         worst = sorted(r['rows'], key=lambda x: -x['spikes'])[:4]
         print(f"{r['file']:34s} tris={r['tris']:6d} bind_err={r['bind_err']:.4f} "
               f"cliffs={r['cliffs']} (maxL1 {r['cliff_max']})")
@@ -325,3 +368,13 @@ if __name__ == '__main__':
                   f"maxSt={w['max_stretch']:6.2f} twist={w['twist_deg']:5.1f} gapD={w['hand_gap_delta']:.4f} "
                   f"{dict(sorted(w['per_mesh'].items(), key=lambda kv:-kv[1])[:4])}")
     if a.json: json.dump(out, open(a.json,'w'), indent=1)
+    bad = []
+    for r in out:
+        if a.max_bind_err is not None and r['bind_err'] > a.max_bind_err:
+            bad.append(f"{r['file']}: bind_err {r['bind_err']} > {a.max_bind_err}")
+        if a.max_arm_spikes is not None:
+            w = max((row['arm_spikes'] for row in r['rows']), default=0)
+            if w > a.max_arm_spikes:
+                bad.append(f"{r['file']}: arm_spikes {w} > {a.max_arm_spikes}")
+    for b in bad: print('GATE FAIL', b)
+    sys.exit(1 if bad else 0)

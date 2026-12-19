@@ -10,8 +10,15 @@ Contract with street/index.html crowdMat():
     alpha 0.5 = fixed colours (skin/hair/props/shoes), alpha 1 = face region
     sampled from shared chars/crowd/face.jpg via the head's original UVs.
   - clips idle/walk/wave + the role's occupation clip, height ~1.0, feet at 0.
-Budget ~42k tris: head (>=25k) and hands (>=8k) protected at close-up density
-(2026-12-19: uniform decimation had destroyed crowd eyes), garments/body decimated.
+Budget ~52-64k tris (2026-12-19 mesh re-budget): head (>=25k) and hands
+(>=8k) protected at close-up density, and arms/body/sleeves no longer
+starved -- the old budget gave UniversalBody 900 tris and sleeves 560 of a
+42-53k total, which was the faceted paddle arm in every close-up. Body
+6000, sleeve 1800, main garment 2500, trouser leg 1500; joint-ring verts
+are decimation-protected and skin weights are Laplacian-smoothed AFTER
+decimation on the joined mesh (source-side smoothing was destroyed by
+collapse decimation). Phone crowd caps unchanged (CR_MAX=14); see
+street/NPC_MESH.md for the tri/memory justification.
 Run with the bpy venv python:
   ~/workspace/tools/bpy-venv/bin/python -I tools/build_crowd.py businessman [--sheet out.png]
   GLTFPACK=/path/to/gltfpack  (meshoptimizer) required for compression.
@@ -49,21 +56,21 @@ def classify(name, tris, role_objs):
     if name == 'Frank':            return (1.0, 25800, False, 0.0)  # head never decimated to shard eyes
     if name == 'Hands':            return (0.5, 8600, False, 0.0)
     if name == 'UniversalBody':
-        return (0.5, 900 if 'Hands' in role_objs else 1200, False, -0.0032)  # +split hands 3200
-    if name == 'NeckCore':         return (0.5, 300, False, 0.0)
+        return (0.5, 6000, False, float(os.environ.get('CROWD_UB_SHRINK', -0.0014)))  # arms/torso/legs skin; was 900/-0.0032
+    if name == 'NeckCore':         return (0.5, 600, False, 0.0)
     if n.startswith('prop_'):
         return (0.5, tris if tris <= 180 else min(480, max(160, int(tris*0.22))), True, 0.0)
     # hats: inflate so decimated hair cannot poke through
     if any(k in n for k in ('cap_','beanie','toque','flat_cap','hood_')):
-        t = 560 if any(k in n for k in ('dome','mass','puff','flat_cap')) and 'brim' not in n else \
-            320 if any(k in n for k in ('brim','visor','band','rim')) else \
-            tris if tris <= 160 else min(240, max(110, int(tris*0.22)))
+        t = 900 if any(k in n for k in ('dome','mass','puff','flat_cap')) and 'brim' not in n else \
+            480 if any(k in n for k in ('brim','visor','band','rim')) else \
+            tris if tris <= 200 else min(380, max(160, int(tris*0.3)))
         fixed = any(k in n for k in ('badge','logo','piping','button','star','trim','edge'))
         return (0.5 if fixed else 0.0, t, True, 0.0024)
     if n.startswith('glasses'):    return (0.5, max(tris,0) if tris<=260 else 260, True, 0.0006)
     if any(k in n for k in ('shoe_','sneaker_','loafer_','boot_')):
-        t = 300 if 'upper' in n or 'shaft' in n else 200 if 'toe' in n else \
-            tris if tris <= 160 else min(220, max(110, int(tris*0.22)))
+        t = 520 if 'upper' in n or 'shaft' in n else 320 if 'toe' in n else \
+            tris if tris <= 200 else min(340, max(160, int(tris*0.3)))
         return (0.5, t, 'shaft' not in n, 0.0)
     if 'graphic' in n or 'emblem' in n or '_logo' in n or 'patch' in n and 'cargo' not in n:
         return (0.5, tris if tris<=200 else min(240,max(120,int(tris*0.24))), False, 0.0012)
@@ -77,11 +84,11 @@ def classify(name, tris, role_objs):
     # pairs with different elbow weights -> 2cm fringe tris in idle (cinema crowd
     # usher 55 arm spikes, round-12 audit). Keep hem/cuff denser.
     if 'sleeve' in n and any(k in n for k in ('hem', 'cuff')):
-        return (0.0, 1100, False, 0.0014)
-    if 'sleeve' in n:              return (0.0, 560, False, 0.0014)
-    if 'trouser_leg' in n:         return (0.0, 720, False, 0.0012)
-    if 'trouser_hips' in n:        return (0.0, 420, False, 0.0022)
-    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 850, False, 0.0016)  # apron fixed, shirt rotates
+        return (0.0, 1600, False, 0.0014)
+    if 'sleeve' in n:              return (0.0, 1800, False, float(os.environ.get('CROWD_SLEEVE_OFF', 0.0014)))  # was 560
+    if 'trouser_leg' in n:         return (0.0, 1500, False, 0.0010)
+    if 'trouser_hips' in n:        return (0.0, 900, False, 0.0014)
+    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 1400, False, 0.0012)  # apron fixed, shirt rotates
     main = ('jacket','blazer','hoodie','flannel','polo','shirt','tee','turtleneck',
             'sweater','vest','coat','chef_coat','striped_shirt','uniform')
     if any(base == m or base.startswith(m+'_') and not any(k in n for k in
@@ -89,16 +96,16 @@ def classify(name, tris, role_objs):
            for m in main):
         inner = any(k in base for k in ('shirt','tee','turtleneck')) and \
                 any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest','flannel','coat')) for o in role_objs)
-        return (0.5 if inner else 0.0, 600 if inner else 1050, False, -0.0016 if inner else 0.0014)
-    if 'apron' in n:               return (0.5, tris if tris<=220 else min(380,max(180,int(tris*0.32))), False, 0.0016)
+        return (0.5 if inner else 0.0, 1200 if inner else 2500, False, -0.0010 if inner else 0.0010)
+    if 'apron' in n:               return (0.5, tris if tris<=300 else min(600,max(260,int(tris*0.4))), False, 0.0012)
     if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0012)
     if 'tie_' in n or 'bowtie' in n or 'neckerchief' in n or 'lanyard' in n:
         return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0012)
     if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0008)
-    if 'strap' in n:               return (0.5, tris if tris<=220 else 320, False, 0.0012)
+    if 'strap' in n:               return (0.5, tris if tris<=300 else 480, False, 0.0010)  # two-bone weights kept (rigid=False)
     # garment details / everything else
-    if tris <= 160:                return (0.0, tris, False, 0.0008)
-    return (0.0, min(220, max(120, int(tris*0.22))), False, 0.0008)
+    if tris <= 200:                return (0.0, tris, False, 0.0008)
+    return (0.0, min(420, max(220, int(tris*0.35))), False, 0.0008)
 
 # ---------- material colour ----------
 _img_cache = {}
@@ -250,18 +257,61 @@ def rigidify(obj):
     obj.vertex_groups[best].add([v.index for v in obj.data.vertices], 1.0, 'REPLACE')
     return obj.vertex_groups[best].name
 
+LIMB_BONES = ('shoulder', 'upper_arm', 'forearm', 'hand', 'thigh', 'shin', 'foot')
+def joint_protect_group(obj):
+    """Vertex group for decimate(): Blender collapse decimates the weighted
+    area, so weight = 1 - jointness. Jointness is high where skin weights
+    blend between bones (elbow/shoulder/wrist/knee rings, hand/neck seams):
+    those rings must survive decimation or the weight gradient collapses
+    into cliffs (the old build passed protect=None everywhere)."""
+    gname = {g.index: g.name for g in obj.vertex_groups}
+    g = obj.vertex_groups.new(name='__decimate_area')
+    for v in obj.data.vertices:
+        ws = sorted(((ge.weight, gname[ge.group]) for ge in v.groups),
+                    reverse=True)
+        if not ws:
+            g.add([v.index], 1.0, 'REPLACE'); continue
+        limb = sum(w for w, n in ws
+                   if n.rpartition('.')[0] in LIMB_BONES or n in ('head', 'neck'))
+        if limb < 0.05:
+            g.add([v.index], 1.0, 'REPLACE'); continue
+        w0 = ws[0][0]; w1 = ws[1][0] if len(ws) > 1 else 0.0
+        jointness = max(0.0, 1.0 - (w0 - w1))  # 50/50 blend -> 1, rigid -> 0
+        seam = sum(w for w, n in ws
+                   if n.startswith(('hand.', 'head', 'neck')))
+        if 0.05 < seam < 0.95:
+            jointness = max(jointness, 0.85)  # wrist/neck seam rings
+        g.add([v.index], max(0.02, 1.0 - jointness), 'REPLACE')
+    return '__decimate_area'
+
 def decimate(obj, target, protect=None):
     me = obj.data; me.calc_loop_triangles()
     tris = len(me.loop_triangles)
     if target >= tris: return tris
-    mod = obj.modifiers.new('crowd_dec', 'DECIMATE')
-    mod.decimate_type = 'COLLAPSE'; mod.ratio = max(0.004, target / tris)
-    mod.use_collapse_triangulate = True
-    if protect:
-        mod.vertex_group = protect; mod.vertex_group_factor = 1.0
-    bpy.context.view_layer.objects.active = obj
-    for o in bpy.context.scene.objects: o.select_set(o == obj)
-    bpy.ops.object.modifier_apply(modifier=mod.name)
+    # protected rings put a floor under the result; iterate the ratio on a
+    # restored copy so the target is still met instead of overshooting
+    backup = me.copy() if protect else None
+    ratio = max(0.004, target / tris)
+    for attempt in range(4):
+        mod = obj.modifiers.new('crowd_dec', 'DECIMATE')
+        mod.decimate_type = 'COLLAPSE'; mod.ratio = ratio
+        mod.use_collapse_triangulate = True
+        if protect:
+            mod.vertex_group = protect; mod.vertex_group_factor = 1.0
+        bpy.context.view_layer.objects.active = obj
+        for o in bpy.context.scene.objects: o.select_set(o == obj)
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        me = obj.data; me.calc_loop_triangles()
+        got = len(me.loop_triangles)
+        if not protect or got <= target * 1.18 or attempt == 3:
+            break
+        obj.data = backup.copy()
+        ratio = max(0.002, ratio * (target / got) ** 1.4)
+    if backup:
+        bpy.data.meshes.remove(backup)
+    if protect and obj.vertex_groups.get(protect):
+        obj.vertex_groups.remove(obj.vertex_groups[protect])
+    me = obj.data
     import bmesh
     bm = bmesh.new(); bm.from_mesh(me)
     loose = [v for v in bm.verts if not v.link_faces]
@@ -269,6 +319,62 @@ def decimate(obj, target, protect=None):
     bm.to_mesh(me); bm.free()
     me.calc_loop_triangles()
     return len(me.loop_triangles)
+
+def smooth_weights(joined, iterations=int(os.environ.get('CROWD_SMOOTH_ITERS', 3)), lam=0.4):
+    """Laplacian skin-weight smoothing AFTER decimation, on the joined
+    crowd mesh. Rounds 11/12 smoothed source weights and collapse
+    decimation then re-created the cliffs; this is the order that sticks.
+    Head/hand-dominant verts (face, fingers, grips), prop-bone verts
+    (waiter scale-keyed props) and face-alpha verts are never touched.
+    Shells share no edges after join, so smoothing stays inside each shell.
+    Mask limb-weight > 0.12, 3 iters: wider (0.02/4) spread arm weights
+    into torso/apron verts and cheer spikes rose (barista A/B 40 vs 57)."""
+    me = joined.data
+    groups = [g.name for g in joined.vertex_groups]
+    n, ng = len(me.vertices), len(groups)
+    D = np.zeros((n, ng), np.float64)
+    for v in me.vertices:
+        for ge in v.groups:
+            D[v.index, ge.group] = ge.weight
+    limb = np.zeros(n); guard = np.zeros(n); prop = np.zeros(n)
+    for gi, name in enumerate(groups):
+        base = name.rpartition('.')[0]
+        if base in LIMB_BONES:
+            limb += D[:, gi]
+        if name.startswith(('head', 'neck', 'hand.')):
+            guard = np.maximum(guard, D[:, gi])
+        if name.startswith('prop_'):
+            prop += D[:, gi]
+    ca = me.color_attributes.active_color
+    alpha = np.array([d.color[3] for d in ca.data]) if ca else np.zeros(n)
+    mask = (limb > float(os.environ.get('CROWD_SMOOTH_LIMB', 0.12))) & (guard <= 0.5) & (prop <= 0.1) & (alpha <= 0.75)
+    if not mask.any():
+        return 0
+    ev = np.empty(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get('vertices', ev)
+    edges = ev.reshape(-1, 2)
+    # only smooth across edges whose both ends are smoothable or rigid-limb;
+    # head/hand/prop verts still contribute as neighbours (gradient anchor)
+    for _ in range(iterations):
+        acc = np.zeros_like(D); cnt = np.zeros(n)
+        np.add.at(acc, edges[:, 0], D[edges[:, 1]])
+        np.add.at(acc, edges[:, 1], D[edges[:, 0]])
+        np.add.at(cnt, edges[:, 0], 1); np.add.at(cnt, edges[:, 1], 1)
+        mean = acc / np.maximum(cnt, 1)[:, None]
+        D[mask] += lam * (mean[mask] - D[mask])
+        D[mask] = np.maximum(D[mask], 0)
+        D[mask] /= np.maximum(D[mask].sum(1, keepdims=True), 1e-9)
+    for v in me.vertices:
+        if not mask[v.index]:
+            continue
+        for ge in list(v.groups):
+            joined.vertex_groups[ge.group].remove([v.index])
+        for gi in np.where(D[v.index] > 0.001)[0]:
+            joined.vertex_groups[int(gi)].add(
+                [v.index], float(D[v.index, gi]), 'REPLACE')
+    print(f'   smooth_weights: {int(mask.sum())}/{n} verts, '
+          f'{iterations} iters post-decimation')
+    return int(mask.sum())
 
 def protect_group(obj, name, weight_fn):
     g = obj.vertex_groups.new(name=name)
@@ -390,7 +496,11 @@ def build(role, out_dir):
             obj.data.calc_loop_triangles(); tris = len(obj.data.loop_triangles)
         else:
             bake_colors(obj, alpha)
-            tris = decimate(obj, target)
+            # rigid pieces (hats/props/shoes) decimate plain; everything
+            # spanning a joint keeps its joint rings (cuffs/hems/straps/
+            # shoe shafts are rigid=False in classify for the same reason)
+            protect = None if rigid else joint_protect_group(obj)
+            tris = decimate(obj, target, protect=protect)
         bone = rigidify(obj) if rigid else None
         offset_verts(obj, off, ('hand.L', 'hand.R') if obj.name == 'UniversalBody' else ())
         total += tris
@@ -404,7 +514,7 @@ def build(role, out_dir):
     buckets = {}
     for obj in meshes:
         buckets.setdefault(prop_group(role, obj.name) or 'body', []).append(obj)
-    def join_bucket(objs, name):
+    def join_bucket(objs, name, smooth=False):
         for o in bpy.context.scene.objects: o.select_set(o in objs)
         bpy.context.view_layer.objects.active = objs[0]
         if len(objs) > 1: bpy.ops.object.join()
@@ -412,6 +522,8 @@ def build(role, out_dir):
         joined.name = name; joined.data.name = name
         try: bpy.ops.object.shade_smooth_by_angle(angle=math.radians(42))
         except Exception as e: print('shade_smooth_by_angle failed', name, e)
+        if smooth:
+            smooth_weights(joined)
         # clean weights: top-4, drop dust, renormalise
         for v in joined.data.vertices:
             gs = sorted(((ge.weight, ge.group) for ge in v.groups if ge.weight > 0.004), reverse=True)[:4]
@@ -421,7 +533,7 @@ def build(role, out_dir):
         joined.data.calc_loop_triangles()
         print(f'   bucket {name}: {len(objs)} objs, {len(joined.data.loop_triangles)} tris')
         return joined
-    joined = join_bucket(buckets.pop('body'), f'crowd_{role}')
+    joined = join_bucket(buckets.pop('body'), f'crowd_{role}', smooth=True)
     # post-join paint fixes (collapse decimation would wash these out if
     # painted per-object): fashionclerk blazer has no inner shirt, so the
     # dark body read as a black triangle chest hole -> cream shirt paint in

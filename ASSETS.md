@@ -60,6 +60,7 @@ a license; the flip-private-after-the-gift plan stands.
 | S3/S5 print art (baked into merch-*.glb textures) | Halloween pumpkin / susu prints | NOT RECORDED | SOURCE_URL_NEEDED | NOT RECORDED | | baked into fabric texture | NO |
 | pochacco-house-banner.jpg | Pochacco House banner | Frank-supplied | — | Personal gift art; Sanrio IP in subject | | downsized | NO |
 | poster-graduation.jpg | "The Graduation" poster | Frank Wu (own artwork, logos/billing included) | — | Own work | | downsized | Owner's call |
+| poster-syd-land.jpg | "雪梨來愛你 / Syd Syd Land" poster | Frank Wu (own artwork, logos/billing included) | — | Own work | | downsized 896x1344, EXIF stripped | Owner's call |
 | street/chars/crowd/face.jpg | Crowd face texture | NOT RECORDED | SOURCE_URL_NEEDED | NOT RECORDED | | — | NO |
 | street/chars/*.glb, street/chars/crowd/*.glb | Frank/Sydney/staff/crowd characters | Project-built from Frank/Sydney likenesses | — | Personal | | rigged/animated/meshopt | NO |
 
