@@ -411,8 +411,8 @@ def main():
     actShown = ''; refreshAct(); };""")
     html = replace(
         html, "runSeq gated together + handhold clear broadcast",
-        "function runSeq(steps, done) {\n  if (ACT.run) return false;\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
-        "function runSeq(steps, done) {\n  if (ACT.run) return false;\n"
+        "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
+        "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n"
         "  // MP option A: couple sequences puppet the companion, so together they\n"
         "  // are gated (emotes/handhold stay live). A pre-existing state may\n"
         "  // still finish/stand up so nobody is trapped seated by a join.\n"
@@ -425,12 +425,12 @@ def main():
     # faceEachOther), so both gate together — anchor each on its distinct
     # following line so neither replacement is ambiguous.
     html = replace(html, "put-back buttons gated together",
-                   "for (const prop of locked ? [] : ACT.held.keys()) { const pb = prop.userData.putBack;",
-                   "for (const prop of locked || window.__MP_PEER ? [] : ACT.held.keys()) { const pb = prop.userData.putBack;")
+                   "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;",
+                   "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;")
     html = replace(html, "holding-extra buttons gated together",
-                   "for (const prop of locked ? [] : ACT.held.keys()) {\n"
+                   "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (ACT.state && ACT.state.prop === prop) continue;",
-                   "for (const prop of locked || window.__MP_PEER ? [] : ACT.held.keys()) {\n"
+                   "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (ACT.state && ACT.state.prop === prop) continue;")
     html = replace(
         html, "proximity spots gated together (handhold stays)",
