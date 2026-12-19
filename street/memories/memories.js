@@ -162,7 +162,7 @@
       p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins[0].focus(); ins[0].select(); // keep digits: trying another format must not mean retyping
     }
     go.onclick = submit;
-    skip.onclick = () => { h.close(); say('想起來的時候，點右上角的 💌'); showRelock(); };
+    skip.onclick = () => { pending = null; h.close(); say('想起來的時候，點右上角的 💌'); showRelock(); };
     const h = show(p); setTimeout(() => ins[0].focus(), 500);
   }
 
@@ -224,7 +224,7 @@
   }
   let lastOrder = null;
   function dineMenu() {
-    const p = $('div', 'mem-paper mem-menu tilt-r'), pick = { starter: '煙燻鮭魚', done: '五分熟' };
+    const p = $('div', 'mem-paper mem-menu tilt-r'), pick = { starter: '煙燻鮭魚', done: '五分熟', drink: '熱紅酒', ...(lastOrder || {}) };
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Étoile · 星光餐廳</div><h2>聖誕晚宴</h2>
       <div class="sub">CHRISTMAS EVE · 為 Sydney 準備</div><div class="mem-rule">${doodle.holly}</div>
       <div class="mem-course"><div class="k">餐前</div><div><div class="n">熱麵包</div><div class="d">配松露奶油</div></div></div>
@@ -236,7 +236,7 @@
       <div class="mem-rule">${doodle.holly}</div>
       <div class="mem-course"><div class="k">Frank</div><div><div class="n">同一套，素食版</div><div class="f">布拉塔起司配番茄 · 南瓜濃湯 · 蘑菇威靈頓 · 開心果提拉米蘇</div></div></div>
       <button class="mem-btn">就這樣點</button><button class="mem-btn ghost">再看看</button>`;
-    pick.drink = '熱紅酒';
+    p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.textContent === pick[g.dataset.k])));
     p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
       g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pick[g.dataset.k] = b.textContent; }));
     const h = show(p), [ok, later] = p.querySelectorAll('.mem-btn');
@@ -245,22 +245,21 @@
   }
 
   /* ---------------- midnight ---------------- */
-  let midnight = false;
+  let midnight = false, midnightBusy = false;
   function goMidnight(after) {
     if (midnight) { after && after(); return; }
+    if (midnightBusy) return; midnightBusy = true;
     const w = $('div', 'mem-clock'); w.innerHTML = '<div class="t">23:59:55</div><div class="d">12 月 25 日 · 聖誕快樂</div>';
     const h = show(w), t = w.querySelector('.t'); let s = 55;
     const tick = setInterval(() => { s++; if (s < 60) { t.textContent = '23:59:' + s; return; }
       clearInterval(tick); t.textContent = '00:00'; w.classList.add('done'); midnight = true;
       document.dispatchEvent(new CustomEvent('xt-midnight'));
-      setTimeout(() => { h.close(true); after && after(); card('midnight', () => say('午夜場要開始了 · The midnight show')); }, 2600); }, 1000);
+      setTimeout(() => { midnightBusy = false; h.close(true); card('midnight', () => { after && after(); say('午夜場要開始了 · The midnight show'); }); }, 2600); }, 1000);
   }
 
   /* ---------------- watching where she walks ---------------- */
   setInterval(() => {
     const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
-    const tour = document.getElementById('tour');
-    if (tour && tour.classList.contains('on')) return;   // no veil over the tour panel
     const busy = !!(window.__act && (__act.run || (__act.state && __act.state.lockMove)));
     // into the plush shop (left side, third shop)
     if (DATA && !open && !busy && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
@@ -270,7 +269,7 @@
   (async () => {
     if ((await tryStoredKey()) === 'ok') return;
     try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {} // legacy plaintext migrates to CryptoKey + is deleted in tryCode
-    const wait = setInterval(() => { const l = document.getElementById('load'); if (window.__town && window.__town.pos && (!l || l.classList.contains('off'))) { clearInterval(wait); setTimeout(lock, 2600); } }, 300); // let the spawn vista land first
+    const wait = setInterval(() => { const l = document.getElementById('load'); const busy = window.__act && (__act.run || (__act.state && __act.state.lockMove)); if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy) { clearInterval(wait); setTimeout(lock, 2600); } }, 300); // let the spawn vista land first
   })();
 
   window.MEM = {
