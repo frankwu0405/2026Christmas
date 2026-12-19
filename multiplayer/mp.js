@@ -40,17 +40,25 @@
   function emit(ev) { if (MP.onEvent) MP.onEvent(ev); }
 
   function handle(msg) {
-    if (!msg || msg.role === MP.role) return;
+    if (!msg) return;
+    if (msg.t === 'state-request') { // partner just joined: resend state now, companion swaps immediately
+      if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState); }
+      return;
+    }
+    if (msg.t !== 'welcome' && msg.role === MP.role) return; // welcome carries OUR role — was dropped here, delaying join sync
     if (msg.t === 'welcome') {
       MP.role = msg.role || MP.role;
       (msg.peers || []).forEach((p) => { MP.peerPresent = true; MP._target = p; });
       status('connected'); emit({ t: 'welcome', role: MP.role, room: MP.room });
     } else if (msg.t === 'state') {
-      MP.peerPresent = true; MP._target = msg;
+      const first = !MP.peerPresent;
+      MP.peerPresent = true; MP._target = msg; MP._lastRemoteAt = performance.now();
+      if (first) { status('connected'); emit({ t: 'peer-join', role: msg.role }); }
     } else if (msg.t === 'peer-join') {
-      MP.peerPresent = true; emit(msg);
+      MP.peerPresent = true; status('connected'); emit(msg);
+      if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState); }
     } else if (msg.t === 'peer-leave') {
-      MP.peerPresent = false; MP._target = null; emit(msg);
+      MP.peerPresent = false; MP._target = null; MP._remote = null; status('connected'); emit(msg);
     } else if (msg.t === 'emote' || msg.t === 'handhold' || msg.t === 'error') {
       emit(msg);
     }
@@ -63,6 +71,7 @@
   }
 
   MP.sendState = function (st) {
+    MP._lastState = st;
     const now = performance.now();
     if (now - MP._lastSend < 66) return; // 15 Hz
     MP._lastSend = now;
@@ -84,7 +93,7 @@
       while (d < -Math.PI) d += 2 * Math.PI;
       r.ry = (r.ry || 0) + d * k;
     }
-    r.speed = t.speed; r.state = t.state; r.role = t.role;
+    r.speed = t.speed; r.state = t.state; r.role = t.role; r.ts = t.ts;
     MP.onRemote(r);
   };
 
