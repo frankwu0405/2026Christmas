@@ -30,6 +30,10 @@
   .mem-sign{text-align:right;font-style:italic;font-size:17px;margin-top:10px;color:#5a2a1e}
   .mem-photo{background:#fffdf8;padding:10px 10px 34px;margin:4px 2px 18px;box-shadow:0 8px 22px rgba(40,20,10,.28);transform:rotate(1.6deg);position:relative}
   .mem-photo img{display:block;width:100%;height:auto}
+  .mem-strips{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 4px 14px;-webkit-overflow-scrolling:touch}
+  .mem-strips img{flex:0 0 auto;height:min(52vh,420px);width:auto;scroll-snap-align:center;background:#fff;padding:6px;box-shadow:0 6px 16px rgba(40,20,10,.25)}
+  .mem-strips img:nth-child(odd){transform:rotate(-1.2deg)} .mem-strips img:nth-child(even){transform:rotate(1.1deg)}
+  .mem-hint{text-align:center;font-size:13px;color:#8a6a5a;margin-top:2px}
   .mem-photo span{position:absolute;left:0;right:0;bottom:9px;text-align:center;font-size:14px;color:#5a2a1e;font-style:italic}
   .mem-btn{display:block;margin:20px auto 0;font:800 15px ${SANS};color:#fff6e8;background:#8c1d2a;border:0;padding:12px 26px;border-radius:999px;box-shadow:0 6px 16px rgba(110,20,30,.35)}
   .mem-btn.ghost{background:none;color:#8c1d2a;box-shadow:none;font-weight:700;padding:8px 10px;margin-top:6px}
@@ -104,6 +108,7 @@
       const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
       const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.ct));
       DATA = JSON.parse(new TextDecoder().decode(pt));
+      document.dispatchEvent(new CustomEvent('xt-unlocked'));   // the town hangs the photo-booth strips on its wall
       try { localStorage.setItem(KEEP, code); } catch (e) {}
       return 'ok';
     } catch (e) { return 'wrong'; }
@@ -135,6 +140,15 @@
     }
     go.onclick = submit;
     const h = show(p); setTimeout(() => ins[0].focus(), 500);
+  }
+
+  /* ---------------- the photo-booth strips ---------------- */
+  function gallery(id) {
+    const m = DATA && DATA[id]; if (!m || !m.photos) return false;
+    const p = $('div', 'mem-paper');
+    p.innerHTML = `<div class="mem-tape"></div><div class="mem-title" style="text-align:center">${esc(m.title || '')}</div>
+      <div class="mem-strips">${m.photos.map(src => `<img alt="" src="${src}">`).join('')}</div><div class="mem-hint">左右滑動看更多</div><button class="mem-btn">收起來</button>`;
+    const h = show(p); p.querySelector('.mem-btn').onclick = () => h.close(); return true;
   }
 
   /* ---------------- memory cards ---------------- */
@@ -217,7 +231,7 @@
   })();
 
   window.MEM = {
-    lock, card, menu: k => (k === 'cafe' ? cafeMenu() : dineMenu()), midnight: goMidnight,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, menu: k => (k === 'cafe' ? cafeMenu() : dineMenu()), midnight: goMidnight,
     get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }
   };
 })();
