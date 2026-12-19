@@ -362,12 +362,13 @@
   }
   // reload at/after 00:00 before the card was presented: midnight persisted
   // but seen did not, so the card is owed once the vault opens and she is free
+  let midnightPayIv = null;
   function payMidnightCard() {
-    if (!midnightCardOwed || !DATA || !DATA.midnight || seen.has('midnight')) return;
-    const iv = setInterval(() => { const l = document.getElementById('load');
-      if (seen.has('midnight')) { midnightCardOwed = false; clearInterval(iv); return; }
+    if (!midnightCardOwed || !DATA || !DATA.midnight || seen.has('midnight') || midnightPayIv) return;
+    midnightPayIv = setInterval(() => { const l = document.getElementById('load');
+      if (seen.has('midnight')) { midnightCardOwed = false; clearInterval(midnightPayIv); midnightPayIv = null; return; }
       if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy() && !open) {
-        clearInterval(iv); midnightCardOwed = false; card('midnight'); } }, 600);
+        clearInterval(midnightPayIv); midnightPayIv = null; midnightCardOwed = false; card('midnight'); } }, 600);
   }
 
   /* ---------------- watching where she walks ---------------- */
@@ -393,8 +394,8 @@
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
     snapshot: () => ({ seen: [...seen], midnight, stepsOwed: stepsCardOwed && !seen.has('steps') }),
-    restore: s => { if (!s) return;
-      for (const id of s.seen || []) seen.add(id);
+    restore: s => { if (!s || typeof s !== 'object') return;
+      for (const id of Array.isArray(s.seen) ? s.seen : []) if (typeof id === 'string') seen.add(id);   // corrupt seen must not throw and abort the town's pos/tour restore behind it
       if (s.stepsOwed && !seen.has('steps')) { stepsCardOwed = true; payStepsCard(); }   // reload while still locked: paid on unlock (decryptWith re-calls payStepsCard)
       if (s.midnight && !midnight) { midnight = true;
         if (!seen.has('midnight')) { midnightCardOwed = true; payMidnightCard(); }   // card never presented before the reload: still owed
