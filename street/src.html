@@ -10269,53 +10269,57 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
       else setState(holdingState(DYN.ticket, 'the tickets')); } });
 }, () => (ACT.held.has(DYN.ticket) || DYN.ticket.userData.pocketed) && !DYN.ticket.userData.scanned && P.x < 20.1 && P.z > -72.6,
   { hands: () => cineHands() });   // ticket + any concession scan fine, foyer side
-const doorCancel = (bagR, exiting) => () => { const split = (P.x > 23.2) !== (FR.x > 23.2);
+/* Frank holds the auditorium door. Regression guard: this must stay
+   available whatever either hero is holding. The old hands gate only
+   allowed Frank free-or-bags-only, so after the hand-over / trash
+   features put a popcorn, cup, item or trash in his right hand the
+   door action silently vanished. Now anything in his door hand is
+   set down beside the leaf and picked back up with its original
+   grip offset + baked-prop suppression. Heroes split by the leaf
+   (Frank already inside, Sydney out, or vice versa) also work: he
+   holds it from his side and she crosses to him, instead of a
+   walkTo through the closed leaf that could never arrive. */
+const doorHeldR = () => { const e = [...ACT.held].find(([, h]) => h.person === PEOPLE.frank && h.side === 'R');
+  if (!e) return null; const [prop, h] = e, isBag = BAG_PROPS().includes(prop);
+  return { prop, isBag, off: [...h.off], ryOff: h.ryOff,
+    suppress: isBag ? ['prop_bagL', 'prop_bagR', 'prop_bag']
+      : prop.userData.suppress ? [].concat(prop.userData.suppress) : null }; };
+const doorReattach = heldR => { if (heldR && !ACT.held.has(heldR.prop))
+  attach(heldR.prop, PEOPLE.frank, 'R', heldR.off, heldR.ryOff, heldR.suppress); };
+const doorCancel = (heldR, exiting) => () => { const split = (P.x > 23.2) !== (FR.x > 23.2);
   if (split) { doorPivot.rotation.y = -1.85; doorBlk[4] = CF + 9; doorBlk[5] = CF + 9; }   // force-cancel with heroes either side: leaf stays open, never shut between them
   else { doorPivot.rotation.y = 0; doorBlk[4] = CF - .2; doorBlk[5] = CF + 2.9; }   // leaf shut + collider restored together
-  if (bagR && !ACT.held.has(bagR)) attach(bagR, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']);   // detached beside the door for the swing: back in his hand, every baked bag name off (single shopBag + carrybag regrew prop_bag)
+  doorReattach(heldR);   // whatever was set down for the swing goes back in his hand
   if (exiting && P.x <= 23.2 && FR.x <= 23.2) { DYN.ticket.userData.scanned = false;   // already out when cancelled: stub must not stay scanned+pocketed outside
     if (DYN.ticket.userData.pocketed) unpocketTicket(); }
   heroesIdle(); };
 spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
-  if (P.x > 23.2) {   // leaving the auditorium: same leaf, held from inside
-    const bagR = [...ACT.held].find(([p2,h]) => h.person === PEOPLE.frank && h.side === 'R' && BAG_PROPS().includes(p2))?.[0] || null;
-    runSeq([
-      walkTo({ frk: [[24.8, -67.7, CF]], syd: [[25.1, -66.1, CF]], frkFace: -PI / 2, sydFace: -PI / 2,   // clear of the 1.76m leaf arc
-        cam: [PI / 2 - .6, .22, 5.0] }),
-      ...(bagR ? [procStep('frank', 'reach', .5, false, 1.0),
-        doStep(() => { detach(bagR, [24.7, CF, -68.3], 0); say2('Bags down a moment · 先放下袋子'); }), wait(.4)]
-        .map(st => Object.assign(st, { noCancel: true })) : []),   // right-hand bag down beside him, clear of her path; tail is noCancel: leaf must never shut on her
-      par([clipStep('frank', 'opendoor', 1.6, false, 'prop_door'), doorSwing(-1.85, 1.4)]),
-      Object.assign(doStep(() => say2('After you · 請先')), { noCancel: true }),
-      Object.assign(walkTo({ syd: [[21.7, -66.35, CF]], sydFace: -PI / 2 }), { noCancel: true }),   // leaf open, she is through it
-      ...(bagR ? [procStep('frank', 'reach', .5, false, 1.0),
-        doStep(() => attach(bagR, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag'])), wait(.4)]
-        .map(st => Object.assign(st, { noCancel: true })) : []),   // picked back up before he follows her out
-      Object.assign(walkTo({ frk: [[21.9, -67.15, CF]], frkFace: -PI / 2 }), { noCancel: true }),
-      Object.assign(doorSwing(0, 1.1), { noCancel: true }),   // closing swing + stub reset are one tail: ✕ must not skip the reset
-      Object.assign(doStep(() => { DYN.ticket.userData.scanned = false;   // stub: re-entry re-scans, and it comes back out of her pocket
-        if (DYN.ticket.userData.pocketed) unpocketTicket(); }), { noCancel: true }),
-    ], () => refreshAct(), { label: 'door-out', cancel: doorCancel(bagR, true) }); return;
-  }
-  const bagRin = [...ACT.held].find(([p2,h]) => h.person === PEOPLE.frank && h.side === 'R' && BAG_PROPS().includes(p2))?.[0] || null;
+  const sydIn = P.x > 23.2, frkIn = FR.x > 23.2, split = sydIn !== frkIn;
+  const heldR = doorHeldR();
+  const frankMark = inside => inside ? [24.8, -67.7, CF] : [22.35, -67.05, CF];
+  const sydMark = inside => inside ? [25.1, -66.1, CF] : [21.7, sydIn ? -66.35 : -66.0, CF];
+  const setDownAt = frkIn ? [24.7, CF, -68.3] : [22.2, CF, -67.75];   // beside him, clear of her path + leaf arc
+  const noCancel = steps => steps.map(st => Object.assign(st, { noCancel: true }));
   runSeq([
-    walkTo({ frk: [[22.35, -67.05, CF]], syd: [[21.7, -66.0, CF]], frkFace: PI / 2, sydFace: PI / 2,
-      cam: [-PI / 2 + .6, .22, 5.0] }),
-    ...(bagRin ? [procStep('frank', 'reach', .5, false, 1.0),
-      doStep(() => { detach(bagRin, [22.2, CF, -67.75], 0); say2('Bags down a moment · 先放下袋子'); }), wait(.4)]
-      .map(st => Object.assign(st, { noCancel: true })) : []),   // tail noCancel from here: leaf must never shut on her
+    walkTo({ frk: [frankMark(frkIn)], syd: [sydMark(sydIn)],
+      frkFace: frkIn ? -PI / 2 : PI / 2, sydFace: sydIn ? -PI / 2 : PI / 2,
+      cam: sydIn ? [PI / 2 - .6, .22, 5.0] : [-PI / 2 + .6, .22, 5.0] }),
+    ...(heldR ? noCancel([procStep('frank', 'reach', .5, false, 1.0),
+      doStep(() => { detach(heldR.prop, setDownAt, 0);
+        say2(heldR.isBag ? 'Bags down a moment · 先放下袋子' : 'Set it down a moment · 先放下手上的東西'); }), wait(.4)]) : []),
     par([clipStep('frank', 'opendoor', 1.6, false, 'prop_door'), doorSwing(-1.85, 1.4)]),
     Object.assign(doStep(() => say2('After you · 請先')), { noCancel: true }),
-    Object.assign(walkTo({ syd: [[25.1, -66.1, CF]], sydFace: PI / 2 }), { noCancel: true }),
-    ...(bagRin ? [procStep('frank', 'reach', .5, false, 1.0),
-      doStep(() => attach(bagRin, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag'])), wait(.4)]
-      .map(st => Object.assign(st, { noCancel: true })) : []),
-    Object.assign(walkTo({ frk: [[23.9, -67.0, CF], [24.8, -67.7, CF]], frkFace: PI / 2 }), { noCancel: true }),   // both beyond the closing leaf's arc
+    Object.assign(walkTo({ syd: [sydMark(!sydIn)], sydFace: sydIn ? -PI / 2 : PI / 2 }), { noCancel: true }),   // leaf open, she is through it
+    ...(heldR ? noCancel([procStep('frank', 'reach', .5, false, 1.0),
+      doStep(() => doorReattach(heldR)), wait(.4)]) : []),   // picked back up before he follows her through (or stays, when split)
+    ...(split ? [] : [Object.assign(walkTo(sydIn
+        ? { frk: [[21.9, -67.15, CF]], frkFace: -PI / 2 }
+        : { frk: [[23.9, -67.0, CF], [24.8, -67.7, CF]], frkFace: PI / 2 }), { noCancel: true })]),   // both beyond the closing leaf's arc
     Object.assign(doorSwing(0, 1.1), { noCancel: true }),
-  ], () => refreshAct(), { label: 'door-in', cancel: doorCancel(bagRin, false) });
-}, () => (P.x > 23.2 || DYN.ticket.userData.scanned),
-  { hands: () => frkObserver() || (P.x > 23.2 && (ACT.held.has(DYN.bagA) || ACT.held.has(DYN.bagB)) &&
-    [...ACT.held.entries()].every(([prop, h]) => h.person !== PEOPLE.frank || prop === DYN.bagA || prop === DYN.bagB)) });   // entry needs scanned tickets; exit always free, bags set down
+    ...(sydIn ? [Object.assign(doStep(() => { DYN.ticket.userData.scanned = false;   // stub: re-entry re-scans, and it comes back out of her pocket
+        if (DYN.ticket.userData.pocketed) unpocketTicket(); }), { noCancel: true })] : []),
+  ], () => refreshAct(), { label: sydIn ? 'door-out' : 'door-in', cancel: doorCancel(heldR, sydIn) });
+}, () => (P.x > 23.2 || DYN.ticket.userData.scanned), { hands: 'any' });   // entry needs scanned tickets; exit always free; any held thing is set down inside the sequence
 spot(21.9, -66.35, CF, 3.4, '🎟️ Tickets first', () => {
   say2(ACT.held.has(DYN.ticket) || DYN.ticket.userData.pocketed ? 'Scan the tickets first · 先驗票，在爆米花櫃台旁' : 'Two tickets at the box office first · 先去售票口買票');
 }, () => P.x < 23.2 && !DYN.ticket.userData.scanned, { hands: 'any' });
