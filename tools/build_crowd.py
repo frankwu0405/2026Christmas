@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Rebuild street/chars/crowd/*.glb at close-up quality from outfits/modeled/frank_*_3d.glb.
+Body joins into crowd_<role>; baked props join separately into prop_<group>
+skinned meshes so the runtime can show a prop only in its job state (waiter
+excluded: its prop joints are scale-keyed per clip already). Worn items
+(backpack, tote) are not prop_* and stay in the body.
 
 Contract with street/index.html crowdMat():
   - one skinned mesh, COLOR_0 RGBA: alpha 0 = clothes (hue-rotatable),
@@ -26,6 +30,15 @@ ROLES = {  # role -> clips kept (same names as the previous crowd files)
  'waiter':['bow','idle','order','placefood','serve','walk','wave'],
 }
 OCC = {r:[c for c in cs if c not in ('idle','walk','wave')] for r,cs in ROLES.items()}
+PROP_GROUPS = {  # role -> [(group, name prefixes)]; unlisted non-waiter roles: one 'prop' group, all prop_*
+ 'businessman': [('briefcase', ('prop_briefcase_',)), ('phone', ('prop_phone_',))],
+ 'security': [('flashlight', ('prop_flash_',)), ('radio', ('prop_radio_',))],
+}
+def prop_group(role, name):
+    if role == 'waiter' or not name.startswith('prop_'): return None
+    for group, prefixes in PROP_GROUPS.get(role, [('prop', ('prop_',))]):
+        if name.startswith(prefixes): return group
+    return 'prop'
 
 def classify(name, tris, role_objs):
     """-> (alpha, target_tris, rigid, offset)  offset = normal inflate (+) / shrink (-)"""
@@ -359,16 +372,34 @@ def build(role, out_dir):
         offset_verts(obj, off, ('hand.L', 'hand.R') if obj.name == 'UniversalBody' else ())
         total += tris
         report.append((obj.name, tris0, tris, alpha, bone))
-    # one material, join into a single skinned mesh
+    # one material; body joins into crowd_<role>, each prop group into its own
+    # prop_<group> skinned mesh (same armature/material) for state toggling
     mat = bpy.data.materials.new('crowd'); mat.use_nodes = True
     mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (1, 1, 1, 1)
     for obj in meshes:
         obj.data.materials.clear(); obj.data.materials.append(mat)
-    for o in bpy.context.scene.objects: o.select_set(o in meshes)
-    bpy.context.view_layer.objects.active = meshes[0]
-    bpy.ops.object.join()
-    joined = bpy.context.view_layer.objects.active
-    joined.name = f'crowd_{role}'; joined.data.name = f'crowd_{role}'
+    buckets = {}
+    for obj in meshes:
+        buckets.setdefault(prop_group(role, obj.name) or 'body', []).append(obj)
+    def join_bucket(objs, name):
+        for o in bpy.context.scene.objects: o.select_set(o in objs)
+        bpy.context.view_layer.objects.active = objs[0]
+        if len(objs) > 1: bpy.ops.object.join()
+        joined = bpy.context.view_layer.objects.active
+        joined.name = name; joined.data.name = name
+        try: bpy.ops.object.shade_smooth_by_angle(angle=math.radians(42))
+        except Exception as e: print('shade_smooth_by_angle failed', name, e)
+        # clean weights: top-4, drop dust, renormalise
+        for v in joined.data.vertices:
+            gs = sorted(((ge.weight, ge.group) for ge in v.groups if ge.weight > 0.004), reverse=True)[:4]
+            for ge in list(v.groups): joined.vertex_groups[ge.group].remove([v.index])
+            ssum = sum(w for w, _ in gs) or 1.0
+            for w, gi in gs: joined.vertex_groups[gi].add([v.index], w / ssum, 'REPLACE')
+        joined.data.calc_loop_triangles()
+        print(f'   bucket {name}: {len(objs)} objs, {len(joined.data.loop_triangles)} tris')
+        return joined
+    joined = join_bucket(buckets.pop('body'), f'crowd_{role}')
+    prop_joined = [join_bucket(objs, f'prop_{group}') for group, objs in sorted(buckets.items())]
     me = joined.data; ca = me.color_attributes.active_color; uv = me.uv_layers.active.data
     for poly in me.polygons:
         if all(ca.data[me.loops[li].vertex_index].color[3] > 0.75 for li in poly.loop_indices):
@@ -376,15 +407,6 @@ def build(role, out_dir):
             if max(us) - min(us) > 0.5:
                 for li in poly.loop_indices:
                     if uv[li].uv[0] < 0.5: uv[li].uv = (uv[li].uv[0] + 1.0, uv[li].uv[1])
-    try: bpy.ops.object.shade_smooth_by_angle(angle=math.radians(42))
-    except Exception as e: print('shade_smooth_by_angle failed', e)
-    # clean weights: top-4, drop dust, renormalise
-    gnames = [g.name for g in joined.vertex_groups]
-    for v in joined.data.vertices:
-        gs = sorted(((ge.weight, ge.group) for ge in v.groups if ge.weight > 0.004), reverse=True)[:4]
-        for ge in list(v.groups): joined.vertex_groups[ge.group].remove([v.index])
-        s = sum(w for w, _ in gs) or 1.0
-        for w, gi in gs: joined.vertex_groups[gi].add([v.index], w / s, 'REPLACE')
     # keep only the contract clips
     keep = ROLES[role]
     for act in list(bpy.data.actions):
@@ -396,7 +418,7 @@ def build(role, out_dir):
     print(f'== {role}: {total} tris joined={len(joined.data.loop_triangles)} verts={len(joined.data.vertices)}')
     for r in sorted(report, key=lambda r: -r[2])[:14]: print('   ', r)
     for o in list(bpy.context.scene.objects):
-        if o is not arm and o is not joined: bpy.data.objects.remove(o, do_unlink=True)
+        if o is not arm and o is not joined and o not in prop_joined: bpy.data.objects.remove(o, do_unlink=True)
     os.makedirs(out_dir, exist_ok=True)
     tmp = os.path.join(out_dir, f'{role}.raw.glb')
     bpy.ops.export_scene.gltf(filepath=tmp, export_format='GLB', export_yup=True,
