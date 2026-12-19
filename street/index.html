@@ -54,15 +54,14 @@ body.touring #act{bottom:max(176px,calc(env(safe-area-inset-bottom) + 164px))}  
 .actb:disabled{opacity:.5;pointer-events:none}
 @keyframes actIn{from{opacity:0;transform:translateY(10px) scale(.94)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.actb{animation:none}}
-#act{max-height:calc(100dvh - 196px);overflow-y:auto;scrollbar-width:none;pointer-events:none}
-body.touring #act{max-height:calc(100dvh - 286px)}
 #act.compact{gap:6px}#act.compact .actb{min-height:46px;padding:7px 14px 7px 9px;font-size:13.5px;gap:8px}
 #act.compact .actb.primary{min-height:52px;font-size:14.5px}#act.compact .actb .ic{width:28px;height:28px;font-size:16px}
 @media (max-width:430px){#top .pill:first-child{display:none}}
 @media (max-width:400px){#trestart{display:none}.trow .pill{padding:10px}.tnext{min-width:92px}#tour{padding:10px}}
-@media (max-height:500px){#top .pill:first-child{display:none}#act{gap:6px;bottom:max(84px,calc(env(safe-area-inset-bottom) + 72px))}
-.actb{min-height:44px;padding:7px 14px 7px 10px;font-size:14px}.actb.primary{min-height:48px}.actb .ic{width:28px;height:28px;font-size:16px}
-#tour{padding:8px 12px}#ttitle{font-size:15px}body.touring #act{bottom:max(150px,calc(env(safe-area-inset-bottom) + 138px));max-height:calc(100dvh - 214px)}}
+@media (max-height:500px){#top .pill:first-child{display:none}#act{gap:5px;bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px))}
+.actb{min-height:40px;padding:6px 14px 6px 10px;font-size:13.5px}.actb.primary{min-height:44px}.actb .ic{width:26px;height:26px;font-size:15px}
+#act.compact .actb{min-height:40px}#act.compact .actb.primary{min-height:44px}
+#tour{padding:8px 12px}#ttitle{font-size:15px}body.touring #act{bottom:max(132px,calc(env(safe-area-inset-bottom) + 120px))}}
 .actb:active{transform:scale(.95)}
 </style>
 <link rel="modulepreload" href="./lib/three.module.min.js">
@@ -5631,7 +5630,7 @@ const SFX = (() => {
   }
   function queueLabel(text) { pendingLabel = text; } // fired at the contact moment, not the click
   function firePending() { if (pendingLabel) { const t = pendingLabel; pendingLabel = null; label(t); } }
-  function firework() { if (T - lastFw < 1.2) return; lastFw = T;
+  function firework() { if (T - lastFw < 1.2) return; lastFw = T; if (T - lastFw < 1.2) return; lastFw = T;
     init(); if (!ac || muted) return;
     for (let b = 0; b < 3; b++) {
       const t = ac.currentTime + .55 + b * .45; // light first, sound a beat later
@@ -6255,6 +6254,8 @@ function refreshAct() {
     btns.push({ label: '🔍 Inspect from bag', fn: () => inspectPurchase(ACT.purchases.length - 1) });
   /* cap by viewport height: landscape/short phones get 4, tall portrait 6;
      >4 switches to compact pills so the stack never runs off the top */
+  const tillI = btns.findIndex(b => /pays at the till/.test(b.label));
+  if (tillI > 2) btns.splice(2, 0, btns.splice(tillI, 1)[0]);   // till never cut by cap on short phones
   const cap = innerHeight < 560 ? 4 : innerHeight < 700 ? 5 : 6;
   btns.length = Math.min(btns.length, cap);
   actEl.classList.toggle('compact', btns.length > 4);
@@ -6328,22 +6329,24 @@ function setBagsDown(at = null) {
   const bx = at ? at[0] : FR.x + rx * .58, bz = at ? at[1] : FR.z + rz * .58, by = at ? at[2] : (FR.y ?? WALK);
   held.forEach((b, i) => { const o = (i - (held.length - 1) / 2) * .38;
     detach(b, [bx + fx * o, by, bz + fz * o], FR.face); b.visible = true; });
-  ACT.bagsDown = [bx, bz, by]; ACT.bagsDownList = [...new Set([...(ACT.bagsDownList || []), ...held])];   // never orphan bags already down elsewhere ACT.base.frank = null;
+  ACT.bagsDown = [bx, bz, by]; ACT.bagsDownList = [...new Set([...(ACT.bagsDownList || []), ...held])]; ACT.base.frank = null;
   if (PEOPLE.frank) PEOPLE.frank.emote('idle', true);
   if (ACT.state && ACT.state.prop === DYN.bagA) setState(null);
   return true;
 }
 function attachAllBags() {   // Frank carries at most TWO bags; anything extra rides inside one of them
-  const list = ACT.bagsDownList || BAG_PROPS().filter(b => b && !ACT.held.has(b));
+  const list = ACT.bagsDownList || [];
   const heldBags = () => BAG_PROPS().filter(b => ACT.held.get(b)?.person === PEOPLE.frank).length;
-  if (list.includes(DYN.bagA) && heldBags() < 2) attach(DYN.bagA, PEOPLE.frank, freeHand(PEOPLE.frank) || 'L', [0, -.34, .02], 0, 'prop_bagL');
-  if (list.includes(DYN.bagB) && heldBags() < 2) attach(DYN.bagB, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.34, .02], 0, 'prop_bagR');
-  if (list.includes(DYN.shopBag)) {
-    if (heldBags() >= 2) { DYN.shopBag.visible = false; }   // purchases ride inside his bag, never a third bag in hand
-    else attach(DYN.shopBag, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.34, .02], 0,
-      handBusy(PEOPLE.frank, 'R') ? 'prop_bagL' : 'prop_bagR'); }
-  ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
-  ACT.bagsDown = null; ACT.bagsDownList = null; }
+  const attachBag = b => { const side = freeHand(PEOPLE.frank);
+    return !!side && attach(b, PEOPLE.frank, side, [0, -.34, .02], 0, side === 'L' ? 'prop_bagL' : 'prop_bagR'); };
+  for (const b of [DYN.bagA, DYN.bagB, DYN.shopBag]) if (list.includes(b)) {
+    if (heldBags() >= 2) { if (b === DYN.shopBag) b.visible = false; }
+    else attachBag(b); }
+  const nb = heldBags();
+  ACT.base.frank = nb >= 2 ? 'carryboth' : nb === 1 ? 'carrybag' : null;
+  if (nb) PEOPLE.frank.emote(ACT.base.frank, 'hold');
+  const left = list.filter(b => b.visible && !ACT.held.has(b));
+  ACT.bagsDownList = left.length ? left : null; if (!left.length) ACT.bagsDown = null; }
 function pickBagsUp() {
   if (!ACT.bagsDown) return;
   const [bx, bz] = ACT.bagsDown;
@@ -6366,7 +6369,7 @@ function watchBagsPickup() {   // generic action done (+ hold state let go) -> b
   if (!ACT.bagsDown) return;
   const iv = setInterval(() => {
     if (!ACT.bagsDown) { clearInterval(iv); return; }
-    if (!ACT.run && !(ACT.state && ACT.state.lockMove)) { clearInterval(iv); if (Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 8) pickBagsUp(); }
+    if (!ACT.run && !(ACT.state && ACT.state.lockMove)) { clearInterval(iv); if (Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6) pickBagsUp(); else ACT.bagsAside = false; }
   }, 500); }
 const heldShopItems = () => [...ACT.held.keys()].filter(p => p.userData.shopItem && ACT.held.get(p)?.person === PEOPLE.sydney);
 const heldShopItem = () => heldShopItems()[0] || null;
@@ -6655,14 +6658,17 @@ function spawnShopItem(kind) {
 const bagsPutBack = () => runSeq([
     walkTo({ frk: [[-17.05, -13.85]], syd: [[-16.6, -14.6]], frkFace: -PI / 2, sydFace: -PI / 2 }),
     procStep('frank', 'pullchair', .5, false, 1.0),
-    doStep(() => { detach(DYN.bagA, [-17.65, WALK + 1.06, -14.05], 0);
-      detach(DYN.bagB, [-17.65, WALK + 1.06, -13.72], 0);
+    doStep(() => { if (ACT.held.has(DYN.bagA)) detach(DYN.bagA, [-17.65, WALK + 1.06, -14.05], 0);
+      if (ACT.held.has(DYN.bagB)) detach(DYN.bagB, [-17.65, WALK + 1.06, -13.72], 0);
+      if (ACT.held.has(DYN.shopBag)) { detach(DYN.shopBag); DYN.shopBag.visible = false; }
+      ACT.bagsDown = null; ACT.bagsDownList = null; ACT.bagsAside = false;
       ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }),
     wait(.5)], () => {   // F3: never erase Sydney's other holding state; cancel before detach keeps bags state
       if (ACT.state && ACT.state.prop === DYN.bagA && !ACT.held.has(DYN.bagA)) setState(null); else refreshAct(); });
 bagsPutBack.mark = [-17.05, -13.85]; bagsPutBack.markWho = 'frank';
 registerHolding(DYN.bagA, 'the bags', [], bagsPutBack);
 registerHolding(DYN.bagB, 'the bags', [], bagsPutBack);
+registerHolding(DYN.shopBag, 'the bag', [], bagsPutBack);
 
 const par = steps => { let total = 1;
   return { dyn: () => total,
@@ -7110,7 +7116,7 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
     par([staffPose(c, 'pullchair', .55, 1.1), procStep('frank', 'pullchair', .55, false, 1.1)]),
     doStep(() => { if (ACT.held.has(DYN.shopBag)) { detach(DYN.shopBag); DYN.shopBag.visible = false; }   // purchases merge into these two bags, never a third
       attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.34, .02], 0, 'prop_bagL');
-      attach(bagR, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR');
+      attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR');
       ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
       say2('I got these · 我來拿'); ACT.staffHold.delete(c); }),
     wait(.55),
