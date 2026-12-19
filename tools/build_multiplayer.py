@@ -26,6 +26,12 @@ What the anchors do:
     Solo/waiting mode keeps the full AI-companion interactions.
   * handhold: broadcast both ways, proximity-gated start, auto-release on
     separation (glue), identity clips, companion steers to the correct side.
+    State reconciliation in __mpFrame converges a one-sided hold (receiver
+    was >2 m on its interpolated remote when the event landed).
+  * midnight sync: local xt-midnight broadcasts t:'midnight'; the partner
+    runs MEM.midnight() (deduped there). Re-sent on peer join so a partner
+    who joins/reloads after midnight still gets the post-midnight world.
+    Initiation stays solo (corner hug + tour are gated together).
   * spawn offset by role so the couple never merge into one avatar.
   * version stamp: window.__MP_BUILD = hash of the generated page (with the
     stamp placeholder), also cache-busting mp.js. Partners on different
@@ -91,6 +97,14 @@ GLUE = r'''
   document.body.appendChild(bar);
 
   var lastState = 'connecting', buildWarn = '', leaveTimer = 0;
+  var pendingHoldUntil = 0;   // partner reached for our hand while too far: retry until this time
+  var holdSuppress = false;   // we let go locally: state reconciliation must not resurrect the hold from the partner's stale handhold:true
+  var localMidnight = false, midnightEcho = false;   // echo = this midnight came from the partner: do not send it back
+  document.addEventListener('xt-midnight', function () {
+    localMidnight = true;
+    if (midnightEcho) { midnightEcho = false; return; }
+    if (MP.peerPresent) MP.sendMidnight();
+  });
   function setStatus(t) { statusEl.textContent = t; }
   function refreshStatus() {
     if (MP.terminal) {
@@ -123,6 +137,7 @@ GLUE = r'''
   }
   function peerGone(kind) {
     buildWarn = '';
+    pendingHoldUntil = 0; holdSuppress = false;
     window.__MP_PEER = false;
     window.__MP_REMOTE = null;
     window.__MP_GRACE = performance.now() + 5000; // companion holds still, no teleport into AI-follow
@@ -148,6 +163,7 @@ GLUE = r'''
       window.__MP_GRACE = 0;
       try { sessionStorage.removeItem('mp-role-flips-' + MP.room); } catch (e) {}
       syncUrl(); refreshStatus();
+      if (MP.peerPresent && localMidnight) MP.sendMidnight();   // partner (re)joined after midnight: their world catches up (deduped in MEM)
       if (sc) sc.forceRefresh();
       if (MP.peerPresent && sc && (sc.ACT.lock || sc.ACT.state)) {
         sc.say('Partner joined 💛 Finish this, then together mode takes over');
@@ -157,6 +173,7 @@ GLUE = r'''
       window.__MP_GRACE = 0;
       clearTimeout(leaveTimer);
       refreshStatus();
+      if (localMidnight) MP.sendMidnight();
       if (sc) {
         sc.forceRefresh();
         sc.say(sc.ACT.lock || sc.ACT.state
@@ -169,13 +186,25 @@ GLUE = r'''
     else if (ev.t === 'handhold') {
       if (!sc) return;
       if (ev.on) {
+        holdSuppress = false;   // a fresh explicit reach overrides our earlier let-go
         var r = window.__MP_REMOTE;
-        if (r && Math.hypot(r.x - sc.P.x, r.z - sc.P.z) > 2.0) {
+        if (!r || Math.hypot(r.x - sc.P.x, r.z - sc.P.z) > 2.0 || Math.abs(r.y - sc.Y) > .8) {
+          // Too far on OUR interpolated remote (the initiator gated on
+          // theirs): do not drop the request — __mpFrame retries for 3 s,
+          // and state reconciliation converges it after that while the
+          // partner still broadcasts handhold:true within 1.6 m.
+          pendingHoldUntil = performance.now() + 3000;
           setStatus('Partner reached for your hand — stand beside them to hold hands 🤝');
           return;
         }
-      }
+      } else { pendingHoldUntil = 0; holdSuppress = true; }
       sc.setHandhold(ev.on);
+    } else if (ev.t === 'midnight') {
+      localMidnight = true;
+      if (window.MEM) { if (!MEM.isMidnight) { midnightEcho = true; MEM.midnight(); } }
+      else if (!window.__midnightFallback) { midnightEcho = true;
+        window.__midnightFallback = true;
+        document.dispatchEvent(new CustomEvent('xt-midnight')); }
     } else if (ev.t === 'error') refreshStatus();
     else if (ev.t === 'build-mismatch') {
       buildWarn = ' · ⚠ partner is on an older version — ask them to refresh';
@@ -201,6 +230,7 @@ GLUE = r'''
   window.__mpToggleHandhold = function () {
     var sc = scene(); if (!sc) return;
     if (sc.ACT.handhold) {
+      pendingHoldUntil = 0; holdSuppress = true;
       sc.setHandhold(false);
       if (MP.peerPresent) MP.setHandhold(false);
       return;
@@ -215,7 +245,7 @@ GLUE = r'''
       MP.setHandhold(true);
     } else sc.setHandhold(true); // waiting/solo: AI companion holds hands as in street
   };
-  window.__mpHandholdCleared = function () { if (MP.peerPresent) MP.setHandhold(false); };
+  window.__mpHandholdCleared = function () { pendingHoldUntil = 0; holdSuppress = true; if (MP.peerPresent) MP.setHandhold(false); };
 
   /* ---- tour is a solo teleport: gate it while a partner is present ---- */
   document.addEventListener('click', function (e) {
@@ -239,6 +269,23 @@ GLUE = r'''
       effSp += (Math.min(inst, 5) - effSp) * Math.min(1, dt * 10);
     }
     prevPos = [sc.P.x, sc.P.z];
+    // Handhold reconciliation: the initiator already holds (speed capped,
+    // clips on) and broadcasts handhold in state; if the event was dropped
+    // for distance, converge from state instead of staying one-sided
+    // forever at 1.3-1.6 m. No rebroadcast needed — sendState below now
+    // carries our handhold:true. Never grab a seated/sequencing partner,
+    // and never resurrect a hold we just let go of (holdSuppress clears
+    // once the partner's state flips to handhold:false).
+    if (MP.peerPresent && window.__MP_REMOTE) {
+      var rr = window.__MP_REMOTE;
+      if (!rr.handhold && performance.now() > pendingHoldUntil) holdSuppress = false;
+      if (!sc.ACT.handhold && !holdSuppress && !sc.ACT.lock && !sc.ACT.state &&
+          (rr.handhold || performance.now() < pendingHoldUntil) &&
+          Math.hypot(rr.x - sc.P.x, rr.z - sc.P.z) < 1.6 && Math.abs(rr.y - sc.Y) < .8) {
+        pendingHoldUntil = 0;
+        sc.setHandhold(true);
+      }
+    }
     // Effective ground speed (not stick speed): sequence/tour movement must
     // not arrive at the partner as an idle glide.
     MP.sendState({
@@ -264,6 +311,7 @@ GLUE = r'''
         sepT += dt;
         if (sepT > .5) {
           sepT = 0;
+          pendingHoldUntil = 0; holdSuppress = true;
           sc.setHandhold(false);
           MP.setHandhold(false);
           setStatus('Hands slipped apart — stand close to hold hands again 🤝');
@@ -319,11 +367,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=10"></script>',
+        '<script src="memories/memories.js?v=11"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=10"></script>')
+        '<script src="../street/memories/memories.js?v=11"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
@@ -418,9 +466,11 @@ def main():
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n"
         "  if (!steps.length) { if (done) done(false); return true; }   // empty-steps guard kept in MP regen (was dropped: lock=true, run=null soft-lock)\n"
         "  // MP option A: couple sequences puppet the companion, so together they\n"
-        "  // are gated (emotes/handhold stay live). A pre-existing state may\n"
-        "  // still finish/stand up so nobody is trapped seated by a join.\n"
-        "  if (window.__MP_PEER && !ACT.state) { say2('Together mode: interactions are solo for now · 一起逛逛吧'); return false; }\n"
+        "  // are gated (emotes/handhold stay live). Only a lockMove state's own\n"
+        "  // exit (stand up / get off / let go) may still sequence, so nobody is\n"
+        "  // trapped seated by a join; a holding state's sequences (put-back,\n"
+        "  // Show Frank) puppet the partner and stay gated like the rest.\n"
+        "  if (window.__MP_PEER && !(ACT.state && ACT.state.lockMove)) { say2('Together mode: interactions are solo for now · 一起逛逛吧'); return false; }\n"
         "  if (!opts.checkpoint && !opts.cancel)\n"
         "    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕ kept in MP regen (was dropped: solo/waiting sequences had no cancel at all)\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"

@@ -164,7 +164,7 @@
       if (shouldCommit && !shouldCommit()) return 'stale';   // skipped/displaced mid-submit: never unlock behind her back
       DATA = JSON.parse(new TextDecoder().decode(pt));
       document.dispatchEvent(new CustomEvent('xt-unlocked'));
-      hideRelock(); payMidnightCard();
+      hideRelock(); payMidnightCard(); payStepsCard();
       return 'ok';
     } catch (e) { return 'wrong'; }
   }
@@ -257,14 +257,16 @@
 
   /* ---------------- memory cards ---------------- */
   const seen = new Set();
+  let stepsCardOwed = false;   // steps fired while locked: one-shot per session at the corner, so it is owed on unlock (mirror midnightCardOwed)
   function card(id, then, force) {
-    if (!DATA) { then && then(); return; }
-    const m = DATA[id]; if (!m || (seen.has(id) && !force)) { then && then(); return; }
+    if (!DATA) { if (id === 'steps' && !seen.has(id)) stepsCardOwed = true;   // midnight still runs now; the card itself is paid after unlock, never lost for the session
+      then && then(); return; }
+    const m = DATA[id]; if (!m || (seen.has(id) && !force)) { if (id === 'steps' && seen.has(id)) stepsCardOwed = false; then && then(); return; }
     const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
     p.innerHTML = `<div class="mem-tape"></div>` +
       (m.photo ? `<div class="mem-photo"><img alt="" src="${m.photo}"><span>${esc(m.caption || '')}</span></div>` : '') +
       `<div class="mem-title">${esc(m.title)}</div><div class="mem-body">${esc(m.body)}</div><div class="mem-sign">— Frank</div><button class="mem-btn">收下</button>`;
-    const h = show(p, presented => { if (presented) seen.add(id); then && then(); },
+    const h = show(p, presented => { if (presented) { seen.add(id); if (id === 'steps') stepsCardOwed = false; } then && then(); },
       null, id === 'steps' || id === 'midnight' ? 20 : 10, 'card:' + id,
       id === 'midnight' ? () => seen.add(id) : null);   // midnight seen on PRESENT: a reload at 00:00 must not skip it forever (midnight itself persists first); other cards seen on close, dedupe while queued/open
     p.querySelector('button').onclick = () => h.close();
@@ -347,9 +349,18 @@
         else { h.close(true); card('midnight', afterCard); }   // locked/already-seen: callback fires now, not under the clock
       }, 3000); }, 200); });   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
   }
+  // steps card fired while locked (or reload while still locked): owed
+  // once the vault opens and she is free (never over tour/handhold/a sequence)
+  let stepsPayIv = null;
+  function payStepsCard() {
+    if (!stepsCardOwed || !DATA || !DATA.steps || seen.has('steps') || stepsPayIv) return;
+    stepsPayIv = setInterval(() => { const l = document.getElementById('load');
+      if (seen.has('steps')) { stepsCardOwed = false; clearInterval(stepsPayIv); stepsPayIv = null; return; }
+      if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy() && !open) {
+        clearInterval(stepsPayIv); stepsPayIv = null; stepsCardOwed = false; card('steps'); } }, 600);
+  }
   // reload at/after 00:00 before the card was presented: midnight persisted
-  // but seen did not, so the card is owed once the vault opens and she is
-  // free (never over tour/handhold/a sequence)
+  // but seen did not, so the card is owed once the vault opens and she is free
   function payMidnightCard() {
     if (!midnightCardOwed || !DATA || !DATA.midnight || seen.has('midnight')) return;
     const iv = setInterval(() => { const l = document.getElementById('load');
@@ -379,9 +390,10 @@
     lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
-    snapshot: () => ({ seen: [...seen], midnight }),
+    snapshot: () => ({ seen: [...seen], midnight, stepsOwed: stepsCardOwed && !seen.has('steps') }),
     restore: s => { if (!s) return;
       for (const id of s.seen || []) seen.add(id);
+      if (s.stepsOwed && !seen.has('steps')) { stepsCardOwed = true; payStepsCard(); }   // reload while still locked: paid on unlock (decryptWith re-calls payStepsCard)
       if (s.midnight && !midnight) { midnight = true;
         if (!seen.has('midnight')) { midnightCardOwed = true; payMidnightCard(); }   // card never presented before the reload: still owed
         document.dispatchEvent(new CustomEvent('xt-midnight')); } },

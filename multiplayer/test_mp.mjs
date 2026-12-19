@@ -227,5 +227,18 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 6. midnight sync relay + spam guard
+{
+  const a = makeClient({ role: 'frank', room: 'mid1' });
+  const b = makeClient({ role: 'sydney', room: 'mid1' });
+  await sleep(10);
+  a.MP.sendMidnight(); a.MP.sendMidnight();
+  await sleep(10);
+  ok(b.events.filter((e) => e.t === 'midnight').length === 1,
+     'midnight relayed once (spam guard drops the duplicate)');
+  ok(!a.events.some((e) => e.t === 'midnight'), 'midnight not echoed to sender');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
