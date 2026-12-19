@@ -133,7 +133,7 @@
   // the unlock so the first load stays light. Resolved next to this script so the multiplayer page finds it too.
   let KEY = null, POSTERS = null, postersP = null;
   const HERE = (document.currentScript && document.currentScript.src) || location.href;
-  const POSTERS_URL = new URL('posters.json?v=1', new URL('.', HERE)).href;   // bump when posters.json is rebuilt
+  const POSTERS_URL = new URL('posters.json?v=2', new URL('.', HERE)).href;   // bump when posters.json is rebuilt
   function loadPosters() {
     if (POSTERS || postersP || !KEY) return;
     postersP = (async () => { try {
