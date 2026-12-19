@@ -5108,11 +5108,12 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // progress watchdog: veering round furniture must never orbit/trap forever (queue
   // leave lanes, rope gaps) — after 2.5s without closing on the target, take the
   // authored heading straight for a moment, then probe again. People stay solid throughout.
+  const targetSolid = crSolid(tx, tz, e.y + .45, 0);   // authored service mark inside a footprint (waiter's table mark sits inside the reserved-table collider): walk to it, never orbit the furniture detouring round it
   if (!e._pt || Math.abs(e._pt[0] - tx) > .01 || Math.abs(e._pt[1] - tz) > .01) { e._pt = [tx, tz]; e._pd = d; e._ptT = 0; e._detourN = 0; e.detourT = 0; e.blockedT = 0; }   // a detour chosen for the old target must not steer the new lane
   // no progress for 2.5 s: request a detour, never a licence to walk through furniture
   // (probeOff used to phase movers through counters/walls for ~1 m; queues just wait)
   if (d < e._pd - .05) { e._pd = d; e._ptT = 0; }
-  else if ((e._ptT += dt) > 2.5) { e.blockedT = Math.max(e.blockedT || 0, 1.16); crBlocked(e, dx / d, dz / d); e._ptT = 0; e._pd = d; }
+  else if ((e._ptT += dt) > 2.5) { if (!targetSolid) { e.blockedT = Math.max(e.blockedT || 0, 1.16); crBlocked(e, dx / d, dz / d); } e._ptT = 0; e._pd = d; }   // no lateral detour away from a service mark inside the table collider: that was the waiter circling the table
   let mx = dx / d, mz = dz / d;
   if (e.detourT > 0) { e.detourT -= dt; const ddx = e.detourX - e.x, ddz = e.detourZ - e.z, dl = Math.hypot(ddx, ddz);
     if (dl < .25) e.detourT = 0; else { mx = ddx / dl; mz = ddz / dl; } }
@@ -5152,7 +5153,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // straight; far-off movers re-score on alternate ticks (brake/hard boundary still run).
   const baseA = Math.atan2(mx, mz); let best = null;
   const insideSolid = crSolid(e.x, e.z, e.y + .45, 0);   // authored rope-lane slots may start inside a footprint and exit; nobody may ENTER a solid
-  if (threatW === 0 && !crSolid(e.x + mx * .24, e.z + mz * .24, e.y + .45, .12)) best = { hx: mx, hz: mz, score: 9, solid: false };
+  if (threatW === 0 && (targetSolid || !crSolid(e.x + mx * .24, e.z + mz * .24, e.y + .45, .12))) best = { hx: mx, hz: mz, score: 9, solid: false };
   else if (e.d > 18 && e.avHx !== undefined && ((CR_FRAME + (e.k || 0)) & 1)) best = { hx: e.avHx, hz: e.avHz, score: 9, solid: false };
   for (const a of best ? [] : e.qname ? [0, .38, -.38, .75, -.75] : [0, .4, -.4, .75, -.75, 1.15, -1.15, 1.65, -1.65]) {
     const hx = Math.sin(baseA + a), hz = Math.cos(baseA + a), lat = hx * rx + hz * rz;
@@ -5165,8 +5166,8 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
       if (clear < minClear) minClear = clear; if (pd < n.hard) hardHit = true; }
     score += clamp(minClear, -.6, .5) * 2.1; if (hardHit) score -= 2.5;
     const solid = crSolid(e.x + hx * .24, e.z + hz * .24, e.y + .45, .12);   // pad .12: shoulders clear corners
-    if (solid) score -= insideSolid ? .35 : 3;
-    if (!best || score > best.score) best = { hx, hz, score, solid: solid && !insideSolid };
+    if (solid) score -= (insideSolid || targetSolid) ? .35 : 3;   // heading into the table footprint is the point when the mark is inside it
+    if (!best || score > best.score) best = { hx, hz, score, solid: solid && !insideSolid && !targetSolid };
   }
   let hx = best.hx, hz = best.hz;
   if (e.avHx !== undefined && e.vel > .05) {   // velocity-direction turn limit: no frame-to-frame heading flips
@@ -7199,15 +7200,21 @@ function staffWalk(c, pts, speed = 1.35) {
       c.vel = 0; c.moving = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.turnUsed = 0; c.avHx = undefined;   // no stale detour/turn budget from a cancelled lane
       if (c.p) { c.p.wrap.visible = true; c.p.busy = 0; c.p.held = null; }   // walk clip itself is loco(c.moving) in update: feet match ground speed, blocked staff stop marching
       const P = typeof pts === 'function' ? pts() : pts;   // lazy lane: cleanup routes from his real spot at step start
-      w = { pts: P, i: 0 }; let [x, z] = [c.x, c.z], L = 0;
+      w = { pts: P, i: 0, best: 1e9, noProg: 0, bestI: -1 }; let [x, z] = [c.x, c.z], L = 0;
       for (const [tx, tz] of P) { L += Math.hypot(tx - x, tz - z); x = tx; z = tz; }
       total = P.length ? Math.max(.5, L / speed + .3) : 0; },   // empty lane (already at the mark): no idle beat
     update(k, dt) { if (w.i >= w.pts.length) return;
+      { const [gx, gz] = w.pts[w.i], gd = Math.hypot(gx - c.x, gz - c.z), last = w.i === w.pts.length - 1;
+        if (w.bestI !== w.i) { w.bestI = w.i; w.best = gd; w.noProg = 0; }
+        if (gd < w.best - .03) { w.best = gd; w.noProg = 0; }
+        else if ((w.noProg += dt) > 3.5) {   // circling / orbiting a mark: never wander round and round
+          if (!last || gd < .85) { w.i++; w.noProg = 0; if (w.i >= w.pts.length) return; }   // near enough to serve, or a lane point: move on
+          else { c.detourT = 0; c.blockedT = 0; c._pt = null; c._detourN = 0; w.noProg = 0; w.best = gd; } } }   // far final mark: drop the detour, head straight again (people stay solid in crMove)
       const [tx, tz] = w.pts[w.i];
       // same people-aware steering as the crowd: round heroes/queues/bartender, never through them
       if (typeof crMove === 'function') { const n = Math.max(1, Math.ceil(dt / .05));   // substep under skip fast-forward
         for (let i = 0; i < n && w.i < w.pts.length; i++) { c.turnUsed = 0;   // turn budget is per crMove dt slice, never spent for the whole session
-          if (crMove(c, w.pts[w.i][0], w.pts[w.i][1], dt / n, speed, .07)) w.i++; }
+          if (crMove(c, w.pts[w.i][0], w.pts[w.i][1], dt / n, speed, w.i === w.pts.length - 1 ? .07 : .30)) w.i++; }   // lane points are flow, not marks to orbit: .07 exact on every waypoint made staff circle table corners
         if (c.p) c.p.loco(locoSp(c), dt, { walkL: .466, runL: 1.24 }, 'idle');
         return; }
       const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
@@ -8141,9 +8148,13 @@ dynProp('cake', g => { g.add(dynCyl(.17, .17, .13, '#f6e7d0', 0, .065, 0), dynCy
   [-18.5, WALK + 1.16, -51.5]);                                        // pistachio display cake at the bar's north end (display only)
 dynProp('glassS', glassBuild, [-25.62, WALK + .77, -45.6]);            // Sydney's wine glass, reserved table
 dynProp('glassF', glassBuild, [-25.98, WALK + .77, -45.6]);            // Frank's
+const GLASS_MAX = 4;
+const glassVisual = g => { const liq = g.children[2], n = g.userData.sips || 0;
+  liq.visible = n > 0; liq.scale.y = Math.max(n, 0) / GLASS_MAX; };
 const setGlass = (full, which) => { for (const g of which ? [DYN[which]] : [DYN.glassS, DYN.glassF]) { const liq = g.children[2];
-  liq.visible = full; liq.scale.y = 1;
-  if (full) liq.material = dynMat(typeof RSV !== 'undefined' && RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '#e8c96a' : '#7a1622'); } };   // per-glass: fills during its own pour
+  g.userData.sips = full ? GLASS_MAX : 0; glassVisual(g);
+  if (full) liq.material = dynMat(typeof RSV !== 'undefined' && RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '#e8c96a' : '#7a1622'); } };   // per-glass: fills during its own pour; sips are finishable, refill restores them
+const sipGlass = g => { if ((g.userData.sips || 0) > 0) { g.userData.sips--; glassVisual(g); } return g.userData.sips || 0; };
 setGlass(false);   // glasses start empty; the pour fills them
 /* the waiter's service props, each with a real home he fetches from and returns to:
    menus + notepad on the mantel, bottle/bill/reader on the bar, courses on the kitchen pass */
@@ -8177,6 +8188,36 @@ dynProp('dessertF', g => { g.add(dynCyl(.11, .09, .02, '#fbf6ef', 0, .01, 0), dy
 dynProp('breadBasket', g => { g.add(dynCyl(.13, .1, .08, '#8a5a34', 0, .04, 0));
     for (const [dx, dz] of [[-.05, 0], [.05, .03], [0, -.05]]) { const r = dynSph(.05, '#e8c590', dx, .09, dz); r.scale.set(1.3, .7, 1); g.add(r); } },
   [-14.9, WALK + 1.06, -64.85]);                                       // bread + truffle butter, on the pass with the courses
+/* restaurant courses are finishable: each Eat takes a portion off both
+   plates (and the bread during the starter), food visibly shrinks /
+   disappears, empty plates stay for the waiter to clear — tableware is
+   not trash to throw away. Serving a course resets its portions. */
+const COURSE_PROPS = { starter: [DYN.starterS, DYN.starterF, DYN.breadBasket],
+  soup: [DYN.soupS, DYN.soupF], main: [DYN.plateS, DYN.plateF], dessert: [DYN.dessertS, DYN.dessertF] };
+const COURSE_MAX = { starter: 3, soup: 3, main: 4, dessert: 3 };
+const FOOD_PARTS = { starterS: [2, 3, 4], starterF: [2, 3, 4], plateS: [2, 3, 4], plateF: [2, 3, 4],
+  soupS: [1], soupF: [1], dessertS: [1, 2], dessertF: [1, 2], breadBasket: [1, 2, 3] };
+for (const props of Object.values(COURSE_PROPS)) for (const pr of props)
+  for (const i of FOOD_PARTS[pr.userData.name] || []) { const m = pr.children[i];
+    if (m) m.userData.baseScale = m.scale.clone(); }
+function courseVisual(pr) { const max = pr.userData.maxPortions || 1, n = pr.userData.portions ?? max, frac = n / max;
+  for (const i of FOOD_PARTS[pr.userData.name] || []) { const m = pr.children[i]; if (!m) continue;
+    const bs = m.userData.baseScale || { x: 1, y: 1, z: 1 };
+    if (pr.userData.name === 'breadBasket') {   // rolls disappear one by one
+      const rolls = FOOD_PARTS.breadBasket; m.visible = n > 0 && rolls.indexOf(i) < Math.ceil(frac * rolls.length); }
+    else if (pr.userData.name.startsWith('soup')) { m.visible = n > 0;   // soup level drops
+      m.scale.set(bs.x * (.35 + .65 * frac), bs.y, bs.z * (.35 + .65 * frac)); }
+    else { m.visible = n > 0; const k = .25 + .75 * frac;   // plated food shrinks bite by bite
+      m.scale.set(bs.x * k, bs.y * (.4 + .6 * frac), bs.z * k); } } }
+function resetCourse(course) { for (const pr of COURSE_PROPS[course] || []) {
+  pr.userData.maxPortions = COURSE_MAX[course] || 3; pr.userData.portions = pr.userData.maxPortions; courseVisual(pr); } }
+for (const course of Object.keys(COURSE_PROPS)) resetCourse(course);
+const courseLeft = course => Math.max(0, ...(COURSE_PROPS[course] || []).map(pr => pr.userData.portions || 0));
+function eatCourse(course) { let left = 0;
+  for (const pr of COURSE_PROPS[course] || []) {
+    if ((pr.userData.portions || 0) > 0) pr.userData.portions--;
+    courseVisual(pr); left = Math.max(left, pr.userData.portions || 0); }
+  return left; }
 dynProp('bill', g => { g.add(dynBox(.17, .014, .25, '#3a1a12', 0, .007, 0), dynBox(.14, .01, .21, '#fbf6ef', 0, .017, 0),
   dynBox(.1, .012, .03, '#c9a04a', 0, .018, -.07)); }, [-18.5, WALK + 1.16, -53.05]);
 dynProp('reader', g => { g.add(dynBox(.1, .035, .15, '#22242a', 0, .018, 0), dynBox(.075, .01, .09, '#7fd8c9', 0, .04, -.015),
@@ -9219,6 +9260,7 @@ function rsvSeatedState() {
       const chunk = toFetch.slice(i, i + 2);
       steps.push(staffWalk(c, [[-15.9, chunk[0][0].userData.home.z]], 1.2),
         staffFace(c, -14.9, chunk[0][0].userData.home.z, .45), chefReact(WT.pass[0], WT.pass[1]),
+        doStep(() => resetCourse(course)),   // fresh plates at the pass, full portions before he picks them up
         ...grabPair(chunk.map(([p]) => p)),
         staffWalk(c, FROM_PASS, 1.5), staffFace(c, -25.8, -45.4, .45), wClip(c, 'placefood', 1.4),
         ...chunk.map(([p, at]) => wPut(c, p, at, 0)),
@@ -9226,7 +9268,7 @@ function rsvSeatedState() {
       if (i + 2 < toFetch.length) steps.push(staffWalk(c, [[-25.2, -46.2], ...TO_PASS], 1.55));
     }
     if (!toFetch.length && prevOnTable.length) steps.push(staffWalk(c, FROM_PASS, 1.5));   // cleared to the pass, nothing to fetch: come back, wWait never cuts from the pass
-    steps.push(doStep(() => { RSV.stage = stage; RSV.course = course;
+    steps.push(doStep(() => { RSV.stage = stage; RSV.course = course; resetCourse(course);   // fresh course, full portions (cleared plates keep their empty look until re-served)
       for (const [p] of serves) if (!RSV.onTable.includes(p)) RSV.onTable.push(p);   // already-placed split-chunk props join onTable too
       say2(sayLine); }), ...wWait(c));
     const entries = [
@@ -9473,14 +9515,14 @@ function rsvSeatedState() {
   const eatLabel = { starter: '🥗 Eat the starter', soup: '🍲 Eat the soup', main: '🍽️ Eat together', dessert: '🍰 Eat dessert' };
   return { kind: 'seated', lockMove: true, buttons: () => [
     ...(next[RSV.stage] ? [next[RSV.stage]] : []),
-    ...(RSV.wine ? [RSV.toast && !RSV.refilled ? refillBtn : { label: '🥂 Toast', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.wine ? [(RSV.toast && !RSV.refilled) || (DYN.glassS.userData.sips <= 0 && DYN.glassF.userData.sips <= 0) ? refillBtn : { label: '🥂 Toast', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
         doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .20]);
           attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .20]); }),   // stem grip, bowl ahead of the hand toward the table centre
         par([procStep('sydney', 'toast', 2.0, true), procStep('frank', 'toast', 2.0, true)]),
         doStep(() => { say2('To us · 敬我們'); RSV.toast = true;
-          DYN.glassS.children[2].scale.y = .55; DYN.glassF.children[2].scale.y = .55; }),   // level drops; refill now means something
+          sipGlass(DYN.glassS); sipGlass(DYN.glassF); }),   // toast drinks a sip: level drops, glasses can finish, refill restores
         par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
         doStep(() => { detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);
           detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); }),
@@ -9490,9 +9532,28 @@ function rsvSeatedState() {
           if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); })],
         onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);   // force-cancel bypasses cleanup: glasses never ride out in hand
           if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); } }) }] : []),
-    ...(RSV.course ? [{ label: eatLabel[RSV.course], fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.wine && (DYN.glassS.userData.sips > 0 || DYN.glassF.userData.sips > 0) ? [{ label: RSV.order && RSV.order.drink === '氣泡葡萄汁' ? '🥂 Sip the grape juice' : '🍷 Sip the wine', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
-        par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])],
+        par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
+        doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .20]);
+          attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .20]); }),
+        par([procStep('sydney', 'toast', 2.0, true), procStep('frank', 'toast', 2.0, true)]),
+        doStep(() => { const a = sipGlass(DYN.glassS), b = sipGlass(DYN.glassF);
+          say2(a <= 0 && b <= 0 ? '喝完了 · Glasses empty — refill or next course' : '還剩幾口 · A few sips left'); }),
+        par([procStep('sydney', 'reach', .8, true), procStep('frank', 'reach', .8, true)]),
+        doStep(() => { detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);
+          detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); })],
+        null, { checkpoint: true, cancelSay: '稍等一下 · One moment',
+          cleanup: () => [doStep(() => {
+            if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);
+            if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); })],
+          onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.62, WALK + .77, -45.6], 0);
+            if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.98, WALK + .77, -45.6], 0); } }) }] : []),
+    ...(RSV.course && courseLeft(RSV.course) > 0 ? [{ label: eatLabel[RSV.course], fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+        ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
+        par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)]),
+        doStep(() => { const left = eatCourse(RSV.course);   // portion lands after the bite; ✕ mid-bite does not consume
+          say2(left <= 0 ? '吃完了 · Finished — plates ready to clear' : left + (left === 1 ? ' bite left · 剩最後一口' : ' bites left · 還剩幾口')); })],
         null, { checkpoint: true, cleanup: () => [], cancelSay: '稍等一下 · One moment' }) }] : []),
     { label: '🧍 Stand up', fn: () => { if (!['menu', 'order', 'farewell'].includes(RSV.stage)) {
         say2('The bill first · 先結帳'); next.bill.fn(() => next.farewell.fn()); } else next.farewell.fn(); } },   // no unpaid farewell
