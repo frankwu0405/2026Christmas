@@ -213,7 +213,8 @@ try { await Promise.race([document.fonts.load('800 40px Nunito'), new Promise(r 
 const WALK = .15, ROAD = [8, 22.4], RW = 7.2, LIM = 200;
 const F1 = 5.4, F1T = 5.9, F2 = 10.4, F2T = 10.9, RF = 15.4, XC = 8.6, XS = 11.5, ZEND = -81;
 let FREECAM = null;   // debug: a fixed camera for checking the town from outside
-const BLD = [], BLK = [], GBLK = [], CIRC = [], DECKS = [], GROUND = [], CEIL = [], CAMBLK = [];   // CAMBLK: tight glass/rail for camera only
+const BLD = [], BLK = [], GBLK = [], CIRC = [], DECKS = [], GROUND = [], CEIL = [], CAMBLK = [];
+let CR_GRID = null;   // NPC steering grid over BLK/CIRC, built lazily in crSolid; declared here so async collider removals can invalidate it
 const LIVECHAIRS = [];   // hero-table chairs built live (same chair() spec) so they can really be pulled out
 const inR = (r, x, z, p = 0) => x > r[0] - p && x < r[1] + p && z > r[2] - p && z < r[3] + p;
 const isRoad = (x, z) => z > ROAD[0] && z < ROAD[1];
@@ -684,7 +685,7 @@ function streetTree(x, z) {
   }
   for (let i = 0; i < 4; i++) { const yy = .7 + i * .6, a = i * 2.1; halo(Math.cos(a) * .22 * s, yy * s, Math.sin(a) * .22 * s, BULB_G, .16, i, 1); }
   light(0, 3.8 * s, 0, [1, .78, .45], .9, 5, 'tree');
-  CIRC.push([x, z, .35, y + 3.4 * s, y - .2], [x, z, 1.7 * s, y + 5.9 * s, y + 2.6 * s]); CM.identity();   // trunk + canopy disc: camera cannot pass through the blobs
+  CIRC.push([x, z, .35, y + 3.4 * s, y - .2], [x, z, 2.05 * s, y + 5.9 * s, y + 2.6 * s]); CM.identity();   // trunk + canopy disc covers offset blobs (extent 2.2*s with march pad)
 }
 function streetLamp(x, z, ry) {
   if (DECKS.some(d => inDeck(d, x, z))) return;
@@ -1201,7 +1202,7 @@ const DRESS = {
       BELL.push([x, ty + .105, z, sc, ry]); }
     for (const u of [-5.6, -4.6]) { const x = X(XS + 5.6), z = zc + u + .1; at(x, WALK, z, f + PI);
       add('trim', rbox(.8, .4, .8, .08).translate(0, .24, 0), '#8a3a2a'); add('trim', rbox(.8, .6, .2, .08).translate(0, .68, -.32), '#8a3a2a'); CM.identity(); CIRC.push([x, z, .5]); }
-    firTree(X(XS + 1.0), WALK, zc + len / 2 - 1.0, .55, true); CIRC.push([X(XS + 1.0), zc + len / 2 - 1.0, .7]);
+    firTree(X(XS + 1.0), WALK, zc + len / 2 - 1.0, .55, true); CIRC.push([X(XS + 1.0), zc + len / 2 - 1.0, .7, WALK + 2.1]);
     // fancy corner piece: a tall cream floor vase with a gold rim and a plum band in the back corner past the
     // counter, holding the pastel plume flowers (loaded below). The stems sit down inside it, so the flat-cut
     // base never shows; the broad side is turned toward the door and the tables.
@@ -1240,7 +1241,7 @@ const DRESS = {
       add('trim', cyl(.13, .15, .12, 10).translate(px, WALK + .86, pz), '#4a2a1a'); add('pane', sph(.15, 10, 8).translate(px, WALK + 1.06, pz), '#fff');
       add('trim', new THREE.ConeGeometry(.05, .12, 6).translate(px, WALK + 1.02, pz), '#2a5a3a'); add('snow', sph(.06, 6, 4).scale(1.6, .3, 1.6).translate(px, WALK + .96, pz), SNOW); }
     firTree(x, WALK + .8, zc, .5, true);
-    for (const u of [-len / 2 + 2.2, len / 2 - 2.2]) { const tx = X(XS + 1.4); firTree(tx, WALK, zc + u, .7, true); CIRC.push([tx, zc + u, .9]); }
+    for (const u of [-len / 2 + 2.2, len / 2 - 2.2]) { const tx = X(XS + 1.4); firTree(tx, WALK, zc + u, .7, true); CIRC.push([tx, zc + u, .9, WALK + 2.7]); }
     // decorating still in progress: the XMAS DEC'S box (one-piece GLB, loaded below) beside the
     // south window fir, lettered face turned toward the door so it reads from the street
     { const bx = X(XS + 1.35), bz = zc + 2.35; DECS.push([bx, WALK, bz, .88, PI + .45]); CIRC.push([bx, bz, .58]); }
@@ -1282,7 +1283,7 @@ const DRESS = {
     const x = X(XS + 4.4), z = zc + .5;
     [[1.6, .4], [1.15, .8], [.7, 1.2]].forEach(([r, y], i) => { add('trim', cyl(r, r, .4, 24).translate(x, WALK + y - .2, z), i % 2 ? '#f3c7cf' : '#fbf6ef'); add('gloss', new THREE.TorusGeometry(r, .03, 5, 32).rotateX(PI / 2).translate(x, WALK + y, z), GOLD);
       const n = Math.round(r * 6), ring = [[6,0,3,5],[3,6,5,0],[2,3,4,6]][i]; for (let k = 0; k < n; k++) { const a = k / n * 2 * PI + i; PLUSH.push([x + Math.cos(a) * (r - .18), WALK + y, z + Math.sin(a) * (r - .18), .36 - i * .03, -a + PI / 2, ring[k % ring.length]]); } }); // ring faces outward to the aisle
-    PLUSH.push([x, WALK + 1.2, z, .98, f, 6]); CIRC.push([x, z, 1.8]); // centrepiece giant Q1 (slightly smaller so the top ring clears it)
+    PLUSH.push([x, WALK + 1.2, z, .98, f, 6]); CIRC.push([x, z, 1.8, WALK + 2.3]); // centrepiece giant Q1 (slightly smaller so the top ring clears it)
     for (let i = 0; i < 12; i++) { const a = i / 12 * 2 * PI; halo(x + Math.cos(a) * 1.7, WALK + .05, z + Math.sin(a) * 1.7, [2.2, 1.5, 1.3], .25, i, 1); }
     // the window: a giant puppy and a heap of friends
     const wz = zc - len / 2 + 2.4;
@@ -1296,7 +1297,7 @@ const DRESS = {
     for (let row = 0; row < 2; row++) for (let k = 0; k < 3; k++)
       PLUSH.push([X(XS + .62 + row * .76), WALK, zc + len / 2 - 1.2 - k * .55, row ? .34 : .29, f + R(-.12, .12), [6,1,3,5,2,4][(k + row * 3) % 6]]);
     // keychains on a spinner rack
-    { const kx = X(XS + 2.9), kz = zc + 3.6; add('metal', cyl(.03, .03, 1.7, 8).translate(kx, WALK + .85, kz), '#c9ccd2'); add('trim', cyl(.3, .32, .06, 12).translate(kx, WALK + .03, kz), '#c9ccd2'); CIRC.push([kx, kz, .5]);
+    { const kx = X(XS + 2.9), kz = zc + 3.6; add('metal', cyl(.03, .03, 1.7, 8).translate(kx, WALK + .85, kz), '#c9ccd2'); add('trim', cyl(.3, .32, .06, 12).translate(kx, WALK + .03, kz), '#c9ccd2'); CIRC.push([kx, kz, .5, WALK + 1.75]);
       for (let r = 0; r < 4; r++) for (let k = 0; k < 8; k++) { const a = k / 8 * 2 * PI + r * .4, y = WALK + .7 + r * .26;
         add('metal', cyl(.006, .006, .26, 4).rotateZ(PI / 2).rotateY(-a).translate(kx + Math.cos(a) * .13, y + .12, kz + Math.sin(a) * .13), '#c9ccd2');
         add('gloss', new THREE.TorusGeometry(.018, .004, 4, 8).translate(kx + Math.cos(a) * .25, y + .05, kz + Math.sin(a) * .25), GOLD);
@@ -1327,7 +1328,7 @@ const DRESS = {
               [[1,.82,.86],[.84,.9,1],[1,.94,.78],[.88,1,.9],[1,1,1],[.94,.86,1]][(r * 3 + k) % 6]]); } } }
       // tote bags hanging from a stand near the counter end
       { const tx = X(XS + 5.6), tz = zc - len / 2 + 4.3;
-        add('metal', cyl(.03, .03, 1.6, 8).translate(tx, WALK + .8, tz), '#c9ccd2'); add('trim', cyl(.34, .36, .06, 14).translate(tx, WALK + .03, tz), '#f3c7cf'); CIRC.push([tx, tz, .55]);
+        add('metal', cyl(.03, .03, 1.6, 8).translate(tx, WALK + .8, tz), '#c9ccd2'); add('trim', cyl(.34, .36, .06, 14).translate(tx, WALK + .03, tz), '#f3c7cf'); CIRC.push([tx, tz, .55, WALK + 1.65]);
         for (let k = 0; k < 6; k++) { const a = k / 6 * 2 * PI + .4, px = tx + Math.cos(a) * .43, pz = tz + Math.sin(a) * .43;
           beam(new V3(tx, WALK + 1.52, tz), new V3(px, WALK + 1.52, pz), .018, 'metal', '#c9ccd2');
           MERCH.push([px, WALK + .94, pz, .55, -a + PI / 2, 4 + k % 2, TINTS[k % TINTS.length]]); } } // painted side faces outward
@@ -1356,7 +1357,7 @@ const DRESS = {
     PROPS.push(['card-reader.glb', X(XS + 6.4), WALK + 1.06, zc - len / 2 + 1.62, .14, f]); // centred on the counter top, no front-edge overhang
     // baseball-cap carousel by the counter: plain caps in colour variants beside the printed cap wall
     { const cx2 = X(XS + 5.15), cz2 = zc - len / 2 + 2.3;
-      add('metal', cyl(.03, .03, 1.55, 8).translate(cx2, WALK + .78, cz2), '#c9ccd2'); add('trim', cyl(.3, .32, .06, 12).translate(cx2, WALK + .03, cz2), '#f3c7cf'); CIRC.push([cx2, cz2, .52]);
+      add('metal', cyl(.03, .03, 1.55, 8).translate(cx2, WALK + .78, cz2), '#c9ccd2'); add('trim', cyl(.3, .32, .06, 12).translate(cx2, WALK + .03, cz2), '#f3c7cf'); CIRC.push([cx2, cz2, .52, WALK + 1.6]);
       const CT = [[1,1,1],[2.6,.75,.8],[.8,1.7,.95],[2.4,1.9,.7],[1.5,1.1,2.4],[2.2,2.2,2.2]];
       for (let k = 0; k < 6; k++) { const a = k / 6 * 2 * PI + .5, px = cx2 + Math.cos(a) * .3, pz = cz2 + Math.sin(a) * .3;
         beam(new V3(cx2, WALK + 1.48, cz2), new V3(px, WALK + 1.48, pz), .016, 'metal', '#c9ccd2');
@@ -1418,7 +1419,7 @@ const DRESS = {
     for (const [z, i, rot] of [[zc - len / 2 + .26, 6, 0], [zc + len / 2 - .26, 7, PI]]) { at(X(XS + 5.6), 2.6, z, rot); add('poster', poster(i, 2.6, 1.3), [1, 1, 1]); add('gloss', box(2.8, 1.5, .05).translate(0, 0, -.07), GOLD); CM.identity(); }
     for (const z of [zc - DOORW / 2 - .5, zc + DOORW / 2 + .5, zc + len / 2 - .5]) add('trim', box(.25, 4.2, .7).translate(X(XS + .35), WALK + 2.1, z), '#6e1622');
     for (let z = zc + 2; z < zc + len / 2 - 1; z += 1.1) candle(X(XS + .45), WALK + .45, z, .9);
-    firTree(X(XS + 7.0), WALK, zc - len / 2 + 1.3, .8, true); CIRC.push([X(XS + 7.0), zc - len / 2 + 1.3, 1.1]);
+    firTree(X(XS + 7.0), WALK, zc - len / 2 + 1.3, .8, true); CIRC.push([X(XS + 7.0), zc - len / 2 + 1.3, 1.1, WALK + 3.0]);
     sh.wall = '#7c2532'; sh.dado = '#3a2018'; sh.floor = ['wood', '#7a5036']; sh.lc = [1, .7, .42]; sh.li = 1.9;
   },
   bakery(sh) { const { s, X, zc, len } = sh, f = faceIn(s);
@@ -1505,7 +1506,7 @@ const DRESS = {
       { const bx = X(XS - .85), bz = zc - 3.95;
         add('metal', cyl(.3, .24, .62, 14).translate(bx, WALK + .31, bz), '#aeb6ba');
         add('metal', new THREE.TorusGeometry(.3, .018, 6, 20).rotateX(PI / 2).translate(bx, WALK + .62, bz), '#c9ced2');
-        add('trim', cyl(.28, .28, .03, 14).translate(bx, WALK + .6, bz), '#2e2118'); CIRC.push([bx, bz, .42]);
+        add('trim', cyl(.28, .28, .03, 14).translate(bx, WALK + .6, bz), '#2e2118'); CIRC.push([bx, bz, .42, WALK + 1.85]);   // sunflower heads to ~1.84
         for (const [dx, dz, h, ry] of [[0,0,1.35,0],[-.13,-.08,1.18,-.5],[.13,.06,1.24,.45],[-.06,.14,1.05,.9],[.08,-.14,1.1,-.95]])
           PROPS.push(['sunflower.glb', bx + dx, WALK + .34, bz + dz, h, f + ry]); }
       ZONE = Z; }
@@ -1596,7 +1597,7 @@ const DRESS = {
     for (const [d, u] of [[1.6, len / 2 - 1.4], [3.0, len / 2 - 1.1]]) { const x = X(XS + d), z = zc + u; at(x, WALK, z, PI);
       add('trim', rbox(.8, .42, .8, .08).translate(0, .23, 0), '#2f5a45'); add('trim', rbox(.8, .65, .2, .08).translate(0, .72, -.32), '#2f5a45'); CM.identity(); CIRC.push([x, z, .55]); }
     add('trim', box(2.8, .01, 2.0).translate(X(XS + 2.3), WALK + .015, zc + len / 2 - 1.6), '#7a2430');
-    { const x = X(XS + 2.3), z = zc + len / 2 - .7; add('metal', cyl(.02, .02, 1.5, 6).translate(x, WALK + .75, z), '#222'); add('trim', cyl(.12, .2, .22, 10).translate(x, WALK + 1.55, z), '#e8d8b8'); halo(x, WALK + 1.5, z, [1.8, 1.25, .7], .7, 0, 0); light(x, WALK + 1.4, z - .4, [1, .78, .5], .6, 3, 'room'); }
+    { const x = X(XS + 2.3), z = zc + len / 2 - .7; add('metal', cyl(.02, .02, 1.5, 6).translate(x, WALK + .75, z), '#222'); add('trim', cyl(.12, .2, .22, 10).translate(x, WALK + 1.55, z), '#e8d8b8'); halo(x, WALK + 1.5, z, [1.8, 1.25, .7], .7, 0, 0); light(x, WALK + 1.4, z - .4, [1, .78, .5], .6, 3, 'room'); CIRC.push([x, z, .3, WALK + 1.7, WALK - .2]); }   // floor lamp solid, not walk-through
     // stacks in the window and a display table
     for (let i = 0; i < 8; i++) { const x = X(XS + R(.6, 1.6)), z = zc + R(-len / 2 + 1, -DOORW / 2 - .4) * (i % 2 ? 1 : -1); let y = WALK;
       for (let k = 0; k < 7; k++) { const h = R(.04, .08); add('trim', box(R(.22, .3), h, R(.3, .4)).rotateY(R(-.3, .3)).translate(x, y + h / 2, z), pick(SP)); y += h; } }
@@ -1620,7 +1621,7 @@ const DRESS = {
     // giant lollipops and candy canes
     for (const [d, u] of [[1.4, -len / 2 + 1.2], [1.4, len / 2 - 1.2], [6.8, -len / 2 + 1.0], [6.8, len / 2 - 1.0]]) { const x = X(XS + d), z = zc + u;
       add('trim', cyl(.04, .04, 2.0, 6).translate(x, WALK + 1.0, z), '#f4f4f4'); at(x, WALK + 2.2, z, faceIn(s)); add('trim', cyl(.4, .4, .08, 20).rotateX(PI / 2), pick(['#e8506a', '#7ad0a0', '#f6d68a']));
-      add('trim', new THREE.TorusGeometry(.25, .04, 4, 18).translate(0, 0, .045), '#ffffff'); add('trim', new THREE.TorusGeometry(.12, .04, 4, 14).translate(0, 0, .045), '#ffffff'); CM.identity(); CIRC.push([x, z, .3]); }
+      add('trim', new THREE.TorusGeometry(.25, .04, 4, 18).translate(0, 0, .045), '#ffffff'); add('trim', new THREE.TorusGeometry(.12, .04, 4, 14).translate(0, 0, .045), '#ffffff'); CM.identity(); CIRC.push([x, z, .3, WALK + 2.65]); }   // lollipop head at 2.2+.4
     for (let i = 0; i < 5; i++) { const x = X(XS + .7), z = zc - len / 2 + 2.2 + i * .45; if (Math.abs(z - zc) < DOORW / 2 + .3) continue;
       add('pane', cyl(.2, .2, .45, 12).translate(x, WALK + .23, z), '#fff'); for (let k = 0; k < 10; k++) add('trim', sph(.05, 6, 4).translate(x + R(-.12, .12), WALK + .05 + R(0, .3), z + R(-.12, .12)), pick(CC)); }
     counter(sh, 6.3, -.9, 1.3, '#e8506a', '#f4efe6'); register(sh, 6.3, .8); staff(sh, 7.1, .2, 'vendor');
@@ -1674,7 +1675,7 @@ const DRESS = {
         open = board(.9, 1.2, (g, W, H) => ink(g, W, H, '#7a1418', [['宵夜', 120, '#fff0d0', .3], ['營業中', 96, '#fff0d0', .58], ['OPEN', 44, '#ffd9a0', .85]]));
       for (const m of [shut, open]) { m.position.set(X(XS - .28), WALK + 1.9, zc - DOORW / 2 - .75); m.rotation.y = s < 0 ? PI / 2 : -PI / 2; scene.add(m); }
       open.visible = false; document.addEventListener('xt-midnight', () => { shut.visible = false; open.visible = true; }); }
-    for (const u of [-len / 2 + 1.0, len / 2 - 1.0]) { const x = X(XS + 7.2); add('trim', cyl(.25, .2, .5, 10).translate(x, WALK + .25, zc + u), '#5a1a1a'); firTree(x, WALK + .5, zc + u, .35, true); CIRC.push([x, zc + u, .45]); }
+    for (const u of [-len / 2 + 1.0, len / 2 - 1.0]) { const x = X(XS + 7.2); add('trim', cyl(.25, .2, .5, 10).translate(x, WALK + .25, zc + u), '#5a1a1a'); firTree(x, WALK + .5, zc + u, .35, true); CIRC.push([x, zc + u, .45, WALK + 1.8]); }
     sh.wall = '#3a1c18'; sh.dado = '#1e1210'; sh.floor = ['wood', '#5a3a28']; sh.lc = [1, .62, .4]; sh.li = 1.25;
   }
 };
@@ -1755,7 +1756,7 @@ const lbeam = (a, b, ...r) => beam(a.clone().applyMatrix4(CM), b.clone().applyMa
   // ceiling beams, tables under candle rings, the tree in the corner by the arch, a waiter
   for (let z = hz0 + 1.3; z < hz1 - .5; z += 2.6) add('trim', box(hd1 - hd0, .2, .16).translate(-(hd0 + hd1) / 2, F1 - .1, z), '#3a2318');
   for (const [d, z] of [[23.0, -61.7], [26.7, -61.7], [23.0, -55.0], [26.7, -55.0], [28.4, -52.2]]) { table(-d, z, .62, 4); chandelier(-d, z); }
-  firTree(-20.9, WALK, -62.15, .86, true); CIRC.push([-20.9, -62.15, 1.05]);
+  firTree(-20.9, WALK, -62.15, .86, true); CIRC.push([-20.9, -62.15, 1.05, WALK + 3.2]);
   for (let i = 0; i < 4; i++) { const [c1, c2] = GC[i % GC.length], a = 1.2 + i * .9; giftBox(-20.9 + Math.cos(a) * .95, WALK, -62.15 + Math.sin(a) * .7, .3 + (i % 2) * .1, .24 + (i % 3) * .08, .28, c1, c2, i); }
   for (const [d, i] of [[24.85, 0], [28.4, 3]]) { at(-d, 2.75, hz0 + .1, 0); add('poster', poster(i, 1.6, 2.2), [1, 1, 1]); add('gloss', box(1.75, 2.35, .05).translate(0, 0, -.06), GOLD); CM.identity(); }
   for (const z of [hz0 + 2.6, hz0 + 7.8]) { halo(-hd0 - .2, 2.9, z, [2.2, 1.5, .7], .5, z, 0); add('gloss', box(.08, .3, .14).translate(-hd0 - .06, 2.8, z), GOLD); }
@@ -1808,7 +1809,7 @@ const lbeam = (a, b, ...r) => beam(a.clone().applyMatrix4(CM), b.clone().applyMa
     // a welcome easel by the door
     { const ex = -22.0, ez = rz0 + 1.1; canvasMesh(RSV, .8, .4, ex, WALK + 1.4, ez, -PI * .78); at(ex, WALK, ez, -PI * .78);
       add('trim', box(.88, .48, .03).translate(0, 1.4, -.02), GOLD); for (const k of [-1, 1]) lbeam(new V3(k * .32, 0, .12), new V3(k * .26, 1.7, -.05), .025, 'trim', '#3a2318');
-      lbeam(new V3(0, 0, -.35), new V3(0, 1.6, -.05), .025, 'trim', '#3a2318'); CM.identity(); CIRC.push([ex, ez, .45]); } }
+      lbeam(new V3(0, 0, -.35), new V3(0, 1.6, -.05), .025, 'trim', '#3a2318'); CM.identity(); CIRC.push([ex, ez, .45, WALK + 1.75]); } }
   // the fireplace on the far wall: stone surround, fire, a mantel with garland, stockings and candles
   { const fd = r1, fz = rzc, x = -fd;
     add('trim', box(.45, 1.5, 2.4).translate(x + .225, WALK + .75, fz), '#d9cbb3'); add('trim', box(.012, .82, 1.2).translate(x + .455, WALK + .5, fz), '#140806');
@@ -1823,8 +1824,8 @@ const lbeam = (a, b, ...r) => beam(a.clone().applyMatrix4(CM), b.clone().applyMa
     at(x + .1, WALK + 2.75, fz, PI / 2); add('poster', poster(6, 1.6, .8), [1, 1, 1]); add('gloss', box(1.75, .95, .05).translate(0, 0, -.07), GOLD); CM.identity();
     BLK.push([x - .1, x + .7, fz - 1.4, fz + 1.4, -1, 6]); }
   // trees and presents in the corners, poinsettias, a chandelier, hanging baubles, a starry ceiling
-  firTree(-(r1 - 1.3), WALK, rz1 - 1.3, 1.05, true); CIRC.push([-(r1 - 1.3), rz1 - 1.3, 1.35]);
-  firTree(-(r0 + 1.1), WALK, rz1 - 1.1, .72, true); CIRC.push([-(r0 + 1.1), rz1 - 1.1, .95]);
+  firTree(-(r1 - 1.3), WALK, rz1 - 1.3, 1.05, true); CIRC.push([-(r1 - 1.3), rz1 - 1.3, 1.35, WALK + 3.85]);
+  firTree(-(r0 + 1.1), WALK, rz1 - 1.1, .72, true); CIRC.push([-(r0 + 1.1), rz1 - 1.1, .95, WALK + 2.7]);
   for (let i = 0; i < 9; i++) { const [c1, c2] = GC[i % GC.length], a = i * .7 + 2.2, cx = -(r1 - 1.3), cz = rz1 - 1.3;
     giftBox(cx + Math.cos(a) * (1.25 + (i % 2) * .25), WALK, cz + Math.sin(a) * (1.25 + (i % 2) * .25), .32 + (i % 3) * .1, .24 + (i % 2) * .14, .3, c1, c2, a); }
   for (let i = 0; i < 4; i++) { const [c1, c2] = GC[(i + 2) % GC.length]; giftBox(-(r0 + 1.1) + Math.cos(i * 1.6) * .95, WALK, rz1 - 1.1 + Math.sin(i * 1.6) * .95, .3, .22, .28, c1, c2, i); }
@@ -1893,7 +1894,7 @@ const STAGE_H = .1, PIANO_SEAT = [-20.4, WALK + STAGE_H + .56, -51.7, -PI / 2]; 
     const m = new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ map: toTex(c), color: new THREE.Color(1.05, 1.04, 1.02) })); scene.add(m); ZONE.meshes.push(m);
     at(ex, WALK, ez, er); add('trim', box(.66, .51, .03).translate(0, 1.25, -.02), GOLD);
     for (const k of [-1, 1]) lbeam(new V3(k * .26, 0, .12), new V3(k * .22, 1.55, -.04), .022, 'trim', '#3a2318'); lbeam(new V3(0, 0, -.3), new V3(0, 1.45, -.04), .022, 'trim', '#3a2318'); CM.identity(); }
-  CIRC.push([-21.95, -51.7, 1.15], [-20.4, -51.7, .45], [-22.9, -52.35, .5], [-22.9, -50.7, .5], [-20.35, -53.35, .38]);
+  CIRC.push([-21.95, -51.7, 1.15], [-20.4, -51.7, .45], [-22.9, -52.35, .5], [-22.9, -50.7, .5], [-20.35, -53.35, .38, WALK + 1.6]);   // piano easel top
   ZONE = null;
 }
 /* ======================= the cinema =======================
@@ -2505,7 +2506,7 @@ function lantern(x, z, wreath = true) {
   add('trim', sph(.05, 6, 4).translate(0, 4.27, 0), '#1c2622');
   if (wreath) { add('trim', new THREE.TorusGeometry(.22, .07, 5, 10).rotateY(PI / 2).translate(0, 2.55, 0), '#2c5c3a'); add('trim', box(.08, .16, .2).translate(0, 2.32, 0), '#c4262e'); }
   halo(0, 3.66, 0, [1.7, 1.05, .45], 1.05, rand() * 9); light(0, 3.66, 0, [1, .66, .32], 2.4, 6.0, 'lamp'); LAMPS.push(new V3(x, y + 3.66, z));
-  CIRC.push([x, z, .3, 4]); CM.identity();
+  CIRC.push([x, z, .3, y + 4.45, y - .2]); CM.identity();   // top covers lantern cap (4.42)
 }
 for (const [x, z] of [[-3.0, -3.2], [3.0, -3.2], [-3.0, -14.6], [3.0, -14.6], [-3.0, -24.2], [3.0, -24.2], [-3.0, -33.8], [3.0, -33.8], [-5.4, -41.5], [5.4, -41.5], [-5.6, -53.5], [5.6, -53.5]]) lantern(x, z);
 
@@ -2530,7 +2531,7 @@ function palm(x, z, h = R(7, 8.6)) {
       add('snow', quad([prev.x - side.x * .5, prev.y + .03, prev.z - side.z * .5], [prev.x + side.x * .5, prev.y + .03, prev.z + side.z * .5], [p.x + side.x * .4, p.y + .03, p.z + side.z * .4], [p.x - side.x * .4, p.y + .03, p.z - side.z * .4]), SNOW);
       prev = p; } }
   light(x, y + h - .5, z, [1, .75, .42], .9, 5, 'tree'); light(x, y + 1.5, z, [1, .75, .42], .5, 3, 'tree');
-  CIRC.push([x, z, 1.85, y + 1.2, y - .2], [x, z, 2.4, y + h + .5, y + h - 1.6]);   // planter/ring bench + frond cone
+  CIRC.push([x, z, 1.85, y + 1.2, y - .2], [x, z, .35, y + h, y - .2], [x, z, 2.9, y + h + .5, y + h - 1.6]);   // planter/ring bench + trunk (was open 1.35..frond) + frond cone
 }
 for (const z of [-10.5, -19.5, -28.5, -38]) for (const x of [-6.5, 6.5]) palm(x, z);
 
@@ -2593,7 +2594,7 @@ const CAR = { ang: 0, speed: .35, speedT: .35, rot: null, horses: [] };
   ANIM.push((T, dt) => { CAR.speed += (CAR.speedT - CAR.speed) * Math.min(1, (dt || .016) * 1.4);
     CAR.ang -= CAR.speed * (dt || .016); rot.rotation.y = CAR.ang;
     horses.forEach((h, i) => h.position.y = .78 + Math.sin(T * 1.6 + i * 2.1) * .15 * Math.min(1, CAR.speed / .35 + .15)); });  // saddle 1.095±.15 over platform: hip height
-  CAR.circ = [cx, cz, RR + .35, 5.8, undefined, 1]; CIRC.push(CAR.circ);   // c[5]: camera-inside exemption (rider is inside own disc)
+  CAR.circ = [cx, cz, RR + .35, 8.8, undefined, 1]; CIRC.push(CAR.circ);   // top covers canopy cone + finial (was 5.8); c[5]: camera-inside exemption (rider is inside own disc)
   add('trim', rbox(1.2, .18, .5, .03).translate(cx, WALK + .09, cz + RR + .28), '#7a1622');   // mounting step, south edge
   add('snow', rbox(1.15, .03, .45, .015).translate(cx, WALK + .195, cz + RR + .28), SNOW);
   { // rope ring r=4.0 with a south boarding gap; visual only (CAR.circ already blocks)
@@ -2686,7 +2687,7 @@ for (const [x, z] of [[-3.4, -84.5], [3.4, -84.5], [-3.4, -97], [3.4, -97]]) lan
     '營業時間 HOURS 17:00–24:00 · 電影午夜場 00:00 · 宵夜火鍋 00:00–天亮',
     '禁菸 NO SMOKING · 寵物不落地'], '#1e2a22', '#f4e6d0', false,
     [['聖誕小鎮 CHRISTMAS TOWN', 1.05, '#ffd9a0'],
-     '拱門 ↓ · 市集 · 旋轉木馬 · 大樹 · 電影院 ↑',   // authored for the southbound reader: arrows swapped, not repeated
+     '拱門 ↑ · 市集 · 旋轉木馬 · 大樹 · 電影院 ↓',   // southbound reader: arch ahead (south), cinema behind — was inverted
      '服務台 · 失物招領 · 醫護站/AED（本柱）',
      '洗手間 WC → 餐廳 · ↓ 電影院大廳',
      '營業時間 HOURS 17:00–24:00 · 電影午夜場 00:00 · 宵夜火鍋 00:00–天亮',
@@ -2768,9 +2769,9 @@ fingerSign(-3.2, -42.3, 0, ['洗手間 WC ←', '出口 EXIT · 捷運 MRT ↓',
 fingerSign(3.2, -56, 0, ['洗手間 WC ←', '出口 EXIT · 捷運 MRT ↓', '旋轉木馬 CAROUSEL ↓']);
 fingerSign(-9.8, -71, PI / 2, ['洗手間 WC →', '出口 EXIT ↓', '捷運 MRT ↓']);   // down = back the way you came, same convention as the street fingers
 exitPlaque(-7.4, 3.1, 1.82, PI, null, '↑');               // on the arch post, readable leaving: ahead = out (house convention, was ↓ = back into town)
-exitPlaque(22.78, CF + 3.45, -67.35, -PI / 2, undefined, '→'); exitPlaque(22.78, CF + 3.45, -83.75, -PI / 2, undefined, '→');   // auditorium doors
+exitPlaque(22.78, CF + 3.45, -67.35, -PI / 2, undefined, '↓'); exitPlaque(22.78, CF + 3.45, -83.75, -PI / 2, undefined, '↓');   // auditorium doors: lobby face ↓ (exit behind), swapped back ↑ ahead out of the hall (was sideways →/←)
 exitPlaque(-11.45, CF + 3.3, -74.5, -PI / 2, undefined, '↑');  // inside the lobby on the bridge-door header, facing west into the lobby (was out on the bridge, backwards)
-exitPlaque(-19.44, WALK + 3.28, -58.6, -PI / 2, undefined, '→');   // on the arch header face, facing the hall (was floating above it, backwards)
+exitPlaque(-19.44, WALK + 3.28, -58.6, -PI / 2, undefined, '↑');   // arch header facing the hall: exit ahead east to the street, swapped back ↓ behind (was sideways →/←)
 exitPlaque(-12, 5.15, -128.55, 0, null, '↓');             // under the mall overhang fascia (was floating in the underpass mouth)
 extinguisher(-5.9, WALK, -0.6);                // by the info totem
 plaque(-1.8, WALK + 1.35, -42.6, 0, 1.5, 1.05, [
@@ -2789,7 +2790,7 @@ plaque(-18.6, CF + 2.62, -84.05, 0, 1.7, .95, [['電影票 TICKETS', 1, '#ffd9a0
 bin(13.4, -67.5, -PI / 2, CF); bin(13.4, -81.5, -PI / 2, CF);   // cinema foyer, clear of the bench BLK
 extinguisher(13.2, CF, -74.5);
 { // popcorn cart on the carnival edge between the ball booth and the chestnut cart, vendor Frank beside it
-  PROPS.push(['popcorn-cart.glb', 6.35, WALK, -19.6, 1.92, faceIn(1)]); CIRC.push([6.35, -19.6, 1.05]);
+  PROPS.push(['popcorn-cart.glb', 6.35, WALK, -19.6, 1.92, faceIn(1)]); CIRC.push([6.35, -19.6, 1.05, WALK + 1.95]);
   { const cart = [7.45, -19.6, faceIn(1), 'vendor', WALK]; cart.post = 'popcornCart'; STAFF.push(cart); }   // no baked gift box at a popcorn cart
   halo(5.7, WALK + 1.7, -19.6, [1.7, 1.2, .7], .55, 3, 0); light(5.4, 2.3, -19.6, [1, .78, .5], .9, 4.5, 'shop'); }
 
@@ -2804,9 +2805,9 @@ function picnic(x, z) {
   BLK.push([x - .9, x + .9, z - 1.25, z + 1.25, -1, WALK + .95]);   // top = tabletop + candle clearance; .5 was below the NPC probe (.6), so NPCs steered through the table
 }
 function heater(x, z) {
-  add('metal', cyl(.25, .3, .12, 12).translate(x, WALK + .06, z), '#2a2a2e'); add('metal', cyl(.05, .05, 2.2, 8).translate(x, WALK + 1.2, z), '#2a2a2e');
-  add('glow', cyl(.12, .14, .5, 10).translate(x, WALK + 2.45, z), [2.8, 1.1, .4]); add('metal', cyl(.5, .1, .12, 14).translate(x, WALK + 2.8, z), '#3a3a3e');
-  halo(x, WALK + 2.4, z, [1.8, .8, .35], 1.0, x + z, 0); light(x, WALK + 2.2, z, [1, .55, .25], 1.0, 3.8, 'lamp'); CIRC.push([x, z, .35, 3]);
+  add('metal', cyl(.25, .3, .12, 12).translate(x, WALK + .06, z), '#2a2a2e'); add('metal', cyl(.05, .05, 1.7, 8).translate(x, WALK + .95, z), '#2a2a2e');
+  add('glow', cyl(.12, .14, .42, 10).translate(x, WALK + 1.95, z), [2.8, 1.1, .4]); add('metal', cyl(.5, .1, .12, 14).translate(x, WALK + 2.24, z), '#3a3a3e');
+  halo(x, WALK + 1.92, z, [1.8, .8, .35], 1.0, x + z, 0); light(x, WALK + 1.8, z, [1, .55, .25], 1.0, 3.8, 'lamp'); CIRC.push([x, z, .35, WALK + 2.35, WALK - .2]);   // ~2.3 m patio heater, not 2.95 m
 }
 for (const z of [-10.5, -19.5, -28.5]) { picnic(-1.45, z); picnic(1.45, z); heater(0, z - 1.6); heater(0, z + 1.6); }
 
@@ -2877,7 +2878,7 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
     SIG.green.push(lamp([new THREE.CircleGeometry(.11, 14).translate(0, 3.54, .37)], '#3dff8a', vehFace));
     add('snow', R(rbox(.4, .08, .34, .03).translate(0, 4.39, .2), vehFace), SNOW);
     add('trim', R(new THREE.TorusGeometry(.22, .07, 5, 12).translate(0, 1.9, .12), pedFace), '#2c5c3a'); add('trim', R(box(.12, .22, .05).translate(0, 1.66, .17), pedFace), '#c4262e');
-    CM.identity(); CIRC.push([x, z, .25, WALK + 4.45, WALK - .2]);
+    CM.identity(); CIRC.push([x, z, .32, WALK + 4.45, WALK - .2]);   // r covers offset signal heads, not just the pole
   };
   // north corners: ped head faces south (+z) to the start sidewalk, vehicle head faces east (+x) to westbound drivers
   // south corners: ped head faces north (-z) to the arch side, vehicle head faces west (-x) to eastbound drivers
@@ -2908,7 +2909,7 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
     for (const p of pts) halo(...p, BULB_W, .2, x, 1);
     halo(1.18, 1.75, 0, BULB_R, .3, 0, 0);
     light(0, 1.2, 0, [1, .85, .6], .8, 3, 'lamp');
-    CM.identity(); CIRC.push([x, z, 1.05]);
+    CM.identity(); CIRC.push([x, z, 1.05, WALK + 2.4]);   // antlers to 2.35
   };
   deer(-19.8, 27.4, -.25, 0); deer(-17.6, 28.6, -.25, 1);
   // the sleigh behind them
@@ -2917,7 +2918,7 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
   for (const s of [-1, 1]) add('trim', new THREE.TorusGeometry(1.0, .05, 6, 20, PI * .8).rotateZ(PI * 1.1).translate(.1, .55, s * .5), GOLD);
   for (let i = 0; i < 9; i++) halo(-.9 + i * .22, 1.12, .58, BULB_G, .16, i, 1);
   gift(-22.6 + .2, 26.4, .45, '#1f5a3a', '#f2d27a', .3);
-  CM.identity(); CIRC.push([-22.6, 26.4, 1.3]);
+  CM.identity(); CIRC.push([-22.6, 26.4, 1.3, WALK + 1.6]);
   bench(-12.5, 30.6, PI); bench(12.5, 30.6, PI); snowman(17.8, 28.8, -.4);
   for (const x of [-7.2, 7.6]) scooter(x, 30.2, PI / 2 + R(-.2, .2));
 
@@ -2976,7 +2977,7 @@ GROUND.push([-26, 26, 22.55, 31.4], [-4.3, 4.3, 7.85, 22.65], [-11.35, 11.35, 3.
     const x = xc + s * (w / 2 + .9);
     add('trim', cyl(.22, .26, yD - 1.4, 10).translate(x, (yD - 1.4) / 2, z), '#f2efe8');
     at(x - s * .7, yD - 1.4, z); add('trim', new THREE.TorusGeometry(.7, .2, 8, 12, PI / 2).rotateY(s > 0 ? 0 : PI), '#f2efe8'); CM.identity();
-    CIRC.push([x, z, .4]);
+    CIRC.push([x, z, .4, yD - .4, -.2]);   // column + crook solid to the camera, not just below 1.2
   }
   SLABS.push([x0 - .3, x1 + .3, z0, z1, yD - .6, yR + .2]);
 }
@@ -3374,7 +3375,7 @@ for (const m in parts) {
           M4.compose(new V3(x, y, z), q, new V3(1, 1, 1)); pm.setMatrixAt(i, M4); });
         pm.computeBoundingSphere(); pm.name = 'rope-barrier-post'; scene.add(pm); if (zone) { pm.visible = !!zone.on; zone.meshes.push(pm); } } }
   }).catch(e => { console.warn('rope barrier posts not used:', e.message);
-    for (const [arr, entry] of ROPE_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } });
+    for (const [arr, entry] of ROPE_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } CR_GRID = null; });   // NPC grid must not steer round the removed invisible ropes
   // poster light boxes: CC0 one-piece GLB (3DAssets.dev), instanced per zone, warm light baked per box.
   // The thin gold line on the poster art is modelled as a slab running through the panel and pokes out
   // of the dark back as a sliver, so its rear vertices are clamped inside the box.
@@ -3402,7 +3403,7 @@ for (const m in parts) {
           M4.compose(new V3(x, y, z), q, new V3(1, 1, 1)); pm.setMatrixAt(i, M4); });
         pm.computeBoundingSphere(); pm.name = 'poster-light-box'; scene.add(pm); if (zone) { pm.visible = !!zone.on; zone.meshes.push(pm); } } }
   }).catch(e => { console.warn('poster light boxes not used:', e.message);
-    for (const [arr, entry] of PBOX_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } });
+    for (const [arr, entry] of PBOX_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } CR_GRID = null; });   // NPC grid must not steer round the removed invisible poster boxes
   // single red rose stems: CC-BY one-piece GLB (Erbay ÇELIK via Poly Pizza), welded to two meshes and
   // normalised to a 0.5 m stem with its base at the origin (no decimation; 1,624 tris, 184 KB -> 84 KB).
   // Instanced per zone with warm light baked per stem; the petals are double-sided so no bloom vanishes edge-on.
@@ -4446,7 +4447,8 @@ function crewUpdate(dt) {
       .forEach(c => source(ROLE_FILE[c.role]).catch(() => {}));
     for (const c of CREW) { const on = live.includes(c); if (on) ensureCrew(c);
       c.on = on; if (c.p) c.p.wrap.visible = on;
-      if (c.copy && c.copy.obj) c.copy.obj.visible = (!on || !c.p) && !!c.copy.on; }   // copy flips same tick, stands until hero loaded: no duplicate/vanished host
+      if (c.copy && c.copy.obj) { if (!on && !c.copy.on) c.copy.on = true;   // hero just left: copy stands now, not after the next crowd pick (host vanished up to .3 s)
+        c.copy.obj.visible = (!on || !c.p) && !!c.copy.on; } }   // copy flips same tick, stands until hero loaded: no duplicate/vanished host
   }
   for (const c of CREW) {
     // the two who roam the carnival
@@ -4919,7 +4921,6 @@ const CR_POSE = {
     b.forearmL?.rotateX(-Math.sin(t * 7) * .25 * w); b.head?.rotateX(-.14 * w); },
 };
 // furniture probe on a coarse grid over the same solid lists solidAt() uses, so steering stays cheap
-let CR_GRID = null;
 function crSolid(x, z, y, p) {
   if (!CR_GRID) { CR_GRID = new Map(); const cell = 2.5;
     const put = (x0, x1, z0, z1, item) => { for (let gx = Math.floor(x0 / cell); gx <= Math.floor(x1 / cell); gx++)
@@ -5164,7 +5165,7 @@ function crSeqTick(e, dt) {
       if (done) { e.x = mx; e.z = mz; e.sitAmt = sit ? 1 : 0; e._trans = null; if (!sit) e.seat = undefined; }
       break; }
   }
-  if (e.kind === 'stallClerk' && e.clipNow && !e.clipHold && !(e.holdT > 0)) {   // no work gesture to an empty counter: needs a hero or a customer near
+  if ((e.kind === 'stallClerk' || e.kind === 'clerk') && e.clipNow && !e.clipHold && !(e.holdT > 0)) {   // floor clerks too: no fold/show performed to an empty shop   // no work gesture to an empty counter: needs a hero or a customer near
     const nearSomeone = Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z)) < 4.5 ||
       CROWD.some(o => o !== e && !o.tourHold && Math.abs(o.y - e.y) < 2 && Math.hypot(o.x - e.x, o.z - e.z) < 3.2);
     if (!nearSomeone) { e.clipNow = null; if (!e.pose) e.pose = 'scan'; } }
@@ -5327,7 +5328,7 @@ function crPhotoTick(dt) {
           crFacePt(e, spot[0], spot[1], dt, 2.4); e.homeRy = e.ry; });
         if (g.phaseT <= 0) { g.phase = 'relax'; g.phaseT = 3.2;
           g.spot = (g.spot + 1) % g.spots.length;
-          const [a, b] = g.subjects; [a.hx, b.hx] = [b.hx, a.hx]; [a.hz, b.hz] = [b.hz, a.hz]; }
+          const [a, b] = g.subjects; if (Math.abs(a.h - b.h) <= .25) { [a.hx, b.hx] = [b.hx, a.hx]; [a.hz, b.hz] = [b.hz, a.hz]; } }   // child+adult pair never swaps apart
         break; }
       case 'relax':   // check screen together-ish, subjects swap sides, then next angle
         cam.pose = 'lookdownL'; cam.clipNow = null; cam.moving = 0;
@@ -5500,7 +5501,7 @@ function crowdTick(dt) {
     const bonus = e => (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) + (e.seq ? 7 : 0) +
       (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 5 : 0) + (e.on ? 2 : 0);
     const heroD = e => Math.min(Math.hypot(e.x - P.x, e.z - P.z), Math.hypot(e.x - FR.x, e.z - FR.z));
-    const mustR = COARSE && GOV.tier <= 1 ? 5.5 : 4.2;   // run speed + pick interval: 4.2 popped in at ~3.3 m on phones
+    const mustR = COARSE ? 5.5 : 4.2;   // run speed + pick interval: 4.2 popped in at ~3.3 m on phones; weakest tiers (2-3) need it most, cap overflows only for must-draw
     const nearHero = e => heroD(e) < mustR && Math.abs(e.y - Y) < 2.5;   // anyone reachable before the next pick is must-draw: no invisible-but-solid pop-in at touching distance   // bodies the couple can touch are never cap-hidden: no bumping into empty air
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
@@ -5523,8 +5524,9 @@ function crowdTick(dt) {
             CSRC_FAIL[e.m] = T + Math.min(30, 2 ** (CSRC_FAIL[e.m + 'n'] = (CSRC_FAIL[e.m + 'n'] || 0) + 1)); }); } }
     crowdLive = pick3;
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
-    CROWD.filter(e => !e.obj && !e.loading && !e.tourHold && heroD(e) < 12 && Math.abs(e.y - Y) < 3)
-      .sort((a, b) => heroD(a) - heroD(b)).slice(0, 2).forEach(e => crowdSrc(e.m).catch(() => { CSRC_FAIL[e.m] = T + 30; })); }
+    CROWD.filter(e => !e.obj && !e.loading && !e.prefetched && !e.tourHold && heroD(e) < 12 && Math.abs(e.y - Y) < 3)
+      .sort((a, b) => heroD(a) - heroD(b)).slice(0, 2).forEach(e => { e.prefetched = true;   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
+        crowdSrc(e.m).catch(() => { CSRC_FAIL[e.m] = T + 30; }); }); }
   for (let i = 0; i < 1 && MAKEQ.length; i++) { const [e, s] = MAKEQ.shift(); crowdMake(e, s); }
   _crF.setFromProjectionMatrix(_crM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   if (crSim) return;
@@ -5580,6 +5582,8 @@ if (!NOCROWD) {
   const accompany = (members, move) => { const kids = members.filter(e => e && e.h < 1.45); if (!kids.length) return;
     let adult = members.find(e => e && e.h >= 1.58);
     if (!adult) { adult = members.find(e => e && !kids.includes(e)) || members[0]; if (adult) adult.h = R(1.66, 1.86); }
+    for (const k of kids) { const near = members.filter(e => e && e !== k).sort((a, b) => Math.hypot(a.x - k.x, a.z - k.z) - Math.hypot(b.x - k.x, b.z - k.z))[0];
+      if (near && near.h < 1.58) near.h = R(1.66, 1.86); }   // the person actually beside the child is an adult, not just someone in the group
     if (move && adult) for (const k of kids) { if (k === adult) continue;
       const dx = k.x - adult.x, dz = k.z - adult.z, d = Math.hypot(dx, dz) || 1;
       k.x = k.hx = adult.x + dx / d * .45; k.z = k.hz = adult.z + dz / d * .45; } };
