@@ -440,7 +440,15 @@ def main():
   const __strideThem = window.__MP_ROLE === 'frank' ? { walkL: .432, runL: 1.16 } : { walkL: .466, runL: 1.24 };
   if (window.__MP_REMOTE && !(window.__act && (window.__act.lock || (window.__act.state && window.__act.state.lockMove)))) {   // holding (non-lockMove) must not AI-puppet the partner
     const r = window.__MP_REMOTE;
-    FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry; FR.sp = r.speed || 0;
+    // stride from the FORWARD component of rendered displacement: r.speed is
+    // total displacement, so a strafing/reversing partner cycled full walk
+    // legs sideways/backwards (local Sydney already strides by fwd)
+    const __pv = p._mpPrev;
+    const __inst = __pv && dt > 0 && Math.hypot(r.x - __pv[0], r.z - __pv[1]) < 1
+      ? Math.max(0, ((r.x - __pv[0]) * Math.sin(r.ry) + (r.z - __pv[1]) * Math.cos(r.ry)) / dt) : (r.speed || 0);
+    FR.sp = (FR.sp || 0) + (Math.min(__inst, 5) - (FR.sp || 0)) * Math.min(1, dt * 12);
+    p._mpPrev = [r.x, r.z];
+    FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, r.lean || 0, 'YXZ');
     if (!(window.__act && window.__act.handhold)) p.loco(FR.sp, dt, __strideThem, 'idle');
     else p.handholdStride(FR.sp, dt, __strideThem.walkL);   // remote partner's frozen hold pose gets procedural legs too
@@ -557,9 +565,10 @@ def main():
         " : { walkL: .432, runL: 1.16 }, ACT.base.sydney || 'idle')")
     html = replace(
         html, "handhold stride by identity in peopleTick",
-        "s.handholdStride(PV.sp, dt, .432); PEOPLE.frank.handholdStride(FR.sp, dt, .466);",
-        "s.handholdStride(PV.sp, dt, window.__MP_ROLE === 'frank' ? .466 : .432);"
-        " PEOPLE.frank.handholdStride(FR.sp, dt, window.__MP_ROLE === 'frank' ? .432 : .466);")
+        "s.handholdStride(fwd, dt, .432); PEOPLE.frank.handholdStride(FR.hhSp ?? FR.sp, dt, .466);",
+        "s.handholdStride(fwd, dt, window.__MP_ROLE === 'frank' ? .466 : .432);"
+        " if (!window.__MP_REMOTE) PEOPLE.frank.handholdStride(FR.hhSp ?? FR.sp, dt, window.__MP_ROLE === 'frank' ? .432 : .466);"
+        " /* remote partner strides in frankTick: calling it here too doubled the phase rate */")
     html = replace(
         html, "hhFar clips by identity",
         "if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }\n"
