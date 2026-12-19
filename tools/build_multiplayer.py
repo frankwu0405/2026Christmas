@@ -614,9 +614,11 @@ def main():
         "    else say2('Stand by the bags first · 先站到袋子旁邊'); return; }")
     html = replace(
         html, "watchBagsPickup together waits for partner return",
-        "        Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6) {\n"
+        "        Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6 &&\n"
+        "        Math.abs((ACT.bagsDown[2] ?? Y) - (FR.y ?? Y)) < 2.2) {   // other floor: keep watching, never consume the watcher on a floor refusal\n"
         "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }",
-        "        Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < (window.__MP_PEER ? 2.2 : 6)) {   // together: only once the partner is back at the bags (attach is instant there)\n"
+        "        Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < (window.__MP_PEER ? 2.2 : 6) &&   // together: only once the partner is back at the bags (attach is instant there)\n"
+        "        Math.abs((ACT.bagsDown[2] ?? Y) - (FR.y ?? Y)) < 2.2) {   // other floor: keep watching, never consume the watcher on a floor refusal\n"
         "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }")
     html = replace(
         html, "set bags down together is instant",
