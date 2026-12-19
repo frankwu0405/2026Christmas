@@ -101,7 +101,7 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=12"></script>
+<script src="memories/memories.js?v=13"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -4632,7 +4632,7 @@ $('tnext').onclick = () => {
   if (tourI >= TOUR.length - 1) { tourI = -1; tourClose(); say('約會導覽結束，自由逛逛吧 · That’s the tour', 3.2); return; }
   const st = TOUR[tourI], mid = window.MEM ? MEM.isMidnight : !!window.__midnightFallback;
   if (st && st.corner && !mid) {   // leaving the corner runs the real midnight, so cinema/hotpot are post-midnight in world state too
-    tourBusy = true; clearSay();
+    tourBusy = true; tourPendingPrev = tourI; clearSay();   // close/join/save during the clock keeps the corner, not the previous stop
     const go = () => { tourBusy = false; if (tourOn()) tourGo(tourI + 1); };
     const boom = () => { firework(22, 9.0, -131.5, 3, 1.1, .8);   // facade bursts, in frame at the corner (option A)
       setTimeout(() => firework(22, 9.0, -131.5, 3, 1.1, .8), 900); };
@@ -6042,10 +6042,13 @@ const SFX = (() => {
   }
   /* date-beat music: duck = intimacy/hush multiplier inside the existing gain path;
      cue = crossfade to a named track at a story beat, not only on track end. */
-  let duckCur = 1, duckTgt = 1, duckUntil = 0, nightBed = 1, pendingCue = -1;
-  function duck(level, hold = 0) { duckTgt = level; duckUntil = hold ? performance.now() + hold * 1000 : 0; }
+  let duckCur = 1, duckTgt = 1, duckUntil = 0, duckRestore = null, nightBed = 1, pendingCue = -1;
+  function duck(level, hold = 0) {   // a timed hush restores the duck it interrupted (corner hug .3), not always the night bed
+    if (hold) { if (!(duckUntil > performance.now())) duckRestore = duckTgt; duckUntil = performance.now() + hold * 1000; }
+    else { duckUntil = 0; duckRestore = null; }
+    duckTgt = level; }
   function cue(idx, fade = 4, restart = false) {
-    if (isBad(idx) || (idx === trackIdx && !restart && musicStarted)) return;
+    if (isBad(idx) || (idx === trackIdx && musicStarted && (!restart || crossfading))) return;   // already crossfading into it: a restart cue must not queue a second start
     if (muted) { pendingCue = idx; return; }   // midnight while muted: unmute later still gets the Overture
     if (!musicStarted) { pendingCue = idx; return; }
     if (!ac || crossfading) { pendingCue = idx; return; }
@@ -6138,7 +6141,7 @@ const SFX = (() => {
       const zm = zoneMix();
       if (zm.music > .03) ensureMusic();
       playlistTick();
-      if (duckUntil && performance.now() > duckUntil) { duckUntil = 0; duckTgt = nightBed; }
+      if (duckUntil && performance.now() > duckUntil) { duckUntil = 0; duckTgt = duckRestore ?? nightBed; duckRestore = null; }
       duckCur += (duckTgt - duckCur) * .25;
       setParam(musicBus.gain, zm.music * .92 * duckCur, .28);
       setParam(musicFilter.frequency, zm.cutoff, .28);
@@ -9021,6 +9024,8 @@ const curtainStep = (closed, dur = .7) => { let from = null;
 const boothReset = () => { boothCurtain.scale.z = .04; boothCurtain.position.z = -7.52;
   if (!ACT.held.has(DYN.boothStrip)) { DYN.boothStrip.visible = false;
     DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0); } };
+const boothEntryOk = () => frkObserver() &&   // strip in hand re-enters, but no second prop: the take is R-hand and attach refuses a full fist
+  [...ACT.held.entries()].every(([p, h]) => h.person !== PEOPLE.sydney || p === DYN.boothStrip);
 spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false; runSeq([
   doStep(() => { boothReset(); if (ACT.held.has(DYN.boothStrip)) detach(DYN.boothStrip); DYN.boothStrip.visible = false;
     if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }),   // no phantom Show/Put-back if ✕ lands before the new strip prints
@@ -9045,8 +9050,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false; ru
     ? setState(holdingState(DYN.boothStrip, 'the photo strip')) : refreshAct(),
   { label: 'photo-booth', checkpoint: true,
     cleanup: () => [curtainStep(false, .4), doStep(() => { if (!ACT.held.has(DYN.boothStrip)) boothReset(); })] });
-}, () => P.x > 11.8 && frkObserver() && (sydFree() || ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney),
-  { hands: () => frkObserver() && (sydFree() || ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney) });   // heart: bags aside first; a strip already in hand goes back in the machine
+}, () => P.x > 11.8 && boothEntryOk(), { hands: boothEntryOk });   // heart: bags aside first; a strip already in hand goes back in the machine
 spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   runSeq([
     walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it
@@ -10166,12 +10170,12 @@ if (XT_PERSIST) {
         if (window.MEM && MEM.restore) MEM.restore({ seen: [], midnight: true });
         else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); } }
       if (s.mid) NIGHT.t = NIGHT.target;   // phase 4 now, whichever path dispatched xt-midnight
-      const supH = Array.isArray(s.pos) && s.pos.every(Number.isFinite)
+      const supH = Array.isArray(s.pos) && s.pos.length >= 6 && s.pos.every(Number.isFinite)   // short/corrupt pos: yaw undefined would NaN the camera
         ? support(s.pos[0], s.pos[2], s.pos[1]) : null;
       if (supH !== null)   // clamped pitch/zoom + support height: a corrupt/huge saved zoom must not hang the camera march
         window.__town.place(s.pos[0], s.pos[2], s.pos[3], clamp(s.pos[4] ?? .16, -.38, .9),
           supH, null, clamp(s.pos[5] ?? 6.2, 1, 15));
-      for (const name of s.purchases || []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
+      for (const name of Array.isArray(s.purchases) ? s.purchases : []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
         if (!SHOP_META[name]) continue;
         const item = spawnShopItem(name);
         ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);

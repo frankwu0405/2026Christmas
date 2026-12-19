@@ -90,6 +90,8 @@ GLUE = r'''
   var emoteQ = { local: null, remote: null };
   [['👋 Wave', 'wave'], ['💛 Heart', 'heart'], ['👏 Clap', 'clap']].forEach(function (e) {
     btn(e[0], function () {
+      var sc = scene();
+      if (sc && (sc.ACT.lock || sc.ACT.state)) { sc.say('Finish this first · 先把手上的事做完'); return; }   // no wave through a held prop / seated state, and no one-sided emote
       MP.sendEmote(e[1]);
       emoteQ.local = { name: e[1], at: performance.now() };
     });
@@ -187,6 +189,14 @@ GLUE = r'''
     else if (ev.t === 'emote') emoteQ.remote = { name: ev.name, at: performance.now() };
     else if (ev.t === 'handhold') {
       if (!sc) return;
+      if (ev.on && (sc.ACT.lock || sc.ACT.state || companionBlocked(sc))) {
+        // Hands full / seated / mid-sequence: refuse honestly instead of
+        // grabbing with a prop in the palm. The false event converges the
+        // initiator (their holdSuppress stops state resurrection).
+        pendingHoldUntil = 0; holdSuppress = true; MP.setHandhold(false);
+        setStatus('Partner reached for your hand — your hands are full right now 🤝');
+        return;
+      }
       if (ev.on) {
         holdSuppress = false;   // a fresh explicit reach overrides our earlier let-go
         var r = window.__MP_REMOTE;
@@ -200,6 +210,7 @@ GLUE = r'''
           return;
         }
       } else { pendingHoldUntil = 0; holdSuppress = true; }
+      if (ev.on) sc.bagsAsideNow();   // companion bags down beside them before the palms meet
       sc.setHandhold(ev.on);
     } else if (ev.t === 'midnight') {
       localMidnight = true;
@@ -229,6 +240,11 @@ GLUE = r'''
   };
 
   /* ---- handhold: broadcast, proximity-gated, auto-release ---- */
+  function companionBlocked(sc) {   // companion avatar holding a non-bag prop locally: palms are not free either
+    for (var e of sc.ACT.held.entries()) if (e[1].person === sc.PEOPLE.frank &&
+      ['bagA', 'bagB', 'shopBag'].indexOf(e[0].userData.name) < 0) return true;
+    return false;
+  }
   window.__mpToggleHandhold = function () {
     var sc = scene(); if (!sc) return;
     if (sc.ACT.handhold) {
@@ -237,15 +253,17 @@ GLUE = r'''
       if (MP.peerPresent) MP.setHandhold(false);
       return;
     }
+    if (sc.ACT.lock || sc.ACT.state) { sc.say('Hands full first · 先把手上的東西放下'); return; }
     if (MP.peerPresent) {
       var r = window.__MP_REMOTE;
       if (!r || Math.hypot(r.x - sc.P.x, r.z - sc.P.z) > 1.2 || Math.abs(r.y - sc.Y) > .6) {
         sc.say('Stand beside your partner first · 站到身邊再牽手');
         return;
       }
+      sc.bagsAsideNow();   // companion bags go down beside them: the bags-aside sequence is gated together and must not block the hold
       sc.setHandhold(true);
       MP.setHandhold(true);
-    } else { window.__mpSoloOnce = true; try { sc.toggleHandhold(); } finally { window.__mpSoloOnce = false; } } // waiting/solo: street approach + identity clips
+    } else { sc.bagsAsideNow(); window.__mpSoloOnce = true; try { sc.toggleHandhold(); } finally { window.__mpSoloOnce = false; } } // waiting/solo: street approach + identity clips
   };
   window.__mpHandholdCleared = function () { pendingHoldUntil = 0; holdSuppress = true; if (MP.peerPresent) MP.setHandhold(false); };
 
@@ -283,8 +301,9 @@ GLUE = r'''
       if (!rr.handhold && performance.now() > pendingHoldUntil) holdSuppress = false;
       if (!sc.ACT.handhold && !holdSuppress && !sc.ACT.lock && !sc.ACT.state &&
           (rr.handhold || performance.now() < pendingHoldUntil) &&
-          Math.hypot(rr.x - sc.P.x, rr.z - sc.P.z) < 1.6 && Math.abs(rr.y - sc.Y) < .8) {
+          Math.hypot(rr.x - sc.P.x, rr.z - sc.P.z) < 1.6 && Math.abs(rr.y - sc.Y) < .8 && !companionBlocked(sc)) {
         pendingHoldUntil = 0;
+        sc.bagsAsideNow();
         sc.setHandhold(true);
       }
     }
@@ -369,11 +388,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=12"></script>',
+        '<script src="memories/memories.js?v=13"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=12"></script>')
+        '<script src="../street/memories/memories.js?v=13"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
@@ -527,6 +546,84 @@ def main():
         "if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }\n"
         "      else { const __t = window.__MP_ROLE === 'frank' ? 'sydney' : 'frank';\n"
         "        p.emote('handhold_' + __t, true); if (PEOPLE.sydney) PEOPLE.sydney.emote('handhold_' + window.__MP_ROLE, true); }")
+    # Round8: identity clip fallback. Solo/waiting Frank-role beats asked the
+    # Frank body for *_sydney clips (and Sydney companion for *_frank /
+    # payphone / opendoor / carryboth): emote() returned 0 and the beat stood
+    # still. Map only missing hero clips to the identity twin / a no-prop
+    # equivalent, so contact clips animate on the right bodies.
+    html = replace(
+        html, "hero emote identity fallback",
+        "Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end pose; 'pingpong' = hold that keeps breathing (reverse/replay) instead of freezing; loop=true on non-loopable means hold\n"
+        "  const a = this.acts[n]; if (!a) return 0;",
+        "Person.prototype.emote = function (n, loop = false) {\n"
+        "  if (window.__MP_ROLE === 'frank' && !this.acts[n] && (this === PEOPLE.sydney || this === PEOPLE.frank))\n"
+        "    n = /_sydney$/.test(n) ? n.replace(/_sydney$/, '_frank') : /_frank$/.test(n) ? n.replace(/_frank$/, '_sydney')\n"
+        "      : ({ showitem: 'present', present: 'showitem', receiveflowers: 'receive', tryhat: 'point', holdplush: 'heart',\n"
+        "           opendoor: 'point', payphone: 'point', pullchair: 'point', carryboth: 'carrybag' }[n] || n);   // MP solo Frank role: identity twin, never a silent no-clip beat\n"
+        "  const a = this.acts[n]; if (!a) return 0;")
+    # Couple-beat / hug / selfie / arch marks by identity: the player goes to
+    # the Frank mark, the Sydney companion to the Sydney mark (clip fallback
+    # above then plays each body's own half at the authored side).
+    html = replace(
+        html, "coupleBeat marks by identity",
+        "  walkTo({ syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),",
+        "  walkTo(window.__MP_ROLE === 'frank'   // MP solo: Frank player on the Frank mark, Sydney companion on hers\n"
+        "    ? { syd: [[x - d / 2, z, WALK]], frk: [[x + d / 2, z, WALK]], sydFace: PI / 2, frkFace: -PI / 2, cam: [.3, .2, 4.6] }\n"
+        "    : { syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),")
+    for name, old, new in [
+        ("tree hug marks by identity",
+         "walkTo({ syd: [[-.32, -56.8, WALK]], frk: [[.32, -56.8, WALK]], sydFace: PI, frkFace: PI,",
+         "walkTo({ syd: [[window.__MP_ROLE === 'frank' ? .32 : -.32, -56.8, WALK]], frk: [[window.__MP_ROLE === 'frank' ? -.32 : .32, -56.8, WALK]], sydFace: PI, frkFace: PI,"),
+        ("fireworks hug marks by identity",
+         "walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,",
+         "walkTo({ syd: [[window.__MP_ROLE === 'frank' ? .32 : -.32, TREE_S, WALK]], frk: [[window.__MP_ROLE === 'frank' ? -.32 : .32, TREE_S, WALK]], sydFace: PI, frkFace: PI,"),
+        ("corner hug marks by identity",
+         "walkTo({ syd: [[sx + .32, -128.6, .47]], frk: [[sx - .32, -128.6, .47]], sydFace: 0, frkFace: 0,",
+         "walkTo({ syd: [[sx + (window.__MP_ROLE === 'frank' ? -.32 : .32), -128.6, .47]], frk: [[sx + (window.__MP_ROLE === 'frank' ? .32 : -.32), -128.6, .47]], sydFace: 0, frkFace: 0,"),
+        ("selfie marks by identity",
+         "walkTo({ syd: [[.32, -53.8, WALK]], frk: [[-.31, -53.8, WALK]], sydFace: 0, frkFace: 0, cam: [.15, .18, 4.2] }),",
+         "walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -.31 : .32, -53.8, WALK]], frk: [[window.__MP_ROLE === 'frank' ? .32 : -.31, -53.8, WALK]], sydFace: 0, frkFace: 0, cam: [.15, .18, 4.2] }),"),
+        ("arch photo marks by identity",
+         "walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,",
+         "walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -.38 : .38, 3.4, WALK]], frk: [[window.__MP_ROLE === 'frank' ? .38 : -.38, 3.4, WALK]], sydFace: 0, frkFace: 0,"),
+    ]:
+        html = replace(html, name, old, new)
+    # Holding-state buttons (Show/Put back) are couple sequences: hide them
+    # together like the held-prop loops, instead of dead buttons that only
+    # caption. LockMove exits stay.
+    html = replace(
+        html, "holding state buttons gated together",
+        "  if (ACT.state && ACT.state.buttons) ACT.state.buttons().forEach((b, i) =>",
+        "  if (ACT.state && ACT.state.buttons && !(window.__MP_PEER && ACT.state.kind === 'holding')) ACT.state.buttons().forEach((b, i) =>")
+    # Hold hands must not route through the bags-aside sequence (gated
+    # together): glue drops companion bags instantly via bagsAsideNow.
+    html = replace(
+        html, "hold hands bag-exempt in MP",
+        "Ride down|Stand up|Get off|Let go|Shuffle|",
+        "Ride down|Stand up|Get off|Hold hands|Let go|Shuffle|")
+    # Bags together: pickup is the partner walking back to them, then an
+    # instant attach within reach — never a puppet walk, never stranded by
+    # the gated runSeq (watch interval used to clear itself on the refusal).
+    html = replace(
+        html, "pickBagsUp together is partner-return attach",
+        "function pickBagsUp() {\n  if (!ACT.bagsDown) return;",
+        "function pickBagsUp() {\n  if (!ACT.bagsDown) return;\n"
+        "  if (window.__MP_PEER) {   // together: partner stands by the bags, then they are in hand — no puppet walk\n"
+        "    if (Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 2.2 && Math.abs((ACT.bagsDown[2] ?? Y) - Y) < 2) {\n"
+        "      ACT.bagsAside = false; attachAllBags(); say2('Got them · 拿好了'); refreshAct(); }\n"
+        "    else say2('Stand by the bags first · 先站到袋子旁邊'); return; }")
+    html = replace(
+        html, "watchBagsPickup together waits for partner return",
+        "        Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6) {\n"
+        "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }",
+        "        Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < (window.__MP_PEER ? 2.2 : 6)) {   // together: only once the partner is back at the bags (attach is instant there)\n"
+        "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }")
+    html = replace(
+        html, "set bags down together is instant",
+        "  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, label: '🛍️ Set the bags down', fn: () =>",
+        "  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, label: '🛍️ Set the bags down', fn: () => window.__MP_PEER\n"
+        "    ? (setBagsDown(), ACT.bagsAside = false, say2('Bags down here · 先放這裡'), refreshAct())   // together: down beside the partner, no puppet proc\n"
+        "    :")
     html = replace(
         html, "scene hooks for glue",
         "window.__people = { CREW, FR, PEOPLE }; window.__peopleTick = peopleTick;",
@@ -534,7 +631,9 @@ def main():
 window.__mpScene = { P, FR, PEOPLE, ACT, toggleHandhold, get Y() { return vy; }, get face() { return face; },
   get lean() { return PV.lean; }, say: say2,
   forceRefresh() { actShown = ''; refreshAct(); },
+  bagsAsideNow() { if (frkBagsOnly()) { setBagsDown(); ACT.bagsAside = true; watchBagsPickup(); } },   // bags beside the companion for a handhold; watch defers through the hold, partner-return attach together
   gesture(who, name) { const p = who === 'remote' ? PEOPLE.frank : PEOPLE.sydney;
+    if (ACT.lock || ACT.state) return false;   // no emote through a held prop / seated state (queue retries, then drops)
     if (!p || p.busy > 0 || !p.acts[name]) return false; p.gesture(name); return p.busy > 0; },
   setHandhold(on) { if (ACT.handhold !== on) { ACT.handhold = on; FR.hhFar = false; FR.hhFarT = 0;
       if (!on && ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags aside for the hold come back, every off-path
