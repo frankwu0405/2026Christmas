@@ -4048,8 +4048,11 @@ function tourRender() {
   $('tprev').disabled = tourI <= 0;
   $('tnext').textContent = tourI === TOUR.length - 1 ? '完成 ✓' : '下一站 ›'; }
 function tourBlocked() {   // never teleport out of a seated/riding/hug state, mid-sequence, or hand-in-hand
-  if (window.__act && (__act.run || (__act.state && __act.state.lockMove) || __act.handhold)) {
-    say('先站起來再逛 · Stand up first, then tour'); return true; } return false; }
+  if (!window.__act) return false;
+  if (__act.handhold) { say('先放手再逛 · Let go first, then tour'); return true; }
+  if (__act.run) { say('等一下 · One moment'); return true; }
+  if (__act.state && __act.state.lockMove) { say('先站起來再逛 · Stand up first, then tour'); return true; }
+  return false; }
 let tourGen = 0;
 function tourGo(i) { const gen = ++tourGen;
   if (tourBusy || tourBlocked()) return;
@@ -5877,7 +5880,7 @@ const step = (dur, update, start, end) => ({ dur, update, start, end });
 const doStep = fn => step(.05, () => {}, fn);
 function runSeq(steps, done) {
   if (ACT.run) return false;
-  ACT.handhold = false;
+  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); }   // a sequence ends the hold: say so, never silently
   ACT.lock = true; ACT.skip = false; ACT.steps = steps.slice(); ACT.t = 0; ACT.done = done || null;
   ACT.run = ACT.steps[0] || null;
   if (ACT.run && ACT.run.start) ACT.run.start();
@@ -6135,11 +6138,22 @@ const spot = (x, z, y, r, label, fn, when) => { const o = { x, z, y, r, label, f
 function setState(s) { ACT.state = s; ACT.lock = !!(s && s.lockMove) || !!ACT.run; refreshAct(); }
 let actShown = '';
 function toggleHandhold() {
-  ACT.handhold = !ACT.handhold;
-  say2(ACT.handhold ? 'Hand in hand · 牽手' : 'Let go · 放手');
-  if (ACT.handhold) { PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true); }
-  else { PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true); }
-  actShown = ''; refreshAct();
+  if (ACT.handhold) {   // letting go stays instant, anywhere
+    ACT.handhold = false; say2('Let go · 放手');
+    PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
+    actShown = ''; refreshAct(); return; }
+  const begin = () => { ACT.handhold = true; say2('Hand in hand · 牽手');
+    PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
+    actShown = ''; refreshAct(); };
+  // approach first: palms only meet once Frank is at her right side (.58 m, the
+  // same mark frankTick steers to), so walk him there before the clips start
+  // instead of playing the hold with hands apart while he catches up.
+  const rx = -Math.cos(face), rz = Math.sin(face), tx = P.x + rx * .58, tz = P.z + rz * .58;
+  if (Math.hypot(FR.x - tx, FR.z - tz) > .85 && support(tx, tz, Y) !== null) {
+    say2('Frank 走過來牽手 · Here he comes');
+    PEOPLE.sydney.emote('idle', true);   // she waits: no marching in place while he walks over
+    runSeq([walkTo({ frk: [[tx, tz]], frkFace: face })], begin); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
+  begin();   // already beside her, or the side mark is inside furniture: old instant start + steering fallback
 }
 function refreshAct() {
   if (ACT.run) { if (actShown !== 'run') { actEl.innerHTML = '<button class="actb" id="skipb"><span class="ic">⏭</span><span>快轉</span></button>';
@@ -6897,7 +6911,7 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
     walkTo({ syd: [[16.35, -.35]], frk: [[16.35, .55]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.5, .22, 3.8] }),
     ...staffGreet(c, 16.35, -.35, 'Props for the booth? · 挑個道具拍照？', 'More props? · 再挑一個？'),
     par([procStep('sydney', 'browse', 1.8, true), staffEmote(c, 'sell', 1.8)]),
-    doStep(() => { say2('Bunny ears for Frank · Frank 戴兔耳朵'); ACT.staffHold.delete(c); }),
+    doStep(() => { say2('這副兔耳朵很適合他 · Those bunny ears would suit Frank'); ACT.staffHold.delete(c); }),
     faceEachOther(), clipStep('frank', 'wave', 1.6),
   ]);
 }, () => P.x > 11.8);
@@ -7273,6 +7287,7 @@ spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
 }, () => sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'hug'));
 /* their corner on the steps, Christmas 2024: the same side-hug photo in the cold wind, then the real photo
    (memories/memories.js, behind the unlock), then the clock runs past midnight and the night goes on */
+let cornerCardSeen = false;   // the steps card + midnight fire once; repeat corner hugs don't replay them
 spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
   const sx = SPOT[0];
   runSeq([
@@ -7285,9 +7300,11 @@ spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
     setState({ kind: 'hug', lockMove: true, buttons: () => [
       { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
           if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] });
-    const midnight = () => { if (window.MEM) MEM.midnight(() => { firework(); setTimeout(firework, 900); });
-      else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); firework(); setTimeout(firework, 900); say2('午夜了 · Merry Christmas'); } };
-    if (window.MEM) MEM.card('steps', midnight); else midnight(); });
+    if (!cornerCardSeen) { cornerCardSeen = true;
+      const midnight = () => { if (isMidnight()) return;   // tour may have run midnight already: card once, midnight once
+        if (window.MEM) MEM.midnight(() => { firework(); setTimeout(firework, 900); });
+        else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); firework(); setTimeout(firework, 900); say2('午夜了 · Merry Christmas'); } };
+      if (window.MEM) MEM.card('steps', midnight); else midnight(); } });
 }, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && sydFree() && frkFree() && !(ACT.state && ACT.state.kind === 'hug'));
 function roamerSpot(role, label, clip, say, listen = false) {
   const c = CREW.find(v => v.role === role);
