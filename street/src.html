@@ -114,15 +114,15 @@ try { await Promise.race([document.fonts.load('800 40px Nunito'), new Promise(r 
 const WALK = .15, ROAD = [8, 22.4], RW = 7.2, LIM = 200;
 const F1 = 5.4, F1T = 5.9, F2 = 10.4, F2T = 10.9, RF = 15.4, XC = 8.6, XS = 11.5, ZEND = -81;
 let FREECAM = null;   // debug: a fixed camera for checking the town from outside
-const BLD = [], BLK = [], GBLK = [], CIRC = [], DECKS = [], GROUND = [], CEIL = [];
+const BLD = [], BLK = [], GBLK = [], CIRC = [], DECKS = [], GROUND = [], CEIL = [], CAMBLK = [];   // CAMBLK: tight glass/rail for camera only
 const LIVECHAIRS = [];   // hero-table chairs built live (same chair() spec) so they can really be pulled out
 const inR = (r, x, z, p = 0) => x > r[0] - p && x < r[1] + p && z > r[2] - p && z < r[3] + p;
 const isRoad = (x, z) => z > ROAD[0] && z < ROAD[1];
 const groundY = (x, z) => isRoad(x, z) ? 0 : WALK;
 const inBld = (x, z, p = 0) => BLD.some(b => inR(b, x, z, p));
 // anything solid at a height: whole buildings, walls, counters, columns
-function solidAt(x, z, y, p = 0, cam = false) { if (inBld(x, z, p)) return true; for (const b of BLK) if (!(cam && b[6]) && y > b[4] && y < b[5] && inR(b, x, z, p)) return true;
-  for (const c of CIRC) { const dx = x - c[0], dz = z - c[1], r = c[2] + p; if (y < (c[3] ?? 1.2) && !(y < c[4]) && dx * dx + dz * dz < r * r) return true; } return false; }
+function solidAt(x, z, y, p = 0, cam = false) { if (inBld(x, z, p)) return true; for (const b of BLK) if (!(cam && b[6] === 'rail') && y > b[4] && y < b[5] && inR(b, x, z, p)) return true;
+  for (const c of CIRC) { if (cam === 'in' && c[5]) continue; const dx = x - c[0], dz = z - c[1], r = c[2] + p; if (y < (c[3] ?? 1.2) && !(y < c[4]) && dx * dx + dz * dz < r * r) return true; } return false; }
 function blockedAt(x, z, h, ground) {
   const y = h + .3;
   for (const b of BLK) if (y > b[4] && y < b[5] && inR(b, x, z)) return true;
@@ -608,7 +608,7 @@ function scooter(x, z, ry) {
   add('trim', box(.4, .1, .45).translate(0, .38, .2), '#2a2a2a'); add('trim', rbox(.46, .14, .78, .05).translate(0, .95, -.22), '#1d1d1d');
   for (const zz of [-.62, .62]) add('trim', new THREE.CylinderGeometry(.24, .24, .12, 10).rotateZ(PI / 2).translate(0, .24, zz), '#151515');
   add('metal', box(.66, .05, .05).translate(0, 1.22, .56), '#888'); add('glow', box(.18, .1, .04).translate(0, 1.0, .62), [1.6, 1.5, 1.2]);
-  add('snow', rbox(.4, .06, .66, .02).translate(0, 1.04, -.22), SNOW); CM.identity();
+  add('snow', rbox(.4, .06, .66, .02).translate(0, 1.04, -.22), SNOW); CM.identity(); for (const t of [-.38, .3]) CIRC.push([x + Math.sin(ry) * t, z + Math.cos(ry) * t, .42]);
 }
 function stall(x, z, ry, sign) {
   at(x, groundY(x, z), z, ry);
@@ -813,9 +813,11 @@ function giftBox(x, y, z, w, h, d, c1, c2, ry = 0) {
 }
 const GC = [['#c41f2e', '#f2d27a'], ['#1f5c45', '#f4ead7'], ['#f4ead7', '#c41f2e'], ['#27466e', '#e8c45a'], ['#d4a33a', '#8c1d2a'], ['#6b2c5e', '#f0d8a8']];
 function shelfRow(s, X, zc, d, u0, u1, ys, col, fill) {
+  BLK.push([...[X(XS + d - .21), X(XS + d + .21)].sort((a, b) => a - b), zc + u0, zc + u1, -1, Math.max(...ys) + .6]);
   for (const y of ys) { sideM(s, X(XS + d), y, zc); add('trim', box(u1 - u0, .05, .42).translate((u0 + u1) / 2, 0, 0), col); CM.identity(); if (fill) fill(y); }
 }
 function wallShelf(s, X, zw, d0, d1, ys, col) { // a shelf along a side wall (runs in depth)
+  BLK.push([...[X(d0), X(d1)].sort((a, b) => a - b), zw - .21, zw + .21, -1, Math.max(...ys) + .6]);
   for (const y of ys) add('trim', box(Math.abs(X(d1) - X(d0)), .05, .42).translate(X((d0 + d1) / 2), y, zw), col);
 }
 // restaurant chairs stand clear of the tables, so a diner's knees fit under the cloth without touching it
@@ -1235,7 +1237,7 @@ const DRESS = {
   toys(sh) { const { s, X, zc, len } = sh, f = faceIn(s);
     // a toy train going round an oval track in the middle
     const tx = X(XS + 4.4), tz = zc, rx = 1.7, rz = 2.8;
-    add('trim', cyl(1, 1, .6, 28).scale(rx + .35, 1, rz + .35).translate(tx, WALK + .3, tz), '#2e6a3a'); CIRC.push([tx, tz - 1.4, 2.1], [tx, tz + 1.4, 2.1]);
+    add('trim', cyl(1, 1, .6, 28).scale(rx + .35, 1, rz + .35).translate(tx, WALK + .3, tz), '#2e6a3a'); for (const [dz, r] of [[-2.4, 1.2], [-1.6, 1.77], [-.8, 1.98], [0, 2.05], [.8, 1.98], [1.6, 1.77], [2.4, 1.2]]) CIRC.push([tx, tz + dz, r]);
     add('trim', new THREE.TorusGeometry(1, .02, 4, 48).rotateX(PI / 2).scale(rx, 1, rz).translate(tx, WALK + .62, tz), '#8a8c92');
     add('trim', new THREE.TorusGeometry(1, .02, 4, 48).rotateX(PI / 2).scale(rx - .12, 1, rz - .12).translate(tx, WALK + .62, tz), '#8a8c92');
     firTree(tx, WALK + .6, tz, .35, true); for (let i = 0; i < 4; i++) { const [c1, c2] = pick(GC); giftBox(tx + R(-.6, .6), WALK + .6, tz + R(-1.4, 1.4), .25, .2, .25, c1, c2, R(0, 3)); }
@@ -1540,7 +1542,7 @@ const STAGE_H = .1, PIANO_SEAT = [-20.4, WALK + STAGE_H + .5, -51.7, -PI / 2];
   add('trim', box(.06, .2, .2).translate(.82, .9, .35), '#b81e2b');
   CM.identity();
   // the stage: a low dark wood dais with a gold nosing and a red runner, a step-light strip along its front
-  { const x0 = -23.3, x1 = -19.85, z0 = -52.8, z1 = -50.25;
+  { const x0 = -23.3, x1 = -19.85, z0 = -52.8, z1 = -50.25; BLK.push([-23.35, -19.8, -52.85, -50.2, -1, WALK + 1.2]);
     add('wood', box(x1 - x0, STAGE_H, z1 - z0).translate((x0 + x1) / 2, WALK + STAGE_H / 2, (z0 + z1) / 2), '#3a2216');
     add('gloss', box(x1 - x0 + .02, .03, .04).translate((x0 + x1) / 2, WALK + STAGE_H - .01, z0), GOLD); add('gloss', box(.04, .03, z1 - z0).translate(x0, WALK + STAGE_H - .01, (z0 + z1) / 2), GOLD);
     add('carpet', box(2.9, .012, 1.9).translate(-21.55, WALK + STAGE_H + .006, -51.55), '#7a1a24');
@@ -1595,19 +1597,16 @@ for (let z = -14; z > -80; z -= 4) strand(new V3(8.7, F2 - .35, z), new V3(11.4,
     for (let i = 0; i <= 40; i++) halo(-8.6 + i * 17.2 / 40, yt + .32, z, i % 4 ? BULB_W : BULB_R, .22, i, 1);
     // glass sides inside the truss and a handrail
     const zi = z + (z < bzc ? .14 : -.14);
-    add('rail', box(17.2, 1.05, .03).translate(0, yb + .55, zi), '#fff'); beam(new V3(X0, yb + 1.08, zi), new V3(X1, yb + 1.08, zi), .07, 'metal', '#e9ecef');
+    add('rail', box(17.2, 1.05, .03).translate(0, yb + .55, zi), '#fff'); beam(new V3(-8.6, yb + 1.08, zi), new V3(8.6, yb + 1.08, zi), .07, 'metal', '#e9ecef');
     add('pane', box(17.2, yt - yb - 1.3, .03).translate(0, yb + 1.1 + (yt - yb - 1.3) / 2, zi), '#fff');
-    BLK.push([X0, X1, Math.min(z, zi) - .08, Math.max(z, zi) + .08, yb - .2, yt, 'glass']);
+    BLK.push([-8.6, 8.6, Math.min(z, zi) - .08, Math.max(z, zi) + .08, yb - .2, yt, 'rail']);   // truss span only: overrun sealed east terrace CAMBLK.push([-8.65, 8.65, zi - .08, zi + .08, yb - .05, yt]);
     // icicle strings hanging from the bottom chord, over the street
     for (let i = 0; i < 9; i++) { const x = -8.2 + i * 2.05; for (let k = 0; k < 5; k++) halo(x, yb - .55 - k * .42, z + (z < bzc ? -.12 : .12), k % 2 ? BULB_W : BULB_G, .16, i + k, 1); }
   }
   for (let x = -7; x <= 7; x += 3.5) { add('trim', cyl(.012, .012, .45, 4).translate(x, yt - .25, bzc), '#222'); add('glow', sph(.14, 10, 8).translate(x, yt - .55, bzc), [2.2, 1.6, .9]); add('metal', cyl(.08, .26, .14, 14).translate(x, yt - .46, bzc), '#b08a4a'); halo(x, yt - .58, bzc, [1.5, 1.0, .55], .4, x, 0); light(x, yt - .7, bzc, [1, .72, .45], .8, 5, 'str'); }
-  // red-carpet rope lines along both sides of the bridge, door frame to door frame (15 spans of 1.55 m);
-  // the north line starts with a post in the west doorway and hooks on at the east frame, the south line the other way round
-  for (const [x0, z, dx] of [[-11.63, bz0 + .38, 1], [11.63, bz1 - .38, -1]]) {
-    const pts = []; for (let i = 0; i <= 15; i++) pts.push([x0 + dx * i * 1.55, z]); ropeRun(pts, yb + .03); }
-  // the balconies at both ends of the bridge
-  for (const s of [-1, 1]) for (const z of [bz0, bz1]) bars(new V3(s * 8.27, 0, z), new V3(s * 11.45, 0, z), F1T, { bulbs: true, h: 1.05 });
+  // bridge walkway kept clear: no rope lines/posts in doorways (Frank), safety rails sides only
+  // west end balcony bars only; east bars crossed the terrace walkway
+  for (const z of [bz0, bz1]) bars(new V3(-8.27, 0, z), new V3(-11.45, 0, z), F1T, { bulbs: true, h: 1.05 });
 }
 
 /* ---------- portal and corridor (ground floor, west) ---------- */
@@ -1681,7 +1680,7 @@ const ESC = mkEsc(-82.1, -80.3, 1), ESC_DN = mkEsc(2 * ACZ + 80.3, 2 * ACZ + 82.
 const ESC_ANIMS = [];
 {
   zone(ACX, ACZ, 34, 6);
-  const escGap = (x, z, y) => y < 7 && x < ACX && ESCS.some(E => z < E.z1 + .3 && z > E.z0 - .3);
+  const escGap = (x, z, y) => y < 7 && ESCS.some(E => x > E.notch[0] && x < ACX && z > E.notch[2] && z < E.notch[3]);
   const oval = (k, y, rx = ERX, rz = ERZ) => [ACX + Math.cos(k) * rx, y, ACZ + Math.sin(k) * rz];
   GROUND.push([ax0, ax1, az0, az1]);
   deck({ x0: ax0, x1: ax1, z0: az0, z1: az1, h0: CF, h1: CF, lights: 0, holes: [{ e: [ACX, ACZ, ERX, ERZ] }, ...ESCS.map(E => ({ r: E.notch }))] });
@@ -1698,7 +1697,7 @@ const ESC_ANIMS = [];
   add('trim', box(.3, RF - WALK, az1 - az0).translate(ax0 - .15, (RF + WALK) / 2, ACZ), WALLA);
   for (const [a, b] of [[az0, cz0], [cz1, az1]]) add('trim', box(.3, F1 - WALK, b - a).translate(ax1 + .15, (F1 + WALK) / 2, (a + b) / 2), WALLA);
   add('trim', box(.3, CF - F1 + .6, cz1 - cz0).translate(ax1 + .15, (F1 + CF) / 2 - .3, (cz0 + cz1) / 2), WALLA);
-  for (const [a, b] of [[az0, cz0], [cz1, az1]]) add('trim', box(.3, RF - F1, b - a).translate(ax1 + .15, (RF + F1) / 2, (a + b) / 2), WALLA);   // east wall above F1 (was open to hollow void)
+  for (const [a, b] of [[az0, cz0], [cz1, az1]]) add('trim', box(.3, RF - F2, b - a).translate(ax1 + .15, (RF + F2) / 2, (a + b) / 2), WALLA);   // east wall above lobby ceiling only; below F2 lobby open either side (fake wall removed)
   add('trim', box(.3, RF - F2, cz1 - cz0).translate(ax1 + .15, (RF + F2) / 2, (cz0 + cz1) / 2), WALLA);   // header over lobby opening
   BLK.push([ax0 - .6, ax0, az0, az1, -1, 60], [ax0, ax1, az0 - .6, az0, -1, 60], [ax0, ax1, az1, az1 + .6, -1, 60],
     [ax1, ax1 + .5, az0, cz0, -1, CF - .1], [ax1, ax1 + .5, cz1, az1, -1, CF - .1]);
@@ -1763,7 +1762,9 @@ const ESC_ANIMS = [];
     // rail collision: the oval edge, made of short boxes
     // (centred .45 m inside the rail line, so the boxes stop at the glass instead of sticking out onto the walkway: that was an invisible wall on 2F)
     for (let i = 0; i < 36; i++) { const a = (i + .5) / 36 * 2 * PI, x = ACX + Math.cos(a) * (ERX - .55), z = ACZ + Math.sin(a) * (ERZ - .55);
-      if (escGap(x, z, CF)) continue; BLK.push([x - .45, x + .45, z - .45, z + .45, CF - .1, CF + 1.2, 'glass']); } }
+      if (escGap(x, z, CF)) continue; BLK.push([x - .45, x + .45, z - .45, z + .45, CF - .1, CF + 1.2, 'rail']); } }
+    for (let i = 0; i < 72; i++) { const a = (i + .5) / 72 * 2 * PI, x = ACX + Math.cos(a) * (ERX - .1), z = ACZ + Math.sin(a) * (ERZ - .1);
+      if (!escGap(x, z, CF)) CAMBLK.push([x - .18, x + .18, z - .18, z + .18, CF - .05, CF + 1.12]); }
   // escalator: a clean black truss, glass balustrades with looping black handrails, comb plates flush with
   // each floor, and moving steps (two small instanced meshes updated each frame while the atrium is in view)
   for (const E of ESCS) { const { x0: xa, x1: xd, xb, xc, zc } = E, w = E.z1 - E.z0, H = E.h, tw = w - .26;
@@ -1789,7 +1790,9 @@ const ESC_ANIMS = [];
       R.push(new V3(gx1 - .4, WALK + 1.0, z), new V3(gx1 + .1, WALK + .97, z), new V3(gx1 + .32, WALK + .62, z), new V3(gx1 + .05, WALK + .3, z));
       add('trim', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(R, false, 'centripetal'), 140, .05, 6, false), '#0e0e12');
       add('metal', box(.1, .3, .1).translate(gx0 - .05, CF + .15, z), '#9aa0a8'); add('metal', box(.1, .3, .1).translate(gx1 + .05, WALK + .15, z), '#9aa0a8');
-      BLK.push([gx0 - .3, gx1 + .3, z - .1, z + .1, -1, 8, 'glass']); }
+      for (let k = 0; k < 14; k++) { const u0 = gx0 + (gx1 - gx0) * k / 14, u1 = gx0 + (gx1 - gx0) * (k + 1) / 14;
+        BLK.push([u0 - (k ? .05 : .3), u1 + (k < 13 ? .05 : .3), z - .1, z + .1, -1, Math.max(base(u0), base(u1)) + 1.05, 'rail']);   // top follows glass: no invisible wall at 2F
+        CAMBLK.push([u0 - .05, u1 + .05, z - .08, z + .08, Math.min(base(u0), base(u1)) - .1, Math.max(base(u0), base(u1)) + 1.05]); } }
     // landing plates and comb plates, flush with each floor
     for (const [x, y, dir] of [[xa, CF, -1], [xd, WALK, 1]]) {
       add('metal', box(1.1, .02, w - .1).translate(x + dir * .58, y + .012, zc), '#a7abb2');
@@ -1800,7 +1803,7 @@ const ESC_ANIMS = [];
       const gx = xa + .6; add('rail', quad([gx, CF, z], [xe, CF, z], [xe, CF + 1.05, z], [gx, CF + 1.05, z]), '#fff');
       beam(new V3(gx, CF + 1.08, z), new V3(xe, CF + 1.08, z), .07, 'metal', '#2a2a2e'); for (const x of [gx, xe]) beam(new V3(x, CF, z), new V3(x, CF + 1.06, z), .04, 'metal', '#9aa0a8');
       for (let x = gx + .2; x < xe; x += .4) halo(x, CF + 1.0 - Math.sin((x - gx) / 1.2 * PI) ** 2 * .14, z, [2.6, 1.15, 1.7], .12, x, 1);
-      BLK.push([gx, xe, z - .12, z + .12, CF - .2, CF + 1.2, 'glass']); }
+      BLK.push([gx, xe, z - .12, z + .12, CF - .2, CF + 1.2, 'rail']); CAMBLK.push([Math.min(gx, xe), Math.max(gx, xe), z - .08, z + .08, CF - .05, CF + 1.12]); }
     // moving steps: treads (grey with yellow edges) and risers, wrapped round the run
     const n = 33, sl = (xd - xa) / n;
     const col = (g, c) => { g = std(g); const k = new THREE.Color(c), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = k.r; a[i + 1] = k.g; a[i + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
@@ -2059,7 +2062,7 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
     const sw = wz - 2.4, sh = sw * 440 / 1024;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), smat); m.position.set(CX1 - .35, low + 2.6 + sh / 2, zc); m.rotation.y = -PI / 2; scene.add(m); ZONE.meshes.push(m);
     add('trim', box(.1, sh + .4, sw + .4).translate(CX1 - .24, low + 2.6 + sh / 2, zc), '#050405');   // front face 6 cm behind the picture (it was in the same plane and flickered)
-    add('trim', box(1.6, .7, wz - .6).translate(CX1 - 1.2, low + .35, zc), '#1a0e12');
+    add('trim', box(1.6, .7, wz - .6).translate(CX1 - 1.2, low + .35, zc), '#1a0e12'); BLK.push([CX1 - 2.05, CX1 - .35, za + .25, zb - .25, low - 1, low + .85]);
     for (const s2 of [-1, 1]) for (let k = 0; k < 7; k++) add('trim', cyl(.16, .16, RC - low - .3, 8).translate(CX1 - .55 - (k % 2) * .12, (low + RC) / 2, zc + s2 * (sw / 2 + .2 + k * .2)), k % 2 ? '#8c1622' : '#a01c2a');
     for (let k = 0; k < 20; k++) add('trim', cyl(.12, .12, 1.2, 8).translate(CX1 - .6, RC - .7, za + .5 + k * (wz - 1) / 19), '#8c1622');
     light(CX1 - 3, low + 4, zc, [.55, .6, .9], 1.6, 9, 'led');
@@ -2214,7 +2217,7 @@ const CAR = { ang: 0, speed: .35, speedT: .35, rot: null, horses: [] };
   ANIM.push((T, dt) => { CAR.speed += (CAR.speedT - CAR.speed) * Math.min(1, (dt || .016) * 1.4);
     CAR.ang -= CAR.speed * (dt || .016); rot.rotation.y = CAR.ang;
     horses.forEach((h, i) => h.position.y = 1.15 + Math.sin(T * 1.6 + i * 2.1) * .22 * Math.min(1, CAR.speed / .35 + .15)); });
-  CIRC.push([cx, cz, RR + .35, 5.8]);
+  CAR.circ = [cx, cz, RR + .35, 5.8, undefined, 1]; CIRC.push(CAR.circ);   // c[5]: camera-inside exemption (rider is inside own disc)
 }
 
 snowman(-5.0, -.4, .6); snowman(5.3, -53, -.6);
@@ -2688,7 +2691,7 @@ const SPOT = [22, -128.9];
     pg.strokeStyle = '#8a847c'; pg.lineWidth = 3; pg.beginPath(); pg.ellipse(x, y, 12, 14, 0, 0, 2 * PI); pg.stroke(); }
   const pm = new THREE.MeshStandardMaterial({ map: toTex(pc), emissiveMap: toTex(ec), emissive: new THREE.Color(1, .82, .62), emissiveIntensity: .28, roughness: .55, metalness: .5, envMapIntensity: .7 });
   // tiers stacked on the mall roof, each one shifted so its neighbour's top is a planted ledge, a glass band between them
-  const tiers = [[-4, 28, -160, -141, 21, 44], [-8, 25, -157, -144, 46.5, 66], [-2, 30, -161, -146, 68.5, 90], [-6, 26, -158, -146.5, 92.5, 108]], parts2 = [];
+  const tiers = [[-22, 10, -160, -141, 21, 44], [-26, 7, -157, -144, 46.5, 66], [-20, 12, -161, -146, 68.5, 90], [-24, 8, -158, -146.5, 92.5, 108]], parts2 = [];   // shifted west so Taipei 101 clears the mall tower from the bridge spot
   tiers.forEach(([x0, x1, z0, z1, y0, y1], k) => {
     parts2.push(uvW(box(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), 3.2, 3.2));
     add('snow', rbox(x1 - x0 + .3, .2, z1 - z0 + .3, .08).translate((x0 + x1) / 2, y1 + .1, (z0 + z1) / 2), SNOW);
@@ -3505,9 +3508,9 @@ function frame() {
   tgt.set(P.x, vy + 1.5, P.z);
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
-  let dist = zoom; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
+  let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2]; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
   for (let d = .3; d <= dist; d += .2) { const x = tgt.x + ox * d, y = tgt.y + oy * d, z = tgt.z + oz * d;
-    if (solidAt(x, z, y, .3, true) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2))) { dist = Math.max(.45, d - .35); break; } }
+    if (solidAt(x, z, y, .3, camIn ? 'in' : true) || CAMBLK.some(b => y > b[4] && y < b[5] && inR(b, x, z, .12)) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2))) { dist = Math.max(.45, d - .35); break; } }
   const cxx = tgt.x + ox * dist, czz = tgt.z + oz * dist; let cy = tgt.y + oy * dist;
   cy = Math.max(cy, groundY(cxx, czz) + .35, vy + .4);
   camPos.set(cxx, cy, czz);
@@ -3608,6 +3611,7 @@ const source = f => SRC[f] ||= libs().then(l => withTimeout(l.loadAsync('chars/'
   // a little self-light from their own paint so faces stay readable in the night street
   g.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (!m.userData.lit && m.color) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .22; } } });   // same soft self-light on textured and plain parts (hands, cuffs), so plain parts don't read dark at night
   return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
+const LOOPABLE = /^(idle|walk|run|play|handhold_.+|bags_.+)$/;   // only these clips are authored to loop; other emotes clamp on end pose
 class Person {
   constructor(s, height, kind) {
     const root = SKU.clone(s.g.scene), k = height / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k;
@@ -3617,6 +3621,7 @@ class Person {
   }
   fadeLoco() { if (this.cur === 'loco') for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) this.acts[n].fadeOut(.22); }
   play(n) { this.base = n; if (this.busy > 0 || this.cur === n || !this.acts[n]) return;
+    if (!LOOPABLE.test(n)) { this.emote(n, 'hold'); return; }
     this.fadeLoco(); if (this.cur && this.cur !== 'loco') this.acts[this.cur].fadeOut(.25); this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(.25).play(); this.cur = n; }
   /* locomotion blend: idle/walk/run weights by ground speed, one shared stride
      phase advanced by distance travelled / blended cycle length, so the planted
@@ -3624,6 +3629,7 @@ class Person {
      nat = { walkL, runL } cycle lengths in metres (FK foot travel x height). */
   loco(sp, dt, nat, baseIdle) {
     if (this.busy > 0 || !this.acts.walk) return;
+    if (this.held) { if (sp < .14) return; this.held = null; }
     if (sp < .14 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }
     if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.22);
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
@@ -3639,7 +3645,7 @@ class Person {
     if (this.acts.idle) this.acts.idle.timeScale = 1;
     this.locoW = W;
   }
-  gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return; this.fadeLoco(); if (this.cur && this.cur !== 'loco') this.acts[this.cur].fadeOut(.2);
+  gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return; if (this.held) { this.held = null; this.base = 'idle'; } this.fadeLoco(); if (this.cur && this.cur !== 'loco') this.acts[this.cur].fadeOut(.2);
     a.reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; a.fadeIn(.2).play(); this.cur = n; this.busy = Math.max(.6, a.getClip().duration - .25); }
   update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base; this.cur && this.acts[this.cur].fadeOut(.3); this.cur = null; this.play(b); } this.mixer.update(dt); }
 }
@@ -4813,13 +4819,23 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 
 /* --- Person extensions: forced emote, prop suppression, procedural pose layer --- */
-Person.prototype.emote = function (n, loop = false) {
+Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end pose until explicit exit; loop=true on non-loopable means hold
   const a = this.acts[n]; if (!a) return 0;
+  const hold = loop === 'hold' || (loop === true && !LOOPABLE.test(n));
+  const repeat = loop === true && !hold;
+  if (hold && this.cur === n && this.held === n) { this.base = n; this.busy = 0; return a.getClip().duration; }
+  const same = this.cur === n;
+  if (!hold && this.held) this.base = 'idle';
   this.fadeLoco();
   if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a) this.acts[this.cur].fadeOut(.22);
-  a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-  a.clampWhenFinished = !loop; a.timeScale = 1; a.fadeIn(.22).play();
-  this.cur = n; this.busy = loop ? 0 : Math.max(.6, a.getClip().duration - .2);
+  if (!same) a.reset();
+  a.setLoop(repeat ? THREE.LoopRepeat : THREE.LoopOnce, repeat ? Infinity : 1);
+  a.clampWhenFinished = !repeat; a.timeScale = 1; a.enabled = true;
+  if (a.time < a.getClip().duration) a.paused = false;
+  if (!same || a.getEffectiveWeight() < .99) a.fadeIn(.22);
+  a.play();
+  this.cur = n; this.held = hold ? n : null; if (hold) this.base = n;
+  this.busy = hold || repeat ? 0 : Math.max(.6, a.getClip().duration - .2);
   return a.getClip().duration;
 };
 Person.prototype.bone = function (n) { return this.wrap.getObjectByName(n) || this.wrap.getObjectByName(n.replace(/\./g, '')) || this.wrap.getObjectByName(n.replace(/\./g, '_')); };
@@ -4838,8 +4854,15 @@ Person.prototype.update = function (dt) {
       : Math.min(1, Math.min(k, 1 - k) * 5 + .15);
     for (const [bone, x, y, z] of this.proc.pose(k)) {
       const b = this.bone(bone); if (!b) continue;
+      /* PropertyMixer only rewrites a bone when the mixed buffer changed; a
+         clamped sit/idle is constant, so multiply would accumulate per frame
+         and wind the bone up (twisted seated heroes). Restore clip pose first. */
+      const base = this._procBase && this._procBase.get(bone);
+      if (base && b.quaternion.equals(base.out)) b.quaternion.copy(base.clip);
+      const clipQ = b.quaternion.clone();
       _aq.setFromEuler(new THREE.Euler(x * env, y * env, z * env));
       b.quaternion.multiply(_aq);
+      (this._procBase ??= new Map()).set(bone, { clip: clipQ, out: b.quaternion.clone() });
     }
     if (k >= 1) this.proc = null;
   }
@@ -5616,6 +5639,7 @@ function rsvSeatedState() {
       ]) }] : []),
     ...(RSV.food ? [{ label: '🍰 Eat together', fn: () => runSeq([
         par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])]) }] : []),
+    { label: '🧍 Stand up', fn: () => next.farewell.fn() },
   ] };
 }
 spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
@@ -5667,7 +5691,7 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
     par([staffPose(c, 'pullchair', 1.1), procStep('frank', 'pullchair', 1.1)]),   // clerk hands both bags over the counter
     doStep(() => { attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.42, .02], 0, 'prop_bagL');
       attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.42, .02], 0, 'prop_bagR');
-      ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', true);
+      ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
       say2('I got these · 我來拿'); ACT.staffHold.delete(c); }),
   ], () => { const pb = () => runSeq([
         walkTo({ frk: [[-16.95, -13.85]], syd: [[-16.6, -14.6]], frkFace: -PI / 2, sydFace: -PI / 2 }),
@@ -6053,7 +6077,7 @@ function escalatorRide(hug, down = false) {
       FR.face = faceV;
       if (hug && phase === 0 && sx < -33.2) { phase = 1;
         if (PEOPLE.frank) PEOPLE.frank.proc = null;   // both arms for the hug, not one on the rail
-        PEOPLE.sydney.emote('escalatorhug_sydney'); PEOPLE.frank.emote('escalatorhug_frank'); }
+        PEOPLE.sydney.emote('escalatorhug_sydney', 'hold'); PEOPLE.frank.emote('escalatorhug_frank', 'hold'); }
       if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
         if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
           PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, POSES.rail); } }
@@ -6090,7 +6114,7 @@ spot(-44.8, -67.8, CF, 3.4, '🛗 Ride down', () => {
 spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
   runSeq([
     walkTo({ syd: [[-.45, -75.3, CF]], frk: [[.45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,
-      cam: [PI / 2 - .55, .1, 4.8] }),
+      cam: [-.27, -.3, 4.8] }),   // camera behind couple facing tower (was NW, tower out of frame)
     par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2)]),
     doStep(() => say2('Taipei 101 · 好美')),
   ]);
@@ -6145,7 +6169,7 @@ spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
       cam: [.45, .16, 5.8] }),
-    par([clipStep('sydney', 'treehug_sydney', 2.6), clipStep('frank', 'treehug_frank', 2.6)]),
+    par([clipStep('sydney', 'treehug_sydney', 2.6, 'hold'), clipStep('frank', 'treehug_frank', 2.6, 'hold')]),
     doStep(() => say2('Merry Christmas · 聖誕快樂')),
   ]);
 }, () => !(ACT.state && ACT.state.kind === 'hug'));
@@ -6153,7 +6177,7 @@ spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
   runSeq([
     walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,
       cam: [.15, .2, 5.0] }),
-    par([clipStep('sydney', 'heart', 2.4), clipStep('frank', 'heart', 2.4)]),
+    par([clipStep('sydney', 'heart', 2.4, 'hold'), clipStep('frank', 'heart', 2.4, 'hold')]),
     doStep(() => say2('Say cheese · 笑一個')),
   ]);
 }, () => !(ACT.state && ACT.state.kind === 'hug'));
@@ -6161,10 +6185,10 @@ spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
   runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
       cam: [.4, -.35, 8.5] }),
-    par([clipStep('sydney', 'sidehug_sydney', 2.2), clipStep('frank', 'sidehug_frank', 2.2)]),
+    par([clipStep('sydney', 'sidehug_sydney', 2.2, 'hold'), clipStep('frank', 'sidehug_frank', 2.2, 'hold')]),
     doStep(() => { firework(); say2('Fireworks · 煙火'); }),
   ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
-      if (p) { p.emote(n, true); p.base = n; }   // hold the hug until Let go, not idle apart
+      if (p) { p.emote(n, 'hold'); p.base = n; }   // hold the hug until Let go, not idle apart
     setState({ kind: 'hug', lockMove: true, buttons: () => [
     { label: '🎆 More fireworks', fn: () => firework() },
     { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
@@ -6177,10 +6201,10 @@ spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
   runSeq([
     walkTo({ syd: [[sx + .32, -127.1, WALK]], frk: [[sx - .32, -127.1, WALK]], sydFace: 0, frkFace: 0,
       cam: [.15, -.05, 4.2] }),
-    par([clipStep('sydney', 'sidehug_sydney', 2.2), clipStep('frank', 'sidehug_frank', 2.2)]),
+    par([clipStep('sydney', 'sidehug_sydney', 2.2, 'hold'), clipStep('frank', 'sidehug_frank', 2.2, 'hold')]),
     doStep(() => say2('Same corner, same us · 一樣的角落')),
   ], () => { for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
-      if (p) { p.emote(n, true); p.base = n; }
+      if (p) { p.emote(n, 'hold'); p.base = n; }
     setState({ kind: 'hug', lockMove: true, buttons: () => [
       { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
           if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] });
