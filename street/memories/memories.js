@@ -77,22 +77,26 @@
 
   /* ---------------- overlay plumbing ---------------- */
   let open = null;
+  const setLock = v => { try { window.__town && window.__town.setMemLock && window.__town.setMemLock(v); } catch (e) {} syncBtn(); };
   function show(node, onClose) {
     if (open) open.close(true);
     const veil = $('div', 'mem-veil'); veil.appendChild(node); document.body.appendChild(veil);
     requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.add('on')));
-    const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on');
+    const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on'); setLock(false);
       setTimeout(() => veil.remove(), quick ? 0 : 450); if (!quick && onClose) onClose(); } };
     // events inside the paper must not reach the town's joystick and look handlers
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel', 'keydown'])
       veil.addEventListener(ev, e => e.stopPropagation());
-    open = h; return h;
+    open = h; setLock(true);   // town zeroes the stick/keys and ignores captured-pointer moves while the paper is up
+    return h;
   }
 
   /* ---------------- the vault ---------------- */
   let DATA = null, vaultP = null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  const getVault = () => vaultP || (vaultP = fetch(VAULT, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null));
+  // a failed fetch is not cached: one transient error must not make every retry say "missing" all session
+  const getVault = () => vaultP || (vaultP = fetch(VAULT, { cache: 'no-store' })
+    .then(r => r.ok ? r.json() : (vaultP = null, null)).catch(() => (vaultP = null, null)));
   async function tryCode(code) {
     const v = await getVault(); if (!v || !crypto.subtle) return 'missing';
     try {
@@ -106,10 +110,16 @@
   }
 
   /* ---------------- the unlock at the arch ---------------- */
-  let lockShown = false, skipped = false, pending = null;
-  function lock(after) {
+  let lockShown = false, skipped = false, pending = null, pendingSkip = null;   // unlock continuation vs skip continuation (a card retry must not run on skip: it would re-lock forever)
+  // skipping is "later", not "never": a 💌 button stays in the top bar until she unlocks
+  const memBtn = $('button', 'pill'); memBtn.textContent = '💌'; memBtn.title = '回憶'; memBtn.setAttribute('aria-label', '打開回憶');
+  memBtn.style.display = 'none'; memBtn.onclick = () => lock();
+  memBtn.style.cssText = 'display:none;position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(104px,calc(env(safe-area-inset-bottom) + 92px));z-index:3';   // bottom-left, clear of the crowded top bar and the act stack
+  document.body.appendChild(memBtn);
+  function syncBtn() { memBtn.style.display = (!DATA && skipped && !open) ? '' : 'none'; }
+  function lock(after, onSkip) {
     if (DATA) { after && after(); return; }
-    pending = after || pending;
+    if (after) { pending = after; pendingSkip = onSkip || null; }
     const p = $('div', 'mem-paper mem-lock');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Christmas Town</div>
       <div class="mem-title">給 Sydney</div><p>進小鎮之前，先回答一個問題：<br>我們的交往紀念日是？</p>
@@ -125,18 +135,19 @@
     async function submit() {
       const code = ins.map(x => x.value).join(''); if (busy || code.length < 6) return; busy = true; err.textContent = '打開中…';
       const r = await tryCode(code); busy = false;
-      if (r === 'ok') { h.close(); const f = pending; pending = null; setTimeout(() => { say('歡迎來到聖誕小鎮 · Merry Christmas'); f && f(); }, 500); return; }
+      if (r === 'ok') { skipped = false; h.close(); const f = pending; pending = pendingSkip = null; setTimeout(() => { say('歡迎來到聖誕小鎮 · Merry Christmas'); f && f(); }, 500); return; }
       err.textContent = r === 'missing' ? '回憶還在路上，等一下再試試' : '不是這個喔，再想想';
       p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins.forEach(x => x.value = ''); ins[0].focus();
     }
-    go.onclick = submit; later.onclick = () => { skipped = true; pending = null; h.close(); };
+    go.onclick = submit;
+    later.onclick = () => { skipped = true; const f = pendingSkip; pending = pendingSkip = null; h.close(); f && f(); };   // later, not never: the chained beat (e.g. midnight) still runs, cards re-offer, 💌 stays
     const h = show(p); setTimeout(() => ins[0].focus(), 500);
   }
 
   /* ---------------- memory cards ---------------- */
   const seen = new Set();
   function card(id, then, force) {
-    if (!DATA) { if (!skipped || force) lock(() => card(id, then, force)); else then && then(); return; }
+    if (!DATA) { lock(() => card(id, then, force), then); return; }   // every card re-offers the unlock, even after a skip; skipping runs the chain, not the card
     const m = DATA[id]; if (!m || (seen.has(id) && !force)) { then && then(); return; }
     seen.add(id);
     const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
@@ -199,10 +210,13 @@
   /* ---------------- watching where she walks ---------------- */
   setInterval(() => {
     const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
+    const tour = document.getElementById('tour');
+    if (tour && tour.classList.contains('on')) return;   // no veil over the tour panel; 💌/cards re-offer after
+    const busy = !!(window.__act && (__act.run || (__act.state && __act.state.lockMove)));
     // crossing into the arch: ask once, unless she chose to look around first
-    if (!DATA && !lockShown && !open && z < 6 && z > -4 && Math.abs(x) < 8) { lockShown = true; lock(); }
+    if (!DATA && !lockShown && !open && !busy && z < 6 && z > -4 && Math.abs(x) < 8) { lockShown = true; lock(); }
     // into the plush shop (left side, third shop)
-    if (DATA && !open && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
+    if (DATA && !open && !busy && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
   }, 500);
 
   // a returning visit on the same phone opens by itself
