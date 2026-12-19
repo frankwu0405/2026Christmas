@@ -144,6 +144,7 @@ GLUE = r'''
     window.__MP_REMOTE = null;
     window.__MP_GRACE = performance.now() + 5000; // companion holds still, no teleport into AI-follow
     var sc = scene();
+    if (sc && sc.ACT.handhold) MP.setHandhold(false);   // partner may only be stale/suspended: tell them (or queue it) so their hold does not resurrect on return
     if (sc) { if (sc.ACT.handhold) sc.setHandhold(false); sc.forceRefresh(); }
     setStatus(kind === 'stale'
       ? 'Partner connection lost — waiting for them to reconnect…'
@@ -665,6 +666,81 @@ def main():
         html, "booth ears on Frank identity",
         "function wearBoothEars() {\n  const p = PEOPLE.frank, head = p && p.bone('head'); if (!head) return false;",
         "function wearBoothEars() {\n  const p = window.__MP_ROLE === 'frank' ? PEOPLE.sydney : PEOPLE.frank, head = p && p.bone('head'); if (!head) return false;   // MP: ears on Frank, whichever slot he sits in")
+    # Round10 identity residue, same class as the Round8/9 mark swaps:
+    # receiveflowers falls back to 'receive' on the Sydney companion, whose
+    # baked-prop allow-list regrew a gift box instead of the bouquet.
+    html = replace(
+        html, "receive baked prop by identity",
+        "drink:['prop_cup'], receive:['prop_gift'], present:['prop_gift'], showitem:['prop_gift'],",
+        "drink:['prop_cup'], receive: window.__MP_ROLE === 'frank' && this === PEOPLE.frank ? ['prop_bouquet'] : ['prop_gift'], present:['prop_gift'], showitem:['prop_gift'],   // MP: Sydney companion receiving flowers, not a gift")
+    # Escalator force-cancel recovery kept slot marks/targets: in Frank role
+    # the resume belt carried the Frank player through the Sydney companion
+    # to the landing, then the exit walk crossed them again.
+    html = replace(
+        html, "escalator recovery targets by identity",
+        "  const resume = { dur: Math.max(.1, Math.abs(xEnd - P.x) / E.belt), noCancel: true,\n"
+        "    start() { sx0 = P.x; fx0 = FR.x; t = 0; ACT.escRiding = true; face = FR.face = faceV;\n"
+        "      procHold(PEOPLE.sydney, 99, sydSide === 'L' ? POSES.railL : POSES.rail);\n"
+        "      procHold(PEOPLE.frank, 99, frkSide === 'L' ? POSES.railL : POSES.rail);\n"
+        "      say2('Hold the rail · 扶好扶手'); },\n"
+        "    update(k, dt) { t += dt;\n"
+        "      const sx = sx0 + dir * Math.min(Math.abs(xEnd - sx0), E.belt * t);\n"
+        "      const fx = fx0 + dir * Math.min(Math.abs(xEnd - dir * .4 - fx0), E.belt * t);",
+        "  const __frk = window.__MP_ROLE === 'frank';   // MP: Sydney identity ahead on the recovery belt too\n"
+        "  const resume = { dur: Math.max(.1, Math.abs(xEnd - P.x) / E.belt, Math.abs(xEnd - FR.x) / E.belt), noCancel: true,\n"
+        "    start() { sx0 = P.x; fx0 = FR.x; t = 0; ACT.escRiding = true; face = FR.face = faceV;\n"
+        "      procHold(PEOPLE.sydney, 99, sydSide === 'L' ? POSES.railL : POSES.rail);\n"
+        "      procHold(PEOPLE.frank, 99, frkSide === 'L' ? POSES.railL : POSES.rail);\n"
+        "      say2('Hold the rail · 扶好扶手'); },\n"
+        "    update(k, dt) { t += dt;\n"
+        "      const sx = sx0 + dir * Math.min(Math.abs((__frk ? xEnd - dir * .4 : xEnd) - sx0), E.belt * t);\n"
+        "      const fx = fx0 + dir * Math.min(Math.abs((__frk ? xEnd : xEnd - dir * .4) - fx0), E.belt * t);")
+    html = replace(
+        html, "escalator recovery exit marks by identity",
+        "    ...(down ? [walkTo({ syd: [[-28.2, -67.8, WALK]], frk: [[-29.0, -67.8, WALK]],\n"
+        "        sydFace: PI / 2, frkFace: PI / 2 })]\n"
+        "      : [walkTo({ syd: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]],\n"
+        "          frk: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]],\n"
+        "          sydFace: PI / 2, frkFace: PI / 2 })]),",
+        "    ...(down ? [walkTo(window.__MP_ROLE === 'frank'\n"
+        "        ? { syd: [[-29.0, -67.8, WALK]], frk: [[-28.2, -67.8, WALK]], sydFace: PI / 2, frkFace: PI / 2 }\n"
+        "        : { syd: [[-28.2, -67.8, WALK]], frk: [[-29.0, -67.8, WALK]], sydFace: PI / 2, frkFace: PI / 2 })]\n"
+        "      : [walkTo(window.__MP_ROLE === 'frank'\n"
+        "          ? { syd: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]], frk: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]], sydFace: PI / 2, frkFace: PI / 2 }\n"
+        "          : { syd: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]], frk: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]], sydFace: PI / 2, frkFace: PI / 2 })]),")
+    # Couple side/gesture marks the earlier swaps missed: tower look (Frank
+    # points), roamer photo/listen sides, carousel wave, booth heart + exit
+    # + strip-wall sides. Sydney stays on Frank's authored side.
+    for name, old, new in [
+        ("tower look marks by identity",
+         "    walkTo({ syd: [[-.45, -75.3, CF]], frk: [[.45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,",
+         "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? .45 : -.45, -75.3, CF]], frk: [[window.__MP_ROLE === 'frank' ? -.45 : .45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,"),
+        ("tower point gesture by identity",
+         "    par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2, 'pingpong')]),\n"
+         "    doStep(() => { if (PEOPLE.frank) { PEOPLE.frank.base = 'idle'; PEOPLE.frank.emote('idle', true); } say2('Taipei 101 · 好美'); }),",
+         "    par([procStep(window.__MP_ROLE === 'frank' ? 'frank' : 'sydney', 'lookout', 3.2), clipStep(window.__MP_ROLE === 'frank' ? 'sydney' : 'frank', 'point', 3.2, 'pingpong')]),   // MP: Frank points, whichever slot he sits in\n"
+         "    doStep(() => { const __pp = window.__MP_ROLE === 'frank' ? PEOPLE.sydney : PEOPLE.frank; if (__pp) { __pp.base = 'idle'; __pp.emote('idle', true); } say2('Taipei 101 · 好美'); }),"),
+        ("roamer sides by identity",
+         "      walkTo({ syd: [via[0], m[0]], frk: [via[1], m[1]],   // separate lanes, never walk into each other",
+         "      walkTo({ ...(window.__MP_ROLE === 'frank' ? { syd: [via[1], m[1]], frk: [via[0], m[0]] } : { syd: [via[0], m[0]], frk: [via[1], m[1]] }),   // MP: each identity on its authored side, lanes still separate"),
+        ("carousel wave marks by identity",
+         "    walkTo({ syd: [[-1.1, -42.3]], frk: [[1.0, -42.3]], sydFace: PI, frkFace: PI,",
+         "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? 1.0 : -1.1, -42.3]], frk: [[window.__MP_ROLE === 'frank' ? -1.1 : 1.0, -42.3]], sydFace: PI, frkFace: PI,"),
+        ("booth heart marks by identity",
+         "  walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera",
+         "  walkTo(window.__MP_ROLE === 'frank'   // MP: Sydney companion on her authored bench side, Frank player on his\n"
+         "    ? { syd: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], frk: [[16.9, -7.9], [18.35, -7.85]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }\n"
+         "    : { syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),"),
+        ("booth exit marks by identity",
+         "  walkTo({ syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),",
+         "  walkTo(window.__MP_ROLE === 'frank'\n"
+         "    ? { syd: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]], frk: [[16.9, -7.9]] }\n"
+         "    : { syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),"),
+        ("strip wall marks by identity",
+         "    walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it",
+         "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? 15.8 : 14.9, -8.15]], frk: [[window.__MP_ROLE === 'frank' ? 14.9 : 15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it"),
+    ]:
+        html = replace(html, name, old, new)
     # Holding-state buttons (Show/Put back) are couple sequences: hide them
     # together like the held-prop loops, instead of dead buttons that only
     # caption. LockMove exits stay.
@@ -686,7 +762,7 @@ def main():
         "function pickBagsUp() {\n  if (!ACT.bagsDown) return;",
         "function pickBagsUp() {\n  if (!ACT.bagsDown) return;\n"
         "  if (window.__MP_PEER) {   // together: partner stands by the bags, then they are in hand — no puppet walk\n"
-        "    if (Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 2.2 && Math.abs((ACT.bagsDown[2] ?? Y) - Y) < 2) {\n"
+        "    if (Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 2.2 && Math.abs((ACT.bagsDown[2] ?? FR.y) - FR.y) < 2) {   // partner floor, not player: they are at the bags\n"
         "      ACT.bagsAside = false; attachAllBags(); say2('Got them · 拿好了'); refreshAct(); }\n"
         "    else say2('Stand by the bags first · 先站到袋子旁邊'); return; }")
     html = replace(
