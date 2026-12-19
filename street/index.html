@@ -4547,7 +4547,7 @@ class Person {
      hat-shrunk Santa stride at their real leg length, not a fixed .83 m. */
   loco(sp, dt, nat, baseIdle) {
     if (this.busy > 0 || !this.acts.walk) return;
-    if (this.held) { if (sp < .14) return; this.held = null; }
+    if (this.held) { if (sp < .05) return; this.held = null; }   // caroler sing pose glided below .14 on resume
     if (sp < .14 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }
     if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.22);
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
@@ -4559,7 +4559,7 @@ class Person {
     // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
     // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
     // ground-per-cycle shrink together so the planted foot still matches.
-    const amp = clamp(sp / .72, .18, 1), wMove = sm((sp - .02) / .06) * amp;
+    const amp = clamp(sp / .72, .18, 1), wMove = sm((sp - .01) / .04) * amp;   // tighter ramp: creep walk weight lagged ground speed
     const Wt = { idle: 1 - wMove, walk: wMove * (1 - wRun), run: wMove * wRun };
     // temporal weight smoothing: an abrupt stop (Santa greeting, leadFollow
     // lane end, blocked staff) used to snap walk->idle in one frame with the
@@ -4851,7 +4851,7 @@ function crewUpdate(dt) {
         held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
       if (held) { c.moving = 0;   // staged by an interaction: never march in place while the couple walks up
         if (c.p && (c.p.cur === 'walk' || c.p.cur === 'run' || c.p.cur === 'loco') && c.p.busy <= 0) c.p.emote('idle', true); }
-      else if (!near) { c.turnUsed = 0;   // same people-aware steering as the crowd: round heroes and walkers, never through them
+      else if (!near && !(c.p && c.p.busy > 0)) { c.turnUsed = 0;   // gesture still playing (hoho): body must not resume its path with legs frozen in the gesture; loco early-returns on busy, so moving here = pure glide   // same people-aware steering as the crowd: round heroes and walkers, never through them
         if (c.path) { const [tx, tz] = c.path[c.seg]; if (crMove(c, tx, tz, dt, c.sp, .3)) c.seg = (c.seg + 1) % c.path.length; }
         else { const look = c.a + .28; crMove(c, c.ring[0] + Math.cos(look) * c.ring[2], c.ring[1] + Math.sin(look) * c.ring[2], dt, c.sp, .18);
           c.a = Math.atan2(c.z - c.ring[1], c.x - c.ring[0]); }   // ring angle follows where he actually is, avoidance included
@@ -5250,7 +5250,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
      feet sliding. Shuffle-step the thighs/shins and reach both hands back
      toward the seat edge while that backward leg runs (_backSp = ground
      speed the forward clip cannot see); travel leg is unaffected. */
-  if (e._trans && (e._backSp || 0) > .04) { const w = clamp(e._backSp / .35, 0, 1), s = Math.sin(e.t * 10);
+  if (e._trans && (e._backSp || 0) > .04) { const w = clamp(e._backSp / .35, 0, 1); const _sdt = clamp(e.t - (e._shufT ?? e.t), 0, .05); e._shufT = e.t; e._shufPh = (e._shufPh || 0) + e._backSp * _sdt / .14; const s = Math.sin(e._shufPh * PI);   // distance-phased shuffle (was fixed sin(t*10): feet skated through the .28 m back-in at arbitrary phase)
     b.thighL?.rotateX(.16 * w * s); b.thighR?.rotateX(-.16 * w * s);
     b.shinL?.rotateX(-.12 * w * s); b.shinR?.rotateX(.12 * w * s);
     const reach = -.35 * w * Math.sin(PI * clamp(e.sitAmt, 0, 1));
@@ -5419,7 +5419,7 @@ function crHashBuild(dt = 1 / 60, crewOnly = false) {
   CR_FRAME++; CR_HASH.clear();
   const put = o => { const key = (Math.floor(o.x / CR_CELL) + 512) * 2048 + (Math.floor(o.z / CR_CELL) + 512);
     let a = CR_HASH.get(key); if (!a) CR_HASH.set(key, a = []); a.push(o); };
-  if (!crewOnly) for (const e of CROWD) { crVelTrack(e, dt); if (!e.tourHold) put(e); }   // seated included: a diner is as solid as a walker; tour-held are hidden, so never solid
+  if (!crewOnly) for (const e of CROWD) { if (e.kind === 'crewCopy') { e._px = e.x; e._pz = e.z; } else crVelTrack(e, dt); if (!e.tourHold) put(e); }   // crewCopy avx/avz are synced exact from the crew member; the EMA overwrote them with lagged velocity = slim-copy stride lag at every lane start/stop/corner   // seated included: a diner is as solid as a walker; tour-held are hidden, so never solid
   if (typeof CREW !== 'undefined') for (const c of CREW) if (c.path || c.ring) { crVelTrack(c, dt); put(c); }   // Santa + caroler (other crew have slim copies in CROWD)
   CR_HEROES[0].x = P.x; CR_HEROES[0].z = P.z; CR_HEROES[0].y = Y;
   CR_HEROES[1].x = FR.x; CR_HEROES[1].z = FR.z; CR_HEROES[1].y = FR.y;
@@ -5571,8 +5571,8 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   if (arr < .2) target = Math.min(target, Math.sqrt(1.6 * Math.max(d - .015, 0)) + .035);
   if (onMark) target = Math.min(target, clamp((onMark - .68) * 1.6, 0, sp));
   if (e.qname) target = Math.min(target, speedCap);
-  { const fa = angDiff(e.ry, Math.atan2(hx, hz));   // step mostly where the feet point (.22 rad = 22% lateral max, was .32/31%: lateral travel has no leg motion, it is pure sideways slide)
-    if (Math.abs(fa) > .22) { const a = e.ry + Math.sign(fa) * .22; hx = Math.sin(a); hz = Math.cos(a); } }
+  { const fa = angDiff(e.ry, Math.atan2(hx, hz));   // step mostly where the feet point (.12 rad = 12% lateral max: lateral travel has no leg motion, it is pure sideways slide; turns slow via cos(diff) instead of strafing)
+    if (Math.abs(fa) > .12) { const a = e.ry + Math.sign(fa) * .12; hx = Math.sin(a); hz = Math.cos(a); } }
   let brake = 1;   // chosen heading still runs into a body: brake to a stop before contact
   for (const n of nb) { const aheadD = n.ox * hx + n.oz * hz;
     if (aheadD > 0 && aheadD < .95 && Math.abs(-n.ox * hz + n.oz * hx) < n.hard * .92)
@@ -6279,9 +6279,11 @@ function impTick() {   // per-frame: facing, arm/leg swing, bob; seated proxies 
   impParts.head.count = impParts.hair.count = impParts.torso.count = n;
   impParts.arm.count = impParts.leg.count = impParts.shoe.count = n * 2;
   for (let i = 0; i < n; i++) { const e = impList[i], h = e.h || 1.62;
-    const seated = e.seat !== undefined || ['sit', 'eat', 'aud'].includes(e.mode);
-    const sp = seated ? 0 : Math.min(e.moving || 0, 1.6);
-    const ph = PI * (e._impPh ?? e.ph * 3), amp = Math.min(sp / .9, 1) * .55;   // distance-accumulated stride phase (walk root fix), not wall clock: legs swap with ground covered, no sideways glide on speed change
+    const seated = (e.seat !== undefined || ['sit', 'eat', 'aud'].includes(e.mode)) && (e.moving || 0) < .05;   // a seated-mode body that is travelling (aud walks to the case, sit/stand travel) must stride, not glide in chair pose
+    const sp = seated ? 0 : Math.min(Math.abs(e.avx === undefined ? (e.moving || 0) : e.avx * Math.sin(e.ry) + e.avz * Math.cos(e.ry)), 1.6);   // forward component only: lateral avoidance must not cycle proxy legs
+    const ampP = clamp(sp / .72, .18, 1);
+    const amp = Math.asin(clamp(.466 * (e._k || e.h * .997) * ampP / (1.6 * h), 0, 1));   // shoe peak-to-peak == half the phase cycle (4*sin(amp)*.40h == cycle): the old .55 rad over-strode 1.5-1.8x, the main 'some sliding here and there'
+    const ph = warpPhase(((e._impPh ?? e.ph * 3) / 2) % 1) * 2 * PI;   // stance-linearised like full models, not raw sine surge/stall
     const bob = sp > .08 ? Math.abs(Math.sin(ph)) * .035 * h : Math.sin(T * 1.4 + e.ph * 9) * .006 * h;
     const sy = Math.sin(e.ry), cy = Math.cos(e.ry);
     const put = (mesh, idx, lx, ly, lz, rx, sx, sz) => {
@@ -6293,7 +6295,7 @@ function impTick() {   // per-frame: facing, arm/leg swing, bob; seated proxies 
     put(impParts.head, i, 0, headY, 0, 0, .96, .96);
     put(impParts.hair, i, 0, headY + .035, -.028, -.12, 1, 1);
     for (let s = 0; s < 2; s++) { const side = s ? 1 : -1, sw = Math.sin(ph + (s ? 0 : Math.PI)) * amp;
-      put(impParts.arm, i * 2 + s, side * .215, shoY, 0, seated ? -.5 : -sw * .8, 1, 1);
+      put(impParts.arm, i * 2 + s, side * .215, shoY, 0, seated ? -.5 : -sw * 1.5, 1, 1);   // arms keep a readable swing now leg amp is stride-matched
       const lsw = seated ? -1.32 : sw;
       put(impParts.leg, i * 2 + s, side * .095, hipY, seated ? .03 : 0, lsw, 1, 1);
       // shoe at the leg's end: hip + swung leg vector (leg length .40 of height)
@@ -6358,9 +6360,10 @@ function crowdTick(dt) {
       : e.post === 'passChef' && nearSomeone && cyc < 8.5 ? 'foldArm'   // plating/garnishing at the pass
       : e.kind === 'cinemaWindow' ? 'counter' : cyc < 2.4 ? 'chat' : cyc < 4 ? 'scan' : null;   // window customer keeps both hands on the counter (reach flag alone never posed him); one driver per limb
   }
-  for (const e of CROWD) { const mv = e.moving || 0;   // impostor stride phase accumulates from distance for ALL crowd
-    if (mv > .02 && !e.tourHold) e._impPh = (e._impPh ?? e.ph * 3) +
-      mv * dt / (.466 * (e._k || e.h * .997) * clamp(mv / .72, .18, 1) / 2); }
+  for (const e of CROWD) { const mv = e.moving || 0;   // impostor stride phase accumulates from signed forward distance for ALL crowd
+    const fwd = e.avx === undefined ? mv : clamp(e.avx * Math.sin(e.ry) + e.avz * Math.cos(e.ry), -mv, mv);
+    if (Math.abs(fwd) > .02 && !e.tourHold) e._impPh = (e._impPh ?? e.ph * 3) +
+      fwd * dt / (.466 * (e._k || e.h * .997) * clamp(Math.abs(fwd) / .72, .18, 1) / 2); }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
   if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
@@ -6458,7 +6461,7 @@ function crowdTick(dt) {
       if (e.acts.idle) { e.acts.idle.enabled = true; if (!e.acts.idle.isRunning()) e.acts.idle.play();
         e.acts.walk.weight = e._ampS; e.acts.walk.stopFading();   // direct weight: crowdPlay restores 1 on the next clip change
         e.acts.idle.weight = 1 - e._ampS; e.acts.idle.stopFading(); } };
-    const walking = Math.abs(walkSp) > .045 || (e.cur === 'walk' && Math.abs(walkSp) > .025);
+    const walking = Math.abs(walkSp) > .02 || (e.cur === 'walk' && Math.abs(walkSp) > .012);   // queue/brake creep .02-.045 sustained on idle = visible glide; timeScale is proportional so no march risk
     if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
       if (e.wantClip === 'walk') setWalk((window.__act && __act.skip) ? 6 : 1); }   // skip fast-forward strides with the body
     else {   // the hero queue interaction drives those people itself

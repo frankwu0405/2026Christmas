@@ -39,8 +39,8 @@ const REQUIRED = [
   [/const WALK_WARP = \[\[0,0\],\[\.062,\.101\]/, 'WALK_WARP stance table present'],
   [/\(e\.moving \|\| 0\) > \.1 \|\| e\.wantClip === 'walk'\) \? 1/,
    'never throttle a moving mixer (r=1)'],
-  [/const walking = Math\.abs\(walkSp\) > \.045 \|\| \(e\.cur === 'walk' && Math\.abs\(walkSp\) > \.025\)/,
-   'walk hysteresis .045 enter / .025 exit'],
+  [/const walking = Math\.abs\(walkSp\) > \.02 \|\| \(e\.cur === 'walk' && Math\.abs\(walkSp\) > \.012\)/,
+   'walk hysteresis .02 enter / .012 exit'],
   [/e\.d < 9 \? 1 : e\.d < 18 \? 2 : 3/, 'mixer throttle r=1/2/3 at 9/18m'],
   [/e\.mixer\.update\(Math\.min\(e\.acc, \.6\)\); e\.acc = 0/, 'banked acc cap 0.6s'],
   [/if \(crSim\) return;/, 'crSim early-return (why __crowd.step is not this gate)'],
@@ -100,7 +100,7 @@ function crowdSim({ speedProfile, dt = 1 / 60, seconds = 6, dist = 5, k = 1.776,
     const t = f * dt, walkSp = speedProfile(t);
     x += walkSp * dt;
     acc += dt;
-    const walking = Math.abs(walkSp) > 0.045 || (cur === 'walk' && Math.abs(walkSp) > 0.025);
+    const walking = Math.abs(walkSp) > 0.02 || (cur === 'walk' && Math.abs(walkSp) > 0.012);
     const want = walking ? 'walk' : 'idle';
     if (want === 'walk') {
       const ampT = clamp(Math.abs(walkSp) / 0.72, 0.18, 1);
@@ -131,7 +131,7 @@ function crowdSim({ speedProfile, dt = 1 / 60, seconds = 6, dist = 5, k = 1.776,
       // 1.6*cycleL*amp m/s; only assert skate below that ceiling.
       if (Math.abs(walkSp) <= 1.6 * cycleL) maxSkate = Math.max(maxSkate, skate);
     }
-    if (cur !== 'walk' && Math.abs(walkSp) > 0.045) glideFrames++;
+    if (cur !== 'walk' && Math.abs(walkSp) > 0.02) glideFrames++;
     if (cur === 'walk' && Math.abs(walkSp) < 0.025 && t > 0.5) marchFrames++;
   }
   return { x, phaseCycles, maxSkate, glideFrames, marchFrames,
