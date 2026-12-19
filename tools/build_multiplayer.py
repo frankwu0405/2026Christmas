@@ -392,31 +392,33 @@ def main():
     html = replace(
         html, "toggleHandhold delegates to MP glue",
         """function toggleHandhold() {
-  ACT.handhold = !ACT.handhold;
-  say2(ACT.handhold ? 'Hand in hand · 牽手' : 'Let go · 放手');
-  if (ACT.handhold) { PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true); }
-  else { PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true); }
-  actShown = ''; refreshAct();
-}""",
+  if (ACT.handhold) {   // letting go stays instant, anywhere
+    ACT.handhold = false; say2('Let go · 放手');
+    PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
+    actShown = ''; refreshAct(); return; }
+  const begin = () => { ACT.handhold = true; say2('Hand in hand · 牽手');
+    PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
+    actShown = ''; refreshAct(); };""",
         """function toggleHandhold() {
   if (window.__mpToggleHandhold) { window.__mpToggleHandhold(); return; }  // MP: proximity + broadcast
-  ACT.handhold = !ACT.handhold;
-  say2(ACT.handhold ? 'Hand in hand · 牽手' : 'Let go · 放手');
+  if (ACT.handhold) {   // letting go stays instant, anywhere
+    ACT.handhold = false; say2('Let go · 放手');
+    PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
+    actShown = ''; refreshAct(); return; }
   const __me = window.__MP_ROLE, __them = __me === 'frank' ? 'sydney' : 'frank';
-  if (ACT.handhold) { PEOPLE.frank.emote('handhold_' + __them, true); PEOPLE.sydney.emote('handhold_' + __me, true); }
-  else { PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true); }
-  actShown = ''; refreshAct();
-}""")
+  const begin = () => { ACT.handhold = true; say2('Hand in hand · 牽手');
+    PEOPLE.frank.emote('handhold_' + __them, true); PEOPLE.sydney.emote('handhold_' + __me, true);
+    actShown = ''; refreshAct(); };""")
     html = replace(
         html, "runSeq gated together + handhold clear broadcast",
-        "function runSeq(steps, done) {\n  if (ACT.run) return false;\n  ACT.handhold = false;",
+        "function runSeq(steps, done) {\n  if (ACT.run) return false;\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); }   // a sequence ends the hold: say so, never silently",
         "function runSeq(steps, done) {\n  if (ACT.run) return false;\n"
         "  // MP option A: couple sequences puppet the companion, so together they\n"
         "  // are gated (emotes/handhold stay live). A pre-existing state may\n"
         "  // still finish/stand up so nobody is trapped seated by a join.\n"
         "  if (window.__MP_PEER && !ACT.state) { say2('Together mode: interactions are solo for now · 一起逛逛吧'); return false; }\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
-        "  ACT.handhold = false;")
+        "  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); }")
     # refreshAct derives held-prop buttons from ACT.held in two loops with
     # the same head (915f88a): put-backs first, then holding extras. Both
     # are couple runSeqs (put-back walks both heroes home; Show Frank calls
