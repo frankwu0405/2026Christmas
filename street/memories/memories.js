@@ -118,10 +118,11 @@
       veil.addEventListener(ev, e => e.stopPropagation());
     const h = { job, close(quick) { if (open !== h) return; open = null;
       veil.classList.remove('on'); setTimeout(() => veil.remove(), quick ? 0 : 450);
-      veilBusy = true; fireJob(job, true); veilBusy = false;   // onClose may enqueue (steps -> clock): it queues, then wins by priority below
-      const next = veilQ.shift(); if (next) present(next); else setLock(false); } };
+      veilBusy = true;
+      try { fireJob(job, true); } finally { veilBusy = false;
+        const next = veilQ.shift(); if (next) present(next); else setLock(false); } } };   // throwing onClose must not leak veilBusy/memLock forever
     open = h; setLock(true);   // town zeroes the stick/keys and ignores captured-pointer moves while the paper is up
-    if (job.onPresent) job.onPresent();   // e.g. the midnight clock only ticks once actually on screen
+    if (job.onPresent) { try { job.onPresent(); } catch (e) {} }   // e.g. the midnight clock only ticks once actually on screen
     const fi = job.node.querySelector('.mem-digits input');
     if (fi) setTimeout(() => { if (open && open.job === job) fi.focus(); }, 400);   // lock queued behind another veil focuses only once presented
   }
