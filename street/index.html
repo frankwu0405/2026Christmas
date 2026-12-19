@@ -152,7 +152,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261219f';
+const BUILD = '20261219g';  // NPC mesh re-budget + neutral idle/walk (street/NPC_MESH.md)
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4931,7 +4931,7 @@ $('tend').onclick = () => tourClose();
 window.__tour = { go: tourGo, close: tourClose, stops: TOUR, get i() { return tourI; }, get wander() { return tourWander; } };   // debug/testing hook
 
 /* ---------- the crowd: shoppers, diners, queues and moviegoers ----------
-   chars/crowd/*.glb are slim stand-ins baked from outfits/modeled: one skinned mesh each (about 24k triangles, one draw — measured, not 4k),
+   chars/crowd/*.glb are slim stand-ins baked from outfits/modeled: one skinned mesh each (about 52-64k triangles after the 2026-12-19 arm/body re-budget, one draw),
    colours in the vertices and one shared face picture. A model loads the first time someone wearing it comes near.
    Only the nearest few are drawn; far or off-screen people animate less often, and seated people hardly at all. */
 const CROWD = [], CR_SKIP = [], NOCROWD = /nocrowd/.test(location.search);
@@ -5113,23 +5113,12 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
     const w = f.w * (1 - u); if (w > .01 && CR_POSE[f.name]) CR_POSE[f.name](b, w, e.t, e); }
   e._poseEff = (e._poseFade.length ? k : 1) * e.poseAmt;
   if (e._poseCur && CR_POSE[e._poseCur] && e._poseEff > .01) CR_POSE[e._poseCur](b, e._poseEff, e.t, e);
-  /* walk arm swing: baked crowd walk arms travel only 14-69 mm (model units)
-     fore-aft on the free side (thigh +-21 deg, upper arm +-5 deg, peak a
-     quarter-cycle early vs the opposite foot), so guests/staff stroll with
-     arms glued. Procedural overlay phase-locked to the walk action (hand
-     forward as the opposite foot lands: L = -cos, R = +cos of cycle phase),
-     amplitude from forward speed (queue shuffle swings less than a stroll,
-     creep ~none), elbow lagging. Carry-pinned sides excluded per model
-     (cup/briefcase/tray/ticket hands: student/hipster/businessman R,
-     waiter L + cinema L already travel 138 mm baked, bobavendor/
-     streetwearclerk R); a held item also pins its (R) hand. */
-  if (e.wantClip === 'walk' && e.sitAmt < .5 && !e.pose && e.reactT <= 0 && e.acts?.walk) {
-    const A = .2 * clamp((e._fwdSp || 0) / .9, 0, 1);
-    if (A > .01) { const ph = (e.acts.walk.time % 1) * 2 * PI;
-      const freeL = !['waiter', 'cinema', 'photographer', 'performer'].includes(e.m);   // tray/big-swing/camera/guitar hands stay put
-      const freeR = !e.holding && !['student', 'hipster', 'businessman', 'bobavendor', 'streetwearclerk', 'waiter', 'cinema', 'performer'].includes(e.m);
-      if (freeL) { b.upper_armL?.rotateX(-A * Math.cos(ph)); b.forearmL?.rotateX(-.35 * A * Math.cos(ph - .5)); }
-      if (freeR) { b.upper_armR?.rotateX(A * Math.cos(ph)); b.forearmR?.rotateX(.35 * A * Math.cos(ph - .5)); } } }
+  /* walk arm swing is BAKED since the neutral idle/walk rebuild
+     (tools/neutralize_idle_walk.py): every role's walk hands travel
+     ~0.138 model units fore-aft, phase-locked to the opposite foot.
+     The old procedural swing overlay (for occupation-pose walk clips
+     whose hands travelled 0.002-0.075) would double the swing, so it
+     is gone; businessman L stays stiff by design (briefcase carry). */
   /* sit/stand back-in: the last .28 m is travelled backwards while lowering
      (peak ~.55 m/s) but locoSp clamps backward speed to 0, so it played idle
      feet sliding. Shuffle-step the thighs/shins and reach both hands back
@@ -5198,24 +5187,27 @@ function crItem(kind) {
   else { box(.17, .15, .17, col); box(.18, .04, .06, '#f2d27a'); box(.06, .04, .18, '#f2d27a'); }
   g.visible = false; return g;
 }
-// procedural overlays on top of the baked clips (arm/head/chest bones, post-mixer)
+// procedural overlays on top of the baked clips (arm/head/chest bones, post-mixer).
+// Re-aimed 2026-12-19 from the NEUTRAL idle (arms hanging, hands
+// (+-0.194, 0.384, -0.004)); the old angles assumed a cupped occupation
+// idle, so cheer arms vanished behind the head and clap/hold hands never met.
 const CR_POSE = {
-  reach: (b, w) => { b.upper_armR?.rotateX(.88 * w); b.forearmR?.rotateX(.28 * w); b.head?.rotateX(.16 * w); b.chest?.rotateX(.1 * w); },
-  hold: (b, w, t, e) => { b.upper_armR?.rotateX(.42 * w); b.upper_armR?.rotateZ(.42 * w); b.forearmR?.rotateX(.88 * w);
-    b.upper_armL?.rotateX(.38 * w); b.upper_armL?.rotateZ(-.5 * w); b.forearmL?.rotateX(.78 * w);   // adduct: hands were .80 m apart, L miming air
+  reach: (b, w) => { b.upper_armR?.rotateX(1.0 * w); b.forearmR?.rotateX(.35 * w); b.head?.rotateX(.16 * w); b.chest?.rotateX(.1 * w); },
+  hold: (b, w, t, e) => { b.upper_armR?.rotateX(.55 * w); b.upper_armR?.rotateZ(.58 * w); b.forearmR?.rotateX(.9 * w);
+    b.upper_armL?.rotateX(.55 * w); b.upper_armL?.rotateZ(-.58 * w); b.forearmL?.rotateX(.9 * w);   // FK from neutral: hands (+-0.06, 0.48, 0.13), meeting under the item
     b.head?.rotateX(.24 * w); b.head?.rotateY(Math.sin(t * .8 + e.ph) * .22 * w); },
-  point: (b, w, t) => { b.upper_armR?.rotateX(.95 * w); b.forearmR?.rotateX(.08 * w); b.head?.rotateX(-.06 * w); b.chest?.rotateY(-.12 * w); },
-  order: (b, w, t) => { b.upper_armR?.rotateX(.8 * w); b.forearmR?.rotateX(.35 * w); b.head?.rotateX((.1 + Math.max(0, Math.sin(t * 2.2)) * .1) * w); },
-  clap: (b, w, t) => { const s = Math.sin(t * 10) * .12; b.upper_armR?.rotateX(.72 * w); b.upper_armL?.rotateX(.72 * w);
-    b.forearmR?.rotateX(.55 * w); b.forearmL?.rotateX(.55 * w);
-    b.upper_armR?.rotateZ((.55 + s) * w); b.upper_armL?.rotateZ(-(.55 + s) * w); b.head?.rotateX(-.08 * w); },   // adduct + oscillate Z: hands were .73-.84 m apart
+  point: (b, w, t) => { b.upper_armR?.rotateX(1.15 * w); b.forearmR?.rotateX(.1 * w); b.head?.rotateX(-.06 * w); b.chest?.rotateY(-.12 * w); },
+  order: (b, w, t) => { b.upper_armR?.rotateX(.95 * w); b.forearmR?.rotateX(.5 * w); b.head?.rotateX((.1 + Math.max(0, Math.sin(t * 2.2)) * .1) * w); },
+  clap: (b, w, t) => { const s = Math.sin(t * 10) * .1; b.upper_armR?.rotateX(.9 * w); b.upper_armL?.rotateX(.9 * w);
+    b.forearmR?.rotateX(.9 * w); b.forearmL?.rotateX(.9 * w);
+    b.upper_armR?.rotateZ((.62 + s) * w); b.upper_armL?.rotateZ(-(.62 + s) * w); b.head?.rotateX(-.08 * w); },   // FK from neutral: hands (+-0.04, 0.54, 0.15) at chest, Z oscillation opens/closes the clap
   bow: (b, w) => { b.chest?.rotateX(.42 * w); b.head?.rotateX(.18 * w); b.upper_armR?.rotateX(-.18 * w); b.upper_armL?.rotateX(-.18 * w); },
   scan: (b, w, t, e) => { const s = Math.sin(t * .85 + e.ph); b.head?.rotateY(s * .68 * w); b.chest?.rotateY(s * .16 * w); b.head?.rotateX(.04 * w); },
   chat: (b, w, t, e) => { b.head?.rotateZ(Math.sin(t * 1.6 + e.ph) * .07 * w); b.head?.rotateX((.07 + Math.sin(t * 2.1 + e.ph) * .05) * w);
-    b.upper_armR?.rotateX(.34 * w); b.forearmR?.rotateX((.55 + Math.sin(t * 2.4 + e.ph) * .28) * w); },
-  lookdown: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armR?.rotateX(.42 * w); b.forearmR?.rotateX(.78 * w); b.chest?.rotateX(.08 * w); },   // phone/cup hand is R
-  lookdownL: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armL?.rotateX(.42 * w); b.forearmL?.rotateX(.78 * w); b.chest?.rotateX(.08 * w); },   // camera hand is L (screen check)
-  radio: (b, w) => { b.upper_armR?.rotateX(.55 * w); b.upper_armR?.rotateZ(.45 * w); b.forearmR?.rotateX(.9 * w); b.head?.rotateX(.14 * w); b.head?.rotateY(.18 * w); },   // FK: hand to ear, was .49 m out to the side
+    b.upper_armR?.rotateX(.45 * w); b.forearmR?.rotateX((.75 + Math.sin(t * 2.4 + e.ph) * .28) * w); },
+  lookdown: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armR?.rotateX(.5 * w); b.upper_armR?.rotateZ(.28 * w); b.forearmR?.rotateX(1.15 * w); b.chest?.rotateX(.08 * w); },   // phone/cup hand is R, FK: hand (-0.11, 0.51, 0.13)
+  lookdownL: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(-.28 * w); b.forearmL?.rotateX(1.15 * w); b.chest?.rotateX(.08 * w); },   // camera hand is L (screen check)
+  radio: (b, w) => { b.upper_armR?.rotateX(1.15 * w); b.upper_armR?.rotateZ(-.3 * w); b.forearmR?.rotateX(1.85 * w); b.head?.rotateX(.14 * w); b.head?.rotateY(.18 * w); },   // FK from neutral: elbow out, hand up beside the jaw (patrol clip peaks (-0.228, 0.683))
   backpack: (b, w) => { b.upper_armR?.rotateX(-.38 * w); b.upper_armL?.rotateX(-.38 * w); b.forearmR?.rotateX(.5 * w); b.forearmL?.rotateX(.5 * w);
     b.chest?.rotateX(.12 * w); b.head?.rotateX(.16 * w); },
   sipArm: (b, w) => { b.upper_armR?.rotateX(.8 * w); b.upper_armR?.rotateZ(.3 * w); b.forearmR?.rotateX(.3 * w); b.head?.rotateX(-.1 * w); },   // FK adduction: cup to lower face (was beside shoulder, seated total over-flexed outward)
@@ -5225,23 +5217,25 @@ const CR_POSE = {
     b.upper_armL?.rotateX((a.uaL - .45) * w); b.upper_armL?.rotateZ((a.adL + .32) * w); b.forearmL?.rotateX((a.faL - 1.1) * w);
     b.chest?.rotateX(a.lean * w); b.spine?.rotateX(a.lean * .7 * w);
     b.head?.rotateX(a.head * w); if (a.headZ) b.head?.rotateZ(a.headZ * w); if (a.headY) b.head?.rotateY(a.headY * w); },
-  trayArm: (b, w) => { b.upper_armR?.rotateX(.62 * w); b.upper_armR?.rotateZ(.18 * w); b.forearmR?.rotateX(.72 * w); b.head?.rotateX(.06 * w); },   // tray carried flat at waist height while walking
+  trayArm: (b, w) => { b.upper_armR?.rotateX(.75 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // tray carried flat at waist height while walking
   sway: (b, w, t, e) => { b.chest?.rotateZ(Math.sin(t * 1.35 + e.ph) * .055 * w); b.head?.rotateZ(Math.sin(t * 1.35 + e.ph + .6) * .05 * w);
     b.head?.rotateX(-.05 * w); },
-  foldArm: (b, w, t) => { const s = Math.sin(t * 3.1) * .2 * w; b.upper_armR?.rotateX(.58 * w); b.upper_armL?.rotateX(.58 * w);
-    b.forearmR?.rotateX((.72 + s) * w); b.forearmL?.rotateX((.72 - s) * w); b.head?.rotateX(.3 * w); b.chest?.rotateX(.14 * w); },
-  showArm: (b, w, t, e) => { b.upper_armR?.rotateX(.78 * w); b.forearmR?.rotateX(.18 * w); b.upper_armL?.rotateX(.4 * w); b.forearmL?.rotateX(.34 * w);
+  foldArm: (b, w, t) => { const s = Math.sin(t * 3.1) * .2 * w; b.upper_armR?.rotateX(.7 * w); b.upper_armL?.rotateX(.7 * w);
+    b.forearmR?.rotateX((.85 + s) * w); b.forearmL?.rotateX((.85 - s) * w); b.head?.rotateX(.3 * w); b.chest?.rotateX(.14 * w); },
+  showArm: (b, w, t, e) => { b.upper_armR?.rotateX(.95 * w); b.forearmR?.rotateX(.3 * w); b.upper_armL?.rotateX(.5 * w); b.forearmL?.rotateX(.5 * w);
     b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },
-  showArmL: (b, w, t, e) => { b.upper_armL?.rotateX(.78 * w); b.forearmL?.rotateX(.18 * w); b.upper_armR?.rotateX(.4 * w); b.forearmR?.rotateX(.34 * w);
+  showArmL: (b, w, t, e) => { b.upper_armL?.rotateX(.95 * w); b.forearmL?.rotateX(.3 * w); b.upper_armR?.rotateX(.5 * w); b.forearmR?.rotateX(.5 * w);
     b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },   // garment stack/hoodie is in handL
-  counter: (b, w, t, e) => { b.upper_armR?.rotateX(.72 * w); b.upper_armL?.rotateX(.72 * w);   // both hands resting on the ticket counter
-    b.forearmR?.rotateX(.42 * w); b.forearmL?.rotateX(.42 * w); b.head?.rotateX(.1 * w); b.chest?.rotateX(.08 * w); },
-  aimCam: (b, w) => { b.upper_armL?.rotateX(1.15 * w); b.forearmL?.rotateX(.5 * w);
-    b.upper_armR?.rotateX(.7 * w); b.forearmR?.rotateX(.6 * w); b.head?.rotateX(-.05 * w); },   // both hands up on the camera while aiming, not empty-hand idle
-  photo: (b, w, t, e) => { b.upper_armR?.rotateX(2.55 * w); b.forearmR?.rotateX(.35 * w); b.upper_armL?.rotateX(.45 * w); b.forearmL?.rotateX(.85 * w);
-    b.head?.rotateZ(.12 * w); b.chest?.rotateZ(-.05 * w); },
-  cheer: (b, w, t) => { b.upper_armR?.rotateX(2.7 * w); b.upper_armL?.rotateX(2.7 * w); b.forearmR?.rotateX(Math.sin(t * 7) * .25 * w);
-    b.forearmL?.rotateX(-Math.sin(t * 7) * .25 * w); b.head?.rotateX(-.14 * w); },
+  counter: (b, w, t, e) => { b.upper_armR?.rotateX(.85 * w); b.upper_armL?.rotateX(.85 * w);   // both hands resting on the ticket counter
+    b.forearmR?.rotateX(.55 * w); b.forearmL?.rotateX(.55 * w); b.head?.rotateX(.1 * w); b.chest?.rotateX(.08 * w); },
+  aimCam: (b, w) => { b.upper_armL?.rotateX(1.5 * w); b.upper_armL?.rotateZ(-.1 * w); b.forearmL?.rotateX(.7 * w);
+    b.upper_armR?.rotateX(1.3 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.9 * w); b.head?.rotateX(-.05 * w); },   // FK from neutral: camera hand L (0.085, 0.64, 0.17), R hand joins it; shoot clip peaks y 0.63-0.72
+  photo: (b, w, t, e) => { b.upper_armR?.rotateX(2.6 * w); b.upper_armR?.rotateZ(-.5 * w); b.forearmR?.rotateX(.1 * w);
+    b.upper_armL?.rotateX(.35 * w); b.upper_armL?.rotateZ(-.35 * w); b.forearmL?.rotateX(.7 * w);
+    b.head?.rotateZ(.12 * w); b.chest?.rotateZ(-.05 * w); },   // FK from neutral: R hand (-0.15, 0.79, 0.04) up beside the head, L hand at the belly; abduction Z keeps the raised arm off the face
+  cheer: (b, w, t) => { b.upper_armR?.rotateX(2.7 * w); b.upper_armR?.rotateZ(-.5 * w); b.upper_armL?.rotateX(2.7 * w); b.upper_armL?.rotateZ(.5 * w);
+    b.forearmR?.rotateX((.1 + Math.sin(t * 7) * .2) * w); b.forearmL?.rotateX((.1 - Math.sin(t * 7) * .2) * w);
+    b.head?.rotateX(-.14 * w); },   // FK from neutral: hands (+-0.15, 0.79, 0.02) above/outside the head, not vanished behind it
 };
 // furniture probe on a coarse grid over the same solid lists solidAt() uses, so steering stays cheap
 function crSolid(x, z, y, p) {

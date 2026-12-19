@@ -231,18 +231,23 @@ def hand_gaps(model, posed_list, bind_list):
     return res
 
 # runtime procedural overlays (street/src.html crowd procs, w=1, worst phase)
+# mirrors street/src.html CR_POSE after the 2026-12-19 neutral-idle re-aim
+# (order matters: rotateX then rotateZ, as in the runtime)
 PROCS = {
- 'proc:cheer':  [('upper_arm.R',0,2.7),('upper_arm.L',0,2.7),('forearm.R',0,0.25),('forearm.L',0,-0.25)],
- 'proc:photo':  [('upper_arm.R',0,2.55),('forearm.R',0,0.35),('upper_arm.L',0,0.45),('forearm.L',0,0.85)],
- 'proc:clap':   [('upper_arm.R',0,0.72),('upper_arm.L',0,0.72),('forearm.R',0,0.55),('forearm.L',0,0.55),
-                 ('upper_arm.R',2,0.67),('upper_arm.L',2,-0.67)],
+ 'proc:cheer':  [('upper_arm.R',0,2.7),('upper_arm.R',2,-0.5),('upper_arm.L',0,2.7),('upper_arm.L',2,0.5),
+                 ('forearm.R',0,0.3),('forearm.L',0,-0.1)],
+ 'proc:photo':  [('upper_arm.R',0,2.6),('upper_arm.R',2,-0.5),('forearm.R',0,0.1),
+                 ('upper_arm.L',0,0.35),('upper_arm.L',2,-0.35),('forearm.L',0,0.7)],
+ 'proc:clap':   [('upper_arm.R',0,0.9),('upper_arm.L',0,0.9),('forearm.R',0,0.9),('forearm.L',0,0.9),
+                 ('upper_arm.R',2,0.72),('upper_arm.L',2,-0.72)],
  'proc:sit':    [('upper_arm.R',0,0.3),('upper_arm.L',0,0.3),('forearm.R',0,0.9),('forearm.L',0,0.9),
                  ('upper_arm.R',2,0.32),('upper_arm.L',2,-0.32)],
- 'proc:hold':   [('upper_arm.R',0,0.42),('upper_arm.R',2,0.42),('forearm.R',0,0.88),
-                 ('upper_arm.L',0,0.38),('upper_arm.L',2,-0.5),('forearm.L',0,0.78)],
- 'proc:aimCam': [('upper_arm.L',0,1.15),('forearm.L',0,0.5),('upper_arm.R',0,0.7),('forearm.R',0,0.6)],
- 'proc:radio':  [('upper_arm.R',0,0.55),('upper_arm.R',2,0.45),('forearm.R',0,0.9)],
- 'proc:reach':  [('upper_arm.R',0,0.88),('forearm.R',0,0.28)],
+ 'proc:hold':   [('upper_arm.R',0,0.55),('upper_arm.R',2,0.58),('forearm.R',0,0.9),
+                 ('upper_arm.L',0,0.55),('upper_arm.L',2,-0.58),('forearm.L',0,0.9)],
+ 'proc:aimCam': [('upper_arm.L',0,1.5),('upper_arm.L',2,-0.1),('forearm.L',0,0.7),
+                 ('upper_arm.R',0,1.3),('upper_arm.R',2,0.25),('forearm.R',0,0.9)],
+ 'proc:radio':  [('upper_arm.R',0,1.15),('upper_arm.R',2,-0.3),('forearm.R',0,1.85)],
+ 'proc:reach':  [('upper_arm.R',0,1.0),('forearm.R',0,0.35)],
  'proc:waveX':  [('upper_arm.R',0,2.2),('forearm.R',0,0.3)],  # extreme raise probe
 }
 
