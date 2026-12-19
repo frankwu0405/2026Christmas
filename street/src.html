@@ -4577,9 +4577,11 @@ const staffHeldQ = (role, hx, hz) => !!(window.__act && window.__act.staffHold &
   [...window.__act.staffHold].some(c => c.role === role && (hx === undefined || Math.hypot((c.hx ?? c.x) - hx, (c.hz ?? c.z) - hz) < 1.5)));
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
-    if (Q.freeze && Q.freeze()) {   // heroes are being served at this counter: the line waits, nobody shuffles through them
+    if (Q.freeze && Q.freeze() && Q.phase !== 'serving') {   // heroes are being served at this counter: the line waits, nobody shuffles through them
       if (!(window.__act && window.__act.state && window.__act.state.kind === 'queue'))
-        Q.members.forEach((e, i) => { e.moving = 0; e.clipNow = null;
+        Q.members.forEach((e, i) => { const vt = (i === 0 && Q.vacate) ? Q.vacate : null;
+          if (vt && Math.hypot(e.x - vt[0], e.z - vt[1]) > .09) { e.pose = null; e.clipNow = null; crMove(e, vt[0], vt[1], dt, .85); return; }
+          e.moving = 0; e.clipNow = null;
           e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'chat' : 'scan';
           if (Q.face) crFacePt(e, Q.face[0], Q.face[1], dt, 2.0); e.homeRy = e.ry; });
       continue; }
@@ -4954,7 +4956,7 @@ if (!NOCROWD) {
   for (const [name, slots, face, vendor, away, approach] of [
     ['bobaW', [[-5.0, -15], [-4.25, -15.18], [-3.5, -15]], [-7.4, -15], BOBA[-15], [-2.5, -18.6], [-2.15, -13.6]],
     ['bobaE', [[5.15, -33], [4.4, -32.82], [3.65, -33]], [6.95, -33], BOBA[-33], [2.5, -36.6], [2.15, -31.4]]]) {
-    const Q = crQueue(name, slots, { face, serve: 8.5,
+    const Q = crQueue(name, slots, { face, serve: 8.5, vacate: name === 'bobaW' ? [-4.35, -16.05] : [4.35, -34.05],
       freeze: name === 'bobaW' ? () => staffHeldQ('vendor', -7.55, -15) || heroNearQ(-5.42, -15.3, 1.35)
         : () => heroNearQ(slots[0][0], slots[0][1], 1.15),   // hero at the counter/head slot: line waits
       onServe: head => { if (vendor) { vendor.clipHold = { name: 'serve', t: 2.6 };
@@ -5615,7 +5617,9 @@ Person.prototype.update = function (dt) {
     if (this.cur !== 'hoho' && this.cur !== 'walk') this.propBones.bell.scale.setScalar(0);   // bell while patrolling/ho-ho, not in the wave or idle
   } else if (this.role && this.role in STAFF_PROP_CLIP) {
     const dynInHand = [...ACT.held.values()].some(h => h.person === this);
-    const on = !dynInHand && !this.proc && STAFF_PROP_CLIP[this.role] === this.cur && !this.propOff.has('*');
+    const _dp = (typeof DYN !== 'undefined') && DYN[{barista:'cafeCup',gift:'giftBox',cinema:'ticket'}[this.role]];
+    const dynNear = _dp && this.wrap && _dp.position.distanceTo(this.wrap.position) < 2.2;
+    const on = !dynInHand && !dynNear && !this.proc && STAFF_PROP_CLIP[this.role] === this.cur && !this.propOff.has('*');
     for (const g of this.propGroups) g.visible = on && !this.propOff.has(g.name);
   }
   if (this.proc) {
@@ -6899,7 +6903,7 @@ spot(18.2, ZM - .9, CF, 2.8, '🍿 Popcorn', () => {
     setState(holdingState(DYN.popcorn, 'the popcorn')); });
 }, () => P.x < 18.9 && ![...ACT.held.keys()].some(k => k !== DYN.ticket && ACT.held.get(k).person === PEOPLE.sydney));
 const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.53, frkZ: -70.97,   // adjacent bays nearest the centre aisle
-  shX: 27.25, shY: CF - 1.6 * (27.25 - 24.8) / 7.4 };
+  shX: 28.44, shY: CF - 1.6 * (27.87 - 24.8) / 7.4 + .02 };
 spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
   const seatTop = CINE.hf + .47, hasPop = ACT.held.has(DYN.popcorn);
   runSeq([
@@ -6920,7 +6924,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
         doStep(() => { if (hasPop) attach(DYN.popcorn, PEOPLE.sydney, 'L', [0, -.24, .05]); }),   // rim grip, not hand-through-wall
         par([standUp('sydney', [CINE.shX, CINE.sydZ], CINE.shY), standUp('frank', [CINE.shX, CINE.frkZ], CINE.shY)]),
         walkTo({ syd: [[CINE.shX, -69.575, CINE.shY], [24.7, -69.575, CF]],
-                 frk: [[CINE.shX, -68.9, CINE.shY], [24.7, -68.6, CF]],
+                 frk: [[CINE.shX, -69.35, CINE.shY], [24.7, -69.35, CF]],
                  sydFace: -PI / 2, frkFace: -PI / 2 }),
       ], () => setState(hasPop ? holdingState(DYN.popcorn, 'the popcorn')
         : ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null)) },
