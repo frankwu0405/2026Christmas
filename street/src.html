@@ -3745,7 +3745,7 @@ class Person {
     this.propGroups = []; this.propBones = {}; this.propOff = new Set();
     root.traverse(o => { if (/^prop_/.test(o.name || '')) {
         if (o.isBone) this.propBones[o.name] = o;
-        else if (o.children.some(c => c.isMesh)) this.propGroups.push(o); }
+        else this.propGroups.push(o); }   // every prop_* node: a group whose mesh is nested deeper must still gate
       if (o.name === 'bell' && o.isBone) this.propBones.bell = o; });
     for (const c of s.g.animations) this.acts[c.name] = this.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 30, 30) : c);
     this.cur = null; this.busy = 0; this.base = 'idle'; this.play('idle');
@@ -5747,7 +5747,8 @@ Person.prototype.update = function (dt) {
       carryboth:['prop_bagL','prop_bagR'], bags_frank:['prop_bagL','prop_bagR'], bags_sydney:['prop_bag'],
       umbrella:['prop_umbrella'], payphone:['prop_phone'], opendoor:['prop_door'] };
     const allow = new Set(HERO_PROP_CLIP[this.cur] || []);
-    for (const g of this.propGroups) g.visible = allow.has(g.name) && !ACT.suppress[who].has(g.name);
+    for (const g of this.propGroups) { const on = allow.has(g.name) && !ACT.suppress[who].has(g.name);
+      g.visible = on; g.scale.setScalar(on ? 1 : 0); }   // visible AND scale: dress/plush stayed on her body after put-back/purchase on visible alone
     for (const [n, b] of Object.entries(this.propBones))
       b.scale.setScalar(allow.has(n) && !ACT.suppress[who].has(n) ? 1 : 0);
     for (const n of ACT.suppress[who]) { const q = this.wrap.getObjectByName(n); if (q) q.scale.set(0, 0, 0); } }
@@ -5869,8 +5870,7 @@ function clearSuppress(prop) {   // end this prop's suppression exactly once (tr
     if (prop.userData.suppressPerson && prop.userData.suppressPerson.propOff)
       suppressCount(prop.userData.suppressPerson.propOff, n, -1);
     const who = prop.userData.suppressWho;
-    if (who && suppressCount(ACT.suppress[who], n, -1) === 0) {
-      const o = PEOPLE[who] && PEOPLE[who].wrap.getObjectByName(n); if (o) o.scale.set(1, 1, 1); } }
+    if (who) suppressCount(ACT.suppress[who], n, -1); }   // do NOT scale back to 1 here: hero gating regrows it only inside its owning clip
   prop.userData.suppress = null; prop.userData.suppressPerson = null; prop.userData.suppressWho = null; }
 function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = null) {
   if (!person) return false;
@@ -5885,8 +5885,12 @@ function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = 
     prop.userData.suppress = list; prop.userData.suppressPerson = who ? null : person; prop.userData.suppressWho = who; }
   applyCarry(); return true;
 }
+const PROP_CLIPS = new Set(['showclothes','holdplush','tryhat','showitem','receive','present','receiveflowers','flowers','eat','drink']);
 function detach(prop, at = null, ry = null) {
+  const held = ACT.held.get(prop);
   ACT.held.delete(prop);
+  if (held && (held.person === PEOPLE.sydney || held.person === PEOPLE.frank) && PROP_CLIPS.has(held.person.cur)) {
+    held.person.busy = 0; held.person.base = 'idle'; held.person.emote('idle', true); }   // put-back/purchase mid-show/hug: baked dress/plush must not stay attached
   clearSuppress(prop);
   if (at) prop.position.set(...at);
   if (ry !== null) prop.rotation.y = ry;
@@ -5920,6 +5924,7 @@ function runSeq(steps, done) {
 }
 const handsFree = person => ![...ACT.held.values()].some(h => h.person === person);   // occupied-hands gate (F)
 const handBusy = (person, side) => [...ACT.held.values()].some(h => h.person === person && h.side === side);
+const freeHand = person => !handBusy(person, 'R') ? 'R' : !handBusy(person, 'L') ? 'L' : null;   // one thing per hand, two things total
 function cancelSeq() {   // F: a running sequence can be skipped; state exits stay reachable
   if (!ACT.run) return false;
   ACT.steps = []; ACT.run = null; ACT.t = 0; const d = ACT.done; ACT.done = null;
@@ -6051,9 +6056,7 @@ const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, ()
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
     if (p && p.proc && p.proc.carry) p.proc = null;   // the clip owns both arms (show/drink/hug); carry re-applies at seq end
     if (suppress) suppressCount(ACT.suppress[who], suppress, 1); if (p) p.emote(name, loop); },
-  () => { if (!suppress) return; const left = suppressCount(ACT.suppress[who], suppress, -1); if (left > 0) return;
-    const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney, o = p && p.wrap.getObjectByName(suppress);
-    if (o) o.scale.set(1, 1, 1); });   // suppression ended: baked twin back (was scale 0 forever)
+  () => { if (suppress) suppressCount(ACT.suppress[who], suppress, -1); });   // gating regrows the baked twin only in its owning clip, never at detach
 const procStep = (who, pose, dur, hold = false, procDur = dur) => step(dur, () => {},
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
     if (hold) procHold(p, procDur, POSES[pose]); else procEmote(p, procDur, POSES[pose]); });
@@ -6226,9 +6229,9 @@ function refreshAct() {
   const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&
       Math.hypot(s.x - P.x, s.z - P.z) < s.r && Math.abs(s.y - Y) < 2.2 && (!s.when || s.when()))
     .sort((a, b) => sdist(a) - sdist(b));
-  for (const s of near) { if (btns.length >= 4) break;
+  for (const s of near) { if (btns.length >= 6) break;
     btns.push({ label: s.label, fn: s.fn }); }
-  btns.length = Math.min(btns.length, 4);   // hard cap incl. state + put-back buttons, not just proximity spots
+  btns.length = Math.min(btns.length, 6);   // two held things: both put-backs + extras + inspect + till must all fit
   const key = btns.map(b => b.label).join('|');
   if (key === actShown) return; actShown = key;
   actEl.innerHTML = '';
@@ -6290,6 +6293,8 @@ const frkBagsOnly = () => { const hs = [...ACT.held.entries()].filter(([, h]) =>
   return hs.length > 0 && hs.every(([p]) => BAG_PROPS().includes(p)); };
 const frkObserver = () => frkFree() || frkBagsOnly();   // Frank only stands beside her: bags are fine
 function setBagsDown(at = null) {
+  if (BAG_PROPS().filter(b => ACT.held.has(b)).length > 2 && ACT.held.has(DYN.shopBag)) {
+    detach(DYN.shopBag); DYN.shopBag.visible = false; }   // max two bags: shop purchases merge into bag A/B
   const held = BAG_PROPS().filter(b => ACT.held.has(b));
   if (!held.length) return false;
   const fx = Math.sin(FR.face), fz = Math.cos(FR.face), rx = Math.cos(FR.face), rz = -Math.sin(FR.face);
@@ -6302,14 +6307,15 @@ function setBagsDown(at = null) {
   if (ACT.state && ACT.state.prop === DYN.bagA) setState(null);
   return true;
 }
-function attachAllBags() {   // every down bag back in hand; a third (shop) bag goes inside bag A
+function attachAllBags() {   // Frank carries at most TWO bags; anything extra rides inside one of them
   const list = ACT.bagsDownList || BAG_PROPS().filter(b => b && !ACT.held.has(b));
-  if (list.includes(DYN.bagA)) attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.34, .02], 0, 'prop_bagL');
-  if (list.includes(DYN.bagB)) attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR');
+  const heldBags = () => BAG_PROPS().filter(b => ACT.held.get(b)?.person === PEOPLE.frank).length;
+  if (list.includes(DYN.bagA) && heldBags() < 2) attach(DYN.bagA, PEOPLE.frank, freeHand(PEOPLE.frank) || 'L', [0, -.34, .02], 0, 'prop_bagL');
+  if (list.includes(DYN.bagB) && heldBags() < 2) attach(DYN.bagB, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.34, .02], 0, 'prop_bagR');
   if (list.includes(DYN.shopBag)) {
-    if (ACT.held.has(DYN.bagA) && ACT.held.has(DYN.bagB)) { DYN.shopBag.visible = false; }   // purchases ride inside his bag
-    else attach(DYN.shopBag, PEOPLE.frank, ACT.held.has(DYN.bagB) ? 'L' : 'R', [0, -.34, .02], 0,
-      ACT.held.has(DYN.bagB) ? 'prop_bagL' : 'prop_bagR'); }
+    if (heldBags() >= 2) { DYN.shopBag.visible = false; }   // purchases ride inside his bag, never a third bag in hand
+    else attach(DYN.shopBag, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.34, .02], 0,
+      handBusy(PEOPLE.frank, 'R') ? 'prop_bagL' : 'prop_bagR'); }
   ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
   ACT.bagsDown = null; ACT.bagsDownList = null; }
 function pickBagsUp() {
@@ -6335,19 +6341,21 @@ function watchBagsPickup() {   // generic action done (+ hold state let go) -> b
     if (!ACT.bagsDown) { clearInterval(iv); return; }
     if (!ACT.run && !(ACT.state && ACT.state.lockMove)) { clearInterval(iv); pickBagsUp(); }
   }, 500); }
-const SHOP_ITEMS = () => [DYN.garment, DYN.cap, DYN.plush, DYN.ornament, DYN.book, DYN.giftBox];
-const heldShopItem = () => SHOP_ITEMS().find(p => p && ACT.held.get(p)?.person === PEOPLE.sydney) || null;
+const heldShopItems = () => [...ACT.held.keys()].filter(p => p.userData.shopItem && ACT.held.get(p)?.person === PEOPLE.sydney);
+const heldShopItem = () => heldShopItems()[0] || null;
 /* register: clerk scans the actual held item, Frank pays (bags set down at the
    counter first, picked back up after), item is bagged and her hand frees */
 function checkoutSeq(item) {
+  const items = (Array.isArray(item) ? item : item ? [item] : []).filter(Boolean);
   const c = staffAt('gift', -18.7, -36.3), hadBags = frkBagsOnly();
   return runSeq([
     staffReady(c),
     walkTo({ syd: [[-16.15, -35.65]], frk: [[-17.05, -37.15]], sydFace: -PI / 2, frkFace: -PI / 2,
       cam: [PI / 2 - .4, .26, 3.8] }),
     staffFace(c, -16.15, -35.65),
-    ...(item ? [procStep('sydney', 'reach', .5, false, 1.0),
-      doStep(() => { detach(item, [-17.55, WALK + 1.06, -36.3], 0); say2('This one, please · 這個，謝謝'); }),
+    ...(items.length ? [procStep('sydney', 'reach', .5, false, 1.0),
+      doStep(() => { items.forEach((it, i) => detach(it, [-17.55, WALK + 1.06, -36.3 + (i - (items.length - 1) / 2) * .34], 0));
+        say2(items.length > 1 ? 'These, please · 這些，謝謝' : 'This one, please · 這個，謝謝'); }),
       staffPose(c, 'scan', 1.2), doStep(() => say2('Beep · 嗶 — scanned'))] : []),
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => setBagsDown([-16.55, -37.15, WALK]))] : []),
@@ -6355,18 +6363,18 @@ function checkoutSeq(item) {
     /* clerk bags the exact thing (never a default-model swap: the held model
        goes into the bag) and hands the bag to Frank, who carries it.
        Things only — food/drink consumables never come through the till. */
-    ...(item ? [staffPose(c, 'reach', .9),
-      doStep(() => { item.visible = false; item.userData.owned = true; item.userData.putBack = null;
-        (ACT.purchases ??= []); if (!ACT.purchases.includes(item)) ACT.purchases.push(item);
-        if (ACT.state && ACT.state.prop === item) setState(null);
+    ...(items.length ? [staffPose(c, 'reach', .9),
+      doStep(() => { for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.putBack = null;
+          (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
+        if (ACT.state && items.includes(ACT.state.prop)) setState(null);
         if (!hadBags) { DYN.shopBag.visible = true;
           DYN.shopBag.position.set(-17.55, WALK + 1.06, -36.3); DYN.shopBag.rotation.y = 0; }
         say2(hadBags ? 'Into your bag · 放進袋子裡' : 'Here is your bag · 您的袋子'); }),
       ...(hadBags ? [] : [procStep('frank', 'reach', .5, false, 1.0),
-        doStep(() => { attach(DYN.shopBag, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR');
+        doStep(() => { attach(DYN.shopBag, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.34, .02], 0, 'prop_bagR');
           ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
           say2('I got it · 我來拿'); }), wait(.5)])] : []),
-    doStep(() => { if (!item) say2('Tap · 嗶'); ACT.staffHold.delete(c); }),
+    doStep(() => { if (!items.length) say2('Tap · 嗶'); ACT.staffHold.delete(c); }),
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => attachAllBags()),
       wait(.5)] : []),
@@ -6386,11 +6394,11 @@ function inspectPurchase(idx = 0) {
       'background:rgba(20,12,28,.38);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);touch-action:none';
     el.innerHTML = '<div id="inspect-name" style="color:#fff;font:600 20px system-ui;text-shadow:0 2px 12px #000;margin-bottom:6px"></div>' +
       '<canvas id="inspect-cv" style="width:min(88vw,520px);height:min(62vh,520px)"></canvas>' +
-      '<div style="color:#ffe9c9;font:14px system-ui;text-shadow:0 1px 8px #000">拖曳旋轉 · drag to rotate</div>' +
+       '<div style="color:#ffe9c9;font:14px system-ui;text-shadow:0 1px 8px #000">拖曳旋轉 · 左右滑 / ‹ › 換一件 · drag to rotate, swipe or arrows to swap</div>' +
       '<div style="display:flex;gap:12px;margin-top:14px">' +
-      '<button id="inspect-prev" style="padding:12px 20px;border-radius:999px;border:0;background:rgba(255,255,255,.9);font:600 16px system-ui">‹</button>' +
+      '<button id="inspect-prev" aria-label="Previous item" style="padding:12px 22px;border-radius:999px;border:0;background:rgba(255,255,255,.9);font:600 20px system-ui">‹</button>' +
       '<button id="inspect-close" style="padding:12px 26px;border-radius:999px;border:0;background:#c41f2e;color:#fff;font:600 16px system-ui">放回袋子 · Close</button>' +
-      '<button id="inspect-next" style="padding:12px 20px;border-radius:999px;border:0;background:rgba(255,255,255,.9);font:600 16px system-ui">›</button></div>';
+      '<button id="inspect-next" aria-label="Next item" style="padding:12px 22px;border-radius:999px;border:0;background:rgba(255,255,255,.9);font:600 20px system-ui">›</button></div>';
     document.body.appendChild(el);
     const cv = el.querySelector('#inspect-cv');
     const ren = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true });
@@ -6400,13 +6408,24 @@ function inspectPurchase(idx = 0) {
     const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 3, 4); sc.add(dl);
     const cam = new THREE.PerspectiveCamera(38, 1, .01, 50);
     inspectUI = { el, cv, ren, sc, cam, holder: null, ry: .6, rx: .18, raf: 0, idx: 0 };
-    let drag = null;
-    cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+    let drag = null, swipe0 = null;
+    cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY];
+      swipe0 = [e.clientX, e.clientY, performance.now()]; cv.setPointerCapture(e.pointerId); });
     cv.addEventListener('pointermove', e => { if (!drag) return;
       inspectUI.ry += (e.clientX - drag[0]) * .012;
       inspectUI.rx = Math.max(-1.1, Math.min(1.1, inspectUI.rx + (e.clientY - drag[1]) * .008));
       drag = [e.clientX, e.clientY]; });
-    cv.addEventListener('pointerup', () => drag = null);
+    cv.addEventListener('pointerup', e => { drag = null;
+      if (!swipe0 || (ACT.purchases || []).length < 2) { swipe0 = null; return; }
+      const dx = e.clientX - swipe0[0], dy = e.clientY - swipe0[1], dt = performance.now() - swipe0[2]; swipe0 = null;
+      if (dt < 350 && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5)
+        inspectPurchase(inspectUI.idx + (dx < 0 ? 1 : -1)); });   // flick left = next thing in the bag, right = previous
+    cv.addEventListener('pointercancel', () => { drag = null; swipe0 = null; });
+    document.addEventListener('keydown', e => {
+      if (!inspectUI || inspectUI.el.style.display === 'none') return;
+      if (e.key === 'ArrowRight') inspectPurchase(inspectUI.idx + 1);
+      else if (e.key === 'ArrowLeft') inspectPurchase(inspectUI.idx - 1);
+      else if (e.key === 'Escape') el.querySelector('#inspect-close').click(); });
     el.querySelector('#inspect-close').onclick = () => { cancelAnimationFrame(inspectUI.raf);
       el.style.display = 'none'; refreshAct(); };
     el.querySelector('#inspect-prev').onclick = () => inspectPurchase(inspectUI.idx - 1);
@@ -6556,6 +6575,49 @@ registerHolding(DYN.bouquet, 'the bouquet',
 registerHolding(DYN.book, 'the book',
   [{ label: '📖 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
   putBack(DYN.book, [[14.55, -40.7]], [[14.55, -39.6]], PI / 2, 2.85));
+/* shop stock is a template; every pickup spawns a fresh instance, so Sydney
+   can hold one thing per hand (two Pochacco included), buy the same thing
+   again after paying, and inspect each purchase separately. The template
+   stays on the shelf. Put-back removes the instance (stock is already there). */
+const SHOP_META = {
+  garment: { label: 'the hoodie', off: [0, -.74, .06], suppress: 'prop_hanger',
+    extra: () => [{ label: '👕 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showclothes', 2.4)]) }],
+    pb: [[[-17.25, -25.3]], [[-15.9, -26.3]], -PI / 2, -.86] },
+  cap: { label: 'the cap', off: [0, -.02, .05], suppress: 'prop_hat',
+    extra: () => [{ label: '🧢 Try it on', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'tryhat', 2.4)]) }],
+    pb: [[[-15.75, -36.1]], [[-15.6, -35.0]], -1.61, -3.0] },
+  plush: { label: 'Pochacco', off: [0, -.13, .1], suppress: 'prop_plush',
+    extra: () => [{ label: '🧸 Hug', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'holdplush', 2.6)]) }],
+    pb: [[[-13.35, -25.6]], [[-13.35, -24.55]], -PI / 2, PI] },
+  ornament: { label: 'the ornament', off: [0, -.16, .05], suppress: 'prop_gift',
+    extra: () => [{ label: '✨ Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
+    pb: [[[18.55, -16.48]], [[17.6, -15.6]], PI / 2, 2.33] },
+  book: { label: 'the book', off: [0, -.02, .06], suppress: 'prop_gift',
+    extra: () => [{ label: '📖 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
+    pb: [[[14.55, -40.7]], [[14.55, -39.6]], PI / 2, 2.85] },
+  giftBox: { label: 'the gift', off: [0, -.05, .07], suppress: 'prop_gift',
+    extra: () => [{ label: '🎀 Show Frank', fn: () => runSeq([faceEachOther(), clipStep('sydney', 'showitem', 2.0)]) }],
+    pb: [[[-16.95, -14.45]], [[-16.95, -13.85]], -PI / 2, -PI / 2] },
+};
+function spawnShopItem(kind) {
+  const tpl = DYN[kind], meta = SHOP_META[kind];
+  const inst = tpl.clone(true);
+  inst.position.copy(tpl.userData.home); inst.rotation.y = tpl.userData.homeRy; inst.visible = true;
+  inst.traverse(o => { o.visible = true; });
+  inst.userData = { home: tpl.userData.home.clone(), homeRy: tpl.userData.homeRy, name: kind,
+    shopItem: kind, label: meta.label, loaded: true, holdingExtra: meta.extra() };
+  const [sydPath, frkPath, sydFace, frkFace] = meta.pb;
+  const pb = () => runSeq([
+    walkTo({ syd: sydPath, frk: frkPath, sydFace, frkFace }),
+    procStep('sydney', 'reach', .5, false, 1.0),
+    doStep(() => { detach(inst, [inst.userData.home.x, inst.userData.home.y, inst.userData.home.z], inst.userData.homeRy);
+      scene.remove(inst);   // back on the shelf = the template; the instance goes away, nothing stays on her body
+      if (ACT.state && ACT.state.prop === inst) setState(null); }),
+    wait(.5)], () => refreshAct());
+  pb.mark = sydPath[sydPath.length - 1];
+  inst.userData.putBack = pb;
+  scene.add(inst); return inst;
+}
 /* bags: both registered with the one put-back (refreshAct dedupes by fn);
    proximity measured to Frank, who carries them */
 const bagsPutBack = () => runSeq([
@@ -6986,7 +7048,7 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
    Counter x=-17.8 (top y1.21, z-15.8..-12.8), clerk (-18.6,-14.2) facing east,
    display table (-15.7,-17.6) top y0.90. */
 spot(-16.4, -14.2, WALK, 3.0, '🎁 Receive the gift', () => {
-  const c = staffAt('gift', -18.6, -14.2);
+  const c = staffAt('gift', -18.6, -14.2), item = spawnShopItem('giftBox'), side = freeHand(PEOPLE.sydney) || 'R';
   runSeq([
     staffReady(c),
     walkTo({ syd: [[-16.95, -14.45]], frk: [[-16.95, -13.85]], sydFace: -PI / 2, frkFace: -PI / 2,
@@ -6995,14 +7057,14 @@ spot(-16.4, -14.2, WALK, 3.0, '🎁 Receive the gift', () => {
     doStep(() => say2('Wrapping it up · 包裝中')),
     doStep(() => { if (c.p) c.p.propOff.add('*'); }),   // DYN gift box on the counter is the box: no baked twin during wrap
     staffClip('gift', -18.6, -14.2, 'wrap', 1.8),
-    ...staffFetch(c, DYN.giftBox, 'R', [0, -.08, .05]),
-    ...staffPlace(c, DYN.giftBox, [-17.75, WALK + 1.06, -14.45]),   // counter centre, not the customer edge
-    ...heroTake('sydney', DYN.giftBox, 'R', [0, -.05, .07], 'prop_gift'),
+    ...staffFetch(c, item, 'R', [0, -.08, .05]),
+    ...staffPlace(c, item, [-17.75, WALK + 1.06, -14.45]),   // counter centre, not the customer edge
+    ...heroTake('sydney', item, side, SHOP_META.giftBox.off, 'prop_gift'),
     doStep(() => { say2('Wrapped with care · 包好了'); ACT.staffHold.delete(c); }),
     faceEachOther(),
     clipStep('sydney', 'showitem', 1.8),
-  ], finishHolding(DYN.giftBox, 'the gift'));
-}, () => P.x < -11.8 && sydFree());
+  ], finishHolding(item, 'the gift'));
+}, () => P.x < -11.8 && freeHand(PEOPLE.sydney));
 spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
   const c = staffAt('gift', -18.6, -14.2);
   runSeq([
@@ -7012,7 +7074,8 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
     ...staffGreet(c, -17.05, -13.85, 'These two bags? · 這兩袋嗎？', 'More bags? · 還有袋子？'),
     // bags rest on the counter: clerk reaches toward the handles (no attach), Frank takes both at pullchair peak
     par([staffPose(c, 'pullchair', .55, 1.1), procStep('frank', 'pullchair', .55, false, 1.1)]),
-    doStep(() => { attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.34, .02], 0, 'prop_bagL');
+    doStep(() => { if (ACT.held.has(DYN.shopBag)) { detach(DYN.shopBag); DYN.shopBag.visible = false; }   // purchases merge into these two bags, never a third
+      attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.34, .02], 0, 'prop_bagL');
       attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, 'prop_bagR');
       ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
       say2('I got these · 我來拿'); ACT.staffHold.delete(c); }),
@@ -7035,60 +7098,63 @@ spot(-14.3, -17.6, WALK, 2.8, '👀 Browse the gifts', () => {
    Apparel rail x=-18 (bar y1.97, z-29.1..-24.7), counter x=-17.9 z-37.6..-35.2,
    clerk (-18.7,-36.3), pyramid table (-14.6,-25.6) top y0.90. */
 spot(-16.2, -24.9, WALK, 3.0, '👕 Show the hoodie', () => {
+  const item = spawnShopItem('garment'), side = freeHand(PEOPLE.sydney) || 'R';
   runSeq([
     walkTo({ syd: [[-17.25, -25.3]], frk: [[-15.9, -26.3]], sydFace: -PI / 2, frkFace: -.86,
       cam: [PI / 2 + 1.25, .2, 4.2] }),
-    procStep('sydney', 'reach', .45, false, .9),
-    doStep(() => { attach(DYN.garment, PEOPLE.sydney, 'R', [0, -.74, .06], 0, 'prop_hanger'); ACT.paidTill = false; }),
+    procStep('sydney', side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    doStep(() => { attach(item, PEOPLE.sydney, side, SHOP_META.garment.off, 0, 'prop_hanger'); ACT.paidTill = false; }),
     wait(.45),
     faceEachOther(),
     clipStep('sydney', 'showclothes', 2.4),
     doStep(() => say2('This one? · 這件如何')),
-  ], finishHolding(DYN.garment, 'the hoodie'));
-}, () => P.x < -11.8 && !handBusy(PEOPLE.sydney, 'R') && DYN.garment.userData.loaded);
+  ], finishHolding(item, 'the hoodie'));
+}, () => P.x < -11.8 && freeHand(PEOPLE.sydney) && DYN.garment.userData.loaded);
 spot(-16.2, -37.0, WALK, 3.0, '🧢 Try the cap', () => {
-  const c = staffAt('gift', -18.7, -36.3);
+  const c = staffAt('gift', -18.7, -36.3), item = spawnShopItem('cap'), side = freeHand(PEOPLE.sydney) || 'R';
   runSeq([
     staffReady(c),
     walkTo({ syd: [[-15.75, -36.1]], frk: [[-15.6, -35.0]], sydFace: -1.61, frkFace: -3.0,
       cam: [PI / 2 + .35, .2, 4.0] }),
     staffFace(c, -15.75, -36.1),
-    procStep('sydney', 'reach', .45, false, .9),
-    doStep(() => { attach(DYN.cap, PEOPLE.sydney, 'R', [0, -.02, .05], 0, 'prop_hat'); ACT.paidTill = false; }),
+    procStep('sydney', side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    doStep(() => { attach(item, PEOPLE.sydney, side, SHOP_META.cap.off, 0, 'prop_hat'); ACT.paidTill = false; }),
     wait(.45),
     faceEachOther(),
     par([clipStep('sydney', 'tryhat', 2.4), staffClip('gift', -18.7, -36.3, 'wave', 2.4)]),
     doStep(() => { say2('Cute? · 可愛嗎'); ACT.staffHold.delete(c); }),
-  ], finishHolding(DYN.cap, 'the cap'));
-}, () => P.x < -11.8 && !handBusy(PEOPLE.sydney, 'R') && DYN.cap.userData.loaded);
+  ], finishHolding(item, 'the cap'));
+}, () => P.x < -11.8 && freeHand(PEOPLE.sydney) && DYN.cap.userData.loaded);
 spot(-13.4, -25.6, WALK, 2.8, '🧸 Hug Pochacco', () => {
+  const item = spawnShopItem('plush'), side = freeHand(PEOPLE.sydney) || 'R';
   runSeq([
     walkTo({ syd: [[-13.35, -25.6]], frk: [[-13.35, -24.55]], sydFace: -PI / 2, frkFace: PI,
       cam: [2.6, .22, 3.2] }),
-    procStep('sydney', 'reach', .45, false, .9),
-    doStep(() => { attach(DYN.plush, PEOPLE.sydney, 'R', [0, -.13, .1], 0, 'prop_plush'); ACT.paidTill = false; }),
+    procStep('sydney', side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    doStep(() => { attach(item, PEOPLE.sydney, side, SHOP_META.plush.off, 0, 'prop_plush'); ACT.paidTill = false; }),
     wait(.45),
     faceEachOther(),
     clipStep('sydney', 'holdplush', 2.6),
     doStep(() => say2('He is coming home · 要帶他回家')),
-  ], finishHolding(DYN.plush, 'Pochacco'));
-}, () => P.x < -11.8 && !handBusy(PEOPLE.sydney, 'R') && DYN.plush.userData.loaded);
-spot(-16.4, -36.6, WALK, 2.8, '💳 Frank pays at the till', () => checkoutSeq(heldShopItem()),
-  () => P.x < -11.8 && (frkFree() || frkBagsOnly()));   // bags set down at the counter inside the sequence
+  ], finishHolding(item, 'Pochacco'));
+}, () => P.x < -11.8 && freeHand(PEOPLE.sydney) && DYN.plush.userData.loaded);   // a second Pochacco goes in the other hand
+spot(-16.4, -36.6, WALK, 2.8, '💳 Frank pays at the till', () => checkoutSeq(heldShopItems()),
+  () => P.x < -11.8 && (freeHand(PEOPLE.frank) || frkBagsOnly()));   // both held things scanned into the same bag; bags set down at the counter
 
 /* ================= ornament / bakery / flowers / cart ================= */
 spot(18.2, -16.2, WALK, 3.8, '🔴 Pick an ornament', () => {
+  const item = spawnShopItem('ornament'), side = freeHand(PEOPLE.sydney) || 'R';
   runSeq([
     walkTo({ syd: [[18.55, -16.48]], frk: [[17.6, -15.6]], sydFace: PI / 2, frkFace: 2.33,
       cam: [-PI / 2 - .5, .24, 4.2] }),
-    procStep('sydney', 'pick', .55, false, 1.1),
-    doStep(() => { attach(DYN.ornament, PEOPLE.sydney, 'R', [0, -.16, .05], 0, 'prop_gift');
+    procStep('sydney', side === 'L' ? 'reachL' : 'pick', .55, false, 1.1),
+    doStep(() => { attach(item, PEOPLE.sydney, side, SHOP_META.ornament.off, 0, 'prop_gift');
       say2('This red one · 就這個紅的'); }),
     wait(.55),
     faceEachOther(),
     clipStep('sydney', 'showitem', 2.0),
-  ], finishHolding(DYN.ornament, 'the ornament'));
-}, () => P.x > 11.8 && !handBusy(PEOPLE.sydney, 'R'));
+  ], finishHolding(item, 'the ornament'));
+}, () => P.x > 11.8 && freeHand(PEOPLE.sydney));
 spot(-15.4, -42.6, WALK, 2.8, '🍰 Taste a sample', () => {
   const c = staffAt('vendor', -17.9, -45.0);
   runSeq([
@@ -7125,11 +7191,11 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
     par([clipStep('frank', 'present', 1.8), clipStep('sydney', 'receiveflowers', 1.8),
       staffClip('vendor', 18.5, -60.4, 'sell', 1.8)]),
     par([procStep('frank', 'reach', .45, false, .9), procStep('sydney', 'reach', .45, false, .9)]),
-    doStep(() => { attach(DYN.bouquet, PEOPLE.sydney, 'R', [0, -.06, .06], 0, 'prop_bouquet');
+    doStep(() => { attach(DYN.bouquet, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R', [0, -.06, .06], 0, 'prop_bouquet');
       say2('For you · 給妳'); ACT.staffHold.delete(c); }),
     wait(.45),
   ], finishHolding(DYN.bouquet, 'the bouquet'));
-}, () => P.x > 11.8 && sydFree() && frkObserver() && DYN.bouquet.userData.loaded);
+}, () => P.x > 11.8 && freeHand(PEOPLE.sydney) && frkObserver() && DYN.bouquet.userData.loaded);
 /* ================= photo booth / books / cards =================
    Photo-booth strip wall on z=-9.27 (x 13.2..17.0), booths x 17.4..19.4;
    bookshop display table (15.9,-40.7) top y0.95; card rack along z=-70.1. */
@@ -7172,18 +7238,19 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
   ]);
 }, () => P.x > 11.8 && sydFree() && frkObserver());   // browse + wave need empty hands
 spot(14.6, -40.7, WALK, 3.0, '📖 Pick a book', () => {
+  const item = spawnShopItem('book'), side = freeHand(PEOPLE.sydney) || 'R';
   runSeq([
     walkTo({ syd: [[14.55, -40.7]], frk: [[14.55, -39.6]], sydFace: PI / 2, frkFace: 2.85,
       cam: [-2.2, .22, 3.0] }),
     procStep('sydney', 'browse', 1.6),
-    procStep('sydney', 'reach', .45, false, .9),
-    doStep(() => attach(DYN.book, PEOPLE.sydney, 'R', [0, -.02, .06], 0, 'prop_gift')),
+    procStep('sydney', side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    doStep(() => attach(item, PEOPLE.sydney, side, SHOP_META.book.off, 0, 'prop_gift')),
     wait(.45),
     faceEachOther(),
     clipStep('sydney', 'showitem', 1.8),
     doStep(() => say2('A Christmas story · 聖誕故事')),
-  ], finishHolding(DYN.book, 'the book'));
-}, () => P.x > 11.8 && !handBusy(PEOPLE.sydney, 'R'));
+  ], finishHolding(item, 'the book'));
+}, () => P.x > 11.8 && freeHand(PEOPLE.sydney));
 /* ================= 宵夜火鍋 =================
    The hotpot shop opens at midnight. Hero table (14.1, -71.2), live chairs hpS (street side) / hpB (back);
    the choreography is the café's hero table mirrored across the street (x -> -x, z -> z - 70.3). */
