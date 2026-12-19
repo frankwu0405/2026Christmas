@@ -4982,6 +4982,33 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
     const w = f.w * (1 - u); if (w > .01 && CR_POSE[f.name]) CR_POSE[f.name](b, w, e.t, e); }
   e._poseEff = (e._poseFade.length ? k : 1) * e.poseAmt;
   if (e._poseCur && CR_POSE[e._poseCur] && e._poseEff > .01) CR_POSE[e._poseCur](b, e._poseEff, e.t, e);
+  /* walk arm swing: baked crowd walk arms travel only 14-69 mm (model units)
+     fore-aft on the free side (thigh +-21 deg, upper arm +-5 deg, peak a
+     quarter-cycle early vs the opposite foot), so guests/staff stroll with
+     arms glued. Procedural overlay phase-locked to the walk action (hand
+     forward as the opposite foot lands: L = -cos, R = +cos of cycle phase),
+     amplitude from forward speed (queue shuffle swings less than a stroll,
+     creep ~none), elbow lagging. Carry-pinned sides excluded per model
+     (cup/briefcase/tray/ticket hands: student/hipster/businessman R,
+     waiter L + cinema L already travel 138 mm baked, bobavendor/
+     streetwearclerk R); a held item also pins its (R) hand. */
+  if (e.wantClip === 'walk' && e.sitAmt < .5 && !e.pose && e.reactT <= 0 && e.acts?.walk) {
+    const A = .2 * clamp((e._fwdSp || 0) / .9, 0, 1);
+    if (A > .01) { const ph = (e.acts.walk.time % 1) * 2 * PI;
+      const freeL = !['waiter', 'cinema', 'photographer', 'performer'].includes(e.m);   // tray/big-swing/camera/guitar hands stay put
+      const freeR = !e.holding && !['student', 'hipster', 'businessman', 'bobavendor', 'streetwearclerk', 'waiter', 'cinema', 'performer'].includes(e.m);
+      if (freeL) { b.upper_armL?.rotateX(-A * Math.cos(ph)); b.forearmL?.rotateX(-.35 * A * Math.cos(ph - .5)); }
+      if (freeR) { b.upper_armR?.rotateX(A * Math.cos(ph)); b.forearmR?.rotateX(.35 * A * Math.cos(ph - .5)); } } }
+  /* sit/stand back-in: the last .28 m is travelled backwards while lowering
+     (peak ~.55 m/s) but locoSp clamps backward speed to 0, so it played idle
+     feet sliding. Shuffle-step the thighs/shins and reach both hands back
+     toward the seat edge while that backward leg runs (_backSp = ground
+     speed the forward clip cannot see); travel leg is unaffected. */
+  if (e._trans && (e._backSp || 0) > .04) { const w = clamp(e._backSp / .35, 0, 1), s = Math.sin(e.t * 10);
+    b.thighL?.rotateX(.16 * w * s); b.thighR?.rotateX(-.16 * w * s);
+    b.shinL?.rotateX(-.12 * w * s); b.shinR?.rotateX(.12 * w * s);
+    const reach = -.35 * w * Math.sin(PI * clamp(e.sitAmt, 0, 1));
+    b.upper_armL?.rotateX(reach); b.upper_armR?.rotateX(reach); }
   for (const n of CR_BONES) if (b[n]) e._poseBase.set(n, { clip: clipQ[n], out: b[n].quaternion.clone() });
   // held item counter-rotation: hand-bone Y is 85-131 deg from up in holding poses,
   // so cups/glasses hung sideways; stabilise to world upright + facing (grip point stays)
@@ -5596,10 +5623,14 @@ function crReactTick(e, dt) {
   const heroes = [[P, Y], [FR, FR.y]].filter(([, hy]) => Math.abs(e.y - hy) < 2.5);   // heroes a floor away are not the person to wave at / step aside for
   const dh = heroes.length ? Math.min(...heroes.map(([q]) => Math.hypot(q.x - e.x, q.z - e.z))) : 99;
   const nearHero = heroes.length ? heroes.sort((a, b) => Math.hypot(a[0].x - e.x, a[0].z - e.z) - Math.hypot(b[0].x - e.x, b[0].z - e.z))[0][0] : P;
-  if (!heroes.length) e.reactT = 0;   // hero left the floor mid-wave: no waving through the slab
+  if (!heroes.length || dh > 4.5) e.reactT = 0;   // hero left the floor / walked off mid-wave: no waving through the slab or at nobody
   if (e.reactT > 0 && dh < 1.0 && !e.seq && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'chat' &&
       e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud') e.reactT = 0;   // hero about to walk through a waver: cancel wave, let step-aside run
-  if (e.reactT > 0) { e.reactT -= dt; e.reactX = nearHero.x; e.reactZ = nearHero.z;
+  if (e.reactT > 0) { e.reactX = nearHero.x; e.reactZ = nearHero.z;
+    // wave clip only starts once roughly facing (waveOk gate .6 rad in the
+    // render loop): burning reactT at full rate through the turn (up to
+    // ~.8 s from behind at 2.8 rad/s) truncated the 2 s clip to a stub raise
+    e.reactT -= dt * (Math.abs(angDiff(e.ry, Math.atan2(nearHero.x - e.x, nearHero.z - e.z))) < .6 ? 1 : .3);
     crFacePt(e, nearHero.x, nearHero.z, dt, 2.8); e.moving = 0; e.pose = null; e.clipNow = null; return true; }
   if (e.crew || Math.abs(e.y - Y) > 2.5) return false;
   // step aside: a hero bearing down on a standing person
@@ -5637,7 +5668,7 @@ function crReactTick(e, dt) {
     const toE = Math.atan2(e.x - nearHero.x, e.z - nearHero.z);
     const heroFace = nearHero === FR ? FR.face : face;
     if (Math.abs(angDiff(heroFace, toE)) < 1.35 || dh < 1.9) {
-      e.reactT = 2.1; e.reactCd = R(24, 48); crWaveCd = 1.4; e.pose = null; return true;
+      e.reactT = 2.3; e.reactCd = R(24, 48); crWaveCd = 1.4; e.pose = null; return true;   // 2 s clip + .25 fade-in, tail clamps before idle fade
     }
   }
   return false;
@@ -5760,6 +5791,7 @@ function crowdTick(dt) {
     // shorter than .83*h/1.78 said, up to 8% skate). No clamp floor: the old
     // .12 floor marched feet at creep/stop and through every idle fade-out.
     const fwdSp = locoSp(e), cycleL = .466 * (e._k || e.h / 1.78 * 1.776);
+    e._fwdSp = fwdSp; e._backSp = Math.max(0, (e.moving || 0) - fwdSp);   // arm-swing amplitude + sit back-in shuffle read these in crowdPose
     if (heroQueue && e.qname === 'dine') { e.wantClip = fwdSp > .045 || (e.cur === 'walk' && fwdSp > .025) ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
       if (e.acts.walk) e.acts.walk.timeScale = Math.min(fwdSp, 1.6) / cycleL * ((window.__act && __act.skip) ? 6 : 1); }   // ease ends plant; skip fast-forward strides with the body
     else {   // the hero queue interaction drives those people itself
@@ -5770,7 +5802,7 @@ function crowdTick(dt) {
         : e.clipHold ? e.clipHold.name : e.clipNow || 'idle';
       if (!e.acts[want]) want = 'idle';   // missing-clip guard: never freeze on a clip this model does not have
       e.wantClip = want;
-      crowdPlay(e, want, want === 'walk' || e.cur === 'walk' ? .12 : .4);   // .18 fade diluted stride amplitude ~half for .18 s at every start/stop
+      crowdPlay(e, want, want === 'walk' || e.cur === 'walk' ? .12 : want === 'wave' ? .25 : .4);   // .18 fade diluted stride amplitude ~half for .18 s at every start/stop; wave raise is the greeting, .4 fade ate its first fifth
       if (e.acts.walk) e.acts.walk.timeScale = Math.min(fwdSp, 1.6) / cycleL;
     }
     // prop visibility before the frustum skip, so it is right on re-entry
