@@ -1,0 +1,231 @@
+// Two-client protocol test for multiplayer/mp.js — no server, no browser.
+//   node multiplayer/test_mp.mjs
+// A fake relay mirrors worker/server.ts semantics (role flip when taken,
+// room-full error, welcome peer snapshot, state-request, server-stamped
+// role) so join/reconnect/terminal paths are exercised, plus mock mode
+// over a fake BroadcastChannel. This does NOT replace the two-phone test:
+// real relay, real Safari backgrounding and real latency still need phones.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const SRC = readFileSync(new URL('./mp.js', import.meta.url), 'utf8');
+let pass = 0, fail = 0;
+const ok = (cond, label) => { cond ? pass++ : fail++; console.log((cond ? 'ok   ' : 'FAIL ') + label); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- fake relay (mirrors worker/server.ts) ----
+const rooms = new Map();
+function relayJoin(ws, room, want) {
+  const conns = rooms.get(room) || [];
+  rooms.set(room, conns);
+  const taken = new Set(conns.map((c) => c.role));
+  const role = want && !taken.has(want) ? want
+    : !taken.has('sydney') ? 'sydney' : !taken.has('frank') ? 'frank' : null;
+  ws.conn = { ws, role, last: null };
+  setTimeout(() => {
+    if (!role) { ws.deliver({ t: 'error', code: 'room-full' }); ws.serverClose(); return; }
+    const peers = conns.filter((c) => c.role !== role && c.last).map((c) => c.last);
+    conns.push(ws.conn);
+    ws.readyState = 1;
+    ws.deliver({ t: 'welcome', role, room, peers });
+    for (const c of conns) if (c !== ws.conn) { c.ws.deliver({ t: 'peer-join', role }); c.ws.deliver({ t: 'state-request' }); }
+  }, 0);
+}
+function relayMessage(ws, raw) {
+  const msg = JSON.parse(raw);
+  const conns = [...rooms.values()].find((cs) => cs.includes(ws.conn)) || [];
+  msg.role = ws.conn.role; // server-authoritative
+  if (msg.t === 'state') ws.conn.last = msg;
+  for (const c of conns) if (c !== ws.conn) c.ws.deliver(msg);
+}
+function relayLeave(ws) {
+  for (const [room, conns] of rooms) {
+    const i = conns.indexOf(ws.conn);
+    if (i >= 0) {
+      conns.splice(i, 1);
+      for (const c of conns) c.ws.deliver({ t: 'peer-leave', role: ws.conn.role });
+    }
+  }
+}
+
+// ---- fake BroadcastChannel ----
+const bcRegistry = new Map();
+class FakeBC {
+  constructor(name) {
+    this.name = name;
+    (bcRegistry.get(name) || bcRegistry.set(name, new Set()).get(name)).add(this);
+  }
+  postMessage(s) {
+    for (const peer of bcRegistry.get(this.name)) {
+      if (peer !== this && peer.onmessage) setTimeout(() => peer.onmessage({ data: s }), 0);
+    }
+  }
+  close() { bcRegistry.get(this.name)?.delete(this); }
+}
+
+let wsCount = 0;
+function makeClient({ role = 'sydney', room = 'test1', build = 'buildA', extra = '' } = {}) {
+  const clock = { now: 1000 };
+  const docListeners = {};
+  class FakeWS {
+    constructor(url) {
+      wsCount++;
+      this.url = url; this.readyState = 0; this.bufferedAmount = 0;
+      const u = new URL(url);
+      relayJoin(this, decodeURIComponent(u.pathname.split('/').pop()), u.searchParams.get('role'));
+    }
+    deliver(obj) { if (this.onmessage) this.onmessage({ data: JSON.stringify(obj) }); }
+    send(s) { relayMessage(this, s); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; relayLeave(this); setTimeout(() => this.onclose && this.onclose(), 0); }
+    serverClose() { this.readyState = 3; setTimeout(() => this.onclose && this.onclose(), 0); }
+  }
+  const sandbox = {
+    console, URL, URLSearchParams, setTimeout, clearTimeout,
+    crypto: globalThis.crypto,
+    performance: { now: () => clock.now },
+    navigator: { onLine: true },
+    location: {
+      search: `?room=${encodeURIComponent(room)}&role=${role}${extra}`,
+      href: `https://example.com/multiplayer/?room=${encodeURIComponent(room)}&role=${role}${extra}`,
+      hostname: 'example.com',
+    },
+    document: { hidden: false, addEventListener: (t, f) => { docListeners[t] = f; } },
+    addEventListener: () => {},
+    BroadcastChannel: FakeBC,
+    WebSocket: FakeWS,
+    __MP_BUILD: build,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(SRC, sandbox);
+  const MP = sandbox.ChristmasMP;
+  const events = [], remotes = [], statuses = [];
+  MP.init({ server: 'wss://christmas-town.example.workers.dev' });
+  MP.onEvent = (e) => events.push(e);
+  MP.onRemote = (r) => remotes.push({ ...r });
+  MP.onStatus = (s) => statuses.push(s);
+  return { MP, events, remotes, statuses, clock, sandbox, docListeners,
+           tick: (dt = 1 / 60) => { clock.now += dt * 1000; MP.tick(dt); } };
+}
+const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: speed > 2 ? 'run' : speed > .14 ? 'walk' : 'idle', lean: 0 });
+
+// 1. join + state + interpolation + emote + handhold
+{
+  const a = makeClient({ role: 'frank', room: 'join1' });
+  const b = makeClient({ role: 'sydney', room: 'join1' });
+  await sleep(10);
+  a.MP.sendState(state(-0.8, 26.6), true);
+  b.MP.sendState(state(0.8, 26.6), true);
+  await sleep(10);
+  ok(a.MP.peerPresent && b.MP.peerPresent, 'both see partner after join + state');
+  for (let i = 0; i < 20; i++) { a.tick(); b.tick(); }
+  const r = a.remotes.at(-1);
+  ok(r && Math.abs(r.x - 0.8) < 0.05 && Math.abs(r.z - 26.6) < 0.05, 'interpolated remote at partner spawn');
+  b.MP.sendEmote('wave'); b.MP.setHandhold(true);
+  await sleep(10);
+  ok(a.events.some((e) => e.t === 'emote' && e.name === 'wave'), 'emote relayed');
+  ok(a.events.some((e) => e.t === 'handhold' && e.on === true), 'handhold relayed');
+  // teleport snap, no glide
+  b.clock.now += 100; b.MP.sendState(state(0.8, 10), true);
+  await sleep(5);
+  a.tick(); a.tick();
+  ok(Math.abs(a.remotes.at(-1).z - 10) < 0.1, 'teleport snaps instead of gliding');
+  // validation: NaN/string coords and same-role spoof dropped
+  const before = a.MP.invalid, lastRemote = a.remotes.at(-1);
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', x: 'x', y: 0, z: 0, ry: 0, speed: 0 });
+  a.MP._ws.deliver({ t: 'state', role: 'frank', x: 5, y: 0, z: 5, ry: 0, speed: 0 });
+  a.MP._ws.deliver({ t: 'emote', role: 'sydney', name: '<script>' });
+  a.tick();
+  ok(a.MP.invalid >= before + 3 && Math.abs(a.remotes.at(-1).z - lastRemote.z) < 0.1,
+     'invalid/spoofed peer messages dropped, companion unmoved');
+  // stale seq replay dropped
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 1, x: 9, y: 0.2, z: 9, ry: 0, speed: 0 });
+  a.tick();
+  ok(Math.abs(a.remotes.at(-1).x - 9) > 1, 'stale seq replay dropped');
+  // bufferedAmount: stale states are skipped, not queued
+  const bRemotes = b.remotes.length;
+  a.MP._ws.bufferedAmount = 99999;
+  a.MP.sendState(state(3, 3, 1), true);
+  await sleep(5);
+  a.MP._ws.bufferedAmount = 0;
+  ok(b.remotes.length === bRemotes, 'state skipped while socket buffer is backed up');
+  // stale timeout: partner silent > 4 s
+  a.clock.now += 5000; a.tick();
+  ok(!a.MP.peerPresent && a.events.some((e) => e.t === 'peer-stale'), 'peer-stale after 4 s silence');
+  a.MP.close(); b.MP.close();
+}
+
+// 2. same-role join -> role-mismatch (relay flips), room-full -> terminal, no reconnect loop
+{
+  const a = makeClient({ role: 'frank', room: 'flip1' });
+  await sleep(10);
+  const b = makeClient({ role: 'frank', room: 'flip1' });
+  await sleep(10);
+  ok(b.events.some((e) => e.t === 'role-mismatch' && e.role === 'sydney'),
+     'same-role join emits role-mismatch with free role (glue reloads)');
+  const f1 = makeClient({ role: 'frank', room: 'full1' });
+  const f2 = makeClient({ role: 'sydney', room: 'full1' });
+  await sleep(10);
+  const c = makeClient({ role: 'frank', room: 'full1' });
+  await sleep(10);
+  ok(c.MP.terminal === 'room-full', 'third joiner gets terminal room-full');
+  const n = wsCount;
+  await sleep(700);
+  ok(wsCount === n, 'terminal error does not reconnect-loop');
+  a.MP.close(); b.MP.close(); c.MP.close(); f1.MP.close(); f2.MP.close();
+}
+
+// 3. welcome reset: partner leaves while we are backgrounded/suspended
+{
+  const a = makeClient({ role: 'frank', room: 'reset1' });
+  const b = makeClient({ role: 'sydney', room: 'reset1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  ok(a.MP.peerPresent, 'reset test: partner present before backgrounding');
+  a.sandbox.document.hidden = true; a.docListeners.visibilitychange();
+  await sleep(10);
+  b.MP.close(); // partner leaves while A is suspended (missed peer-leave)
+  await sleep(10);
+  a.sandbox.document.hidden = false; a.docListeners.visibilitychange();
+  await sleep(20);
+  ok(!a.MP.peerPresent, 'welcome with no peers clears stale partner');
+  a.MP.close();
+}
+
+// 4. room sanitisation, invite link whitelist, build mismatch
+{
+  const a = makeClient({ role: 'frank', room: '<img src=x onerror=1>', extra: '&mp=ws://localhost:8787&mock=0&fps' });
+  await sleep(10);
+  ok(/^[a-z0-9-]{1,16}$/.test(a.MP.room), `room sanitised (${a.MP.room})`);
+  const link = new URL(a.MP.link());
+  ok([...link.searchParams.keys()].sort().join(',') === 'role,room,v' &&
+     link.searchParams.get('role') === 'sydney', 'invite link whitelists room/role/v, flips role');
+  ok(!a.MP._ws.url.includes('localhost'), '?mp= override ignored off localhost');
+  a.MP.close();
+  const x = makeClient({ role: 'frank', room: 'build1', build: 'buildA' });
+  const y = makeClient({ role: 'sydney', room: 'build1', build: 'oldBuild' });
+  await sleep(10);
+  y.MP.sendState(state(0, 20), true);
+  await sleep(10);
+  ok(x.events.some((e) => e.t === 'build-mismatch' && e.build === 'oldBuild'), 'build mismatch warned');
+  x.MP.close(); y.MP.close();
+}
+
+// 5. mock mode over BroadcastChannel
+{
+  const a = makeClient({ role: 'frank', room: 'mock1', extra: '&mock=1' });
+  const b = makeClient({ role: 'sydney', room: 'mock1', extra: '&mock=1' });
+  await sleep(30);
+  a.MP.sendState(state(-0.8, 26.6), true);
+  b.MP.sendState(state(0.8, 26.6), true);
+  await sleep(30);
+  ok(a.MP.peerPresent && b.MP.peerPresent, 'mock mode: both tabs see partner');
+  b.MP.sendEmote('heart');
+  await sleep(20);
+  ok(a.events.some((e) => e.t === 'emote' && e.name === 'heart'), 'mock mode: emote relayed');
+  a.MP.close(); b.MP.close();
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
