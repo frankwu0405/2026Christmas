@@ -77,22 +77,26 @@
 
   /* ---------------- overlay plumbing ---------------- */
   let open = null;
+  const setLock = v => { try { window.__town && window.__town.setMemLock && window.__town.setMemLock(v); } catch (e) {} };
   function show(node, onClose) {
     if (open) open.close(true);
     const veil = $('div', 'mem-veil'); veil.appendChild(node); document.body.appendChild(veil);
     requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.add('on')));
-    const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on');
+    const h = { close(quick) { if (open !== h) return; open = null; veil.classList.remove('on'); setLock(false);
       setTimeout(() => veil.remove(), quick ? 0 : 450); if (!quick && onClose) onClose(); } };
     // events inside the paper must not reach the town's joystick and look handlers
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel', 'keydown'])
       veil.addEventListener(ev, e => e.stopPropagation());
-    open = h; return h;
+    open = h; setLock(true);   // town zeroes the stick/keys and ignores captured-pointer moves while the paper is up
+    return h;
   }
 
   /* ---------------- the vault ---------------- */
   let DATA = null, vaultP = null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  const getVault = () => vaultP || (vaultP = fetch(VAULT, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null));
+  // a failed fetch is not cached: one transient error must not make every retry say "missing" all session
+  const getVault = () => vaultP || (vaultP = fetch(VAULT, { cache: 'no-store' })
+    .then(r => r.ok ? r.json() : (vaultP = null, null)).catch(() => (vaultP = null, null)));
   async function tryCode(code) {
     const v = await getVault(); if (!v || !crypto.subtle) return 'missing';
     try {
@@ -109,7 +113,7 @@
   let pending = null;
   function lock(after) {
     if (DATA) { after && after(); return; }
-    pending = after || pending;
+    if (after) pending = after;
     const p = $('div', 'mem-paper mem-lock');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Christmas Town</div>
       <div class="mem-title">給 Sydney</div><p>進小鎮之前，先回答一個問題：<br>我們的交往紀念日是？</p>
@@ -199,8 +203,11 @@
   /* ---------------- watching where she walks ---------------- */
   setInterval(() => {
     const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
+    const tour = document.getElementById('tour');
+    if (tour && tour.classList.contains('on')) return;   // no veil over the tour panel
+    const busy = !!(window.__act && (__act.run || (__act.state && __act.state.lockMove)));
     // into the plush shop (left side, third shop)
-    if (DATA && !open && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
+    if (DATA && !open && !busy && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
   }, 500);
 
   // ask once, as soon as the town has loaded; a returning visit on the same phone opens by itself

@@ -1,0 +1,113 @@
+// Christmas Town multiplayer — PartyServer on Frank's own Cloudflare account
+// (hosted PartyKit platform shut down 2026-10-23; PartyServer is its successor).
+// One room = one couple. Max 2 players, roles frank/sydney.
+// Deploy: npx wrangler login --device  (Frank approves code on his phone)
+//         npx wrangler deploy
+// Client connects: wss://christmas-town.<subdomain>.workers.dev/parties/main/<room>?role=sydney
+import { routePartykitRequest, Server } from "partyserver";
+import type { Connection, ConnectionContext } from "partyserver";
+
+type Role = "frank" | "sydney";
+interface PlayerState {
+  role: Role; x: number; y: number; z: number; ry: number;
+  speed: number; state: string; ts: number;
+}
+interface Attachment { role: Role; last?: PlayerState; savedAt?: number }
+type Env = { Main: DurableObjectNamespace<ChristmasTown> };
+
+export class ChristmasTown extends Server<Env> {
+  static options = { hibernate: true };
+  // NOTE: no in-memory player map. With hibernation the DO is evicted while
+  // sockets stay open; a Map would be empty on wake and the first joiner's
+  // messages would be dropped (partner sees companion AI forever, while the
+  // second joiner relays fine — asymmetric bug seen 2026-12-19). Role/last
+  // state live in each connection's attachment, which survives hibernation.
+
+  private att(conn: Connection): Attachment | null {
+    try { return conn.deserializeAttachment<Attachment>(); } catch { return null; }
+  }
+  private roster(exceptId?: string): { conn: Connection; att: Attachment }[] {
+    const out: { conn: Connection; att: Attachment }[] = [];
+    for (const conn of this.getConnections()) {
+      if (conn.id === exceptId) continue;
+      const att = this.att(conn);
+      if (att?.role) out.push({ conn, att });
+    }
+    return out;
+  }
+
+  onConnect(conn: Connection, ctx: ConnectionContext) {
+    const want = new URL(ctx.request.url).searchParams.get("role") as Role | null;
+    const others = this.roster(conn.id);
+    const taken = new Set(others.map((p) => p.att.role));
+    let role: Role | null =
+      want && !taken.has(want) ? want
+      : !taken.has("sydney") ? "sydney"
+      : !taken.has("frank") ? "frank"
+      : null;
+    if (!role) {
+      conn.send(JSON.stringify({ t: "error", code: "room-full" }));
+      conn.close(4001, "room full");
+      return;
+    }
+    conn.serializeAttachment({ role } satisfies Attachment);
+    const peers = others.filter((p) => p.att.role !== role && p.att.last).map((p) => p.att.last);
+    conn.send(JSON.stringify({ t: "welcome", role, room: this.name, peers }));
+    this.broadcast(JSON.stringify({ t: "peer-join", role }), [conn.id]);
+    // Ask the waiting partner to re-send state immediately so the joiner's
+    // companion swaps to the real partner without waiting for movement.
+    for (const p of others) { try { p.conn.send(JSON.stringify({ t: "state-request" })); } catch {} }
+  }
+
+  onMessage(sender: Connection, raw: string) {
+    let msg: any;
+    try { msg = JSON.parse(raw); } catch { return; }
+    let me = this.att(sender);
+    if (!me?.role) {
+      // Connection predates attachment storage (or attachment lost): recover
+      // role from the client's claim if that role is still free.
+      const claim = msg.role as Role;
+      const taken = new Set(this.roster(sender.id).map((p) => p.att.role));
+      if ((claim === "frank" || claim === "sydney") && !taken.has(claim)) {
+        me = { role: claim };
+        sender.serializeAttachment(me);
+      } else return;
+    }
+    msg.role = me.role; // server-authoritative role, ignore client claim
+    if (msg.t === "state") {
+      for (const k of ["x", "y", "z", "ry", "speed"]) {
+        if (typeof msg[k] !== "number" || !isFinite(msg[k])) return;
+      }
+      if (Math.abs(msg.x) > 200 || Math.abs(msg.z) > 200 || msg.y < -5 || msg.y > 60) return;
+      // Persist last state at most 1/sec for welcome snapshots.
+      const now = Date.now();
+      if (!me.savedAt || now - me.savedAt > 1000) {
+        sender.serializeAttachment({ role: me.role, last: msg as PlayerState, savedAt: now } satisfies Attachment);
+      }
+    } else if (msg.t === "emote") {
+      if (typeof msg.name !== "string" || msg.name.length > 32) return;
+    } else if (msg.t === "handhold") {
+      msg.on = !!msg.on;
+    } else if (msg.t === "ping") {
+      sender.send(JSON.stringify({ t: "pong" }));
+      return;
+    } else {
+      return;
+    }
+    this.broadcast(JSON.stringify(msg), [sender.id]);
+  }
+
+  onClose(conn: Connection) {
+    const me = this.att(conn);
+    if (me?.role) this.broadcast(JSON.stringify({ t: "peer-leave", role: me.role }), [conn.id]);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return (
+      (await routePartykitRequest(request, env)) ||
+      new Response("Christmas Town multiplayer relay", { status: 200 })
+    );
+  },
+} satisfies ExportedHandler<Env>;
