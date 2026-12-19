@@ -396,11 +396,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=14"></script>',
+        '<script src="memories/memories.js?v=15"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=14"></script>')
+        '<script src="../street/memories/memories.js?v=15"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
@@ -518,14 +518,21 @@ def main():
         "    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕ kept in MP regen (was dropped: solo/waiting sequences had no cancel at all)\n"
         "  if (ACT.handhold && window.__mpHandholdCleared) window.__mpHandholdCleared();\n"
         "  if (ACT.handhold) { ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }")
-    # refreshAct derives held-prop buttons from ACT.held in two loops with
-    # the same head (915f88a): put-backs first, then holding extras. Both
+    # refreshAct derives held-prop buttons from ACT.held in three loops with
+    # the same head: put-backs, hand-over (round12), then holding extras. All
     # are couple runSeqs (put-back walks both heroes home; Show Frank calls
-    # faceEachOther), so both gate together — anchor each on its distinct
-    # following line so neither replacement is ambiguous.
+    # faceEachOther; hand-over puppets the partner), so all gate together —
+    # anchor each on its distinct following line so none is ambiguous.
     html = replace(html, "put-back buttons gated together",
                    "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;",
                    "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;")
+    # Hand-over loop (round12): same shape, third loop — gate it too, else
+    # Give/Hand-back buttons show together and only caption via gated runSeq.
+    html = replace(html, "hand-over buttons gated together",
+                   "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
+                   "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label) continue;",
+                   "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
+                   "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label) continue;")
     html = replace(html, "holding-extra buttons gated together",
                    "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
                    "    if (ACT.state && ACT.state.prop === prop) continue;",
