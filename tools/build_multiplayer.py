@@ -91,7 +91,7 @@ GLUE = r'''
   [['👋 Wave', 'wave'], ['💛 Heart', 'heart'], ['👏 Clap', 'clap']].forEach(function (e) {
     btn(e[0], function () {
       var sc = scene();
-      if (sc && (sc.ACT.lock || sc.ACT.state)) { sc.say('Finish this first · 先把手上的事做完'); return; }   // no wave through a held prop / seated state, and no one-sided emote
+      if (sc && (sc.ACT.lock || sc.ACT.state || sc.ACT.handhold)) { sc.say(sc.ACT.handhold ? 'Let go first · 先放手再比心' : 'Finish this first · 先把手上的事做完'); return; }   // no wave through a held prop / seated state / held hand (heart/clap/wave all take the held arm), and no one-sided emote
       MP.sendEmote(e[1]);
       emoteQ.local = { name: e[1], at: performance.now() };
     });
@@ -139,7 +139,7 @@ GLUE = r'''
   }
   function peerGone(kind) {
     buildWarn = '';
-    pendingHoldUntil = 0; holdSuppress = false;
+    pendingHoldUntil = 0; holdSuppress = false; emoteQ.remote = null;   // a queued partner emote must not play on the AI companion after they leave
     window.__MP_PEER = false;
     window.__MP_REMOTE = null;
     window.__MP_GRACE = performance.now() + 5000; // companion holds still, no teleport into AI-follow
@@ -254,6 +254,7 @@ GLUE = r'''
       return;
     }
     if (sc.ACT.lock || sc.ACT.state) { sc.say('Hands full first · 先把手上的東西放下'); return; }
+    if (MP.peerPresent && companionBlocked(sc)) { sc.say('Partner hands full first · 等對方手空下來'); return; }   // companion avatar holding a non-bag prop locally: do not grab, then get refused
     if (MP.peerPresent) {
       var r = window.__MP_REMOTE;
       if (!r || Math.hypot(r.x - sc.P.x, r.z - sc.P.z) > 1.2 || Math.abs(r.y - sc.Y) > .6) {
@@ -305,6 +306,12 @@ GLUE = r'''
         pendingHoldUntil = 0;
         sc.bagsAsideNow();
         sc.setHandhold(true);
+      } else if (!sc.ACT.handhold && !holdSuppress && rr.handhold &&
+          (sc.ACT.lock || sc.ACT.state || companionBlocked(sc))) {
+        // Reconciliation must refuse like the explicit event does, or the
+        // initiator holds one-sided (speed-capped, hold clip) until the
+        // separation release. holdSuppress makes this fire once, not per frame.
+        pendingHoldUntil = 0; holdSuppress = true; MP.setHandhold(false);
       }
     }
     // Effective ground speed (not stick speed): sequence/tour movement must
@@ -388,11 +395,11 @@ def main():
     # that one fetch (and the script) without touching street/memories/.
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=13"></script>',
+        '<script src="memories/memories.js?v=14"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=13"></script>')
+        '<script src="../street/memories/memories.js?v=14"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
@@ -558,8 +565,9 @@ def main():
         "Person.prototype.emote = function (n, loop = false) {\n"
         "  if (window.__MP_ROLE === 'frank' && !this.acts[n] && (this === PEOPLE.sydney || this === PEOPLE.frank))\n"
         "    n = /_sydney$/.test(n) ? n.replace(/_sydney$/, '_frank') : /_frank$/.test(n) ? n.replace(/_frank$/, '_sydney')\n"
-        "      : ({ showitem: 'present', present: 'showitem', receiveflowers: 'receive', tryhat: 'point', holdplush: 'heart',\n"
-        "           opendoor: 'point', payphone: 'point', pullchair: 'point', carryboth: 'carrybag' }[n] || n);   // MP solo Frank role: identity twin, never a silent no-clip beat\n"
+        "      : ({ showitem: 'present', present: 'showitem', receiveflowers: 'receive', flowers: 'receiveflowers',\n"
+        "           tryhat: 'photopose', holdplush: 'heart', opendoor: 'point', payphone: 'point',\n"
+        "           pullchair: 'point', carryboth: 'carrybag' }[n] || n);   // MP solo Frank role: identity twin, never a silent no-clip beat (tryhat->photopose: FK mid-clip R hand at head height, point left the cap extended at the partner)\n"
         "  const a = this.acts[n]; if (!a) return 0;")
     # Couple-beat / hug / selfie / arch marks by identity: the player goes to
     # the Frank mark, the Sydney companion to the Sydney mark (clip fallback
@@ -586,8 +594,77 @@ def main():
         ("arch photo marks by identity",
          "walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,",
          "walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -.38 : .38, 3.4, WALK]], frk: [[window.__MP_ROLE === 'frank' ? .38 : -.38, 3.4, WALK]], sydFace: 0, frkFace: 0,"),
+        ("tree photo marks by identity",
+         "walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,",
+         "walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -.38 : .38, TREE_S, WALK]], frk: [[window.__MP_ROLE === 'frank' ? .38 : -.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,"),
     ]:
         html = replace(html, name, old, new)
+    # Round9: escalator identity marks. The hug is authored Sydney-ahead /
+    # Frank-one-step-behind (she turns back, arms round his neck; his palms
+    # on her waist). Round8's clip fallback animated both bodies but at
+    # swapped marks: the Frank player rode ahead playing the behind-person
+    # half. Swap ride positions + boarding/alighting marks + the turn-back
+    # face by identity, so each body plays its own half at its authored
+    # step (plain ride too: Sydney ahead, Frank behind, both directions).
+    html = replace(
+        html, "escalator ride marks by identity",
+        "    update(k, dt) { t += dt;\n"
+        "      const sx = x0 + dir * E.belt * t, fx = sx - dir * .4;\n"
+        "      P.x = sx; P.z = E.zc; Y = vy = E.h(sx);\n"
+        "      FR.x = fx; FR.z = E.zc; FR.y = E.h(fx);\n"
+        "      FR.face = faceV;\n"
+        "      if (hug && phase === 0 && sx < -33.2) { phase = 1;\n",
+        "    update(k, dt) { t += dt;\n"
+        "      const ax = x0 + dir * E.belt * t, bx = ax - dir * .4;   // MP: Sydney identity ahead, Frank one step behind, whichever slot each body sits in\n"
+        "      const __frk = window.__MP_ROLE === 'frank', sx = __frk ? bx : ax, fx = __frk ? ax : bx;\n"
+        "      P.x = sx; P.z = E.zc; Y = vy = E.h(sx);\n"
+        "      FR.x = fx; FR.z = E.zc; FR.y = E.h(fx);\n"
+        "      if (__frk && hug && phase === 1) FR.face += angDiff(FR.face, PI / 2) * Math.min(1, dt * 3.2);   // Sydney companion turns back to Frank behind her\n"
+        "      else if (__frk && hug && phase === 2) FR.face += angDiff(FR.face, faceV) * Math.min(1, dt * 3.2);   // and eases back to travel, never a snap\n"
+        "      else FR.face = faceV;\n"
+        "      if (hug && phase === 0 && ax < -33.2) { phase = 1;\n")
+    html = replace(
+        html, "escalator hug turn/end by identity",
+        "      if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);\n"
+        "        if (sx < -35.6) { phase = 2;",
+        "      if (hug && phase === 1) { if (!__frk) face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);   // Frank player stays facing travel; the turn-back is Sydney's (above)\n"
+        "        if (ax < -35.6) { phase = 2;")
+    for name, old, new in [
+        ("escalator up boarding marks by identity",
+         "      walkTo({ syd: [[-27.9, -81.2], [-30.35, -81.2, WALK]], frk: [[-27.2, -81.2], [-29.95, -81.2, WALK]],\n"
+         "        sydFace: -PI / 2, frkFace: -PI / 2, cam: [.9, .14, 4.6] }),",
+         "      walkTo(window.__MP_ROLE === 'frank'   // MP solo: Sydney companion boards ahead, Frank player one step behind\n"
+         "        ? { syd: [[-27.2, -81.2], [-29.95, -81.2, WALK]], frk: [[-27.9, -81.2], [-30.35, -81.2, WALK]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [.9, .14, 4.6] }\n"
+         "        : { syd: [[-27.9, -81.2], [-30.35, -81.2, WALK]], frk: [[-27.2, -81.2], [-29.95, -81.2, WALK]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [.9, .14, 4.6] }),"),
+        ("escalator up alighting marks by identity",
+         "      walkTo({ syd: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]],\n"
+         "               frk: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]],\n"
+         "        sydFace: PI / 2, frkFace: PI / 2 }),",
+         "      walkTo(window.__MP_ROLE === 'frank'   // MP solo: ahead Sydney steps off first/furthest, Frank follows\n"
+         "        ? { syd: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]], frk: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]], sydFace: PI / 2, frkFace: PI / 2 }\n"
+         "        : { syd: [[-45.15, -81.2, CF], [-45.15, -83.25, CF], [-43.7, -83.25, CF]], frk: [[-44.9, -81.2, CF], [-44.9, -82.9, CF], [-44.3, -83.25, CF]], sydFace: PI / 2, frkFace: PI / 2 }),"),
+        ("escalator down boarding marks by identity",
+         "    walkTo({ syd: [[-45.15, -67.8, CF], [-42.55, -67.8, CF]],\n"
+         "             frk: [[-44.9, -67.8, CF], [-42.95, -67.8, CF]],\n"
+         "      sydFace: PI / 2, frkFace: PI / 2, cam: [-.9, .14, 4.6] }),",
+         "    walkTo(window.__MP_ROLE === 'frank'\n"
+         "      ? { syd: [[-44.9, -67.8, CF], [-42.95, -67.8, CF]], frk: [[-45.15, -67.8, CF], [-42.55, -67.8, CF]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.9, .14, 4.6] }\n"
+         "      : { syd: [[-45.15, -67.8, CF], [-42.55, -67.8, CF]], frk: [[-44.9, -67.8, CF], [-42.95, -67.8, CF]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.9, .14, 4.6] }),"),
+        ("escalator down alighting marks by identity",
+         "    walkTo({ syd: [[-28.2, -67.8, WALK]], frk: [[-29.0, -67.8, WALK]],\n"
+         "      sydFace: PI / 2, frkFace: PI / 2 }),",
+         "    walkTo(window.__MP_ROLE === 'frank'\n"
+         "      ? { syd: [[-29.0, -67.8, WALK]], frk: [[-28.2, -67.8, WALK]], sydFace: PI / 2, frkFace: PI / 2 }\n"
+         "      : { syd: [[-28.2, -67.8, WALK]], frk: [[-29.0, -67.8, WALK]], sydFace: PI / 2, frkFace: PI / 2 }),"),
+    ]:
+        html = replace(html, name, old, new)
+    # Booth ears belong on Frank's head: in Frank role that is the player
+    # slot, not the Sydney companion (the .865 root-unit offset is authored
+    # on the Frank body, so it lands exact on the player).
+    html = replace(
+        html, "booth ears on Frank identity",
+        "function wearBoothEars() {\n  const p = PEOPLE.frank, head = p && p.bone('head'); if (!head) return false;",
+        "function wearBoothEars() {\n  const p = window.__MP_ROLE === 'frank' ? PEOPLE.sydney : PEOPLE.frank, head = p && p.bone('head'); if (!head) return false;   // MP: ears on Frank, whichever slot he sits in")
     # Holding-state buttons (Show/Put back) are couple sequences: hide them
     # together like the held-prop loops, instead of dead buttons that only
     # caption. LockMove exits stay.
@@ -635,7 +712,7 @@ window.__mpScene = { P, FR, PEOPLE, ACT, toggleHandhold, get Y() { return vy; },
   forceRefresh() { actShown = ''; refreshAct(); },
   bagsAsideNow() { if (frkBagsOnly()) { setBagsDown(); ACT.bagsAside = true; watchBagsPickup(); } },   // bags beside the companion for a handhold; watch defers through the hold, partner-return attach together
   gesture(who, name) { const p = who === 'remote' ? PEOPLE.frank : PEOPLE.sydney;
-    if (ACT.lock || ACT.state) return false;   // no emote through a held prop / seated state (queue retries, then drops)
+    if (ACT.lock || ACT.state || ACT.handhold) return false;   // no emote through a held prop / seated state / held hand (queue retries, then drops)
     if (!p || p.busy > 0 || !p.acts[name]) return false; p.gesture(name); return p.busy > 0; },
   setHandhold(on) { if (ACT.handhold !== on) { ACT.handhold = on; FR.hhFar = false; FR.hhFarT = 0;
       if (!on && ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags aside for the hold come back, every off-path
