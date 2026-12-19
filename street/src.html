@@ -3584,6 +3584,11 @@ function frame() {
     else if ((h = support(nx, P.z, Y)) !== null) { P.x = nx; Y = h; PV.z *= .4; }
     else if ((h = support(P.x, nz, Y)) !== null) { P.z = nz; Y = h; PV.x *= .4; }
     else { PV.x *= .5; PV.z *= .5; }
+    if (typeof CROWD !== 'undefined') for (const e of CROWD) {   // Sydney is solid too: slide round bodies (queue/staff/crowd), never phase
+      if (Math.abs((e.y || 0) - Y) > 2) continue;
+      const dx = P.x - e.x, dz = P.z - e.z, d = Math.hypot(dx, dz), R = .58;
+      if (d > .001 && d < R) { const px = e.x + dx / d * R, pz = e.z + dz / d * R;
+        if (support(px, pz, Y) !== null) { P.x = px; P.z = pz; } } }
     // actual ground speed (after collision) drives the stride, never the stick
     const inst = dt > 0 ? Math.hypot(P.x - ox, P.z - oz) / dt : 0;
     PV.sp += (inst - PV.sp) * Math.min(1, dt * 14);
@@ -3934,8 +3939,8 @@ function crewUpdate(dt) {
     // is cap-exempt within 20 m — he can no longer pop out of existence behind two shop staff.
     const heldCrew = CREW.filter(c => window.__act && window.__act.staffHold && window.__act.staffHold.has(c));
     const dist = c => Math.hypot(c.x - P.x, c.z - P.z);
-    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 20)
-      .sort((a, b) => dist(a) - dist(b)).slice(0, 1);
+    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 26)
+      .sort((a, b) => dist(a) - dist(b));   // BOTH roamers cap-exempt: Santa and caroler never vanish behind shop staff
     const live = [...heldCrew, ...roamers, ...CREW.filter(c => !heldCrew.includes(c) && !roamers.includes(c) &&
         (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && (dist(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
       .sort((a, b) => dist(a) - dist(b)).slice(0, Math.max(1, MAXCREW - (GOV.tier >= 2 ? 1 : 0)))];
@@ -5676,7 +5681,7 @@ const glassBuild = g => { g.add(dynCyl(.012, .012, .11, '#d8e2ea', 0, .055, 0), 
 /* --- held props: attached to a hand every frame until put back --- */
 function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = null) {
   if (!person) return;
-  ACT.held.set(prop, { person, side, off, ryOff });
+  ACT.held.set(prop, { person, side, off, ryOff, from: prop.position.clone(), fromRy: prop.rotation.y, t: 0 });   // arc from where it was, never snap into the hand
   if (suppress) { const who = person === PEOPLE.frank ? 'frank' : person === PEOPLE.sydney ? 'sydney' : null;
     const list = Array.isArray(suppress) ? suppress : [suppress];
     if (who) for (const n of list) ACT.suppress[who].add(n);
@@ -5701,8 +5706,11 @@ function heldTick() {
     h.person.handPos(h.side, _av);
     const f = h.person === PEOPLE.frank ? FR.face : h.person === PEOPLE.sydney ? face : h.person.wrap.rotation.y;
     const [ox, oy, oz] = h.off, c = Math.cos(f), s = Math.sin(f);
-    prop.position.set(_av.x + ox * c + oz * s, _av.y + oy, _av.z - ox * s + oz * c);
-    prop.rotation.y = f + h.ryOff;
+    _av2.set(_av.x + ox * c + oz * s, _av.y + oy, _av.z - ox * s + oz * c);
+    if (h.t !== undefined && h.t < 1) { h.t = Math.min(1, h.t + 1 / 22); const e = ease(h.t);
+      prop.position.lerpVectors(h.from, _av2, e); prop.position.y += Math.sin(e * PI) * .07;   // small hand-over arc
+      prop.rotation.y = h.fromRy + angDiff(h.fromRy, f + h.ryOff) * e;
+    } else { prop.position.copy(_av2); prop.rotation.y = f + h.ryOff; }
   }
 }
 
@@ -5718,6 +5726,14 @@ function runSeq(steps, done) {
   if (ACT.run && ACT.run.start) ACT.run.start();
   refreshAct(); return true;
 }
+const handsFree = person => ![...ACT.held.values()].some(h => h.person === person);   // occupied-hands gate (F)
+const handBusy = (person, side) => [...ACT.held.values()].some(h => h.person === person && h.side === side);
+function cancelSeq() {   // F: a running sequence can be skipped; state exits stay reachable
+  if (!ACT.run) return false;
+  ACT.steps = []; ACT.run = null; ACT.t = 0; const d = ACT.done; ACT.done = null;
+  ACT.lock = !!(ACT.state && ACT.state.lockMove); if (d) d(); refreshAct(); return true;
+}
+window.__act.cancel = cancelSeq; window.__act.handsFree = handsFree;
 function actTick(dt) {
   if (!ACT.run) return;
   ACT.t += dt; const s = ACT.run;
@@ -5758,13 +5774,25 @@ function walkTo(o) {
     const [x, z, y] = a.get();
     while (w.i < w.pts.length) {
       const [tx, tz, ty] = w.pts[w.i], dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz);
-      if (d < .09) { if (ty !== undefined) a.set(x, z, ty); w.i++; w.stuck = 0; continue; }
+      const tol = w.i === w.pts.length - 1 ? .02 : .09;   // paired marks settle exact, waypoints keep flow
+      if (d < tol) { if (ty !== undefined) a.set(x, z, ty); if (tol < .09) a.set(tx, tz, ty !== undefined ? ty : y); w.i++; w.stuck = 0; continue; }
       let ux = dx / d, uz = dz / d;
       if (w.stuck > .45) { const sgn = w.detour || 1; ux += -dz / d * .9 * sgn; uz += dx / d * .9 * sgn;
         const ul = Math.hypot(ux, uz); ux /= ul; uz /= ul;
         if (w.stuck > 1.25) { w.detour = -sgn; w.stuck = .5;
           if ((w.flips = (w.flips || 0) + 1) > 3) { w.i++; w.stuck = 0; w.flips = 0; return false; } } }
-      const st = Math.min(d, spd * dt), nx = x + ux * st, nz = z + uz * st;
+      if (typeof CROWD !== 'undefined') for (const e of CROWD) {   // authored walks steer round people, not through queues
+        if (Math.abs((e.y || 0) - y) > 2) continue;
+        const ex = x - e.x, ez = z - e.z, ed = Math.hypot(ex, ez);
+        const markNear = Math.hypot(tx - e.x, tz - e.z) < .7;   // staged beside someone: approach, don't orbit
+        if (ed > .01 && ed < .95 && !markNear) { const wgt = (.95 - ed) * 1.6; ux += ex / ed * wgt; uz += ez / ed * wgt; } }
+      { const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul; }
+      const st = Math.min(d, spd * dt); let nx = x + ux * st, nz = z + uz * st;
+      if (typeof CROWD !== 'undefined') for (const e of CROWD) {   // hard boundary, relaxed only at a staged mark
+        if (Math.abs((e.y || 0) - y) > 2) continue;
+        const R = Math.hypot(tx - e.x, tz - e.z) < .7 ? .40 : .58;
+        const ex = nx - e.x, ez = nz - e.z, ed = Math.hypot(ex, ez);
+        if (ed > .001 && ed < R) { nx = e.x + ex / ed * R; nz = e.z + ez / ed * R; } }
       let h = ty !== undefined ? lerp(y, ty, st / Math.max(d, .001)) : support(nx, nz, y);
       if (ty !== undefined && blockedAt(nx, nz, h, false)) h = null;   // a height mark is not a licence to walk through a wall, rope or seat row
       if (h === null) h = surf(nx, nz, y, .7);
@@ -6389,16 +6417,20 @@ function rsvSeatedState() {
       staffWalk(c, FROM_BAR.slice(0, -1).concat([[-25.2, -46.2], WT.wait]), 1.5), staffFace(c, -25.8, -45.4, .5) ]) },
     farewell: { label: '👋 Say farewell', fn: () => runSeq([
       staffWalk(c, FROM_WAIT, 1.4), staffFace(c, -25.8, -45.4, .45),
+      // stage-aware exit: clear only what was actually served; early stand-up
+      // must not teleport unserved bottle/plates from the bar to the table
+      ...(RSV.wine || RSV.food ? [
       doStep(() => say2('Let me clear the table · 我來收桌')),
       staffPose(c, 'reach', .9),
-      wGrab(c, DYN.bottle, 'L', [0, -.16, .05], ['prop_bottle', 'prop_plate']), wGrab(c, DYN.plateS, 'R', [0, -.03, .06], ['prop_bottle', 'prop_plate']), wGrab(c, DYN.plateF, 'R', [0, -.005, .06], ['prop_bottle', 'prop_plate']),
+      ...(RSV.wine ? [wGrab(c, DYN.bottle, 'L', [0, -.16, .05], ['prop_bottle', 'prop_plate'])] : []),
+      ...(RSV.food ? [wGrab(c, DYN.plateS, 'R', [0, -.03, .06], ['prop_bottle', 'prop_plate']), wGrab(c, DYN.plateF, 'R', [0, -.005, .06], ['prop_bottle', 'prop_plate'])] : []),
       staffWalk(c, TO_BAR, 1.5), staffWalk(c, [[-19.1, -53.9]], 1.2), staffFace(c, -18.5, -53.9, .45),
       bartenderReact(-19.1, -53.9),
-      wPut(DYN.plateS, [-18.5, WALK + 1.16, -53.95], 0), wPut(DYN.plateF, [-18.5, WALK + 1.16, -53.6], 0),
+      ...(RSV.food ? [wPut(DYN.plateS, [-18.5, WALK + 1.16, -53.95], 0), wPut(DYN.plateF, [-18.5, WALK + 1.16, -53.6], 0)] : []),
       staffWalk(c, [[-19.1, -54.55]], 1.2), staffFace(c, -18.5, -54.55, .45),
-      wPut(DYN.bottle, [-18.5, WALK + 1.16, -54.55], 0),
+      ...(RSV.wine ? [wPut(DYN.bottle, [-18.5, WALK + 1.16, -54.55], 0)] : []),
       staffWalk(c, FROM_BAR.slice(0, -1).concat([[-23.9, -46.7], [-23.7, -45.4]]), 1.5),
-      staffFace(c, -25.8, -45.4, .5),
+      staffFace(c, -25.8, -45.4, .5)] : []),
       par([staffPose(c, 'pullchair', 1.15), slideChair('rsvE', [-24.3, -45.4, -PI / 2], 1.15),
         standUp('sydney', [-24.15, -45.4])]),
       walkTo({ syd: [[-24.0, -44.45]], sydFace: -PI / 2 }),
