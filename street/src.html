@@ -3780,16 +3780,20 @@ function frankTick(dt) {
 }
 
 /* staff at their counters: only the nearest few are drawn and animated */
-const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], ry: e[2], homeRy: e[2], look: 0, role: e[3], y: e[4], zone: e.zone || null, p: null, loading: false, next: R(3, 9), hi: -99 }));
+const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz: e[1], ry: e[2], homeRy: e[2], look: 0, role: e[3], y: e[4], zone: e.zone || null, p: null, loading: false, next: R(3, 9), hi: -99 }));
 CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, path: [[-3.6, -4], [-3.6, -36], [3.6, -36], [3.6, -4]], seg: 0, sp: 1.05 },
   { x: -5.4, z: -47, ry: 0, role: 'caroler', y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, ring: [0, -47, 5.6], a: PI, sp: .45 });
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
 function crewUpdate(dt) {
   if (crewTick++ % 10 === 0) {
-    const live = CREW.filter(c => (window.__act && window.__act.staffHold && window.__act.staffHold.has(c)) || ((!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && Math.hypot(c.x - P.x, c.z - P.z) < 28)).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, MAXCREW);
+    // sequence-held staff are excluded from the draw cap: a waiter mid bar-trip
+    // (or Santa mid-photo) must never vanish while his props stay in the air
+    const heldCrew = CREW.filter(c => window.__act && window.__act.staffHold && window.__act.staffHold.has(c));
+    const live = [...heldCrew, ...CREW.filter(c => !heldCrew.includes(c) && (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && Math.hypot(c.x - P.x, c.z - P.z) < 28)
+      .sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, MAXCREW)];
     // start fetching a role's model a little before it is needed, so they are standing there when she walks in
     CREW.filter(c=>Math.hypot(c.x-P.x,c.z-P.z)<32).sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z)).slice(0,2).forEach(c=>source(ROLE_FILE[c.role]).catch(()=>{}));
-    for (const c of CREW) { const on = live.includes(c); if (on && !c.p && !c.loading) { c.loading = true; person(c.role, 1.78).then(p => { c.p = p; scene.add(p.wrap); p.wrap.visible = c.on; }).catch(e => console.warn(c.role, 'not loaded:', e.message)); }
+    for (const c of CREW) { const on = live.includes(c); if (on && !c.p && !c.loading) { c.loading = true; person(c.role, 1.78).then(p => { c.p = p; p.role = c.role; scene.add(p.wrap); p.wrap.visible = c.on; }).catch(e => console.warn(c.role, 'not loaded:', e.message)); }
       c.on = on; if (c.p) c.p.wrap.visible = on; }
   }
   for (const c of CREW) {
@@ -3851,7 +3855,7 @@ const CROWD = [], CR_SKIP = [], NOCROWD = /nocrowd/.test(location.search);
 const CR_MAX = matchMedia('(pointer: coarse)').matches ? 14 : 30, CR_FAR = 36;
 const UNIFORM = { waiter: 1, chef: 1, cinema: 1, security: 1, barista: 1, vendor: 1, giftclerk: 1, bobavendor: 1 };   // work clothes keep their colours
 const LIFE = { businessman: 'commute', student: 'sip', hipster: 'coffee', photographer: 'shoot', streetwearclerk: 'show', fashionclerk: 'fold', performer: 'strum' };
-const GUEST = ['businessman', 'student', 'hipster', 'photographer', 'streetwearclerk', 'fashionclerk'];
+const GUEST = ['businessman', 'student', 'hipster'];   // no camera/clothing carriers as generic guests (prop rule)
 const CREW_FILE = { barista: 'barista', gift: 'giftclerk', chef: 'chef', waiter: 'waiter', vendor: 'vendor', cinema: 'cinema' };
 const STAND_HIP = .642 / 1.78;
 // seated: thighs level over the seat, shins straight down; diners rest their forearms forward on the table
@@ -3869,7 +3873,7 @@ function extra(m, x, z, o = {}) {
   e.homeRy = e.ry; if (e.seat !== undefined) e.sitAmt = 1;
   if (e.hue === undefined) e.hue = UNIFORM[m] ? 0 : (R(0, 1) < .75 ? R(0, 2 * PI) : 0);
   if (e.val === undefined) e.val = UNIFORM[m] ? R(.92, 1.04) : R(.72, 1.12);
-  if (e.clip === null && e.mode !== 'walk') e.clip = LIFE[m] || null;
+  if (e.clip === null && e.mode !== 'walk' && (m === 'student' || m === 'hipster' || m === 'businessman')) e.clip = LIFE[m] || null;   // LIFE only where the baked prop belongs; shoot/show/fold/strum are director-driven job states
   if (!o.force && (e.mode === 'stand' || e.mode === 'queue' || e.mode === 'work')) for (const [dx, dz] of [[0, 0], [.22, 0], [-.22, 0], [0, .22], [0, -.22]]) {
     const h = support(x + dx, z + dz, e.y); if (h === null || Math.abs(h - e.y) > .35) { CR_SKIP.push([m, +x.toFixed(2), +z.toFixed(2)]); return null; } }
   if (e.path) { e.seg = 1; [e.x, e.z] = e.path[0]; }
@@ -3891,7 +3895,11 @@ function crowdMat(hue, val) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelf;'); };
   m.customProgramCacheKey = () => 'crowd'; return m;
 }
-function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n]; if (e.cur) e.acts[e.cur].fadeOut(fade); a.reset().fadeIn(e.cur ? fade : 0).play(); e.cur = n; }
+const CR_ONCE = /^(shoot|patrol|wave)$/;   // one-shot-shaped clips: clamp, never wrap (shoot seam is 91 deg)
+function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n]; if (e.cur) e.acts[e.cur].fadeOut(fade);
+  a.reset().setLoop(CR_ONCE.test(n) ? THREE.LoopOnce : THREE.LoopRepeat, CR_ONCE.test(n) ? 1 : Infinity);
+  a.clampWhenFinished = CR_ONCE.test(n); a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }
+const setHolding = (e, v) => { e.holding = v; if (e.itemMesh) e.itemMesh.visible = v; };
 function crowdMake(e, s) {
   const root = SKU.clone(s.g.scene), k = e.h / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k;
   const mat = crowdMat(e.hue, e.val); root.traverse(o => { if (o.isMesh) o.material = mat; });
@@ -3918,13 +3926,37 @@ function crowdPlace(e) {
   e.obj.position.set(e.x, e.y + (seatY - e.y) * e.sitAmt, e.z);
   e.obj.rotation.y = e.ry;
 }
+const CR_BONES = [...SIT_BONES, 'head', 'chest'];
 function crowdPose(e) {   // seated blend, then the procedural overlay for whatever they are doing
   const b = e.b; if (!b) return;
+  /* PropertyMixer skips bones whose mixed buffer is unchanged (constant idle
+     forearm tracks), so a post-mixer rotateX overlay would accumulate every
+     frame and windmill the forearm. Same restore discipline as Person.proc:
+     if the bone still holds exactly our last output, put the clip pose back
+     before re-applying; seated slerp likewise always starts from clip pose,
+     so standing up blends back instead of leaving lap arms on a walker. */
+  e._poseBase ??= new Map();
+  for (const n of CR_BONES) { if (!b[n]) continue; const base = e._poseBase.get(n);
+    if (base && b[n].quaternion.equals(base.out)) b[n].quaternion.copy(base.clip); }
+  const clipQ = {}; for (const n of CR_BONES) if (b[n]) clipQ[n] = b[n].quaternion.clone();
   if (e.q && e.sitAmt > 0) { const waving = e.reactT > 0 || e.cur === 'wave';
+    const armClip = e.clipNow === 'sip' || e.clipNow === 'coffee';   // the drink clip owns the arms; lap slerp would erase the sip
     for (const n in e.q) { if (!b[n]) continue;
-      if (waving && (n[0] === 'u' || n[0] === 'f')) continue;   // a seated wave still waves
-      b[n].quaternion.slerp(e.q[n], e.sitAmt); } }
-  if (e.pose && e.poseAmt > .01 && CR_POSE[e.pose]) CR_POSE[e.pose](b, e.poseAmt, e.t, e);
+      if ((waving || armClip) && (n[0] === 'u' || n[0] === 'f')) continue;
+      b[n].quaternion.copy(clipQ[n]).slerp(e.q[n], e.sitAmt); } }
+  // pose crossfade: switching pose at full amount used to snap (chat->photo
+  // was a 127 deg single-frame arm jump); blend outgoing/incoming over .35 s,
+  // and a pose exit fades out through the same path instead of cutting off
+  if (e._poseCur === undefined) { e._poseCur = e.pose; e._poseFrom = null; e._poseBlendT0 = e.t; }
+  if (e.pose !== e._poseCur) { e._poseFrom = e._poseCur; e._poseFromAmt = e._poseFrom ? Math.max(e.poseAmt, .35) : 0;
+    e._poseCur = e.pose; e._poseBlendT0 = e.t; }
+  let k = clamp((e.t - e._poseBlendT0) / .35, 0, 1); k = k * k * (3 - 2 * k);
+  if (k >= 1) e._poseFrom = null;
+  if (e._poseFrom && CR_POSE[e._poseFrom]) { const w = (1 - k) * (e._poseFromAmt || 0);
+    if (w > .01) CR_POSE[e._poseFrom](b, w, e.t, e); }
+  if (e._poseCur && CR_POSE[e._poseCur]) { const w = (e._poseFrom ? k : 1) * e.poseAmt;
+    if (w > .01) CR_POSE[e._poseCur](b, w, e.t, e); }
+  for (const n of CR_BONES) if (b[n]) e._poseBase.set(n, { clip: clipQ[n], out: b[n].quaternion.clone() });
   if (e.itemMesh) e.itemMesh.visible = e.holding;
 }
 /* ---------- crowd intelligence: routines, queues, reactions ----------
@@ -3971,7 +4003,8 @@ const CR_POSE = {
   scan: (b, w, t, e) => { const s = Math.sin(t * .85 + e.ph); b.head?.rotateY(s * .68 * w); b.chest?.rotateY(s * .16 * w); b.head?.rotateX(.04 * w); },
   chat: (b, w, t, e) => { b.head?.rotateZ(Math.sin(t * 1.6 + e.ph) * .07 * w); b.head?.rotateX((.07 + Math.sin(t * 2.1 + e.ph) * .05) * w);
     b.upper_armR?.rotateX(.34 * w); b.forearmR?.rotateX((.55 + Math.sin(t * 2.4 + e.ph) * .28) * w); },
-  lookdown: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armL?.rotateX(.42 * w); b.forearmL?.rotateX(.78 * w); b.chest?.rotateX(.08 * w); },
+  lookdown: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armR?.rotateX(.42 * w); b.forearmR?.rotateX(.78 * w); b.chest?.rotateX(.08 * w); },   // phone/cup hand is R
+  lookdownL: (b, w) => { b.head?.rotateX(.4 * w); b.upper_armL?.rotateX(.42 * w); b.forearmL?.rotateX(.78 * w); b.chest?.rotateX(.08 * w); },   // camera hand is L (screen check)
   radio: (b, w) => { b.upper_armR?.rotateX(.3 * w); b.forearmR?.rotateX(1.65 * w); b.head?.rotateX(.14 * w); b.head?.rotateY(.18 * w); },
   backpack: (b, w) => { b.upper_armR?.rotateX(-.38 * w); b.upper_armL?.rotateX(-.38 * w); b.forearmR?.rotateX(.5 * w); b.forearmL?.rotateX(.5 * w);
     b.chest?.rotateX(.12 * w); b.head?.rotateX(.16 * w); },
@@ -3983,6 +4016,8 @@ const CR_POSE = {
     b.forearmR?.rotateX((.72 + s) * w); b.forearmL?.rotateX((.72 - s) * w); b.head?.rotateX(.3 * w); b.chest?.rotateX(.14 * w); },
   showArm: (b, w, t, e) => { b.upper_armR?.rotateX(.78 * w); b.forearmR?.rotateX(.18 * w); b.upper_armL?.rotateX(.4 * w); b.forearmL?.rotateX(.34 * w);
     b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },
+  showArmL: (b, w, t, e) => { b.upper_armL?.rotateX(.78 * w); b.forearmL?.rotateX(.18 * w); b.upper_armR?.rotateX(.4 * w); b.forearmR?.rotateX(.34 * w);
+    b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },   // garment stack/hoodie is in handL
   photo: (b, w, t, e) => { b.upper_armR?.rotateX(2.55 * w); b.forearmR?.rotateX(.35 * w); b.upper_armL?.rotateX(.45 * w); b.forearmL?.rotateX(.85 * w);
     b.head?.rotateZ(.12 * w); b.chest?.rotateZ(-.05 * w); },
   cheer: (b, w, t) => { b.upper_armR?.rotateX(2.7 * w); b.upper_armL?.rotateX(2.7 * w); b.forearmR?.rotateX(Math.sin(t * 7) * .25 * w);
@@ -4099,33 +4134,42 @@ function crQueueTarget(Q, e, sx, sz, i) {
   e.qViaI = vi;
   return vi < chain.length ? chain[vi] : [sx, sz];
 }
+const heroNearQ = (x, z, r) => Math.hypot(P.x - x, P.z - z) < r || Math.hypot(FR.x - x, FR.z - z) < r;
+const staffHeldQ = (role, hx, hz) => !!(window.__act && window.__act.staffHold &&
+  [...window.__act.staffHold].some(c => c.role === role && (hx === undefined || Math.hypot((c.hx ?? c.x) - hx, (c.hz ?? c.z) - hz) < 1.5)));
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
-    if (Q.freeze && Q.freeze()) continue;
+    if (Q.freeze && Q.freeze()) {   // heroes are being served at this counter: the line waits, nobody shuffles through them
+      if (!(window.__act && window.__act.state && window.__act.state.kind === 'queue'))
+        Q.members.forEach((e, i) => { e.moving = 0; e.clipNow = null;
+          e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'chat' : 'scan';
+          if (Q.face) crFacePt(e, Q.face[0], Q.face[1], dt, 2.0); e.homeRy = e.ry; });
+      continue; }
     // anyone taken inside by the hero interaction leaves the line for good (for now)
-    for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 50; e.noProbe = false; }   // out of the line: furniture probe back on
+    for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 50; e.noProbe = false; e.qname = null; }   // out of the line: furniture probe back on, separation back on
     Q.timer -= dt;
     const head = Q.members[0];
     if (head && Q.timer <= 0 && Math.hypot(head.x - Q.slots[0][0], head.z - Q.slots[0][1]) < (Q.timer < -14 ? .65 : .18)) {
-      Q.members.shift(); head.qState = 'leaving'; head.noProbe = false; Q.timer = Q.serve * R(.8, 1.3);   // leaving the line: probe back on (crJoin re-disables it in-slot)
+      Q.members.shift(); head.qState = 'leaving'; head.noProbe = false; head.qname = null; Q.timer = Q.serve * R(.8, 1.3);   // leaving the line: probe + separation back on (crJoin re-disables in-slot)
       if (Q.onServe) Q.onServe(head);
       crSeq(head, Q.leave(head), false);
       Q.members.forEach((m, i) => m.qDelay = i * .5);
     }
     Q.members.forEach((e, i) => {
+      if (e.reactT > 0) { e.moving = 0; e.pose = null; e.clipNow = null; return; }   // never glide-shuffle while waving
       const [sx, sz] = Q.slots[Math.min(i, Q.slots.length - 1)];
       e.pose = null; e.clipNow = null;
       if (e.qDelay > 0) { e.qDelay -= dt; e.moving = 0; }
       else if (!crMove(e, ...crQueueTarget(Q, e, sx, sz, i), dt, .62)) { /* shuffling forward */ }
-      else { // settled in their slot: face the counter/door, fidget, chat, check a phone
-        if (Q.face) crFacePt(e, Q.face[0], Q.face[1], dt, 2.0);
+      else { // settled: head faces the counter, everyone else faces the person ahead; empty-hand fidgets only (no LIFE clip in line)
+        const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;
+        if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 2.0);
         e.homeRy = e.ry;
         const cyc = (e.t + e.ph * 3) % 11;
-        if (i === 0) e.pose = Q.headPose;
+        if (i === 0) e.pose = cyc < 4 ? Q.headPose : cyc < 7 ? 'scan' : 'chat';   // order, then wait like a person
         else if (cyc < 2.2) e.pose = 'lookdown';
         else if (cyc < 4.4) e.pose = 'chat';
-        else if (cyc < 5.6) e.pose = 'scan';
-        if (i > 0 && cyc > 8.5 && LIFE[e.m]) e.clipNow = LIFE[e.m];
+        else if (cyc < 6.5) e.pose = 'scan';
       }
     });
   }
@@ -4137,7 +4181,7 @@ function crChatTick(dt) {
     if (g.t <= 0) { g.t = R(3.5, 6.5); g.sp = (g.sp + 1 + Math.floor(R(0, g.members.length - 1))) % g.members.length; }
     g.members.forEach((e, i) => { if (e.reactT > 0 || e.asideT > 0) return;
       const sp = g.members[g.sp];
-      if (i === g.sp) { crFacePt(e, g.cx, g.cz, dt, 1.8); e.pose = 'chat'; e.clipNow = LIFE[e.m] && (e.t % 9) < 3 ? LIFE[e.m] : null; }
+      if (i === g.sp) { crFacePt(e, g.cx, g.cz, dt, 1.8); e.pose = 'chat'; e.clipNow = null; }   // talking, not shooting/sipping mid-sentence
       else { crFacePt(e, sp.x, sp.z, dt, 1.8); e.pose = (e.t + e.ph) % 7 < 2 ? 'chat' : 'sway'; e.clipNow = null; }
       e.homeRy = e.ry; e.moving = 0;
     });
@@ -4153,13 +4197,14 @@ function crPhotoTick(dt) {
   for (const g of PHOTOS) { g.t = (g.t + dt) % 16; const t = g.t, cam = g.cam;
     const posing = t > 3.2 && t < 10;
     // photographer: check the screen, step to the next angle, raise the camera and shoot
-    if (t < 3.2) { cam.pose = 'lookdown'; cam.clipNow = null; crFacePt(cam, g.sx, g.sz, dt, 2); cam.moving = 0; }
+    if (cam.reactT > 0) { cam.pose = null; cam.clipNow = null; cam.moving = 0; }
+    else if (t < 3.2) { cam.pose = 'lookdownL'; cam.clipNow = null; crFacePt(cam, g.sx, g.sz, dt, 2); cam.moving = 0; }
     else if (t < 5.2) { cam.pose = null; cam.clipNow = null; crMove(cam, g.spots[g.spot][0], g.spots[g.spot][1], dt, .85); }
     else if (t < 10) { cam.pose = null; cam.clipNow = 'shoot'; cam.moving = 0; crFacePt(cam, g.sx, g.sz, dt, 2.4);
       for (const ft of [6.2, 7.8, 9.2]) if (t - dt < ft && t >= ft) {
         crFlash.position.set(cam.x + Math.sin(cam.ry) * .35, cam.y + 1.52, cam.z + Math.cos(cam.ry) * .35);
         crFlash.material.opacity = .95; } }
-    else { cam.pose = 'lookdown'; cam.clipNow = null; crFacePt(cam, g.sx, g.sz, dt, 2); cam.moving = 0;
+    else { cam.pose = 'lookdownL'; cam.clipNow = null; crFacePt(cam, g.sx, g.sz, dt, 2); cam.moving = 0;
       if (t - dt < 10) g.spot = (g.spot + 1) % g.spots.length; }
     cam.homeRy = cam.ry;
     // subjects: chat, turn to the lens and pose, relax, swap sides for the next shot
@@ -4179,7 +4224,7 @@ const PERF = { t: 0, who: null, aud: [] };
 function crPerfTick(dt) {
   if (!PERF.who) return; PERF.t = (PERF.t + dt) % 24; const t = PERF.t, e = PERF.who;
   if (e.reactT <= 0) {
-    if (t < 17) { e.clipNow = 'strum'; e.pose = 'sway'; }
+    if (t < 17) { e.clipNow = 'strum'; e.pose = null; }   // clip owns chest/arms while playing
     else if (t < 19.5) { e.clipNow = null; e.pose = 'bow'; }
     else if (t < 21.5) { e.clipNow = 'wave'; e.pose = null; }
     else { e.clipNow = null; e.pose = 'chat'; }
@@ -4197,10 +4242,10 @@ function crReactTick(e, dt) {
   e.reactCd -= dt;
   const dh = Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z));
   const nearHero = Math.hypot(P.x - e.x, P.z - e.z) < Math.hypot(FR.x - e.x, FR.z - e.z) ? P : FR;
-  if (e.reactT > 0) { e.reactT -= dt; crFacePt(e, nearHero.x, nearHero.z, dt, 2.8); e.moving = 0; return true; }
+  if (e.reactT > 0) { e.reactT -= dt; crFacePt(e, nearHero.x, nearHero.z, dt, 2.8); e.moving = 0; e.pose = null; e.clipNow = null; return true; }
   if (e.crew || Math.abs(e.y - Y) > 2.5) return false;
   // step aside: a hero bearing down on a standing person
-  const standing = !e.seq && !e.path && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud';
+  const standing = !e.seq && !e.path && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud' && e.mode !== 'chat';
   if (standing && dh < 1.45 && dh > .01) {
     const hx = nearHero.x, hz = nearHero.z, away = Math.atan2(e.x - hx, e.z - hz);
     const side = angDiff(away, e.homeRy) > 0 ? 1 : -1;
@@ -4211,10 +4256,16 @@ function crReactTick(e, dt) {
     crMove(e, e.asideX, e.asideZ, dt, .95); return true; }
   if (standing && Math.hypot(e.x - e.hx, e.z - e.hz) > .06 && dh > 1.7) {
     e.pose = null; e.clipNow = null; crMove(e, e.hx, e.hz, dt, .8); return true; }
-  // wave back when a hero passes close and is looking their way
-  if (e.sociable && dh > .8 && dh < 2.7 && e.reactCd <= 0 && crWaveCd <= 0 && e.sitAmt < .5) {
-    const toE = Math.atan2(e.x - P.x, e.z - P.z);
-    if (Math.abs(angDiff(face, toE)) < 1.35 || dh < 1.9) {
+  // wave back when a hero passes close and is looking their way. Never while
+  // working a director/routine: no queue glide-wave, no guard mid-radio, no
+  // photographer mid-shoot, no performer/audience/chat member breaking state,
+  // and no waving the cup/item that is already in the wave hand.
+  const waveFree = !e.seq && !e.clipHold && !e.holding && e.mode !== 'queue' && e.mode !== 'chat' &&
+    e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud' && e.mode !== 'work';
+  if (waveFree && e.sociable && dh > .8 && dh < 2.7 && e.reactCd <= 0 && crWaveCd <= 0 && e.sitAmt < .5) {
+    const toE = Math.atan2(e.x - nearHero.x, e.z - nearHero.z);
+    const heroFace = nearHero === FR ? FR.face : face;
+    if (Math.abs(angDiff(heroFace, toE)) < 1.35 || dh < 1.9) {
       e.reactT = 2.1; e.reactCd = R(24, 48); crWaveCd = 1.4; e.pose = null; return true;
     }
   }
@@ -4225,7 +4276,8 @@ function crSeatTick(e, dt) {
   e.moving = 0; crTurn(e, e.homeRy, dt, 1.6);
   const cyc = (e.t + e.ph * 4) % 13;
   e.clipNow = null;
-  if (e.seatAct === 'drink') { if (cyc < 3 && LIFE[e.m]) e.clipNow = LIFE[e.m]; e.pose = cyc < 3 ? null : cyc < 7 ? 'chat' : 'sway'; }
+  if (e.seatAct === 'drink') { const sipClip = e.m === 'student' ? 'sip' : e.m === 'hipster' ? 'coffee' : null;   // drink state only, matching model only
+    if (cyc < 3 && sipClip) e.clipNow = sipClip; e.pose = cyc < 3 ? (sipClip ? null : 'sipArm') : cyc < 7 ? 'chat' : 'sway'; }
   else if (e.seatAct === 'eat') { e.pose = cyc < 3.4 ? 'eatArm' : cyc < 6 ? 'sipArm' : cyc < 9.5 ? 'chat' : 'sway'; }
   else if (e.seatAct === 'watch') { e.pose = cyc < 1.6 ? 'eatArm' : null; }
   else e.pose = cyc < 5 ? 'chat' : 'sway';
@@ -4248,7 +4300,9 @@ function crowdTick(dt) {
     if (e.seq) { crSeqTick(e, dt); continue; }
     if (e.mode === 'queue' || e.mode === 'chat' || e.mode === 'photo' || e.mode === 'perf' || e.mode === 'aud') continue;
     if (e.path) {   // street walkers: steered round heroes and each other, pausing to look about
-      if (e.waitT > 0) { e.waitT -= dt; e.moving = 0; e.pose = 'scan'; e.clipNow = LIFE[e.m] && e.waitT < 2 ? LIFE[e.m] : null; continue; }
+      if (e.waitT > 0) { e.waitT -= dt; e.moving = 0;
+        const pauseClip = e.waitT < 2 && (e.m === 'student' || e.m === 'hipster' || e.m === 'businessman') ? LIFE[e.m] : null;
+        e.clipNow = pauseClip; e.pose = pauseClip ? null : 'scan'; continue; }
       e.pose = null; e.clipNow = null;
       const [tx, tz] = e.path[e.seg];
       if (crMove(e, tx, tz, dt, e.sp, .34)) { e.seg = (e.seg + 1) % e.path.length;
@@ -4259,14 +4313,20 @@ function crowdTick(dt) {
     // standing / working in place: keep the home facing, gesture between rests
     e.moving = 0; crTurn(e, e.homeRy, dt, 1.7);
     const cyc = (e.t + e.ph * 5) % 12;
-    e.pose = cyc < 2.4 ? 'chat' : cyc < 4 ? 'scan' : null;
     e.clipNow = e.clip && (e.mode === 'work' ? cyc < 7.5 : cyc > 8 && cyc < 11) ? e.clip : null;
+    e.pose = e.clipNow ? null : cyc < 2.4 ? 'chat' : cyc < 4 ? 'scan' : null;   // one driver per limb: no chat/scan overlay on the work clip
   }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
   if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
+    // sequence/director actors get draw priority (serving clerk, queue, photo,
+    // performer/audience, chat, anyone holding an item or waving) and anyone
+    // already drawn gets hysteresis, so the cap boundary does not blink people
+    const bonus = e => (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) +
+      (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 5 : 0) + (e.on ? 2 : 0);
     const pick2 = CROWD.filter(e => (!e.zone || e.zone.on) && !(e.crew && e.crew.on && e.crew.p) &&
-      (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR).sort((a, b) => a.d - b.d).slice(0, CR_MAX);
+      (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR)
+      .sort((a, b) => (a.d - bonus(a)) - (b.d - bonus(b))).slice(0, CR_MAX);
     for (const e of crowdLive) if (!pick2.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick2) { e.on = true; if (e.obj) e.obj.visible = true; else if (!e.loading) { e.loading = true; crowdSrc(e.m).then(s => MAKEQ.push([e, s])).catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; delete CSRC[e.m]; }); } }
     crowdLive = pick2; }
@@ -4275,6 +4335,7 @@ function crowdTick(dt) {
   if (crSim) return;
   const heroQueue = window.__act && window.__act.state && window.__act.state.kind === 'queue';
   for (const e of crowdLive) { if (!e.obj) continue; e.acc += dt;
+    if (e.itemMesh) e.itemMesh.visible = e.holding;   // not frustum-gated: no stale item on re-entry
     crowdPlace(e);
     if (!(heroQueue && e.q === 'dine')) {   // the hero queue interaction drives those people itself
       const want = e.reactT > 0 ? 'wave' : e.moving > .14 ? 'walk'
@@ -4296,8 +4357,9 @@ window.__crowd = { CROWD, CR_SKIP, QUEUES, CHATS, PHOTOS, PERF,
 
 /* who is where */
 if (!NOCROWD) {
-  const G = () => pick(['student', 'hipster', 'businessman', 'photographer', 'student', 'hipster']);
-  const GS = () => pick(['student', 'hipster', 'streetwearclerk', 'fashionclerk']);   // seated: outfits whose hands are free or hold a cup (no briefcase or camera in the lap)
+  const G = () => pick(['student', 'hipster', 'businessman', 'student', 'hipster']);   // generic guests: no photographer (camera only at photo spots), no clothing clerks
+  const GS = () => pick(['student', 'hipster']);   // seated: cup models only; no hoodie/folded stack in the lap at cafe/dinner/cinema
+  const GP = () => pick(['student', 'hipster']);   // item-holding guests (stall/browse): no phone+item in the same hand
   const segFree = (x0, z0, x1, z1) => { const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / .25));
     for (let i = 1; i < n; i++) if (solidAt(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, WALK + .45, .15)) return false; return true; };
   // staff who are not one of the few drawn in full detail still stand at their counters, in slim form
@@ -4310,8 +4372,8 @@ if (!NOCROWD) {
   const walker = (p, t, m) => { const e = extra(m, 0, 0, { mode: 'walk', path: p, sp: R(.92, 1.3), kind: 'walker' });
     const [q, s] = along(p, t); [e.x, e.z] = q; e.hx = q[0]; e.hz = q[1]; e.seg = s;
     e.ry = e.homeRy = Math.atan2(p[s][0] - q[0], p[s][1] - q[1]); };
-  const OUTR = OUT.slice().reverse().map(([x, z]) => [x + Math.sign(x) * .7, z]), INR = IN.slice().reverse().map(([x, z]) => [x * 1.12, z]);
-  const WM = () => pick(['student', 'hipster', 'businessman', 'photographer', 'hipster']);
+  const OUTR = OUT.slice().reverse().map(([x, z]) => [x + Math.sign(x) * 1.05, z]), INR = IN.slice().reverse().map(([x, z]) => [x * 1.12, z]);   // OUTR x=+-10.65: clear of businessman return lane +-10.25
+  const WM = () => pick(['student', 'hipster', 'businessman', 'hipster']);   // walkers never carry a camera
   for (let i = 0; i < 7; i++) walker(OUT, i / 7 + R(0, .05), WM());
   for (let i = 0; i < 4; i++) walker(OUTR, i / 4 + .1, WM());
   for (let i = 0; i < 3; i++) walker(IN, i / 3, WM());
@@ -4319,25 +4381,25 @@ if (!NOCROWD) {
   // security: patrol the lane, stop and scan the street, radio in, patrol back
   for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
     const e = extra('security', sx, z0, { ry: PI, hue: 0, force: 1, kind: 'security' });
-    const mid = (z0 + z1) / 2, inw = sx - Math.sign(sx) * 1.5;
-    crSeq(e, [['wait', ph * 6, null, 'scan'], ['go', sx, mid, .82], ['face', 0, mid, .4, 'patrol', 'scan'], ['pose', 'radio', 2.2],
-      ['go', sx, z1, .82], ['face', 0, z1 + 2, .4, 'patrol', 'scan'], ['wait', 2.6, null, 'scan'],
+    const mid = (z0 + z1) / 2, inw = sx - Math.sign(sx) * .85;   // +-9.35: clear of column faces (9.04), not through them
+    crSeq(e, [['wait', ph * 6, null, 'scan'], ['go', sx, mid, .82], ['face', 0, mid, .4, 'patrol'], ['pose', 'radio', 2.2],
+      ['go', sx, z1, .82], ['face', 0, z1 + 2, .4, 'patrol'], ['wait', 2.6, null, 'scan'],
       ['go', inw, mid, .82], ['face', -sx, mid, .4, null, 'scan'], ['pose', 'radio', 1.8],
-      ['go', sx, z0, .82], ['face', 0, z0 - 2, .4, 'patrol', 'scan'], ['wait', 2.4, null, 'scan']]);
+      ['go', sx, z0, .82], ['face', 0, z0 - 2, .4, 'patrol'], ['wait', 2.4, null, 'scan']]);
   }
   // businessmen: hurry the sidewalk, stop for a phone call, check the time, hurry on
   for (const [sx, ph] of [[9.6, 0], [-9.6, 1]]) {
     const e = extra('businessman', sx, -8 - ph * 18, { ry: PI, kind: 'businessman', force: 1 });
-    const inw = sx - Math.sign(sx) * .75;
+    const inw = Math.sign(sx) * 10.25;   // return lane clear of the arcade columns (faces at |x|=9.04) and the 9.6 outbound lane
     crSeq(e, [['wait', ph * 5, 'commute'], ['go', sx, -36, 1.45], ['face', sx * 1.6, -36, .4, 'commute'], ['pose', 'lookdown', 2.4],
       ['go', inw, -36, 1.1], ['go', inw, -7, 1.45], ['face', 0, -7, .4, 'commute'], ['pose', 'lookdown', 2],
-      ['go', sx, -7, 1.1]]);
+      ['go', sx, -7, 1.1], ['wait', (1 - ph) * 3.1, 'commute']]);   // unequal loop periods: the mirrored pair desyncs
   }
   // a student: sip at the bookshop window, sit on the bench and sort the backpack, wander on
   { const e = extra('student', 10.1, -40.7, { ry: PI / 2, kind: 'student', force: 1 });
     crSeq(e, [['face', 14, -40.7, .4, 'sip'], ['wait', 3.4, 'sip'], ['go', 8.6, -43.4, 1.05], ['go', 5.55, -44.95, 1.0],
       ['face', 0, -44.95, .35], ['sit', WALK + .66, 6.33, -44.95, -PI / 2], ['wait', 5, 'sip'], ['pose', 'backpack', 2.6],
-      ['wait', 3.6, 'sip', 'chat'], ['stand', 5.55, -44.95], ['go', 8.6, -49, 1.05], ['go', 10.1, -52.2, 1.05],
+      ['wait', 3.6, 'sip'], ['stand', 5.55, -44.95], ['go', 8.6, -49, 1.05], ['go', 10.1, -52.2, 1.05],
       ['face', 14, -52.2, .4, 'sip'], ['wait', 3.2, null, 'chat'], ['go', 8.8, -46, 1.05], ['go', 10.1, -40.7, 1.05]]);
   }
   // stall keepers: serve the customer in front of them, show the goods, scan the lane for the next one
@@ -4346,30 +4408,33 @@ if (!NOCROWD) {
     [-6.95, -33, -1, 'giftclerk', 'wrap'], [6.95, -33, 1, 'bobavendor', 'serve'], [-7.0, -24, -1, 'streetwearclerk', 'show'], [7.0, -15, 1, 'streetwearclerk', 'show']]) {
     const e = extra(m, x, z, { ry: faceIn(s), force: 1, kind: 'stallClerk' });
     const cx = x - s * 2.7;
-    crSeq(e, [['face', cx, z, .4, clip], ['wait', 3.6, clip, 'showArm'], ['face', 0, z - 3, .4, null, 'scan'],
-      ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, null, 'showArm']]);
+    crSeq(e, [['face', cx, z, .4, clip], ['wait', 3.6, clip], ['face', 0, z - 3, .4, null, 'scan'],
+      ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, null, m === 'streetwearclerk' ? 'showArmL' : 'showArm']]);   // occupation clip owns the grip; no overlay on top
     if (m === 'bobavendor') BOBA[z] = e;
   }
   // stall customers: order, take the thing, step aside to enjoy it, come back for another look
   for (const [x, z, kx, kz, item] of [[4.3, -23.6, 7.4, -24, 'bag'], [-4.9, -6.4, -6.95, -6, 'cup'], [-4.9, -5.6, -6.95, -6, 'cup'],
     [4.9, -6.2, 6.95, -6, 'cup'], [-4.9, -33.2, -6.95, -33, 'box'], [-4.7, -24.3, -7.0, -24, 'bag'], [4.7, -15.2, 7.0, -15, 'bag']]) {
-    const e = extra(G(), x, z, { face: [kx, kz], kind: 'stallCustomer', itemKind: item, force: 1 });
-    crSeq(e, [['face', kx, kz, .4, null, 'order'], ['wait', 2.8, null, 'point'], ['fn', e2 => e2.holding = true],
-      ['go', x, z + 1.35, .85], ['face', kx, kz, .4, null, item === 'cup' ? 'sipArm' : 'hold'], ['wait', 3.4, LIFE[e.m], 'chat'],
-      ['fn', e2 => e2.holding = false], ['go', x, z, .85]]);
+    const e = extra(GP(), x, z, { face: [kx, kz], kind: 'stallCustomer', itemKind: item, force: 1 });
+    crSeq(e, [['face', kx, kz, .4, null, 'order'], ['wait', 2.8, null, 'point'], ['fn', e2 => setHolding(e2, true)],
+      ['go', x, z + 1.35, .85], ['face', kx, kz, .4, null, item === 'cup' ? 'sipArm' : 'hold'],
+      ['wait', 3.4, null, item === 'cup' ? 'sipArm' : 'hold'],   // enjoying the thing in hand, not a LIFE clip + chat gesture with it
+      ['fn', e2 => setHolding(e2, false)], ['go', x, z, .85]]);
   }
   // boba queues: order at the cart, the vendor serves, walk off sipping, loop round and rejoin the tail
   for (const [name, slots, face, vendor, away, approach] of [
     ['bobaW', [[-4.55, -15], [-3.8, -15.18], [-3.05, -15]], [-7.4, -15], BOBA[-15], [-2.5, -18.6], [-2.15, -13.6]],
     ['bobaE', [[4.85, -33], [4.1, -32.82], [3.35, -33]], [6.95, -33], BOBA[-33], [2.5, -36.6], [2.15, -31.4]]]) {
     const Q = crQueue(name, slots, { face, serve: 8.5,
+      freeze: name === 'bobaW' ? () => staffHeldQ('vendor', -7.55, -15) || heroNearQ(-5.42, -15.3, 1.35)
+        : () => heroNearQ(slots[0][0], slots[0][1], 1.15),   // hero at the counter/head slot: line waits
       onServe: head => { if (vendor) vendor.clipHold = { name: 'serve', t: 3.4 };
         else { const copy = CROWD.find(e => e.crew && Math.abs(e.crew.x + 7.55) < .01 && Math.abs(e.crew.z + 15) < .01);   // west cart is the CREW cocoa vendor, not a crowd stall keeper
           if (copy) { copy.clipHold = { name: 'sell', t: 3.4 }; const c = copy.crew;
             c.serveUntil = T + 3.4; c.serveX = head.x; c.serveZ = head.z; c.serveGestured = false; } } },
-      leave: head => [['fn', e => e.holding = true], ['go', away[0], away[1], 1.0],
-        ['face', face[0], face[1], .4, null, 'sipArm'], ['wait', 3.2, null, 'chat'],
-        ['fn', e => e.holding = false], ['go', approach[0], approach[1], 1.05],
+      leave: head => [['fn', e => setHolding(e, true)], ['go', away[0], away[1], 1.0],
+        ['face', face[0], face[1], .4, null, 'sipArm'], ['wait', 3.2, null, 'sipArm'],
+        ['fn', e => setHolding(e, false)], ['go', approach[0], approach[1], 1.05],
         ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
     for (const [x, z] of slots) { const e = extra(pick(['student', 'hipster', 'student']), x, z,
       { face, mode: 'queue', kind: 'bobaQueue', itemKind: 'cup', force: 1 }); crJoin(Q, e); }
@@ -4382,22 +4447,23 @@ if (!NOCROWD) {
     if (sides & 2) sitAt(GS(), tx - .63, tz, PI / 2, WALK + .51, { zone: cafe.zone, seatAct: 'drink', kind: 'cafeSit', clip: '' });
   }
   { const Q = crQueue('cafe', [[-17.05, -5.7], [-16.25, -5.88], [-15.45, -5.7]], { face: [-18.85, -5.7], serve: 9,
-      leave: () => [['fn', e => e.holding = true], ['go', -13.4, -3.2, .95], ['face', -11.5, -3.2, .4, null, 'sipArm'],
-        ['wait', 3.6, null, 'chat'], ['fn', e => e.holding = false], ['go', -14.5, -4.3, 1.0],
+      freeze: () => staffHeldQ('barista') || heroNearQ(-17.05, -5.7, 1.5),   // hero cocoa order at the head slot: queue waits
+      leave: () => [['fn', e => setHolding(e, true)], ['go', -13.4, -3.2, .95], ['face', -11.5, -3.2, .4, null, 'sipArm'],
+        ['wait', 3.6, null, 'sipArm'], ['fn', e => setHolding(e, false)], ['go', -14.5, -4.3, 1.0],
         ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
-    for (const [x, z] of Q.slots) { const e = extra(pick(['student', 'hipster', 'businessman']), x, z,
+    for (const [x, z] of Q.slots) { const e = extra(pick(['student', 'hipster', 'student']), x, z,   // no briefcase+phone+served cup in one hand
       { face: [-18.85, -5.7], mode: 'queue', kind: 'cafeQueue', itemKind: 'cup', zone: cafe.zone, force: 1 }); crJoin(Q, e); }
   }
   { const e = extra('hipster', -10.5, -4.6, { ry: -PI / 2, kind: 'hipster', force: 1 });
     crSeq(e, [['go', -12.4, -4.6, 1.0], ['go', -14.7, -7.0, .95], ['face', -16, -7, .35],
-      ['sit', WALK + .51, -15.44, -7.0, -PI / 2], ['wait', 6, 'coffee'], ['pose', 'chat', 4], ['wait', 5, 'coffee', 'sway'],
+      ['sit', WALK + .51, -15.44, -7.0, -PI / 2], ['wait', 6, 'coffee'], ['pose', 'chat', 4], ['wait', 5, 'coffee'],
       ['stand', -14.7, -7.0], ['go', -12.4, -4.6, .95], ['go', -9.7, -4.6, 1.0],
       ['face', -14, -4.6, .4, 'coffee'], ['wait', 4.5, null, 'chat'], ['go', -10.5, -4.6, .9]]);
   }
   // a busker by the bookshop: songs, a bow, applause; one listener drops a coin in the case
   PERF.who = extra('performer', 8.3, -42.2, { ry: -PI / 2 - .25, force: 1, kind: 'performer', mode: 'perf' });
   for (const [x, z] of [[6.6, -42.8], [6.9, -41.2], [6.2, -43.9], [7.1, -40.3]]) {
-    const e = extra(G(), x, z, { face: [8.3, -42.2], kind: 'audience', mode: 'aud', force: 1 }); PERF.aud.push(e); }
+    const e = extra(GP(), x, z, { face: [8.3, -42.2], kind: 'audience', mode: 'aud', force: 1 }); PERF.aud.push(e); }
   { const e = extra('student', 6.0, -41.6, { face: [8.3, -42.2], kind: 'audience', force: 1 });
     crSeq(e, [['face', 8.3, -42.2, .4, null, 'sway'], ['wait', 9, null, 'chat'], ['go', 7.55, -41.9, .85],
       ['face', 8.3, -42.2, .35, null, 'bow'], ['pose', 'bow', 1.6], ['go', 6.0, -41.6, .85],
@@ -4415,7 +4481,7 @@ if (!NOCROWD) {
   for (const [sx, sz, spots] of [[0, 1.7, [[0, 5.3], [-1.7, 4.7], [1.7, 4.7]]],
                                  [0, -54.7, [[0, -51.6], [2.3, -52.4], [-2.3, -52.4]]]]) {
     const cam = extra('photographer', spots[0][0], spots[0][1], { face: [sx, sz], kind: 'photographer', mode: 'photo', force: 1 });
-    const subjects = [-.45, .45].map(off => extra(G(), sx + off, sz, { ry: 0, kind: 'photoSubject', mode: 'photo', force: 1 }));
+    const subjects = [-.45, .45].map(off => extra(GP(), sx + off, sz, { ry: 0, kind: 'photoSubject', mode: 'photo', force: 1 }));   // no briefcase/camera raised in the photo
     PHOTOS.push({ cam, subjects, spots, spot: 0, sx, sz, t: R(0, 8) });
   }  // people on the benches by the tree, with something warm to drink
   for (const [bx, bz, ry, us] of [[-6.4, -44.5, PI / 2, [-.45, .45]], [6.4, -44.5, -PI / 2, [.4]], [-6.4, -50, PI / 2, [.3]], [6.4, -50, -PI / 2, [-.5, .4]]])
@@ -4425,7 +4491,7 @@ if (!NOCROWD) {
   const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
   { const slots = Array.from({ length: 6 }, (_, i) => [-10.6, -56.0 + i * .75]);
     const Q = crQueue('dine', slots, { face: [-11.6, -57.7], serve: 13, headPose: 'chat',
-      freeze: () => !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),
+      freeze: () => !!(window.__act && window.__act.state && window.__act.state.kind === 'queue') || heroNearQ(-11.5, -57.7, 1.5),   // heroes at the door/host stand: line waits
       leave: () => [['go', -11.5, -57.7, .85], ['face', -13.1, -60, .4, null, 'chat'], ['wait', 2.4, null, 'chat'],
         ['go', -9.9, -55.4, 1.0], ['go', -9.7, -50.9, 1.05],
         ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
@@ -4441,6 +4507,7 @@ if (!NOCROWD) {
   const lobby = ZONES.find(z => z.cx === -19), theatre = ZONES.find(z => z.cx === 23), kz = az0 + .65 + 1.0;
   { const slots = [[-18.6, kz + .85], [-24.6, kz + 1.25], [-23.4, kz + 2.78], [-22.6, kz + 2.78], [-21.8, kz + 2.78], [-21.0, kz + 2.78], [-20.2, kz + 2.78], [-19.4, kz + 2.78]];
     const Q = crQueue('cinema', slots, { face: [-18.6, kz - .6], serve: 10,
+      freeze: () => staffHeldQ('cinema', -18.6, kz - .8) || heroNearQ(-18.6, kz + .85, 1.5),   // hero ticket order at the window: queue waits
       vias: [[-23.6, kz + 2.05], [-24.6, kz + 2.05], [-24.6, kz + 1.25], [-12.6, kz + 3.4]],   // west gap to the window, east entry to the tail
       leave: () => [['go', -24.6, kz + 1.25, .95], ['go', -24.6, kz + 2.05, .95], ['go', -23.6, kz + 2.05, .95], ['go', -12.6, kz + 3.2, 1.0], ['go', -12.6, kz + 4.45, .95],
         ['face', -12.6, kz + 8, .4, null, 'chat'], ['wait', 3, null, 'lookdown'],
@@ -4466,43 +4533,49 @@ if (!NOCROWD) {
   // clerks on the shop floor: fold at the table, show a piece to the aisle, greet whoever comes in
   { const plush = SHOPS.find(v => v.kind === 'plush');
     const e = extra('fashionclerk', -13.7, -24.4, { ry: -PI / 2, zone: plush.zone, kind: 'clerk', force: 1 });
-    crSeq(e, [['face', -14.6, -25.6, .4, 'fold'], ['wait', 4.5, 'fold', 'foldArm'], ['go', -14.9, -28.6, .9],
-      ['face', -11.5, -28.6, .4, 'fold', 'showArm'], ['wait', 3.4, null, 'showArm'], ['go', -13.7, -24.4, .9]]);
+    crSeq(e, [['face', -14.6, -25.6, .4, 'fold'], ['wait', 4.5, 'fold'], ['go', -14.9, -28.6, .9],
+      ['face', -11.5, -28.6, .4, 'fold'], ['wait', 3.4, null, 'showArmL'], ['go', -13.7, -24.4, .9]]);
     const toys = SHOPS.find(v => v.kind === 'toys');
     const e2 = extra('streetwearclerk', 14.3, -27.0, { ry: PI / 2, zone: toys.zone, kind: 'clerk', force: 1 });
-    crSeq(e2, [['face', 15.5, -28.2, .4, 'show'], ['wait', 4, null, 'foldArm'], ['go', 14.6, -30.8, .9],
-      ['face', 11.5, -30.8, .4, 'show', 'showArm'], ['wait', 3.4, null, 'showArm'], ['go', 14.3, -27.0, .9]]);
+    crSeq(e2, [['face', 15.5, -28.2, .4, 'show'], ['wait', 4, 'show'], ['go', 14.6, -30.8, .9],
+      ['face', 11.5, -30.8, .4, 'show'], ['wait', 3.4, null, 'showArmL'], ['go', 14.3, -27.0, .9]]);
   }
-  // shoppers browsing every shop: along the back shelves, face the goods, pick a piece up,
-  // turn it over in their hands, put it back, move along; out to the door and round again
+  // shoppers browsing every shop from the CUSTOMER side: stops in front of the
+  // counter/display (never in the clerk lane behind it, never through glass),
+  // face the goods, pick a piece up, turn it over, put it back, move along.
+  // Lane depth per shop = counter depth - ~0.95 m (bakery/choc glass cases sit
+  // shallower, so their customer stops sit shallower too).
   const ITEM_FOR = { gift: 'box', plush: 'plush', bakery: 'bag', choc: 'box', orn: 'ball', toys: 'box', books: 'book', sweets: 'box', flowers: 'bag', wrap: 'box' };
+  const BROWSE_D = { gift: 5.35, plush: 5.45, bakery: 4.4, choc: 4.85, orn: 5.45, toys: 5.45, books: 5.05, sweets: 5.35, flowers: 5.25 };
   for (const sh of SHOPS) { if (sh.kind === 'dine' || sh.kind === 'cafe' || sh.kind === 'wrap') continue;
-    const zc = (sh.z0 + sh.z1) / 2, shelfX = sh.s * (XS + 6.7), laneX = sh.s * (XS + 1.7);
+    const zc = (sh.z0 + sh.z1) / 2, shelfX = sh.s * (XS + (BROWSE_D[sh.kind] ?? 5.35)), laneX = sh.s * (XS + 1.7);
+    const usedStops = [];   // the pair never share a stop
     for (let n = 0; n < 2; n++) {
       const stops = [];
-      for (let tries = 0; tries < 26 && stops.length < 3; tries++) {
+      for (let tries = 0; tries < 40 && stops.length < 3; tries++) {
         const z = R(sh.z0 + 1.3, sh.z1 - 1.3);
-        if (stops.some(s2 => Math.abs(s2 - z) < 1.9) || solidAt(shelfX, z, WALK + .45, .2)) continue;
+        if (stops.some(s2 => Math.abs(s2 - z) < 1.9) || usedStops.some(s2 => Math.abs(s2 - z) < 1.9)) continue;
+        if (solidAt(shelfX, z, WALK + .45, .2) || !segFree(laneX, z, shelfX, z)) continue;   // stop + its aisle in must both be clear
         stops.push(z);
       }
       if (!stops.length) continue;
+      usedStops.push(...stops);
       stops.sort((a, b) => n ? b - a : a - b);
       const doorZ = zc + (n ? 1.1 : -1.1);
-      const e = extra(G(), laneX, doorZ, { ry: faceIn(sh.s) + PI, zone: sh.zone, kind: 'browse', itemKind: ITEM_FOR[sh.kind] || 'box', force: 1 });
-      const steps = [], stopStep = []; let px = laneX, pz = doorZ;
+      const e = extra(GP(), laneX, doorZ, { ry: faceIn(sh.s) + PI, zone: sh.zone, kind: 'browse', itemKind: ITEM_FOR[sh.kind] || 'box', force: 1 });
+      const steps = [], stopStep = [];
       for (const z of stops) {
-        if (!segFree(px, pz, shelfX, z)) { steps.push(['go', laneX, z, .95]); px = laneX; pz = z; }
+        steps.push(['go', laneX, z, .95]);   // along the door lane, then straight in along the cleared aisle
         stopStep.push(steps.length + 1);   // index of this stop's 'face' step, for spawning already at the shelf
         steps.push(['go', shelfX, z, .9], ['face', sh.s * (XS + DEEP), z, .45],
-          ['pose', 'reach', 1.5], ['fn', e2 => e2.holding = true], ['pose', 'hold', R(2.4, 3.6)],
-          ['pose', 'reach', 1.3], ['fn', e2 => e2.holding = false],
-          ['wait', R(.7, 1.6), null, pick(['lookdown', 'chat', 'scan'])]);
-        px = shelfX; pz = z;
+          ['pose', 'reach', 1.5], ['fn', e2 => setHolding(e2, true)], ['pose', 'hold', R(2.4, 3.6)],
+          ['pose', 'reach', 1.3], ['fn', e2 => setHolding(e2, false)],
+          ['wait', R(.7, 1.6), null, pick(['lookdown', 'chat', 'scan'])],
+          ['go', laneX, z, .95]);
       }
-      if (!segFree(px, pz, laneX, doorZ)) steps.push(['go', laneX, pz, .95]);
-      steps.push(['go', laneX, doorZ, .95], ['face', shelfX, zc, .45, null, 'chat'], ['wait', R(1.6, 3), LIFE[e.m], 'chat']);
+      steps.push(['go', laneX, doorZ, .95], ['face', shelfX, zc, .45, null, 'scan'], ['wait', R(1.6, 3), null, 'scan']);
       crSeq(e, steps);
-      const k0 = n % stops.length;   // start already at a shelf stop facing the goods (shop alive, no miming at the door; pair split across stops)
+      const k0 = n % stops.length;   // start already at a customer stop facing the goods (shop alive; pair split across stops)
       e.x = e.hx = shelfX; e.z = e.hz = stops[k0];
       e.ry = e.homeRy = Math.atan2(sh.s * (XS + DEEP) - shelfX, 0); e.si = stopStep[k0];
     }
@@ -4844,10 +4917,23 @@ Person.prototype.handPos = function (side, out) {
   return h ? h.getWorldPosition(out) : out.set(0, -9, 0);
 };
 const _personUpdate = Person.prototype.update;
+/* baked staff props by state (prop rule): visible only in the occupation clip
+   that owns them, never in idle/wave/walk/greet, and never beside a dynamic
+   prop already in that person's hand (no two cups/boxes/tickets). The vendor
+   gift box is never right at his posts (cocoa/bakery/choc/books/sweets/
+   popcorn), so it stays hidden; waiter sets are clip scale-keyed and only
+   suppressed while a DYN prop replaces them. */
+const STAFF_PROP_CLIP = { barista: /^(pour)$/, chef: /^(stir)$/, gift: /^(wrap)$/, cinema: /^(usher)$/, vendor: /^$/, waiter: /^(serve|order|wine|refill|placefood)$/ };
 Person.prototype.update = function (dt) {
   _personUpdate.call(this, dt);
   const who = this === PEOPLE.frank ? 'frank' : this === PEOPLE.sydney ? 'sydney' : null;
   if (who) for (const n of ACT.suppress[who]) { const p = this.wrap.getObjectByName(n); if (p) p.scale.set(0, 0, 0); }
+  else if (this.role && STAFF_PROP_CLIP[this.role]) {
+    if (!this._propNodes) { this._propNodes = []; this.wrap.traverse(o => { if (/^prop_/.test(o.name || '')) this._propNodes.push(o); }); }
+    const dynInHand = [...ACT.held.values()].some(h => h.person === this);
+    const show = !dynInHand && !this.proc && STAFF_PROP_CLIP[this.role].test(this.cur || '');
+    if (this._propShown !== show) { this._propShown = show; for (const o of this._propNodes) o.visible = show; }
+  }
   if (this.proc) {
     this.proc.t += dt; const k = clamp(this.proc.t / this.proc.dur, 0, 1);
     const env = this.proc.hold ? Math.min(1, this.proc.t * 3.2, (this.proc.dur - this.proc.t) * 3.2 + .001)
@@ -5071,7 +5157,7 @@ function staffAt(role, x, z) {
   let best = null, bd = 1e9;
   for (const c of CREW) if (c.role === role) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
   if (best && !best.p && !best.loading) { best.loading = true;
-    person(role, 1.78).then(p => { best.p = p; scene.add(p.wrap); p.wrap.visible = true; best.on = true; }).catch(() => {}); }
+    person(role, 1.78).then(p => { best.p = p; p.role = role; scene.add(p.wrap); p.wrap.visible = true; best.on = true; }).catch(() => {}); }
   if (best) { best.on = true; if (best.p) best.p.wrap.visible = true; }
   return best;
 }
@@ -6224,7 +6310,7 @@ function roamerSpot(role, label, clip, say, listen = false) {
     const via = support(tx - 1.7, tz + 2.3, WALK) !== null ? [[tx - 1.7, tz + 2.3]] : [];
     const again = ACT.met[role];
     runSeq([
-      doStep(() => ACT.staffHold.add(c)),
+      staffReady(c),   // wait for the full model (held = cap-exempt, so it loads) instead of waving at empty pavement
       walkTo({ syd: [...via, [tx + m[0], tz + m[1]]], frk: [...via, [tx + m[2], tz + m[3]]],
         sydFace: faceTo(tx + m[0], tz + m[1], tx, tz), frkFace: faceTo(tx + m[2], tz + m[3], tx, tz),
         cam: [.12, .18, 5.2] }),
