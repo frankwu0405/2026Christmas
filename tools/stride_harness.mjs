@@ -30,26 +30,26 @@ const src = readFileSync(join(REPO, 'street/src.html'), 'utf8');
 
 // ---- 1. drift guard: constants must still exist verbatim in src.html ----
 const REQUIRED = [
-  [/const fwdSp = locoSp\(e\), cycleL = \.466 \*/, 'crowd cycleL=.466*k'],
+  [/const fwdSp = locoSp\(e\), cycleL = \.55 \*/, 'crowd cycleL=.55*k sole'],
   [/const ampT = clamp\(Math\.abs\(walkSp\) \/ \.72, \.18, 1\)/, 'crowd amp clamp .18..1, /0.72'],
-  [/clamp\(walkSp, -1\.6, 1\.6\) \* dt \* mult \/ \(cycleL \* e\._ampS\)/,
-   'crowd phase rate clamp +-1.6/(cycleL*amp) (phase-driven, stance-warped)'],
+  [/e\._wph = \(\(\(e\._impPh/,
+   'crowd phase from shared gait phase (proxy/full swap continuity)'],
   [/e\.acts\.walk\.timeScale = 0;\s*\n\s*e\.acts\.walk\.time = warpPhase\(e\._wph\)/,
    'crowd walk time=warpPhase(_wph)*duration'],
-  [/const WALK_WARP = \[\[0,0\],\[\.062,\.101\]/, 'WALK_WARP stance table present'],
-  [/\(e\.moving \|\| 0\) > \.1 \|\| e\.wantClip === 'walk'\) \? 1/,
+  [/const WALK_WARP = \[\[0,0\],\[\.062,\.117\]/, 'WALK_WARP stance table present'],
+  [/groundSp > \.02 \|\| e\.wantClip === 'walk'\) \? 1/,
    'never throttle a moving mixer (r=1)'],
-  [/const walking = Math\.abs\(walkSp\) > \.02 \|\| \(e\.cur === 'walk' && Math\.abs\(walkSp\) > \.012\)/,
-   'walk hysteresis .02 enter / .012 exit'],
+  [/const walking = groundSp > \.02 \|\| \(e\.cur === 'walk' && groundSp > \.012\)/,
+   'walk hysteresis groundSp .02 enter / .012 exit (lateral animates)'],
   [/e\.d < 9 \? 1 : e\.d < 18 \? 2 : 3/, 'mixer throttle r=1/2/3 at 9/18m'],
   [/e\.mixer\.update\(Math\.min\(e\.acc, \.6\)\); e\.acc = 0/, 'banked acc cap 0.6s'],
   [/if \(crSim\) return;/, 'crSim early-return (why __crowd.step is not this gate)'],
-  [/const amp = clamp\(sp \/ \.72, \.18, 1\)/, 'Person.loco amp clamp'],
+  [/const amp = clamp\(Math\.abs\(sp\) \/ \.72, \.18, 1\)/, 'Person.loco amp clamp'],
   [/this\.phase = \(\(this\.phase \|\| 0\) \+ sp \* dt \//, 'Person.loco phase by distance'],
   [/const wa = Math\.min\(1, dt \* 11\)/, 'Person.loco weight smoothing tau'],
   [/this\.acts\.walk\.timeScale = 0; this\.acts\.walk\.time = warpPhase\(this\.phase\)/,
    'Person.loco walk time=warpPhase(phase)*duration'],
-  [/walkL: \.466, runL: 1\.24/, 'staff nat walkL=.466 runL=1.24'],
+  [/walkL: \.55, runL: 1\.24/, 'staff nat walkL=.55 runL=1.24'],
   [/const raw = clock\.getDelta\(\), dt = Math\.min\(raw, \.05\)/, 'frame dt clamp 0.05'],
 ];
 let failures = 0;
@@ -89,7 +89,7 @@ function crowdSim({ speedProfile, dt = 1 / 60, seconds = 6, dist = 5, k = 1.776,
   // k: skeleton scale; cycleL = .466*k metres per full walk cycle at amp=1.
   // Walk clip duration is 1 s in shipped crowd GLBs (sampler max), so
   // cycles/sec == timeScale. Planted-foot ground speed = cycleL*amp*cycles.
-  const cycleL = 0.466 * k;
+  const cycleL = 0.55 * k;   // sole cycle
   const acts = { walk: new Action(1), idle: new Action(2) };
   const mixer = new Mixer(acts);
   let cur = 'idle', ampS, acc = 0, x = 0, phaseCycles = 0, prevWalkTime = 0;
@@ -140,7 +140,7 @@ function crowdSim({ speedProfile, dt = 1 / 60, seconds = 6, dist = 5, k = 1.776,
 
 // ---- Person.loco: mirrors phase/amp/weights, walk timeScale=0 ----
 function locoSim({ speedProfile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
-  const nat = { walkL: 0.466, runL: 1.24 }, VWALK = 2.0;
+  const nat = { walkL: 0.55, runL: 1.24 }, VWALK = 2.0;
   const acts = { idle: new Action(2), walk: new Action(1.96666682),
                  run: new Action(0.62) };
   const mixer = new Mixer(acts);
@@ -237,6 +237,24 @@ scenario('Person.loco stop (weights settle to idle)',
   () => locoSim({ speedProfile: (t) => t < 3 ? 0.9 : 0, seconds: 6 }),
   (r) => [[r.W.idle > 0.9, 'idle weight did not recover after stop']]);
 
+// proxy stance-linear gait: planted shoe world speed must be ~0 (old sin(warp)
+// surged -1.56v..+1.0v, RMS .77v). Mirrors impTick feet shape + _impPh rate.
+for (const v of [0.45, 0.9]) {
+  const k = 1.7, h = 1.7, ampS = Math.min(1, Math.max(.18, v / .72));
+  const A = .55 * k * ampS / 4;   // metres half-excursion
+  let x = 0, ph = 0, prev = null, maxSkate = 0, sumSq = 0, n = 0;
+  const dt = 1 / 240;
+  for (let f = 0; f < 240 * 4; f++) {
+    x += v * dt; ph += v * dt / (.55 * k * ampS / 2);
+    const cyc = ((ph / 2) % 1 + 1) % 1, q = cyc % 1;
+    const fwd = q < .5 ? A * (1 - 4 * q) : null;   // foot 0 stance half
+    if (fwd !== null && prev !== null && f > 240) {
+      const world = v + (fwd - prev) / dt;
+      maxSkate = Math.max(maxSkate, Math.abs(world)); sumSq += world * world; n++; }
+    prev = fwd; }
+  const rms = Math.sqrt(sumSq / Math.max(n, 1));
+  if (maxSkate < .02 && rms < .01) pass(`proxy stance-linear v=${v} maxSkate=${maxSkate.toFixed(4)} rms=${rms.toFixed(4)}`);
+  else fail(`proxy stance-linear v=${v} maxSkate=${maxSkate} rms=${rms}`); }
 if (process.argv.includes('--json')) console.log(JSON.stringify(results, null, 1));
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
