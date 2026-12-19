@@ -7800,6 +7800,192 @@ function toggleHandhold() {
     runSeq([walkTo({ frk: [[ax, az]], frkFace: face })], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
   begin();   // already beside her (or every fallback blocked: hhFar + steering still govern)
 }
+
+/* --- keepsake pocket + generic set-down (holding audit) ---
+   Classification (prop.userData.pocketable): small personal things that are
+   kept, never thrown away — the photo strip and the cinema tickets/stub
+   (pocketable: true), an ornament once it is hers (pocketable: 'owned':
+   unpaid shop stock pockets for nobody, that would be shoplifting; pay at
+   the till first, then bag -> hand -> pocket). A memory card is UI-only
+   today (memories.js), no held prop exists to pocket; if one is ever
+   spawned, tag it pocketable + keepsake and it inherits all of this.
+   Pocketed things block no hands and no gates: take them out to look at /
+   show Frank, put them in the bag later, or leave them there. Every held
+   thing keeps a sensible exit — food finishes to trash (bin / Frank bins
+   it), shop things put back / check out into the bag / hand to Frank /
+   set down here and pick up again, keepsakes pocket / bag / show / give,
+   tickets pocket / scan / put back. Nothing vanishes silently: a refused
+   exit says why and its button stays in the drawer. */
+ACT.pocketList = []; ACT.setDownList = [];
+function isPocketable(prop) { if (!prop || !prop.userData.pocketable || prop.userData.trash) return false;
+  if (prop.userData.pocketable === 'owned' && !prop.userData.owned) return false; return true; }
+function pocketableOnly(person) { return [...ACT.held.entries()]
+  .filter(([, h]) => h.person === person).every(([q]) => isPocketable(q)); }
+function sydFreeOrPocket() { return sydFree() || pocketableOnly(PEOPLE.sydney); }
+function frkObserverOrPocket() { return [...ACT.held.entries()]
+  .filter(([, h]) => h.person === PEOPLE.frank)
+  .every(([q]) => isPocketable(q) || BAG_PROPS().includes(q)); }   // bags aside-able, keepsakes pocket-able: Frank still just observes
+const pocketLabel = prop => prop.userData.label || prop.userData.name || 'it';
+function bagNear() {   // same reach rule as Inspect-from-bag: a bag beside her, same floor
+  return (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) &&
+      Math.hypot(FR.x - P.x, FR.z - P.z) < 3 && Math.abs((FR.y ?? Y) - Y) < 2.2) ||
+    BAG_PROPS().some(b => b.visible && !ACT.held.has(b) &&
+      Math.hypot(b.position.x - P.x, b.position.z - P.z) < 3 && Math.abs(b.position.y - Y) < 2.2) ||
+    (ACT.bagsDown && Math.hypot(ACT.bagsDown[0] - P.x, ACT.bagsDown[1] - P.z) < 3 &&
+     Math.abs((ACT.bagsDown[2] ?? Y) - Y) < 2.2); }
+function reachPoseFor(who, prop) { const side = ACT.held.get(prop)?.side || 'R';
+  const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && q !== prop);
+  return other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'); }
+function pocketDo(prop, who) { const h = ACT.held.get(prop); if (!h) return false;
+  prop.userData.pocketOff = h.off; prop.userData.pocketSuppress = prop.userData.suppress;
+  detach(prop); prop.visible = false; prop.userData.pocketedIn = who; prop.userData.inBag = false;
+  if (prop === DYN.ticket) prop.userData.pocketed = true;   // ticket pocket + keepsake pocket are one pocket
+  if (!ACT.pocketList.includes(prop)) ACT.pocketList.push(prop);
+  say2((who === 'frank' ? 'In Frank’s pocket · 放 Frank 口袋' : 'In her pocket · 放口袋') +
+    ' — ' + pocketLabel(prop) + ', hands free');
+  if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct();
+  return true; }
+function pocketSteps(prop) { const h = ACT.held.get(prop); if (!h) return [];
+  const who = h.person === PEOPLE.frank ? 'frank' : 'sydney';
+  return [procStep(who, reachPoseFor(who, prop), .5, false, 1.0),
+    doStep(() => pocketDo(prop, who)), wait(.3)]; }
+function pocketProp(prop) { const h = ACT.held.get(prop);
+  if (!h || (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank)) { refreshAct(); return false; }
+  if (!isPocketable(prop)) { say2(prop.userData.pocketable === 'owned'
+    ? '先結帳才可以收起來 · Pay at the till first, then it is yours to pocket'
+    : '這個不能放口袋 · That does not go in a pocket'); return false; }
+  return runSeq(pocketSteps(prop), () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
+function takeOutPocket(prop, show = false) { const who = prop.userData.pocketedIn;
+  if (!who || ACT.held.has(prop)) { refreshAct(); return false; }
+  const side = freeHand(PEOPLE[who]);
+  if (!side) { say2((who === 'frank' ? 'Frank 手上沒空' : 'Sydney 手上沒空') +
+    ' · Hands full — pocket, set down or hand over something first'); return false; }   // button stays: honest reason, never a silent vanish
+  const other = [...ACT.held.entries()].some(([, h]) => h.person === PEOPLE[who]);
+  const pose = other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
+  return runSeq([procStep(who, pose, .5, false, 1.0),
+    doStep(() => { if (prop.userData.pocketedIn !== who || ACT.held.has(prop)) return;
+      if (!attach(prop, PEOPLE[who], side, prop.userData.pocketOff || [0, -.1, .06], 0,
+          prop.userData.pocketSuppress || null)) return;
+      prop.userData.pocketedIn = null;
+      if (prop === DYN.ticket) prop.userData.pocketed = false;
+      ACT.pocketList = ACT.pocketList.filter(q => q !== prop);
+      if (!show) say2('拿出來了 · Out of the pocket — ' + pocketLabel(prop)); }),
+    wait(.3),
+    ...(show ? [faceEachOther(),
+      who === 'sydney' ? showHeldStep(prop, 'showitem', 2.0) : clipStep('frank', 'showitem', 2.0),
+      doStep(() => say2(who === 'sydney' ? '你看 · Look, Frank' : '你看 · Look, Sydney'))] : [])],
+    () => { if (ACT.held.get(prop)?.person === PEOPLE.sydney)
+        setState(holdingState(prop, pocketLabel(prop)));
+      else restoreHeldState(); },
+    { checkpoint: true, cleanup: () => [] }); }
+function putInBag(prop) {   // from hand or pocket, into a bag that is actually here
+  if (prop === DYN.ticket) { say2('票放口袋就好 · Tickets stay in her pocket'); return false; }
+  if (!bagNear()) { if (ACT.bagsDown) ACT.bagsWanted = true;
+    say2(ACT.bagsDown ? '袋子不在身邊 · The bag is not here — pick the bags up first'
+      : '還沒有袋子 · No bag here yet — Frank can carry the bags, or pocket it for now');
+    refreshAct(); return false; }
+  const h = ACT.held.get(prop), who = h ? (h.person === PEOPLE.frank ? 'frank' : 'sydney')
+    : prop.userData.pocketedIn || 'sydney';
+  return runSeq([procStep(who, h ? reachPoseFor(who, prop) : 'reach', .5, false, 1.0),
+    doStep(() => { if (ACT.held.has(prop)) { prop.userData.pocketOff = ACT.held.get(prop).off;
+        prop.userData.pocketSuppress = prop.userData.suppress; detach(prop); }
+      prop.visible = false; prop.userData.pocketedIn = null; prop.userData.inBag = true;
+      ACT.pocketList = ACT.pocketList.filter(q => q !== prop);
+      (ACT.purchases ??= []); if (!ACT.purchases.includes(prop)) ACT.purchases.push(prop);
+      say2('放進袋子了 · In the bag — Inspect from bag 看得到');
+      if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct(); }),
+    wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
+function takeOutOfBag(prop) {
+  if (!bagNear()) { if (ACT.bagsDown) ACT.bagsWanted = true;
+    say2('袋子不在身邊 · The bag is not here — pick the bags up first'); refreshAct(); return false; }
+  const who = freeHand(PEOPLE.sydney) ? 'sydney' : freeHand(PEOPLE.frank) ? 'frank' : null;
+  if (!who) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return false; }
+  const side = freeHand(PEOPLE[who]);
+  return runSeq([procStep(who, side === 'L' ? 'reachL' : 'reach', .5, false, 1.0),
+    doStep(() => { if (!attach(prop, PEOPLE[who], side, prop.userData.pocketOff || [0, -.12, .06], 0,
+          prop.userData.pocketSuppress || 'prop_gift')) return;
+      prop.userData.inBag = false;
+      ACT.purchases = (ACT.purchases || []).filter(q => q !== prop);
+      say2('從袋子拿出來了 · Out of the bag — ' + pocketLabel(prop)); }),
+    wait(.3)],
+    () => { if (ACT.held.get(prop)?.person === PEOPLE.sydney)
+        setState(holdingState(prop, pocketLabel(prop))); else restoreHeldState(); },
+    { checkpoint: true, cleanup: () => [] }); }
+function setDownAble(prop) { const h = ACT.held.get(prop);
+  return !!h && (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) &&
+    !BAG_PROPS().includes(prop) && prop !== DYN.ticket && !prop.userData.keepsake &&
+    !prop.userData.edible && !prop.userData.trash; }   // keepsakes pocket, food finishes to trash: neither goes on the snowy ground
+function setDownProp(prop) { if (!setDownAble(prop)) { refreshAct(); return false; }
+  const h = ACT.held.get(prop), who = h.person === PEOPLE.frank ? 'frank' : 'sydney';
+  const [hx, hz, hy, hf] = who === 'frank' ? [FR.x, FR.z, FR.y ?? Y, FR.face] : [P.x, P.z, Y, face];
+  const rx = Math.cos(hf), rz = -Math.sin(hf), fx = Math.sin(hf), fz = Math.cos(hf);
+  let at = [hx + rx * .55, hy, hz + rz * .55];   // beside the feet, like the bags
+  if (support(at[0], at[2], hy) === null) at = [hx + fx * .55, hy, hz + fz * .55];
+  if (support(at[0], at[2], hy) === null) { say2('這裡沒地方放 · Nowhere to set it down here'); return false; }
+  return runSeq([procStep(who, reachPoseFor(who, prop), .5, false, 1.0),
+    doStep(() => { const cur = ACT.held.get(prop); if (!cur) return;
+      prop.userData.setDownOff = cur.off; prop.userData.setDownSuppress = prop.userData.suppress;
+      detach(prop, at, hf); prop.visible = true; prop.userData.setDownAt = at;
+      if (!ACT.setDownList.includes(prop)) ACT.setDownList.push(prop);
+      say2('先放這裡 · Set down here — pick it up any time');
+      if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct(); }),
+    wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
+function pickUpSetDown(prop) { if (!ACT.setDownList.includes(prop) || ACT.held.has(prop)) { refreshAct(); return false; }
+  const who = freeHand(PEOPLE.sydney) ? 'sydney' : freeHand(PEOPLE.frank) ? 'frank' : null;
+  if (!who) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return false; }
+  const [tx, ty, tz] = prop.userData.setDownAt || [prop.position.x, prop.position.y, prop.position.z];
+  if (Math.abs(ty - Y) > 2.2) { say2(ty > Y ? '在樓上 · It is upstairs' : '在樓下 · It is downstairs'); return false; }
+  const side = freeHand(PEOPLE[who]);
+  const dx = tx - (who === 'frank' ? FR.x : P.x), dz = tz - (who === 'frank' ? FR.z : P.z), d = Math.hypot(dx, dz) || 1;
+  const mark = [tx - dx / d * .45, tz - dz / d * .45];
+  return runSeq([walkTo(who === 'frank' ? { frk: [mark] } : { syd: [mark] }),
+    arrivedOrCancel(who, tx, tz, 'Could not reach · 沒走到，先放著', 1.0),
+    procStep(who, side === 'L' ? 'reachL' : 'reach', .5, false, 1.0),
+    doStep(() => { const [hx, hz] = who === 'frank' ? [FR.x, FR.z] : [P.x, P.z];
+      if (Math.hypot(hx - tx, hz - tz) > 1.0 || ACT.held.has(prop)) {
+        say2('Could not reach · 沒走到，先放著'); return; }   // never arcs into a hand from metres away
+      if (!attach(prop, PEOPLE[who], side, prop.userData.setDownOff || [0, -.08, .06], 0,
+          prop.userData.setDownSuppress || null)) return;
+      ACT.setDownList = ACT.setDownList.filter(q => q !== prop); prop.userData.setDownAt = null;
+      say2('拿起來了 · Picked up — ' + pocketLabel(prop)); }),
+    wait(.3)],
+    () => { if (ACT.held.get(prop)?.person === PEOPLE.sydney)
+        setState(holdingState(prop, pocketLabel(prop))); else restoreHeldState(); },
+    { checkpoint: true, cleanup: () => [] }); }
+function autoPocketSteps() {   // a keepsake in hand never blocks an action: tapping it tucks the keepsake away first, said out loud
+  return [...ACT.held.entries()]
+    .filter(([q, h]) => (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))
+    .flatMap(([q]) => pocketSteps(q)); }
+function pocketButtons(locked) { if (locked) return []; const btns = [];
+  for (const [prop, h] of ACT.held) { if (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank) continue;
+    const who = h.person === PEOPLE.frank ? 'frank' : 'sydney', nm = (prop.userData.name || 'it') + ':' + h.side;
+    if (isPocketable(prop)) btns.push({ id: 'pocket:' + nm, prio: 2, must: true,
+      label: '👖 Put ' + pocketLabel(prop) + ' in ' + (who === 'frank' ? 'Frank’s' : 'Sydney’s') + ' pocket',
+      fn: () => pocketProp(prop) });
+    if (isPocketable(prop) && prop !== DYN.ticket) btns.push({ id: 'inbag:' + nm, prio: 3,
+      label: '🛍️ Put ' + pocketLabel(prop) + ' in the bag', fn: () => putInBag(prop) });
+    if (setDownAble(prop)) btns.push({ id: 'setdown:' + nm, prio: 3,
+      label: '⬇️ Set ' + pocketLabel(prop) + ' down here', fn: () => setDownProp(prop) }); }
+  ACT.pocketList.forEach((prop, i) => { if (ACT.held.has(prop) || !prop.userData.pocketedIn) return;
+    const who = prop.userData.pocketedIn, nm = (prop.userData.name || 'it') + ':' + i;
+    btns.push({ id: 'takeout:' + nm, prio: 2, must: true,
+      label: '👀 Take out ' + pocketLabel(prop) + ' (' + (who === 'frank' ? 'Frank’s' : 'Sydney’s') + ' pocket)',
+      fn: () => takeOutPocket(prop) });
+    btns.push({ id: 'showpocket:' + nm, prio: 3,
+      label: (prop === DYN.ticket ? '🎟️' : '📸') + ' Show ' + (who === 'frank' ? 'Sydney ' : 'Frank ') + pocketLabel(prop),
+      fn: () => takeOutPocket(prop, true) });
+    if (prop !== DYN.ticket) btns.push({ id: 'pocketinbag:' + nm, prio: 3,
+      label: '🛍️ Put ' + pocketLabel(prop) + ' in the bag', fn: () => putInBag(prop) }); });
+  for (const prop of ACT.purchases || []) if (prop.userData.inBag && isPocketable(prop))
+    btns.push({ id: 'outbag:' + (prop.userData.name || 'it') + ':' + ACT.purchases.indexOf(prop), prio: 3,
+      label: '👀 Take ' + pocketLabel(prop) + ' out of the bag', fn: () => takeOutOfBag(prop) });
+  for (const prop of ACT.setDownList) { if (ACT.held.has(prop)) continue;
+    const dist = Math.hypot(prop.position.x - P.x, prop.position.z - P.z);
+    btns.push({ id: 'pickup:' + (prop.userData.name || 'it') + ':' + ACT.setDownList.indexOf(prop),
+      prio: 2, must: true, label: '⬆️ Pick up ' + pocketLabel(prop) + (dist > 3 ? ' (' + Math.round(dist) + 'm)' : ''),
+      fn: () => pickUpSetDown(prop) }); }
+  return btns; }
+
 function refreshAct() {
   if (ACT.run) { if (ACT.pendingSpawned && ACT.pendingSpawned.length) {   // spawn, then runSeq refused: flush now, not after an unrelated sequence adopts it
       for (const inst of ACT.pendingSpawned) if (!ACT.held.has(inst) && !inst.userData.owned) scene.remove(inst);
@@ -7869,6 +8055,7 @@ function refreshAct() {
         : '🤲 Hand back ' + prop.userData.label + ' to Sydney') +
         (dupG ? ' (' + (ACT.held.get(prop).side === 'L' ? '左手' : '右手') + ')' : ''),
       fn: () => handOver(prop) }); }   // per hand: she need not hold it the whole date; he can hand it back
+  for (const b of pocketButtons(locked)) btns.push(b);   // pocket / take out / show / bag / set down / pick up: every held thing's exit, in the drawer
   for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {
     if (ACT.state && ACT.state.prop === prop) continue;   // its extras already came with the state buttons
     for (const b of extrasOf(prop)) {
@@ -7993,12 +8180,22 @@ function refreshAct() {
       /* Frank with bags in hand: set them beside his legs before any action
          that needs his hands, pick them up when it (and any hold state) ends.
          Seated/queue/till spots handle bags inside their own sequences. */
-      const bagExempt = /Throw away|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Table for two|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out the tickets|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開/;
-      if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
-        const fn = b.fn;
-        runSeq(bagsAsideSteps(), cancelled => { if (!cancelled) fn(); watchBagsPickup(); },
-          { checkpoint: true, cleanup: () => [] });   // ✕ while setting bags down never starts the action
-      } else b.fn();
+      const bagExempt = /Throw away|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Table for two|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney/;
+      const runAction = () => {
+        if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
+          const fn = b.fn;
+          runSeq(bagsAsideSteps(), cancelled => { if (!cancelled) fn(); watchBagsPickup(); },
+            { checkpoint: true, cleanup: () => [] });   // ✕ while setting bags down never starts the action
+        } else b.fn(); };
+      /* keepsake in hand + an action that needs hands: pocket it first
+         (reach + caption, never a silent vanish), then run the action.
+         Actions about the held thing itself are exempt. */
+      const pocketExempt = /pocket|Take out|Show Frank|Show Sydney|Give |Hand back|Put back|Throw away|Ask Frank to throw|Frank throws|Scan the tickets|Let go|in the bag|out of the bag|down here|Pick up|Inspect from bag|Pick the bags|Set the bags|Put the bags|Hands full|Bags first|Tickets first|宵夜還沒開/;
+      const autoSteps = pocketExempt.test(b.label) || window.__MP_PEER ? [] : autoPocketSteps();   // MP together: runSeq gated, handhold must not wait on a pocket sequence that cannot run
+      if (autoSteps.length) runSeq(autoSteps,
+        cancelled => { if (!cancelled) runAction(); refreshAct(); },
+        { checkpoint: true, cleanup: () => [] });   // ✕ while pocketing never starts the action; the keepsake stays in hand or pocket, never nowhere
+      else runAction();
       if (ACT.run && ACT.run.isWalk) SFX.queueLabel(b.label); else SFX.label(b.label);
       if (!ACT.run) refreshAct(); };   // say-only/state actions: drawer visibly collapses, tab count re-derives
     parent.appendChild(el); };   // appendChild moves reused nodes into order without recreating them
@@ -8127,7 +8324,7 @@ function holdExitState(kind, label) { return { kind, lockMove: true, buttons: ()
   { label, fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
       if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); applyCarry(); } } ] }; }
 const heldExcept = (...ok) => [...ACT.held.entries()].every(([p, h]) =>
-  (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank) || ok.includes(p));   // hero hands only: the caroler's songbook is staff-held forever
+  (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank) || ok.includes(p) || isPocketable(p));   // a keepsake pockets on tap, so it never bars a gate   // hero hands only: the caroler's songbook is staff-held forever
 function holdingState(prop, label, extra = null) { prop.userData.label = label;
   if (extra) prop.userData.holdingExtra = extra; const explicitExtra = extra;   // dynamic extras (edible/trash) recompute per render: Eat must become Throw away
   return { kind: 'holding', prop, buttons: () => {   // duplicate kind in the other hand: state extras/put-back carry the hand suffix too, not only the derived ones
@@ -8362,7 +8559,7 @@ function handsOk(s) {
   if (s.hands === 'sydR') return !handBusy(PEOPLE.sydney, 'R') && sydOnlyFreeExcept('R');
   if (s.hands === 'sydL') return !handBusy(PEOPLE.sydney, 'L') && sydOnlyFreeExcept('L');
   if (typeof s.hands === 'function') return s.hands();
-  return sydFree() && frkObserver();
+  return sydFreeOrPocket() && frkObserverOrPocket();   // untagged spot: empty hands, bags, or pocketable keepsakes (auto-pocketed on tap)
 }
 function setBagsDown(at = null) {
   if (BAG_PROPS().filter(b => ACT.held.has(b)).length > 2 && ACT.held.has(DYN.shopBag)) {
@@ -8450,7 +8647,7 @@ const heldShopItems = () => [...ACT.held.keys()].filter(p => !p.userData.noPay &
   (p.userData.shopItem || SHOP_ITEMS().includes(p)) &&
   (ACT.held.get(p)?.person === PEOPLE.sydney || ACT.held.get(p)?.person === PEOPLE.frank));   // Frank may be carrying it after a hand-over: checkout still scans it
 const frkPayOk = () => [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.frank)
-  .every(([p]) => BAG_PROPS().includes(p) || heldShopItems().includes(p));   // bags + the things being paid for; payphone still needs him otherwise free
+  .every(([p]) => BAG_PROPS().includes(p) || heldShopItems().includes(p) || isPocketable(p));   // keepsake pockets before the payphone   // bags + the things being paid for; payphone still needs him otherwise free
 const heldShopItem = () => heldShopItems()[0] || null;
 /* register: clerk scans the actual held item, Frank pays (bags set down at the
    counter first, picked back up after), item is bagged and her hand frees */
@@ -8507,7 +8704,7 @@ function checkoutSeq(item) {
        goes into the bag) and hands the bag to Frank, who carries it.
        Things only — food/drink consumables never come through the till. */
     ...(items.length ? [staffPose(c, 'reach', .9),
-      doStep(() => { for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.putBack = null;
+      doStep(() => { for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.inBag = true; it.userData.putBack = null;
           it.traverse(o => { if (o.userData.hanger) o.visible = false; });   // clerk bags the hoodie off its hanger
           (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
         if (ACT.state && items.includes(ACT.state.prop)) restoreHeldState();
@@ -8885,16 +9082,25 @@ const heroDests = n => { const dests = [];
   return dests.length >= n ? { dests: dests.slice(0, n), bagsDown: dests.slice(0, n).some(d => d.bags) } : null; };
 const heroPayer = () => { const d = heroDests(1);   // whoever has a hand taps; bags set down first if needed
   return d ? { ...d.dests[0], bagsDown: d.bagsDown } : { who: 'sydney', side: 'R', bagsDown: false }; };
+DYN.ticket.userData.pocketable = true; DYN.ticket.userData.keepsake = true;   // tickets/stub: pocket, take out, show — never throwable, never set on the ground
+DYN.ticket.userData.label = 'the tickets';
+DYN.ticket.userData.holdingExtra = [{ label: '🎟️ Show Frank',
+  fn: () => runSeq([faceEachOther(), showHeldStep(DYN.ticket, 'showitem', 2.0)]) }];
 function pocketTicket() { const t = DYN.ticket;
-  if (ACT.held.has(t)) detach(t, [P.x, CF + 1, P.z], 0);
-  t.visible = false; t.userData.pocketed = true; }
+  if (ACT.held.has(t)) { t.userData.pocketOff = ACT.held.get(t).off; detach(t, [P.x, CF + 1, P.z], 0); }
+  t.visible = false; t.userData.pocketed = true; t.userData.pocketedIn = 'sydney';
+  if (!ACT.pocketList.includes(t)) ACT.pocketList.push(t); }
 function unpocketTicket(side = freeHand(PEOPLE.sydney)) { const t = DYN.ticket;
   if (!t.userData.pocketed || !side) return false;   // both hands full: staff can still collect it from her pocket at scan
-  t.userData.pocketed = false; t.visible = true; attach(t, PEOPLE.sydney, side, [0, -.02, .05]);
+  t.userData.pocketed = false; t.userData.pocketedIn = null;
+  ACT.pocketList = ACT.pocketList.filter(q => q !== t);
+  t.visible = true; attach(t, PEOPLE.sydney, side, [0, -.02, .05]);
   return true; }
 function collectTicket() { const t = DYN.ticket;   // staff have gathered the stub: reset for the next sale, Sydney holds nothing
   detach(t, [t.userData.home.x, t.userData.home.y, t.userData.home.z], t.userData.homeRy);
-  t.visible = false; t.userData.pocketed = false; t.userData.scanned = false;
+  t.visible = false; t.userData.pocketed = false; t.userData.pocketedIn = null;
+  ACT.pocketList = ACT.pocketList.filter(q => q !== t);
+  t.userData.scanned = false;
   t.userData.show = null; t.userData.putBack = null; }
 const refundCaption = total => say2(total ? 'Refunded NT$' + total + ' · 已退款 NT$' + total : 'Refunded · 已退款');
 ANIM.push(() => { const t = DYN.ticket;   // scanned stub is not a permanent pass: leaving the foyer west across the bridge expires it
@@ -8977,6 +9183,7 @@ registerHolding(DYN.cap, 'the cap',
 registerHolding(DYN.plush, 'Pochacco',
   [{ label: '🧸 Hug', fn: () => runSeq([faceEachOther(), showHeldStep(DYN.plush, 'holdplush', 2.6)]) }, payTillExtra],
   putBack(DYN.plush, [[-13.75, -25.3]], [[-13.75, -24.25]], -PI / 2, PI));
+DYN.ornament.userData.pocketable = 'owned';   // keeping it: pocket only once paid for
 registerHolding(DYN.ornament, 'the ornament',
   [{ label: '✨ Show Frank', fn: () => runSeq([faceEachOther(), showHeldStep(DYN.ornament, 'showitem', 2.0)]) }, payTillExtra],
   putBack(DYN.ornament, [[18.55, -16.48]], [[17.6, -15.6]], PI / 2, 2.33));
@@ -9008,7 +9215,7 @@ const SHOP_META = {
     price: 690,   // board price, stated at the till
     extra: prop => [{ label: '🧸 Hug', fn: () => runSeq([faceEachOther(), showHeldStep(prop, 'holdplush', 2.6)]) }],
     pb: [[[-13.75, -25.3]], [[-13.75, -24.25]], -PI / 2, PI] },
-  ornament: { label: 'the ornament', off: [0, -.16, .05], suppress: 'prop_gift',
+  ornament: { label: 'the ornament', off: [0, -.16, .05], suppress: 'prop_gift', pocketable: 'owned',
     price: 290,   // board price, stated at the till
     extra: prop => [{ label: '✨ Show Frank', fn: () => runSeq([faceEachOther(), showHeldStep(prop, 'showitem', 2.0)]) }],
     pb: [[[18.55, -16.48]], [[17.6, -15.6]], PI / 2, 2.33] },
@@ -9030,7 +9237,7 @@ function spawnShopItem(kind) {
   inst.position.copy(tpl.userData.home); inst.rotation.y = tpl.userData.homeRy; inst.visible = false;   // no doubled/z-fighting shelf model during the walk-to; attach() forces visible at the take
   inst.traverse(o => { o.visible = true; });
   inst.userData = { home: tpl.userData.home.clone(), homeRy: tpl.userData.homeRy, name: kind,
-    shopItem: kind, label: meta.label, noPay: !!meta.noPay,
+    shopItem: kind, label: meta.label, noPay: !!meta.noPay, pocketable: meta.pocketable || null,
     loaded: tpl.userData.loaded !== false,   // a GLB template still loading clones empty: say so (inspect gate / restore re-clone)
     holdingExtra: [...meta.extra(inst), ...(meta.noPay ? [] : [payTillExtra])] };
   const [sydPath, frkPath, sydFace, frkFace] = meta.pb;
@@ -9184,7 +9391,7 @@ spot(-16.6, -5.4, WALK, 3.2, '☕ Order hot cocoa', () => {
       else if (paid && frankCup && gotF && !gotS) say2("Sydney's cocoa refunded · Sydney 那杯已退款");
       if (gotS) setState(holdingState(DYN.cafeCup, 'the cocoa'));
       else restoreHeldState(); } });   // shops: other hand's holding state survives (superset of setState(null))
-}, () => P.x < -11.8 && sydFree() && frkObserver());   // Frank payphones: bags set down at the counter inside the seq, anything else in his hands gates it
+}, () => P.x < -11.8 && sydFreeOrPocket() && frkObserverOrPocket());   // Frank payphones: bags set down at the counter inside the seq, anything else in his hands gates it
 spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
   const cupFromFrank = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.frank;   // handed over: her cup still lands on her half of the table, not seated in his fist
   const cup = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney || cupFromFrank,
@@ -9265,9 +9472,9 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
 }, () => P.x < -11.8 && heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) && !(ACT.state && ACT.state.kind === 'seated'),
   { hands: () => heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) });   // only the café cups come to the table
 /* hands-full hint: order/sit gates must say why they vanished */
-spot(-15.2, -3.0, WALK, 5.0, '🙌 Hands full', () => say2('Put that down first · 先把手上的放下'),
+spot(-15.2, -3.0, WALK, 5.0, '🙌 Hands full', () => say2('Pocket it, set it down, or put that down first · 先收口袋、放下，或把手上的放下'),
   () => P.x < -11.8 && !(ACT.state && ACT.state.kind === 'seated') &&
-    ((!sydFree() && Math.hypot(P.x + 16.6, P.z + 5.4) < 3.2) ||
+    ((!sydFreeOrPocket() && Math.hypot(P.x + 16.6, P.z + 5.4) < 3.2) ||
      (!heldExcept(DYN.cafeCup, DYN.cafeCupF, DYN.bagA, DYN.bagB, DYN.shopBag) && Math.hypot(P.x + 14.1, P.z + 0.9) < 2.6)),
   { hands: 'any' });   // say-only: handsOk default-deny would hide the hint exactly when hands are full
 /* barista delivery: fetch the tapped menu item from the display case, walk it
@@ -9492,7 +9699,7 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
     doStep(() => { joined = true; say2('Worth the wait · 值得等'); })],
     () => joined ? setState(st) : refreshAct(),
     { label: 'queue', cancel: () => { heroesIdle(); setState(null); } });
-}, () => P.x > -11.8 && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'queue'));
+}, () => P.x > -11.8 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'queue'));
 /* --- the waiter: one host waiter (-13.1,-59.6, by the host stand) knows the
    reservation and runs the whole dinner as a state machine. He greets them
    facing the entrance, shows the way and leads (heroes follow his lane, never
@@ -9867,15 +10074,15 @@ function greetAtHost(sydPath, frkPath, fromQueue = false) {
 }
 spot(-12.5, -57.7, WALK, 2.9, '🍽️ Check in — reservation', () => {
   greetAtHost([[-12.35, -59.95]], [[-12.35, -59.05]]);
-}, () => RSV.stage === 'arrive' && sydFree() && frkObserver() && P.x < -11.8 && P.z < -54 && P.z > -63);
-spot(-11.8, -57.7, WALK, 3.2, '🙌 Hands full', () => say2('Put that down first · 先把手上的放下'),
-  () => RSV.stage === 'arrive' && !sydFree() && P.z < -54 && P.z > -63, { hands: 'any' });   // say-only, else handsOk hides it
+}, () => RSV.stage === 'arrive' && sydFreeOrPocket() && frkObserverOrPocket() && P.x < -11.8 && P.z < -54 && P.z > -63);
+spot(-11.8, -57.7, WALK, 3.2, '🙌 Hands full', () => say2('Pocket it, set it down, or put that down first · 先收口袋、放下，或把手上的放下'),
+  () => RSV.stage === 'arrive' && !sydFreeOrPocket() && P.z < -54 && P.z > -63, { hands: 'any' });   // say-only, else handsOk hides it
 spot(-12.5, -59.5, WALK, 2.9, '🧑‍🍳 Follow the waiter', () => {
   const c = hostWaiter();
   runSeq([walkTo({ syd: [[-12.35, -59.95]], frk: [[-12.35, -59.05]], sydFace: -PI / 2, frkFace: -PI / 2 })],
     cancelled => { if (!cancelled) leadAndSeat(c); else refreshAct(); },
     { checkpoint: true, cleanup: () => [] });   // ✕ never proceeds to seating
-}, () => RSV.stage === 'greeted' && sydFree() && frkObserver() && !ACT.state && P.x > -16);
+}, () => RSV.stage === 'greeted' && sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state && P.x > -16);
 spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
   const c = hostWaiter(); let phase = 'lane';   // wandered in alone: he still comes and seats them properly
   runSeq([staffReady(c),
@@ -9887,7 +10094,7 @@ spot(-25.8, -45.4, WALK, 3.4, '🍽️ Table for two', () => {
       else if (!seatDoneRecovery(c, phase, false, ph => phase = ph, () => refreshAct())) refreshAct(); },
   { checkpoint: true, homeStaff: false, keepStaffHold: true,
     cleanup: () => seatCancelCleanup(c, phase, false, ph => phase = ph), cancelSay: '稍等一下 · One moment' });
-}, () => (RSV.stage === 'arrive' || RSV.stage === 'greeted') && sydFree() && frkObserver() && P.x < -20 && P.z > -50.1 && !(ACT.state && ACT.state.kind === 'seated'));
+}, () => (RSV.stage === 'arrive' || RSV.stage === 'greeted') && sydFreeOrPocket() && frkObserverOrPocket() && P.x < -20 && P.z > -50.1 && !(ACT.state && ACT.state.kind === 'seated'));
 function rsvSeatedState() {
   const c = hostWaiter();
   const homeOf = prop => [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z];
@@ -10238,7 +10445,7 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
     gate(par([procStep('sydney', 'listen', 3.4), procStep('frank', 'listen', 3.4)])),
     gate(par([clipStep('sydney', 'clap', 1.8), clipStep('frank', 'clap', 1.8)])),   // both clap, like the caroler
   ]);
-}, () => { if (P.x < -19.8 && P.z < -49.8 && sydFree() && frkObserver()) { ensurePianist(); return true; } return false; });   // listen pose + clap need both pairs of hands
+}, () => { if (P.x < -19.8 && P.z < -49.8 && sydFreeOrPocket() && frkObserverOrPocket()) { ensurePianist(); return true; } return false; });   // listen pose + clap need both pairs of hands
 
 /* ================= gift shop =================
    Counter x=-17.8 (top y1.21, z-15.8..-12.8), clerk (-18.6,-14.2) facing east,
@@ -10265,8 +10472,8 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
       else setState({ kind: 'holding', prop: DYN.bagA, buttons: () =>
         [{ label: '↩ Put the bags back', fn: bagsPutBack }] }); }
     else refreshAct(); });   // cancel before attach: no phantom bags lock
-  }, () => P.x < -11.8 && frkObserver() && !ACT.held.has(DYN.bagA) && !ACT.held.has(DYN.bagB) && !ACT.bagsDown,
-  { hands: () => frkObserver() && !ACT.held.has(DYN.bagA) && !ACT.held.has(DYN.bagB) && !ACT.bagsDown });
+  }, () => P.x < -11.8 && frkObserverOrPocket() && !ACT.held.has(DYN.bagA) && !ACT.held.has(DYN.bagB) && !ACT.bagsDown,
+  { hands: () => frkObserverOrPocket() && !ACT.held.has(DYN.bagA) && !ACT.held.has(DYN.bagB) && !ACT.bagsDown });
 /* ================= plush shop =================
    Deepened room x-11.5..-20.7. Apparel rail x=-19.05 (z-29..-24.8), counter x=-18.85
    z-37.6..-35.2 with a clear front aisle, clerk (-19.65,-36.3), pyramid (-14.95,-25.3). */
@@ -10366,7 +10573,7 @@ spot(14.8, -61.5, WALK, 2.8, '🌹 Smell the roses', () => {
     par([procStep('sydney', 'smell', 2.4), procStep('frank', 'smell', 2.4)]),
     doStep(() => say2('Fresh roses · 新鮮玫瑰')),
   ]);
-}, () => P.x > 11.8 && sydFree() && frkObserver());
+}, () => P.x > 11.8 && sydFreeOrPocket() && frkObserverOrPocket());
 spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney', () => {
   const c = staffAt('vendor', 18.5, -60.4), item = spawnShopItem('bouquet');   // fresh instance: the vase template stays, a second bouquet is a second bouquet
   const sydSide = freeHand(PEOPLE.sydney) || 'R', otherBusy = !sydFree();   // captured at tap: book in one hand, bouquet lands in the other
@@ -10454,22 +10661,22 @@ const oneOf = a => a[Math.floor(Math.random() * a.length)];
   if (gx !== undefined) spot(gx + .9, gz + .1, WALK, 2.4, '🎰 轉扭蛋', () => {
     if (!pup) pup = makePup(); pup.visible = true; popT = 0;
     say2(oneOf(['又是小白狗！ · The puppy again!', '小白狗，第 N 隻 · Puppy, again', '扭蛋：小白狗 · Gacha: puppy']));
-  }, () => P.x < -11.8 && sydFree());
+  }, () => P.x < -11.8, { hands: 'any' });   // say-only: holding something never hides it
   spot(-13.7, -19.2, WALK, 2.6, '🍣 拿一盤', () => {
     say2(oneOf(['鮭魚握壽司 · Salmon', '炙燒鮭魚 · Seared salmon', '玉子燒 · Egg (Frank 的)', '豆皮壽司 · Inari (Frank 的)', '鮪魚握壽司 · Tuna', '小黃瓜卷 · Cucumber roll (Frank 的)', '鮭魚卵軍艦 · Salmon roe']));
-  }, () => P.x < -11.8 && sydFree());
+  }, () => P.x < -11.8, { hands: 'any' });
 }
 // 烘焙教室 · the cake they made, on its pedestal in the window
-spot(-13.6, -40.9, WALK, 2.4, '🍓 看看蛋糕', () => say2('兩層草莓蛋糕 · The strawberry cake'), () => P.x < -11.8 && sydFree());
+spot(-13.6, -40.9, WALK, 2.4, '🍓 看看蛋糕', () => say2('兩層草莓蛋糕 · The strawberry cake'), () => P.x < -11.8, { hands: 'any' });
 // 衣櫥 · Frank picks something for her
 spot(14.2, -32.4, WALK, 2.8, '👗 Frank 幫你挑', () => say2(oneOf(['這件好看，買！ · This one!', '再試一件？ · Try one more?', '這個顏色很適合你 · Your colour', '我請客 · My treat'])),
-  () => P.x > 11.8 && sydFree());
+  () => P.x > 11.8, { hands: 'any' });   // say-only look/recommendation
 // 精品包 · a quiet look at the bags
 spot(14.6, -40.7, WALK, 2.8, '👜 看看包包', () => say2(oneOf(['要不要背背看？ · Try it on?', '這個很襯你 · It suits you', '喜歡就帶走 · If you love it, it is yours'])),
-  () => P.x > 11.8 && sydFree());
+  () => P.x > 11.8, { hands: 'any' });   // say-only look/recommendation
 // 手搖飲 · she orders something different every time, so the staff pick one for her
 spot(14.6, -52.2, WALK, 2.8, '🧋 店員推薦一杯', () => { const [n, sw] = oneOf(TEA_MENU); say2('今天推薦：' + n + ' · ' + sw); },
-  () => P.x > 11.8 && sydFree());
+  () => P.x > 11.8, { hands: 'any' });   // say-only look/recommendation
 /* booth transaction props: bunny ears really leave the counter, ride on
    Frank's head into the booth, stay on as a souvenir, and are returned
    at the props counter; the
@@ -10529,6 +10736,7 @@ const boothStripPutBack = () => {   // put-back = hang it by the strip wall, not
       if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }),
     wait(.4)], () => refreshAct()); };
 boothStripPutBack.mark = [14.9, -8.15];
+DYN.boothStrip.userData.pocketable = true; DYN.boothStrip.userData.keepsake = true;   // the strip: pocket / bag / show / give / hang on the wall — never throwable, never on the ground
 registerHolding(DYN.boothStrip, 'the photo strip',
   [{ label: '📸 Show Frank', fn: () => runSeq([faceEachOther(), showHeldStep(DYN.boothStrip, 'showitem', 2.0)]) }],
   boothStripPutBack);
@@ -10541,19 +10749,26 @@ const curtainStep = (closed, dur = .7) => { let from = null;
       boothCurtain.position.z = -7.52 - .525 * t; },   // grows south across the open half, anchored at the seam
     () => { from = (boothCurtain.scale.z - .04) / .96; }); };
 const boothReset = () => { boothCurtain.scale.z = .04; boothCurtain.position.z = -7.52;
-  if (!ACT.held.has(DYN.boothStrip)) { DYN.boothStrip.visible = false;
+  if (!ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag) { DYN.boothStrip.visible = false;
     DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0); } };
-const boothEntryOk = () => frkObserver() &&   // strip in hand re-enters, but no second prop: the take is R-hand and attach refuses a full fist
-  [...ACT.held.entries()].every(([p, h]) => h.person !== PEOPLE.sydney || p === DYN.boothStrip);
+const boothEntryOk = () => frkObserverOrPocket() && !DYN.boothStrip.userData.inBag &&   // keepsakes pocket on tap; strip in the bag must come out first (one strip, never two records)
+  [...ACT.held.entries()].every(([p, h]) => h.person !== PEOPLE.sydney || isPocketable(p));
 spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false;
   const stripSide = ACT.held.get(DYN.boothStrip)?.side;   // a strip in hand is carried in and fed back at the slot, never vanished from her hand at tap time metres away
+  const stripPocketed = !!DYN.boothStrip.userData.pocketedIn;   // pocketed strip likewise: fed back at the slot inside, said out loud
   runSeq([
   doStep(() => boothReset()),
   walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera
   ...(stripSide ? [procStep('sydney', stripSide === 'L' ? 'reachL' : 'reach', .5, false, 1.0),
     doStep(() => { if (ACT.held.has(DYN.boothStrip)) detach(DYN.boothStrip); DYN.boothStrip.visible = false;
       DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0);
-      if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }), wait(.4)] : []),   // old strip back in the machine from inside the booth; no phantom Show/Put-back if ✕ lands before the new strip prints
+      if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }), wait(.4)]
+    : stripPocketed ? [procStep('sydney', 'reach', .5, false, 1.0),
+      doStep(() => { DYN.boothStrip.userData.pocketedIn = null;
+        ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.boothStrip);
+        DYN.boothStrip.visible = false;
+        DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0);
+        say2('舊的拍貼放回機器 · Old strip back in the machine'); }), wait(.4)] : []),   // old strip back in the machine from inside the booth; no phantom Show/Put-back if ✕ lands before the new strip prints
   doStep(() => say2('站在長椅前 · Stand by the bench')),
   curtainStep(true), doStep(() => say2('拉上簾子 · Curtain closed')),
   par([clipStep('sydney', 'heart', 1.8), clipStep('frank', 'heart', 1.8),
@@ -10576,6 +10791,9 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false;
     cleanup: () => [curtainStep(false, .4), doStep(() => { if (!ACT.held.has(DYN.boothStrip)) boothReset(); })],
     onCancel: () => boothReset() });   // force-cancel bypasses cleanup: curtain must not stay closed over the doorway (held strip survives boothReset)
 }, () => P.x > 11.8 && boothEntryOk(), { hands: boothEntryOk });   // heart: bags aside first; a strip already in hand goes back in the machine
+spot(16.6, -7.5, WALK, 3.2, '📸 Photo strip in the bag', () => {
+  say2('拍貼在袋子裡 · The strip is in the bag — take it out first, then re-shoot');
+}, () => P.x > 11.8 && DYN.boothStrip.userData.inBag, { hands: 'any' });   // honest reason instead of a vanished booth button
 spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   runSeq([
     walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it
@@ -10610,7 +10828,7 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
   ], null, { label: 'booth-props', checkpoint: true,
     cleanup: () => [doStep(() => { if (!DYN.boothEars.userData.worn) removeBoothEars(); })],   // ✕ mid-handover: ears back to the counter, never stranded in a hand
     onCancel: () => { if (!DYN.boothEars.userData.worn) removeBoothEars(); } });   // force-cancel bypasses cleanup steps: same backstop, worn ears stay on
-}, () => P.x > 11.8 && sydFree() && frkObserver());   // browse + wave need empty hands
+}, () => P.x > 11.8 && sydFreeOrPocket() && frkObserverOrPocket());   // browse + wave need empty hands
 /* ================= 宵夜火鍋 =================
    The hotpot shop opens at midnight. Hero table (14.1, -71.2), live chairs hpS (street side) / hpB (back);
    the choreography is the café's hero table mirrored across the street (x -> -x, z -> z - 70.3). */
@@ -10662,7 +10880,7 @@ spot(14.1, -71.2, WALK, 2.6, '🍲 坐下來吃宵夜', () => {
     cleanup: sitCleanup,
     onCancel: () => { const [sydPhys, frkPhys] = physSat();
       if (!seated && !sydPhys && !frkPhys) setState(null); } });   // seated/recovering bodies keep their lock; done already installed the state
-}, () => inHotpot() && isMidnight() && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'seated'));
+}, () => inHotpot() && isMidnight() && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'seated'));
 const HP = { stage: 'order', paid: false, served: false };
 function hotpotSeatedState(phase = {}) {
   const chef = () => staffAt('chef', 19.0, -74.8);
@@ -10825,7 +11043,7 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
       if (paid && ACT.held.get(DYN.vendorCup)?.person !== PEOPLE.sydney) refundCaption();   // paid, cup never landed: money back, said out loud
       if (ACT.held.get(DYN.vendorCup)?.person === PEOPLE.sydney) setState(holdingState(DYN.vendorCup, 'the cocoa'));
       else restoreHeldState(); } });
-}, () => sydFree() && frkObserver());   // Frank payphones at the cart too
+}, () => sydFreeOrPocket() && frkObserverOrPocket());   // Frank payphones at the cart too
 
 /* ================= cinema =================
    Ticket counter (-18.6,-83.35) top CF+1.16, clerk behind facing south; the
@@ -10856,7 +11074,8 @@ function ticketPutBack() {
         if (DYN.ticket.userData.pocketed) {   // pocket -> counter in her reach: visible again, never put back into invisibility
           DYN.ticket.visible = true; DYN.ticket.position.set(-18.6, CF + 1.16, -83.35); DYN.ticket.rotation.y = 0; }
         else detach(DYN.ticket, [-18.6, CF + 1.16, -83.35], 0);
-        DYN.ticket.userData.scanned = false; DYN.ticket.userData.pocketed = false; DYN.ticket.userData.show = null;
+        DYN.ticket.userData.scanned = false; DYN.ticket.userData.pocketed = false; DYN.ticket.userData.pocketedIn = null;
+        ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.userData.show = null;
         if (ACT.state && ACT.state.prop === DYN.ticket)
           if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); }),
       wait(.45)], () => refreshAct()); };
@@ -10916,7 +11135,8 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     par([staffPose(c, 'reach', .45, .9),
       ...(takeSide ? [procStep('sydney', takeSide === 'L' ? 'reachL' : 'reach', .45, false, .9)] : [])]),   // hands meet at the midpoint
     doStep(() => { if (c.p) attach(DYN.ticket, c.p, 'R', [0, -.03, .05], 0, '*');
-      DYN.ticket.userData.pocketed = false; DYN.ticket.visible = true;
+      DYN.ticket.userData.pocketed = false; DYN.ticket.userData.pocketedIn = null;
+      ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.visible = true;
       say2('Staff collect the tickets · 工作人員收票'); }),   // baked ticket off while the DYN ticket is in her hand, even mid-usher-clip
     wait(.85),   // hold the collected tickets up a beat: the collection itself must be seen, not blink past
     staffEmote(c, 'usher', 1.2),   // the usher herself, not nearest-cinema-to-her-post (that is the seller once she has led them to the door)
@@ -10999,7 +11219,8 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
       doStep(() => say2('Stub, please · 票根給我回收就好')),
       par([staffPose(usher, 'reach', .45, .9), procStep('sydney', 'reach', .45, false, .9)]),
       doStep(() => { if (usher.p) { attach(DYN.ticket, usher.p, 'R', [0, -.03, .05], 0, '*');
-          DYN.ticket.userData.pocketed = false; DYN.ticket.visible = true; }
+          DYN.ticket.userData.pocketed = false; DYN.ticket.userData.pocketedIn = null;
+          ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.visible = true; }
         say2('Staff collect the stub · 工作人員回收票根'); }),
       wait(.45),
       doStep(() => { collectTicket(); usher.homeWalk = [[20.6, -68.8], [20.65, -71.0], [20.35, -70.8]];
@@ -11068,7 +11289,7 @@ function popcornPutBack() {   // reverse of the buy: counter, then the seller ca
 }
 function buyPopcorn() {   // concessions menu item (below), not its own proximity pill
   if (ACT.held.has(DYN.popcorn)) { say2('已經有了 · Already have one'); return; }   // never pay again for a hand swap of the same bucket
-  const plan = heroDests(1); if (!plan) { say2('四隻手都滿了 · All four hands are full — put something down first'); return; }
+  const plan = heroDests(1); if (!plan) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return; }
   const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9), dest = plan.dests[0], takeSide = dest.side;
   let paid = false;
   runSeq([
@@ -11119,7 +11340,7 @@ function concReturnSteps(c, prop, sellerHome = true) {   // seller returns a sta
 }
 function buyConcession(prop, sayLine, price) {   // concessions menu item, not its own proximity pill
   if (ACT.held.has(prop)) { say2('已經有了 · Already have one'); return; }   // per-item guard, whoever holds it
-  const plan = heroDests(1); if (!plan) { say2('四隻手都滿了 · All four hands are full — put something down first'); return; }
+  const plan = heroDests(1); if (!plan) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return; }
   {
     const c = staffAtPost('popcorn') || staffAt('cinema', 20.65, ZM - .9), home = prop.userData.home,
       dest = plan.dests[0], takeSide = dest.side;
@@ -11311,7 +11532,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
                  if (ACT.held.get(it.q)?.person === PEOPLE.frank) detach(it.q, it.at, 0); })],
                onCancel: () => { if (ACT.held.get(it.q)?.person === PEOPLE.frank)
                  detach(it.q, it.at, 0); } }) }])]),
-    sydFree() && frkObserver() ? { label: '👏 Clap', fn: () => runSeq([   // concessions sit on the armrest, hands are free: Clap survives popcorn+cola (Watch when a ticket is out in her hand)
+    sydFreeOrPocket() && frkObserverOrPocket() ? { label: '👏 Clap', fn: () => runSeq([   // concessions sit on the armrest, hands are free: Clap survives popcorn+cola (Watch when a ticket is out in her hand)
         par([clipStep('sydney', 'clap', 2.0), clipStep('frank', 'clap', 2.0)])]) }
         : { label: '🎬 Watch', fn: () => say2(show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night') },
     { label: '🧍 Stand up', fn: () => { let stood = false, down = false; runSeq([
@@ -11436,7 +11657,8 @@ function escRecover(down, fold, sydSide, frkSide) {
 const railSide = person => !handBusy(person, 'R') ? 'R' : !handBusy(person, 'L') ? 'L' : null;
 const frkRailSide = () => frkBagsOnly() && frkBagIn('R') && frkBagIn('L')
   ? 'R' : railSide(PEOPLE.frank);   // two bags fold into the left hand, right hand on the rail; a single bag just uses the other hand
-const rideHands = () => !!railSide(PEOPLE.sydney) && !!frkRailSide();
+const rideHands = () => (!!railSide(PEOPLE.sydney) || pocketableOnly(PEOPLE.sydney)) &&
+  (!!frkRailSide() || frkObserverOrPocket());   // keepsake hands pocket on tap, freeing the rail hand
 for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escalator', false]])
   spot(-29.6, -81.2, WALK, 3.4, label, () => {
     const fold = {}, sydSide = railSide(PEOPLE.sydney) || 'R', frkSide = frkRailSide() || 'R';
@@ -11453,13 +11675,13 @@ for (const [label, hug] of [['🫂 Escalator hug', true], ['🛗 Ride the escala
     ], null, { checkpoint: true, cleanup: () => [unfoldBagStep(fold)],
       onCancel: () => escRecover(false, fold, sydSide, frkSide) });   // force mid-ride: belt to the landing; flat: unfoldBagNow the ACTUAL folded bag (bagA/shopBag/bagB), never a hardcoded bagB arc
   }, () => Math.abs(Y - WALK) < .6,
-  { hands: () => hug ? sydFree() && frkFree() : rideHands() });   // hug needs both pairs; plain ride needs one free rail hand each (either side, bags fold)
+  { hands: () => hug ? sydFreeOrPocket() && pocketableOnly(PEOPLE.frank) : rideHands() });   // hug: keepsakes pocket on tap, then both pairs are free   // hug needs both pairs; plain ride needs one free rail hand each (either side, bags fold)
 spot(-29.6, -81.2, WALK, 3.4, '✋ Hands full for the rail', () => {
   say2('Hands full for the rail · 先把東西收好，再扶扶手');
 }, () => Math.abs(Y - WALK) < .6 && !rideHands(), { hands: 'any' });   // say-only: the ride button never just vanishes
 spot(-29.6, -81.2, WALK, 3.4, '🫂 Hands full for a hug', () => {
   say2('Hands full for a hug · 手上拿著東西，沒辦法抱抱');
-}, () => Math.abs(Y - WALK) < .6 && rideHands() && !(sydFree() && frkFree()), { hands: 'any' });
+}, () => Math.abs(Y - WALK) < .6 && rideHands() && !(sydFreeOrPocket() && pocketableOnly(PEOPLE.frank)), { hands: 'any' });
 spot(-44.8, -67.8, CF, 3.4, '🛗 Ride down', () => {
   const fold = {}, sydSide = railSide(PEOPLE.sydney) || 'R', frkSide = frkRailSide() || 'R';
   runSeq([
@@ -11488,7 +11710,7 @@ spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
     par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2, 'pingpong')]),
     doStep(() => { if (PEOPLE.frank) { PEOPLE.frank.base = 'idle'; PEOPLE.frank.emote('idle', true); } say2('Taipei 101 · 好美'); }),
   ]);
-}, () => Math.abs(Y - CF) < .6 && sydFree() && frkObserver());   // lookout + point are arm gestures
+}, () => Math.abs(Y - CF) < .6 && sydFreeOrPocket() && frkObserverOrPocket());   // lookout + point are arm gestures
 let dt0 = .016;
 /* bring horse 0 round to the south boarding point and stop there: full speed
    while it is far, creeping as it arrives, so it never stops short of the
@@ -11509,7 +11731,7 @@ spot(0, -42.3, WALK, 3.6, '🎠 Carousel wave', () => {
       cam: [.5, .22, 5.6] }),
     par([clipStep('sydney', 'wave', 2.2), clipStep('frank', 'wave', 2.2)]),
   ]);
-}, () => sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'riding'));
+}, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'riding'));
 spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel · NT$100', () => {
   const st = { kind: 'riding', lockMove: true, horse: 0, waveT: 0,
     tick(dt) {
@@ -11548,7 +11770,7 @@ spot(0, -42.3, WALK, 3.6, '🐴 Ride the carousel · NT$100', () => {
   ], () => mounted ? setState(st) : refreshAct(),
   { label: 'carousel-ride', cancel: () => { CAR.speedT = MIDNIGHT ? .18 : .35; clearChairSuppress('sydney');
       heroesIdle(); setState(null); } });   // standing on pavement/platform, bags down with their button
-}, () => sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'riding'));   // she holds on, he waves every 3.4 s: no props in either
+}, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'riding'));   // she holds on, he waves every 3.4 s: no props in either
 const TREE_S = -56.2;
 spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
   let held = false; runSeq([
@@ -11558,7 +11780,7 @@ spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
     doStep(() => { held = true; say2('Merry Christmas · 聖誕快樂'); }),
   ], () => held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(),
   { label: 'tree-hug', cancel: () => { heroesIdle(); setState(null); } });
-}, () => sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'hug'));
+}, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
 spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
   let held = false; runSeq([
     walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,
@@ -11567,7 +11789,7 @@ spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
     doStep(() => { held = true; say2('Say cheese · 笑一個'); }),
   ], () => held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(),
   { label: 'tree-photo', cancel: () => { heroesIdle(); setState(null); } });
-}, () => sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'hug'));
+}, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
 spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
   let held = false; runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
@@ -11582,7 +11804,7 @@ spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
     { label: '🤲 Let go', fn: () => { for (const p of [PEOPLE.sydney, PEOPLE.frank])
         if (p) { p.busy = 0; p.base = 'idle'; p.emote('idle', true); } setState(null); } } ] }); },
   { label: 'fireworks-hug', cancel: () => { heroesIdle(); setState(null); } });
-}, () => sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'hug'));
+}, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
 /* their corner on the steps, Christmas 2024: the same side-hug photo in the cold wind, then the real photo
    (memories/memories.js, behind the unlock), then the clock runs past midnight and the night goes on */
 let cornerCardSeen = false;   // the steps card + midnight fire once; repeat corner hugs don't replay them
@@ -11608,7 +11830,7 @@ spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
         else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); say2('午夜了 · Merry Christmas'); } };
       if (window.MEM) MEM.card('steps', midnight); else midnight(); } },
   { label: 'corner', cancel: () => { SFX.duck(SFX.bed()); heroesIdle(); setState(null); } });   // intimacy duck must not outlive ✕
-}, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'hug'));
+}, () => P.z < -123.5 && P.z > -131 && Math.abs(P.x - SPOT[0]) < 6 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
 function stageScore(tx, tz, ry, listen = false) {   // null = unusable; lower score wins. Marks, separate lanes and camera all standable.
   const fx = Math.sin(ry), fz = Math.cos(ry), rx = Math.cos(ry), rz = -Math.sin(ry);
   // centre shifts: Santa's roam path crosses the picnic-table block, so the
@@ -11672,7 +11894,7 @@ function roamerSpot(role, label, clip, say, listen = false) {
     { label: role, cancel: () => { c.hi = T; heroesIdle(); setState(null); } });
   };
   const o = spot(0, -30, WALK, 60, label, run,
-    () => Math.hypot(c.x - P.x, c.z - P.z) < 5.5 && Math.abs(Y - WALK) < .6 && sydFree() && frkObserver());
+    () => Math.hypot(c.x - P.x, c.z - P.z) < 5.5 && Math.abs(Y - WALK) < .6 && sydFreeOrPocket() && frkObserverOrPocket());
   o.pos = () => [c.x, c.z];   // sort by where he really is, not the spot centre
 }
 /* the chef in the open kitchen (pass counter x=-14.9, facade glass x=-11.5):
@@ -11690,7 +11912,7 @@ spot(-10.7, -61.9, WALK, 3.2, '👨‍🍳 Wave to the chef', () => {
     staffEmote(c, 'stir', .8),
     staffRelease(c),
   ], null, { checkpoint: true, cleanup: () => [], homeStaff: false });   // chef at the pass: no straight homeWalk
-}, () => P.x > -12.4 && Math.abs(Y - WALK) < .6 && sydFree() && frkObserver());   // wave back with empty hands
+}, () => P.x > -12.4 && Math.abs(Y - WALK) < .6 && sydFreeOrPocket() && frkObserverOrPocket());   // wave back with empty hands
 roamerSpot('santa', '🎅 Photo with Santa', 'hoho', '看鏡頭 · Say cheese');
 roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night… ♪', true);
 spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
@@ -11701,13 +11923,13 @@ spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
     doStep(() => { held = true; say2('Christmas Town · 聖誕快樂'); }),
   ], () => held ? setState(holdExitState('photo', '📸 Done')) : refreshAct(),
   { label: 'arch-photo', cancel: () => { heroesIdle(); setState(null); } });
-}, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6 && sydFree() && frkObserver() && !(ACT.state && ACT.state.kind === 'photo'));
+}, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'photo'));
 /* couple beats from the approved library, distributed so no spot stack overflows */
 const coupleBeat = (x, z, r, label, clip, d, say) => spot(x, z, WALK, r, label, () => runSeq([
   walkTo({ syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),
   par([clipStep('sydney', clip + '_sydney', 2.4), clipStep('frank', clip + '_frank', 2.4)]),
   doStep(() => say2(say)),
-]), () => sydFree() && frkObserver() && !ACT.state);
+]), () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
 coupleBeat(0, 1.2, 3.4, '💃 Twirl under the arch', 'twirl', .58, 'Again, again · 再轉一次');
 coupleBeat(0, -44.8, 3.4, '🙌 High five', 'highfive', .65, 'Yes! · 耶');
 coupleBeat(22, -125.6, 3.4, '💗 Forehead boop', 'forehead', .68, 'Boop · 啵');
@@ -11716,9 +11938,9 @@ spot(0, -53.8, WALK, 3.6, '🤳 Selfie by the tree', () => runSeq([
   walkTo({ syd: [[.32, -53.8, WALK]], frk: [[-.31, -53.8, WALK]], sydFace: 0, frkFace: 0, cam: [.15, .18, 4.2] }),
   par([clipStep('sydney', 'selfie_sydney', 2.4), clipStep('frank', 'selfie_frank', 2.4)]),
   doStep(() => say2('Cheese · 茄子')),
-]), () => sydFree() && frkObserver() && !ACT.state);
+]), () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
 spot(0, -14, WALK, 42, '🤝 Hold hands', toggleHandhold,
-  () => !ACT.handhold && Math.abs(P.x) < 8 && P.z < 27 && P.z > -54 && Math.abs(Y - WALK) < .6 && !(ACT.state && ACT.state.lockMove) && sydFree() && frkObserver());   // bags aside-able like every other couple spot; starting keeps the street band, letting go is in refreshAct, anywhere
+  () => !ACT.handhold && Math.abs(P.x) < 8 && P.z < 27 && P.z > -54 && Math.abs(Y - WALK) < .6 && !(ACT.state && ACT.state.lockMove) && sydFreeOrPocket() && frkObserverOrPocket());   // bags aside-able like every other couple spot; starting keeps the street band, letting go is in refreshAct, anywhere
 
 /* pianist: lazy-load the real pianist Frank onto the bench, playing */
 let pianist = null, pianistLoading = false, pianistRetryAt = 0, pianistFails = 0;
@@ -11819,7 +12041,8 @@ function blobTick() {
    purchases in one versioned blob (xt-state-v1, 12 h expiry, ?fresh clears).
    Position is recorded only from free roam, so restore is always a legal
    standing spot; held props / seated / handhold / sequence state are never
-   persisted. Multiplayer (__MP_ROLE set) neither saves nor restores solo
+   persisted — but the keepsake pocket, a strip in the bag and the pocketed
+   ticket/stub are, so a refresh never eats a keepsake. Multiplayer (__MP_ROLE set) neither saves nor restores solo
    state: the couple spawn and room state own that page. */
 const XT_PERSIST = !window.__MP_ROLE, SAVE_KEY = 'xt-state-v1';
 const saveState = () => { if (!XT_PERSIST) return; try {
@@ -11829,7 +12052,13 @@ const saveState = () => { if (!XT_PERSIST) return; try {
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
     tourI: tourBusy ? tourPendingPrev : tourI, tourOn: tourOn() && !tourBusy,   // reload mid-fade resumes at the reached stop, not wander past the next one
     night: NIGHT.phase, mid: MIDNIGHT || !!window.__midnightFallback,   // fallback midnight (memories.js failed) and the night phase persist too, not only MEM.snapshot
-    purchases: (ACT.purchases || []).map(p => p.userData.name),
+    purchases: (ACT.purchases || []).filter(p => p.userData.name !== 'boothStrip').map(p => p.userData.name),
+    pocket: ACT.pocketList.filter(p => p !== DYN.ticket).map(p => [p.userData.name, p.userData.pocketedIn]),
+    stripBag: !!DYN.boothStrip.userData.inBag,
+    setDown: ACT.setDownList.filter(p => p.userData.shopItem).map(p =>
+      [p.userData.name, p.position.x, p.position.y, p.position.z, p.rotation.y, !!p.userData.owned]),
+    ticketPocket: DYN.ticket.userData.pocketed
+      ? { scanned: !!DYN.ticket.userData.scanned, show: DYN.ticket.userData.show || null } : null,
     mem: window.MEM && MEM.snapshot ? MEM.snapshot() : prev.mem }));
 } catch (e) {} };
 if (XT_PERSIST) {
@@ -11858,7 +12087,7 @@ if (XT_PERSIST) {
         if (!SHOP_META[name]) continue;
         const item = spawnShopItem(name);
         ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
-        item.visible = false; item.userData.owned = true; item.userData.putBack = null;
+        item.visible = false; item.userData.owned = true; item.userData.inBag = true; item.userData.putBack = null;
         item.userData.holdingExtra = [];
         (ACT.purchases ??= []).push(item);
         if (item.userData.loaded === false) {   // GLB template not in yet: re-clone its children once it lands, name already saved-safe in purchases
@@ -11869,6 +12098,34 @@ if (XT_PERSIST) {
             for (const ch of [...tpl.children]) item.add(ch.clone(true));
             item.traverse(o => { o.visible = true; }); item.visible = false;
             item.userData.loaded = true; refreshAct(); }, 1000); } }
+      for (const [name, who] of Array.isArray(s.pocket) ? s.pocket : []) {   // keepsake pocket survives refresh
+        if (name === 'boothStrip') { DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = false;
+          DYN.boothStrip.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
+          if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip); }
+        else if (SHOP_META[name] && SHOP_META[name].pocketable) {   // owned ornament in a pocket, not the bag
+          const item = spawnShopItem(name);
+          ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
+          item.visible = false; item.userData.owned = true; item.userData.inBag = false;
+          item.userData.putBack = null; item.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
+          ACT.pocketList.push(item); } }
+      if (s.stripBag && !DYN.boothStrip.userData.pocketedIn) {   // strip in the bag survives refresh, inspectable
+        DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = true;
+        (ACT.purchases ??= []); if (!ACT.purchases.includes(DYN.boothStrip)) ACT.purchases.push(DYN.boothStrip); }
+      if (s.ticketPocket && typeof s.ticketPocket === 'object') {   // ticket/stub stays pocketed across refresh
+        DYN.ticket.visible = false; DYN.ticket.userData.pocketed = true;
+        DYN.ticket.userData.pocketedIn = 'sydney';
+        DYN.ticket.userData.scanned = !!s.ticketPocket.scanned;
+        DYN.ticket.userData.show = s.ticketPocket.show || null;
+        if (!ACT.pocketList.includes(DYN.ticket)) ACT.pocketList.push(DYN.ticket);
+        if (!DYN.ticket.userData.scanned) DYN.ticket.userData.putBack = ticketPutBack(); }
+      for (const [name, x, y, z, ry, owned] of Array.isArray(s.setDown) ? s.setDown : []) {
+        if (!SHOP_META[name] || ![x, y, z, ry].every(Number.isFinite)) continue;
+        const item = spawnShopItem(name);   // set down here survives refresh, pick-up button and all
+        ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
+        item.position.set(x, y, z); item.rotation.y = ry; item.visible = true;
+        item.userData.setDownAt = [x, y, z];
+        if (owned) { item.userData.owned = true; item.userData.putBack = null; }
+        ACT.setDownList.push(item); }
       if (Number.isInteger(s.tourI) && s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
         if (s.tourOn) { $('tour').classList.add('on'); document.body.classList.add('touring');
           $('tourb').setAttribute('aria-pressed', 'true');
