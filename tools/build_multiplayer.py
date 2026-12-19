@@ -413,7 +413,7 @@ def main():
     actShown = ''; refreshAct(); };""")
     html = replace(
         html, "runSeq gated together + handhold clear broadcast",
-        "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
+        "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever\n  if (!opts.checkpoint && !opts.cancel)\n    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)\n  if (ACT.handhold) { ACT.handhold = false; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n"
         "  // MP option A: couple sequences puppet the companion, so together they\n"
         "  // are gated (emotes/handhold stay live). A pre-existing state may\n"
