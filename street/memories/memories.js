@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=6', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=7', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -49,6 +49,8 @@
   .mem-err{min-height:20px;text-align:center;font:700 13px ${SANS};color:#b3202c;margin-top:6px}
   .mem-shake{animation:mem-shake .4s} @keyframes mem-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
   .mem-menu{padding:24px 22px 20px}
+  .mem-dine .mem-course{padding:7px 0}
+  .mem-dine .mem-opts button{padding:5px 9px}
   .mem-menu h2{font:700 28px/1.15 ${SERIF};text-align:center;margin:2px 0 2px;letter-spacing:.04em}
   .mem-menu .sub{text-align:center;font-size:13px;color:#7a5a3a;letter-spacing:.12em;margin-bottom:6px}
   .mem-rule{display:flex;align-items:center;gap:10px;color:#b08a4a;margin:12px 0}
@@ -313,25 +315,56 @@
     p.querySelector('.mem-btn').onclick = () => { picked = true; clearTimeout(timer); h.close(); };
   }
   let lastOrder = null;
+  // Sydney chooses each course; Frank's vegetarian plate corresponds to her
+  // pick (the authored 同一套，素食版), it is not a second independent order.
+  const DINE = {
+    starter: ['煙燻鮭魚', '布拉塔起司配番茄', '香煎干貝佐花椰菜泥'],
+    soup: ['南瓜濃湯', '蘑菇濃湯', '法式洋蔥湯'],
+    main: ['菲力牛排', '香煎鴨胸佐橙汁', '奶油蒜香龍蝦'],
+    done: ['三分熟', '五分熟', '七分熟'],
+    dessert: ['開心果提拉米蘇', '草莓千層', '巧克力熔岩蛋糕'],
+    drink: ['熱紅酒', '氣泡葡萄汁', '熱蘋果香料茶'] };
+  const frankFor = pick => ({
+    starter: pick.starter === '香煎干貝佐花椰菜泥' ? '烤花椰菜佐堅果醬' : '布拉塔起司配番茄',
+    soup: pick.soup,
+    main: pick.main === '香煎鴨胸佐橙汁' ? '茄子帕瑪森' : pick.main === '奶油蒜香龍蝦' ? '松露野菇燉飯' : '蘑菇威靈頓',
+    dessert: pick.dessert, drink: pick.drink });
   function dineMenu() {
-    const p = $('div', 'mem-paper mem-menu tilt-r'), pick = { starter: '煙燻鮭魚', done: '五分熟', drink: '熱紅酒', ...(lastOrder || {}) };
+    const pick = { starter: DINE.starter[0], soup: DINE.soup[0], main: DINE.main[0], done: '五分熟',
+      dessert: DINE.dessert[0], drink: DINE.drink[0] };
+    for (const k of Object.keys(DINE))   // a stale pick from an older menu never re-enters
+      if (lastOrder && DINE[k].includes(lastOrder[k])) pick[k] = lastOrder[k];
+    const opts = k => `<div class="mem-opts" data-k="${k}">` +
+      DINE[k].map(v => `<button type="button">${v}</button>`).join('') + '</div>';
+    const p = $('div', 'mem-paper mem-menu mem-dine tilt-r');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Étoile · 星光餐廳</div><h2>聖誕晚宴</h2>
       <div class="sub">CHRISTMAS EVE · 為 Sydney 準備</div><div class="mem-rule">${doodle.holly}</div>
       <div class="mem-course"><div class="k">餐前</div><div><div class="n">熱麵包</div><div class="d">配松露奶油</div></div></div>
-      <div class="mem-course"><div class="k">前菜</div><div><div class="n">選一道</div></div><div class="mem-opts" data-k="starter"><button class="on">煙燻鮭魚</button><button>布拉塔起司配番茄</button></div></div>
-      <div class="mem-course"><div class="k">湯</div><div><div class="n">南瓜濃湯</div></div></div>
-      <div class="mem-course"><div class="k">主菜</div><div><div class="n">菲力牛排</div><div class="d">熟度你決定</div></div><div class="mem-opts" data-k="done"><button>三分熟</button><button class="on">五分熟</button><button>七分熟</button></div></div>
-      <div class="mem-course"><div class="k">甜點</div><div><div class="n">開心果提拉米蘇</div><div class="d">你愛的開心果，晚餐也要有</div></div></div>
-      <div class="mem-course"><div class="k">飲品</div><div><div class="n">熱紅酒，或氣泡葡萄汁（兩人份）</div></div><div class="mem-opts" data-k="drink"><button class="on">熱紅酒</button><button>氣泡葡萄汁</button></div></div>
+      <div class="mem-course"><div class="k">前菜</div><div><div class="n">選一道</div></div>${opts('starter')}</div>
+      <div class="mem-course"><div class="k">湯</div><div><div class="n">選一道</div></div>${opts('soup')}</div>
+      <div class="mem-course"><div class="k">主菜</div><div><div class="n">選一道</div><div class="d">Frank 的素食版會跟著你的選擇</div></div>${opts('main')}<div class="mem-opts" data-k="done" data-done-row>${DINE.done.map(v => `<button type="button">${v}</button>`).join('')}</div></div>
+      <div class="mem-course"><div class="k">甜點</div><div><div class="n">選一道</div><div class="d">你愛的開心果，晚餐也要有</div></div>${opts('dessert')}</div>
+      <div class="mem-course"><div class="k">飲品</div><div><div class="n">兩人份</div></div>${opts('drink')}</div>
       <div class="mem-rule">${doodle.holly}</div>
-      <div class="mem-course"><div class="k">Frank</div><div><div class="n">同一套，素食版</div><div class="f">布拉塔起司配番茄 · 南瓜濃湯 · 蘑菇威靈頓 · 開心果提拉米蘇</div></div></div>
+      <div class="mem-course"><div class="k">Frank</div><div><div class="n">同一套，素食版</div><div class="f" data-frank-line></div></div></div>
       <div class="mem-foot">雙人套餐 NT$2,880 · Frank 請客</div>
       <button class="mem-btn">就這樣點</button><button class="mem-btn ghost">再看看</button>`;
-    p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.textContent === pick[g.dataset.k])));
+    const refresh = () => {
+      p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b =>
+        b.classList.toggle('on', b.textContent === pick[g.dataset.k])));
+      const doneRow = p.querySelector('[data-done-row]');
+      if (doneRow) doneRow.style.display = pick.main === '菲力牛排' ? '' : 'none';   // doneness only exists for the steak
+      const f = frankFor(pick);
+      p.querySelector('[data-frank-line]').textContent =
+        `${f.starter} · ${f.soup} · ${f.main} · ${f.dessert} · ${f.drink}`;
+    };
     p.querySelectorAll('.mem-opts').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
-      g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); pick[g.dataset.k] = b.textContent; }));
+      pick[g.dataset.k] = b.textContent; refresh(); }));
+    refresh();
     let dead = false; const h = show(p, () => { dead = true; }, null, 0), [ok, later] = p.querySelectorAll('.mem-btn');
-    ok.onclick = () => { if (dead) return; lastOrder = { ...pick }; h.close(true); say(`${pick.starter}、${pick.done}的菲力、${pick.drink} · 點好了`); };
+    ok.onclick = () => { if (dead) return; const f = frankFor(pick);
+      lastOrder = { ...pick, frank: f }; h.close(true);
+      say(`Sydney：${pick.starter}、${pick.soup}、${pick.main === '菲力牛排' ? pick.done + '的菲力牛排' : pick.main}、${pick.dessert}、${pick.drink}。Frank：素食版，${f.starter}、${f.soup}、${f.main}、${f.dessert}、${f.drink} · 點好了`); };
     later.onclick = () => { if (dead) return; lastOrder = null; h.close(); };   // 再看看 cancels any earlier pick: a stale order is never served
   }
 
