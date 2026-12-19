@@ -4074,7 +4074,7 @@ function frame() {
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       let mx = fx * -jy + rx * jx, mz = fz * -jy + rz * jx; const ml = Math.hypot(mx, mz); mx /= ml; mz /= ml;
       const e = edgeNear(P.x, P.z, Y, mx, mz);
-      const want = stickSpeed(mag) * (e === .55 ? .45 : e === .9 ? .72 : 1) * (window.__act && window.__act.handhold ? .52 : 1);  // hand-holding caps at a stroll
+      const want = stickSpeed(mag) * (e === .55 ? .45 : e === .9 ? .72 : 1) * (window.__act && window.__act.handhold ? .44 : 1);  // hand-holding caps at a stroll (.52 let her run-hold at 1.66 m/s, legs at 3 steps/s)
       dvx = mx * want; dvz = mz * want;
       if (-jy > .35 && performance.now() - lastLook > 900) yaw += angDiff(yaw, Math.atan2(-mx, -mz)) * Math.min(1, dt * 1.6 * Math.abs(jx) + dt * .5);
     }
@@ -4319,8 +4319,14 @@ class Person {
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this.cur = 'loco'; this.base = 'idle'; this.locoW = { idle: 1, walk: 0, run: 0 }; }
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-    const wRun = this.acts.run ? sm((sp - VWALK) / 1.2) : 0, wMove = sm((sp - .02) / .07);  // run clip blends in only above walk-cap speed; move ramp tight: at creep .05 m/s the old .03-.15 ramp left walk weight .07 (93% glide), now .39 and full by .09
-    this.phase = ((this.phase || 0) + sp * dt / ((nat.walkL + (nat.runL - nat.walkL) * wRun) * this.k)) % 1;
+    const wRun = this.acts.run ? sm((sp - VWALK) / 1.2) : 0;
+    // stride amplitude scales with speed and the cycle length scales with it:
+    // full-amplitude legs cycling at sp/.83 read as slow-motion scissoring at
+    // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
+    // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
+    // ground-per-cycle shrink together so the planted foot still matches.
+    const amp = clamp(sp / .72, .18, 1), wMove = sm((sp - .02) / .06) * amp;
+    this.phase = ((this.phase || 0) + sp * dt / ((nat.walkL + (nat.runL - nat.walkL) * wRun) * this.k * (wRun > .5 ? 1 : amp))) % 1;
     const Wt = { idle: 1 - wMove, walk: wMove * (1 - wRun), run: wMove * wRun };
     // temporal weight smoothing: an abrupt stop (Santa greeting, leadFollow
     // lane end, blocked staff) used to snap walk->idle in one frame with the
@@ -4345,9 +4351,9 @@ class Person {
     // slower steps). Scaling amplitude alone left the phase cycling at the
     // full-length rate, so at .24 m/s the feet covered half the ground per
     // cycle and the pair glided at 52% skate.
-    const want = sp > .04 ? clamp(sp / .45, .25, 1) : 0;   // .04-.07 m/s stroll used to glide with frozen legs (want=0)
+    const want = sp > .04 ? clamp(sp / .72, .22, 1) : 0;   // full swing only at a real stride speed; .45 made handhold cadence 2.5-3 steps/s   // .04-.07 m/s stroll used to glide with frozen legs (want=0)
     this.hhAmt += clamp(want - this.hhAmt, -dt * 3.5, dt * 4.5);
-    this.hhPhase = ((this.hhPhase || 0) + sp * dt / (walkU * this.k * Math.max(this.hhAmt, .25))) % 1;
+    this.hhPhase = ((this.hhPhase || 0) + sp * dt / (walkU * this.k * Math.max(this.hhAmt, .22))) % 1;
     const a = /^handhold_/.test(this.cur || '') && this.acts[this.cur];
     if (a) { if (sp > .08) { a.timeScale = 0;   // warp the sway to the nearest cycle boundary (~0.3 s) instead of snapping arms/legs to t=0 the frame she starts walking
         const dur = a.getClip().duration || 2, t = a.time % dur;
@@ -4479,7 +4485,7 @@ function frankTick(dt) {
       dvx += -dz / d * 1.5 * sgn; dvz += dx / d * 1.5 * sgn;
       if (FR.stuck > 1.3) { FR.detour = -sgn; FR.stuck = .45; } }
     const dl = Math.hypot(dvx, dvz);
-    const cap = Math.hypot(tx - FR.x, tz - FR.z) > 1.6 ? 2.6 : 1.7;   // handhold catch-up: 2.6 m/s in the frozen hold pose scurried at 3.1 stride cycles/s with palms apart
+    const cap = Math.hypot(tx - FR.x, tz - FR.z) > 1.6 ? 1.9 : 1.25;   // handhold catch-up in the frozen hold pose: past ~1.25 the procedural stride scurries and palms part anyway (hhFar drops to loco)
     if (dl > cap) { dvx *= cap / dl; dvz *= cap / dl; }
     const vl = Math.hypot(dvx - FR.vx, dvz - FR.vz);
     if (vl > 1e-4) { const k = Math.min(1, (cap > 3 ? 9 : 7) * dt / vl); FR.vx += (dvx - FR.vx) * k; FR.vz += (dvz - FR.vz) * k; }
@@ -4563,7 +4569,7 @@ function frankTick(dt) {
 /* staff at their counters: only the nearest few are drawn and animated */
 const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz: e[1], ry: e[2], homeRy: e[2], look: 0, role: e[3], y: e[4], zone: e.zone || null, post: e.post || null, hiText: e.hi || null, clip: e.clip, p: null, loading: false, next: R(3, 9), hi: -99,
   h: 1.70 + (((e[0] * 7 + e[1] * 13) % 1) + 1) % 1 * .14 }));   // deterministic 1.70-1.84: crew are not all exactly 1.78, hero and slim copy agree
-CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', h: 1.84, y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, vel: 0, moving: 0, k: -10, turnUsed: 0, path: [[-2.85, -4], [-2.85, -36], [2.85, -36], [2.85, -4]], seg: 0, sp: 1.05 },   // lane inset from the boba queue tails (-3.5,-15)/(3.65,-33): the old +-3.6 lane ran through both tail slots
+CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', h: 1.84, y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, vel: 0, moving: 0, k: -10, turnUsed: 0, path: [[-2.85, -4], [-2.85, -36], [2.85, -36], [2.85, -4]], seg: 0, sp: .88 },   // .88 on a .86 m cycle = 2.05 steps/s; 1.05 scurried at 2.45   // lane inset from the boba queue tails (-3.5,-15)/(3.65,-33): the old +-3.6 lane ran through both tail slots
   { x: -5.4, z: -47, ry: 0, role: 'caroler', h: 1.66, y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, vel: 0, moving: 0, k: -11, turnUsed: 0, ring: [0, -47, 5.6], a: PI, sp: .45 });
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
 /* one loader for every crew path (ambient, staffAt, staffReady): failure resets loading and backs
@@ -4630,7 +4636,7 @@ function crewUpdate(dt) {
       const [tx, tz] = c.homeWalk[0];
       if (c.p && c.on && !c._hw) { c._hw = true; c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }
       c.turnUsed = 0;   // crew turn budget resets per slice like the crowd's, or a returning usher glides sideways
-      if (crMove(c, tx, tz, dt, 1.35, .07)) c.homeWalk.shift();
+      if (crMove(c, tx, tz, dt, 1.12, .07)) c.homeWalk.shift();
       if (c.p && c.on) c.p.loco(locoSp(c), dt, { walkL: .466, runL: 1.24 }, 'idle');
       if (!c.homeWalk.length) { c.homeWalk = null; c._hw = false; c.ry = c.homeRy; if (c.p) c.p.emote('idle', true); }
       if (c.copy && c.copy.obj && c.on && c.p) c.copy.obj.visible = false;   // no slim twin left standing at her post
@@ -5162,26 +5168,35 @@ function crBlocked(e, mx, mz) {   // deadlock watchdog: sidestep detour; queues 
 }
 // steered walking: arrive exactly, face travel, keep clear of heroes, each other and furniture
 function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
+  // a pause since the last crMove (wave, queue delay, chat, waitT, seq beat)
+  // must not resurrect cruise velocity or the old heading: that launched
+  // people at full speed in the first frame after standing still
+  if (e._lmT !== undefined && T - e._lmT > .3) { e.vel = Math.min(e.vel || 0, .1); e._acc = 0; e.avHx = undefined; }
+  e._lmT = T;
   const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
   if (d < arr) {
-    if (arr >= .2) { e.moving = 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; }   // waypoint: keep vel, cornering must not stop-start the stride
-    // final approach is a measured step, never a snap: the old e.x=tx jumped
-    // up to .09 m in one frame (12-27 frames of travel) with moving=0, so
-    // every queue shuffle / staff lane / photo swap ended in a visible pop
-    if (d > .015) {
-      crTurn(e, Math.atan2(dx, dz), dt, 3.4);
-      const stepLen = Math.min(d, clamp(2.4 * d, .16, sp * .55) * dt);
+    if (arr >= .2) { e.moving = e.vel || 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; }   // waypoint: keep vel AND moving, cornering must not dip the stride to idle for a frame
+    // final approach: proportional creep onto the exact mark. The old floor
+    // (.16 m/s until .015 m, then a one-frame snap at up to .9 m/s) and the
+    // main branch returning true .09 m short at .19 m/s made every arrival
+    // stop dead short of its mark; now speed -> .03 as d -> 0 and the last
+    // step lands exactly at that speed, never a lunge.
+    if (d > .001) {
+      crTurn(e, Math.atan2(dx, dz), dt, 2.7);
+      const wantV = clamp(3 * d, .055, sp * .5);
+      e.vel = (e.vel || 0) + clamp(wantV - (e.vel || 0), -dt * 2.2, dt * 1.1);
+      const stepLen = Math.min(d, e.vel * dt);   // never force-land the last centimetre in one frame (.012 m at 60 fps = .72 m/s lunge)
       const nx = e.x + dx / d * stepLen, nz = e.z + dz / d * stepLen;
       let wait = crSolid(nx, nz, e.y + .45, 0) && !crSolid(tx, tz, e.y + .45, 0);
       if (!wait) crNeighbors(e, o => { const od = Math.hypot(nx - o.x, nz - o.z);
         if (od < .52 && od < Math.hypot(e.x - o.x, e.z - o.z) - .001 &&
             (o.hero || Math.hypot(tx - o.x, tz - o.z) >= .52)) wait = true; });   // hero on the mark: wait, never step into them (authored mark beside a person still settles)
-      if (wait) { e.moving = 0; e.vel = Math.max(0, (e.vel || 0) - dt * 3.2); return false; }
+      if (wait) { e.moving = 0; e.vel = Math.max(0, (e.vel || 0) - dt * 2.6); e._acc = 0; return false; }
       e.x = nx; e.z = nz; e.moving = stepLen / Math.max(dt, 1e-4);
-      e.avx = dx / d * e.moving; e.avz = dz / d * e.moving; e.vel = e.moving;
-      if (d - stepLen > .015) return false;
-    } else { e.moving = d / Math.max(dt, 1e-4); e.avx = d ? dx / d * e.moving : 0; e.avz = d ? dz / d * e.moving : 0; e.x = tx; e.z = tz; }
-    e.vel = 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; }
+      e.avx = dx / d * e.moving; e.avz = dz / d * e.moving;
+      if (d - stepLen > .001) return false;
+    } else { e.moving = Math.min(e.vel || 0, .05); e.avx = 0; e.avz = 0; e.x = tx; e.z = tz; }
+    e.vel = 0; e._acc = 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; }
   // progress watchdog: veering round furniture must never orbit/trap forever (queue
   // leave lanes, rope gaps) — after 2.5s without closing on the target, take the
   // authored heading straight for a moment, then probe again. People stay solid throughout.
@@ -5190,12 +5205,13 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // no progress for 2.5 s: request a detour, never a licence to walk through furniture
   // (probeOff used to phase movers through counters/walls for ~1 m; queues just wait)
   if (d < e._pd - .05) { e._pd = d; e._ptT = 0; }
-  else if ((e._ptT += dt) > 2.5) { if (!targetSolid) { e.blockedT = Math.max(e.blockedT || 0, 1.16); crBlocked(e, dx / d, dz / d); } e._ptT = 0; e._pd = d; }   // no lateral detour away from a service mark inside the table collider: that was the waiter circling the table
+  else if ((e._ptT += dt) > 2.5) { if (!targetSolid && !e._onMark) {   // waiting for an occupied mark is not being stuck: no detour orbit
+        e.blockedT = Math.max(e.blockedT || 0, 1.16); crBlocked(e, dx / d, dz / d); } e._ptT = 0; e._pd = d; }   // no lateral detour away from a service mark inside the table collider: that was the waiter circling the table
   let mx = dx / d, mz = dz / d;
   if (e.detourT > 0) { e.detourT -= dt; const ddx = e.detourX - e.x, ddz = e.detourZ - e.z, dl = Math.hypot(ddx, ddz);
     if (dl < .25) e.detourT = 0; else { mx = ddx / dl; mz = ddz / dl; } }
   const rx = mz, rz = -mx;   // lateral; a shared relative pass side sends a head-on pair to opposite world sides
-  const nb = []; let speedCap = sp, yieldF = 1, threatSide = 0, threatW = 0;
+  const nb = []; let speedCap = sp, yieldF = 1, threatSide = 0, threatW = 0, onMark = 0;
   crNeighbors(e, o => {
     const ox = o.x - e.x, oz = o.z - e.z, od = Math.sqrt(ox * ox + oz * oz); if (od > 1.75) return;
     const ovx = o.avx || 0, ovz = o.avz || 0, osp = Math.sqrt(ovx * ovx + ovz * ovz);
@@ -5204,6 +5220,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
       : (o.mode === 'chat' || o.mode === 'photo' || o.mode === 'aud' || o.mode === 'perf' || o.mode === 'queue' || o.mode === 'work') ? .78 : .76;
     const hard = hero ? .66 : sameQ ? .60 : .58;
     const td = Math.hypot(tx - o.x, tz - o.z);   // authored mark beside someone: settle at the mark, never inside the body
+    if (td < .45 && od < 1.15 && (hero || osp < .2)) onMark = Math.max(onMark, od);   // someone standing ON the mark: creep straight in and wait (below), never circle them at cruise speed
     if (!hero && !sameQ && osp < .16 && td < sep) sep = Math.max(hard, Math.min(sep, td + .02));
     if (hero && td < sep) sep = Math.max(.80, Math.min(sep, td + .05));   // hero on the mark: stop short and wait
     const rvx = ovx - mx * sp, rvz = ovz - mz * sp, vv = rvx * rvx + rvz * rvz;
@@ -5216,7 +5233,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
       let side = -(cx * rx + cz * rz) >= 0 ? 1 : -1;   // pass on the side away from where they will be
       if (Math.abs(cx * rx + cz * rz) < .12) side = e.avSide || 1;   // dead ahead: shared relative side, no mirror dance
       if (e.avSideT > 0 && e.avSide && urg < .55) side = e.avSide;   // hysteresis: commit to a side
-      threatSide += side * urg; threatW += urg;
+      if (!sameQ) { threatSide += side * urg; threatW += urg; }
       if (sameQ && ahead > .45) speedCap = Math.min(speedCap, sp * clamp((od - .60) / .38, 0, 1));   // follow, never pile in
       else if (hero && ahead > .55 && od < 1.05 && osp > .35) yieldF = Math.min(yieldF, clamp((od - .62) / .5, .12, 1));   // let a crossing hero past
       else if (!hero && osp > .25 && ahead > .5 && ovx * mx + ovz * mz < -.25 && (e.k || 0) > (o.k || 0)) yieldF = Math.min(yieldF, .62);   // head-on: one eases off
@@ -5237,7 +5254,8 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     let score = Math.cos(a) * 1.15 - Math.abs(a) * .10
       + (e.avSide && Math.sign(lat) === e.avSide ? Math.min(Math.abs(lat), 1) * .3 : 0);
     let minClear = 9, hardHit = false;
-    for (const n of nb) { const lt = n.hero ? .9 : n.osp < .16 ? .75 : .5;   // longer lookahead past heroes / standing people: go round the pair, not between them
+    for (const n of nb) { if (n.sameQ) continue;   // queue-mates are followed (speedCap + brake + hard ring), never veered round: veering left queue members facing .3-.5 rad off-line at settle
+      const lt = n.hero ? .9 : n.osp < .16 ? .75 : .5;   // longer lookahead past heroes / standing people: go round the pair, not between them
       const px = e.x + hx * sp * lt - (n.o.x + n.ovx * lt), pz = e.z + hz * sp * lt - (n.o.z + n.ovz * lt);
       const pd = Math.sqrt(px * px + pz * pz), clear = pd - n.sep;
       if (clear < minClear) minClear = clear; if (pd < n.hard) hardHit = true; }
@@ -5247,23 +5265,39 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     if (!best || score > best.score) best = { hx, hz, score, solid: solid && !insideSolid && !targetSolid };
   }
   let hx = best.hx, hz = best.hz;
+  e._onMark = !!onMark; if (onMark) { hx = mx; hz = mz; }   // straight at the occupied mark; avoidance headings orbited the occupant
+  // alignment is measured against the DESIRED heading, before the velocity
+  // turn-limit below. Measuring it after (the old code) capped diff at
+  // .42+.10 rad by construction, so a 180 start accelerated to .91 m/s
+  // while facing away and arced .32 m sideways instead of turning first.
+  const want = Math.atan2(hx, hz), diff = Math.abs(angDiff(e.ry, want));
+  crTurn(e, want, dt, 2.7);
   if (e.avHx !== undefined && e.vel > .05) {   // velocity-direction turn limit: no frame-to-frame heading flips
-    const pa = Math.atan2(e.avHx, e.avHz), da = angDiff(pa, Math.atan2(hx, hz)), maxDa = 4.6 * dt + .02;
+    const pa = Math.atan2(e.avHx, e.avHz), da = angDiff(pa, Math.atan2(hx, hz)), maxDa = 3.0 * dt + .01;
     if (Math.abs(da) > maxDa) { const a = pa + Math.sign(da) * maxDa; hx = Math.sin(a); hz = Math.cos(a); }
   }
-  const want = Math.atan2(hx, hz), diff = Math.abs(angDiff(e.ry, want));
-  crTurn(e, want, dt, 3.4);
-  let target = sp * clamp(d / .55, .18, 1) * clamp(Math.cos(diff), .08, 1) * yieldF;   // facing-away floor .12->.08: turn first, then walk   // arrive floor .18: .32 arrived still doing .43 m/s then snapped
+  // turn first, then walk: 90 deg off = quarter speed, 180 = a creep;
+  // arrive on a braking curve (a=.8) for final marks, full speed through
+  // waypoints (the next segment's alignment does the corner slowing)
+  let target = sp * clamp(.25 + .75 * Math.cos(diff), .1, 1) * yieldF;
+  if (arr < .2) target = Math.min(target, Math.sqrt(1.6 * Math.max(d - .015, 0)) + .035);
+  if (onMark) target = Math.min(target, clamp((onMark - .68) * 1.6, 0, sp));
   if (e.qname) target = Math.min(target, speedCap);
-  { const fa = angDiff(e.ry, Math.atan2(hx, hz));   // step mostly where the feet point: heading could rotate 4.6 rad/s while facing turns 2.9, so avoidance strafed sideways with a forward walk clip (.65 rad = 61% lateral; .5 = 48%)
-    if (Math.abs(fa) > .42) { const a = e.ry + Math.sign(fa) * .42; hx = Math.sin(a); hz = Math.cos(a); } }   // .5 rad = 48% lateral strafe at full speed; .42 = 41%, 180-start lateral travel .108->.085 m (sim)
+  { const fa = angDiff(e.ry, Math.atan2(hx, hz));   // step mostly where the feet point (.32 rad = 31% lateral max, was .42/41%)
+    if (Math.abs(fa) > .32) { const a = e.ry + Math.sign(fa) * .32; hx = Math.sin(a); hz = Math.cos(a); } }
   let brake = 1;   // chosen heading still runs into a body: brake to a stop before contact
   for (const n of nb) { const aheadD = n.ox * hx + n.oz * hz;
     if (aheadD > 0 && aheadD < .95 && Math.abs(-n.ox * hz + n.oz * hx) < n.hard * .92)
       brake = Math.min(brake, clamp((n.od - n.hard - (n.sameQ ? .02 : .10)) / .42, 0, 1)); }   // stop short of the body, not on it
   target *= brake;
-  e.vel = (e.vel || 0) + clamp(target - (e.vel || 0), -dt * 3.2, dt * 1.9);
-  if (target < .03) e.vel = Math.max(0, e.vel - dt * 3.2);
+  // jerk-limited accel: 1.9 m/s^2 switching on in one frame launched every
+  // start; ramp accel at 7 m/s^3 to a speed-scaled cap, brake harder
+  // (2.6 m/s^2, jerk 16) only when the target really collapses (a body ahead)
+  { const aCap = clamp(sp * 1.05, .75, 1.3), jerk = target < (e.vel || 0) - .3 ? 16 : 7;
+    const wantA = clamp((target - (e.vel || 0)) / Math.max(dt, 1e-4), -2.6, aCap);
+    e._acc = clamp(wantA, (e._acc || 0) - jerk * dt, (e._acc || 0) + jerk * dt);
+    e.vel = Math.max(0, (e.vel || 0) + e._acc * dt);
+    if (target < .03 && e.vel < .04) { e.vel = 0; e._acc = 0; } e.vel = Math.min(e.vel, sp * 1.01); }   // jerk ramp overshot cruise by ~.07 m/s
   const step = Math.min(e.vel * dt, d), ox0 = e.x, oz0 = e.z;
   let nx = e.x + hx * step, nz = e.z + hz * step, blocked = false;
   for (let iter = 0; iter < 3; iter++) { let adj = false;   // hard body boundary: slide along it or stop at it
@@ -5272,7 +5306,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
       if (vd >= n.hard) continue;
       const curD = Math.hypot(e.x - n.o.x, e.z - n.o.z);
       if (curD < n.hard - .01) {   // already too close (someone stepped in): ease out, never shove
-        const ux = vd > .01 ? vx / vd : -hx, uz = vd > .01 ? vz / vd : -hz, push = Math.min(n.hard - vd, .55 * dt + step * .5);
+        const ux = vd > .01 ? vx / vd : -hx, uz = vd > .01 ? vz / vd : -hz, push = Math.min(n.hard - vd, .3 * dt + step * .35);   // .55 m/s ease-out shoved squeezed people sideways in one frame
         nx += ux * push; nz += uz * push; adj = true;
       } else { const ux = vd > .01 ? vx / vd : -hx, uz = vd > .01 ? vz / vd : -hz;
         nx = px + ux * n.hard; nz = pz + uz * n.hard; adj = true; blocked = true; }
@@ -5290,13 +5324,13 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     else { nx = e.x; nz = e.z; }
     blocked = true; }
   if (best.solid && crSolid(nx, nz, e.y + .45, 0)) {   // every heading is furniture: wait, then detour
-    e.moving = 0; e.vel = Math.max(0, e.vel - dt * 3); e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); return false; }
+    e.moving = 0; e.vel = Math.max(0, e.vel - dt * 2.6); e._acc = 0; e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); return false; }
   e.x = nx; e.z = nz; e.moving = Math.hypot(nx - ox0, nz - oz0) / Math.max(dt, 1e-4);
   if (dt > 0) { e.avx = (nx - ox0) / dt; e.avz = (nz - oz0) / dt; }
   if (step > 1e-4) { e.avHx = hx; e.avHz = hz; }
-  if (target > .18 && e.moving < .09) { e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); }
+  if (target > .18 && e.moving < .09 && !onMark) { e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); }
   else e.blockedT = Math.max(0, (e.blockedT || 0) - dt * 2);
-  return d - step < arr && !blocked;
+  return arr >= .2 && d - step < arr && !blocked;   // final marks finish in the creep branch above, on the mark at ~.03 m/s
 }
 /* NPC-AWARENESS-END */
 /* routine sequencer: steps are
@@ -5311,7 +5345,7 @@ function crSeqTick(e, dt) {
   if (s[0] !== 'go') e.moving = 0;   // arrival leaves moving~=speed; without this the render loop picks 'walk' over clipNow/pose for the whole step (march in place)
   e.st += dt; let done = false;
   switch (s[0]) {
-    case 'go': e.pose = null; e.clipNow = null; done = crMove(e, s[1], s[2], dt, s[3] || e.sp || 1.02);
+    case 'go': e.pose = null; e.clipNow = null; done = crMove(e, s[1], s[2], dt, Math.min(s[3] || e.sp || 1.02, 1.12));   // authored 1.45 hurries read as scurry on the short cycle
       if (!done && ['browse', 'stallCustomer', 'clerk', 'student', 'hipster', 'security', 'businessman'].includes(e.kind)) {
         e.goT = (e.goT || 0) + dt;   // hero camping the mark: skip it after 8 s instead of stalling the loop forever (never queue-join approaches)
         let guardStep = false;   // never skip into a sit glide or an item pickup from metres away: wait for the hero to move instead
@@ -5516,7 +5550,7 @@ function crPhotoTick(dt) {
         break;
       case 'move': {  // walk to the next angle; nobody poses for a walking man
         cam.pose = null; cam.clipNow = null; subjectsChat();
-        const arrived = crMove(cam, spot[0], spot[1], dt, .95);
+        const arrived = crMove(cam, spot[0], spot[1], dt, .82);
         if (arrived) { g.phase = 'aim'; g.phaseT = .8; }
         else if (g.phaseT <= 0) { g.phase = 'check'; g.phaseT = 2.2; }  // blocked: retry same angle; subjects don't swap for a photo never taken
         break; }
@@ -5578,7 +5612,7 @@ function crPerfTick(dt) {
       const atCase = Math.hypot(a.x - 6.65, a.z + 42.35) < .4;
       if (t >= 14.5 && t < 17) { a.pose = null; crMove(a, 6.65, -42.35, dt, .85); setHolding(a, false); }
       else if (t >= 17 && t < 17.8) { if (atCase) { a.moving = 0; a.pose = 'reach'; crFacePt(a, 7.23, -42.47, dt, 2.4); setHolding(a, 'coin'); }
-        else { a.pose = null; crMove(a, 6.65, -42.35, dt, .95); setHolding(a, false); } }   // blocked on the way: keep walking, never drop a coin into empty air
+        else { a.pose = null; crMove(a, 6.65, -42.35, dt, .85); setHolding(a, false); } }   // blocked on the way: keep walking, never drop a coin into empty air
       else if (t >= 17.8 && t < 20) { a.pose = t < 18.2 && atCase ? 'reach' : null; setHolding(a, false);
         if (t >= 18.2) crMove(a, a.hx, a.hz, dt, .85); else { a.moving = 0; crFacePt(a, e.x, e.z, dt, 2); } }
       else { a.moving = 0; setHolding(a, false); crFacePt(a, e.x, e.z, dt, 1.9); a.homeRy = a.ry;
@@ -5624,7 +5658,7 @@ function crReactTick(e, dt) {
     });
   }
   if (e.asideT > 0 && standing) { e.asideT -= dt; e.pose = null; e.clipNow = null;
-    crMove(e, e.asideX, e.asideZ, dt, .95); return true; }
+    crMove(e, e.asideX, e.asideZ, dt, .85); return true; }
   if (standing && Math.hypot(e.x - e.hx, e.z - e.hz) > .06 && dh > 1.7) {
     e.pose = null; e.clipNow = null; crMove(e, e.hx, e.hz, dt, .8); return true; }
   // wave back when a hero passes close and is looking their way. Never while
@@ -5760,18 +5794,33 @@ function crowdTick(dt) {
     // shorter than .83*h/1.78 said, up to 8% skate). No clamp floor: the old
     // .12 floor marched feet at creep/stop and through every idle fade-out.
     const fwdSp = locoSp(e), cycleL = .466 * (e._k || e.h / 1.78 * 1.776);
-    if (heroQueue && e.qname === 'dine') { e.wantClip = fwdSp > .045 || (e.cur === 'walk' && fwdSp > .025) ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
-      if (e.acts.walk) e.acts.walk.timeScale = Math.min(fwdSp, 1.6) / cycleL * ((window.__act && __act.skip) ? 6 : 1); }   // ease ends plant; skip fast-forward strides with the body
+    // signed forward speed: backing into a seat / stepping back from a counter
+    // plays the walk clip in reverse (backward steps) instead of idle-gliding
+    const rawFwd = e.avx === undefined ? fwdSp : e.avx * Math.sin(e.ry) + e.avz * Math.cos(e.ry);
+    const backSp = rawFwd < 0 ? Math.min(-rawFwd, e.moving || 0) : 0;
+    const walkSp = fwdSp >= backSp ? fwdSp : -backSp;
+    // stride amplitude scales with speed, cycle length with it (see
+    // Person.loco): full swing at queue speed was one slow scissor per
+    // 1.3-2.8 s; amp ~sp/.72 keeps ~1.7 steps/s and feet planted
+    const setWalk = mult => { if (!e.acts.walk) return;
+      const ampT = clamp(Math.abs(walkSp) / .72, .18, 1);
+      e._ampS = e.cur === 'walk' ? (e._ampS ?? ampT) + clamp(ampT - (e._ampS ?? ampT), -dt * 3, dt * 3) : ampT;
+      e.acts.walk.timeScale = clamp(walkSp, -1.6, 1.6) / (cycleL * e._ampS) * mult;
+      if (e.acts.idle) { e.acts.idle.enabled = true; if (!e.acts.idle.isRunning()) e.acts.idle.play();
+        e.acts.walk.setEffectiveWeight(e._ampS); e.acts.idle.setEffectiveWeight(1 - e._ampS); } };
+    const walking = Math.abs(walkSp) > .045 || (e.cur === 'walk' && Math.abs(walkSp) > .025);
+    if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
+      if (e.wantClip === 'walk') setWalk((window.__act && __act.skip) ? 6 : 1); }   // skip fast-forward strides with the body
     else {   // the hero queue interaction drives those people itself
       // wave only once roughly facing the hero (was waving to their back for ~.5 s while turning)
       const waveOk = e.reactT > 0 && (e.reactX === undefined ||
         Math.abs(angDiff(e.ry, Math.atan2(e.reactX - e.x, e.reactZ - e.z))) < .6);
-      let want = waveOk ? 'wave' : fwdSp > .045 || (e.cur === 'walk' && fwdSp > .025) ? 'walk'   // hysteresis: queue-follow/brake creep .03-.08 m/s sustained on idle = glide; exit only when truly stopped
+      let want = waveOk ? 'wave' : walking ? 'walk'   // hysteresis: queue-follow/brake creep .03-.08 m/s sustained on idle = glide; exit only when truly stopped
         : e.clipHold ? e.clipHold.name : e.clipNow || 'idle';
       if (!e.acts[want]) want = 'idle';   // missing-clip guard: never freeze on a clip this model does not have
       e.wantClip = want;
-      crowdPlay(e, want, want === 'walk' || e.cur === 'walk' ? .12 : .4);   // .18 fade diluted stride amplitude ~half for .18 s at every start/stop
-      if (e.acts.walk) e.acts.walk.timeScale = Math.min(fwdSp, 1.6) / cycleL;
+      crowdPlay(e, want, want === 'walk' || e.cur === 'walk' ? .12 : .4);
+      if (want === 'walk') setWalk(1); else e._ampS = undefined;
     }
     // prop visibility before the frustum skip, so it is right on re-entry
     if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && e.on && e.wantClip !== 'sip' && e.wantClip !== 'coffee' && (!e.zone || e.zone.on);   // seated seq drinkers: cup on table/bench during chat/backpack, in hand while sipping, never left behind on the walk
@@ -5781,7 +5830,7 @@ function crowdTick(dt) {
     const r = (e._poseFade?.length || (e.poseAmt > 0 && e.poseAmt < 1)) ? 1   // never throttle a pose blend (far seated stepped 54 deg/update)
       : (e.d < 9 ? 1 : e.d < 18 ? 2 : 3) * (e.sitAmt > .5 ? 2 : 1);
     if ((f + e.k) % r) continue;
-    e.mixer.update(Math.min(e.acc, .12)); e.acc = 0;   // frustum skip must not bank seconds of stride phase and jump-cut the feet on re-entry
+    e.mixer.update(Math.min(e.acc, .6)); e.acc = 0;   // banked stride phase is ground truth (body kept moving off-frustum); the old .12 cap re-entered mid-skate
     if (e.m === 'waiter') crWaiterSnap(e, e.wantClip || 'idle');   // after the mixer, so clip scale channels cannot regrow the tray
     crowdPose(e); }
 }
@@ -5824,7 +5873,7 @@ if (!NOCROWD) {
   const OUT = [[-9.6, -4], [-9.6, -76], [9.6, -76], [9.6, -4]], IN = [[-4, -4.5], [-4, -42.5], [4, -42.5], [4, -4.5]];
   const loopLen = p => p.reduce((s, q, i) => s + Math.hypot(q[0] - p[(i + 1) % p.length][0], q[1] - p[(i + 1) % p.length][1]), 0);
   const along = (p, t) => { let L = loopLen(p) * t; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L <= l) return [[a[0] + (b[0] - a[0]) * L / l, a[1] + (b[1] - a[1]) * L / l], (i + 1) % p.length]; L -= l; } return [p[0], 1]; };
-  const walker = (p, t, m) => { const e = extra(m, 0, 0, { mode: 'walk', path: p, sp: R(.92, 1.3), kind: 'walker' });
+  const walker = (p, t, m) => { const e = extra(m, 0, 0, { mode: 'walk', path: p, sp: R(.76, 1.0), kind: 'walker' });   // 1.3 on a .72-.87 m cycle was 3+ steps/s
     const [q, s] = along(p, t); [e.x, e.z] = q; e.hx = q[0]; e.hz = q[1]; e.seg = s;
     e.ry = e.homeRy = Math.atan2(p[s][0] - q[0], p[s][1] - q[1]); };
   const OUTR = OUT.slice().reverse().map(([x, z]) => [x + Math.sign(x) * 1.05, z]), INR = IN.slice().reverse().map(([x, z]) => [x * 1.12, z]);   // OUTR x=+-10.65: clear of businessman return lane +-10.25
@@ -5846,7 +5895,7 @@ if (!NOCROWD) {
           if (Math.abs(e2.x - wantX) > .15 && sigPhase !== 2) crMove(e2, wantX, e2.z, dt, .9, .12);
           else { e2.moving = 0; crFacePt(e2, e2.x, e2.crossTz, dt, 2); e2.homeRy = e2.ry; }
           if (e2.armed && sigPhase === 2) { e2.crossing = true; e2.armed = false; } }
-        else if (crMove(e2, e2.x, e2.crossTz, dt, 1.35, .12)) { e2.crossing = false;
+        else if (crMove(e2, e2.x, e2.crossTz, dt, 1.18, .12)) { e2.crossing = false;
           e2.crossTz = e2.crossTz < 15 ? 23.1 : 7.3; e2.hx = e2.x; e2.hz = e2.z; } }; } }
   // security: patrol the lane, stop and scan the street, radio in, patrol back
   for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
@@ -5861,8 +5910,8 @@ if (!NOCROWD) {
   for (const [sx, ph] of [[9.6, 0], [-9.6, 1]]) {
     const e = extra('businessman', sx, -8 - ph * 18, { ry: PI, kind: 'businessman', force: 1 });
     const inw = Math.sign(sx) * 10.25;   // return lane clear of the arcade columns (faces at |x|=9.04) and the 9.6 outbound lane
-    crSeq(e, [['wait', ph * 5, 'commute'], ['go', sx, -36, 1.45], ['face', sx * 1.6, -36, .4, 'commute'], ['pose', 'lookdown', 2.4],
-      ['go', inw, -36, 1.1], ['go', inw, -7, 1.45], ['face', 0, -7, .4, 'commute'], ['pose', 'lookdown', 2],
+    crSeq(e, [['wait', ph * 5, 'commute'], ['go', sx, -36, 1.12], ['face', sx * 1.6, -36, .4, 'commute'], ['pose', 'lookdown', 2.4],
+      ['go', inw, -36, 1.1], ['go', inw, -7, 1.12], ['face', 0, -7, .4, 'commute'], ['pose', 'lookdown', 2],
       ['go', sx, -7, 1.1], ['wait', (1 - ph) * 3.1, 'commute']]);   // unequal loop periods: the mirrored pair desyncs
   }
   // a student: sip at the bookshop window, sit on the bench and sort the backpack, wander on
@@ -7287,7 +7336,7 @@ function standUp(who, outPos, yT = WALK) {
 /* --- staff movement: crew members walk their real lanes (barista behind the
    counter, waiter through the reserved-room door) instead of gesturing in place --- */
 ACT.staffHold = new Set();
-function staffWalk(c, pts, speed = 1.35) {
+function staffWalk(c, pts, speed = 1.12) { speed = Math.min(speed, 1.18);   // waiter 1.45-1.55 was 3.5 steps/s; lanes still finish via dyn extension
   let w = null, total = 1;
   return { isWalk: true, dyn: () => (w && w.i < w.pts.length && ACT.t < total + 12) ? ACT.t + .5 : total,   // deadline: blocked lane ends step, never date; finish the lane however long steering round people took
     start() { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false; c.on = true;   // stale ambient homeWalk must not resume from wherever a sequence leaves him
@@ -9048,7 +9097,7 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
             // peaked at 2.39 m/s, past the 1.6 stride cap (33% foot skate)
             const hd = movers[0], hp = hd && hd.z0 >= -57.2 ? [[hd.x0, hd.z0], [-10.6, -56.6], [-11.5, -57.7], inside] : hd ? [[hd.x0, hd.z0], inside] : [];
             let HL = 0; for (let i = 1; i < hp.length; i++) HL += Math.hypot(hp[i][0] - hp[i-1][0], hp[i][1] - hp[i-1][1]);
-            crowdStep.dur = clamp(HL / 1.15, 2.1, 3.1); },
+            crowdStep.dur = clamp(HL / .95, 2.1, 3.4); },   // head peak was 1.4 m/s through two corners
           update(k, dt) { const a = .18, vp = 1 / (1 - a),   // trapezoid profile, peak 1.22x avg (ease peaked 1.5x)
             t = k < a ? vp * k * k / (2 * a) : k > 1 - a ? 1 - vp * (1 - k) * (1 - k) / (2 * a) : vp * (k - a / 2);
             for (const m of movers) { const e = m.e, ox = e.x, oz = e.z;
@@ -9058,7 +9107,7 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
               let d = t * L; for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) { const u = seg[i] ? Math.min(1, d / seg[i]) : 1;
                 e.x = lerp(pts[i][0], pts[i+1][0], u); e.z = lerp(pts[i][1], pts[i+1][1], u);
                 e.ry += clamp(angDiff(e.ry, Math.atan2(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1])) * Math.min(1, dt * 10), -3.4 * dt, 3.4 * dt); break; } d -= seg[i]; } }
-            else { e.x = lerp(m.x0, m.tx, t); e.z = lerp(m.z0, m.tz, t); e.ry = PI; }
+            else { e.x = lerp(m.x0, m.tx, t); e.z = lerp(m.z0, m.tz, t); e.ry += clamp(angDiff(e.ry, PI) * Math.min(1, dt * 10), -2.7 * dt, 2.7 * dt); }   // was e.ry=PI: a one-frame facing snap for anyone turned aside
             e.moving = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, 1e-4);   // render loop picks walk from measured ground speed, never idle-glides
             e.avx = (e.x - ox) / Math.max(dt, 1e-4); e.avz = (e.z - oz) / Math.max(dt, 1e-4);
             if (e.obj) crowdPlace(e); } },
@@ -9197,7 +9246,7 @@ const rsvOpts = (c, entries, onCancel) => ({ checkpoint: true, homeStaff: false,
    follows 1.15 m of arc behind him, Frank 2.15 m, each offset a step to the
    side; facing turns are rate-limited so nobody spins, and a blocked follow
    point just waits for the lane to clear instead of jumping. */
-function leadFollow(c, pts, speed = 1.28, y = WALK, camFollow = true) {
+function leadFollow(c, pts, speed = 1.08, y = WALK, camFollow = true) {
   const P0 = [[c.x, c.z], ...pts], seg = []; let L = 0;
   for (let i = 1; i < P0.length; i++) { const l = Math.hypot(P0[i][0] - P0[i - 1][0], P0[i][1] - P0[i - 1][1]); seg.push(l); L += l; }
   const at = (s, lat) => { s = clamp(s, 0, L);
@@ -10444,7 +10493,7 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     doStep(() => { pocketTicket();   // main ticket collected by staff; only the stub returns, straight into her pocket
       DYN.ticket.userData.scanned = true; say2('Stub in her pocket · 票根放口袋，第三排這邊請'); }),
     wait(.45),
-    leadFollow(c, [[20.6, -68.8], [21.9, -66.35]], 1.35, CF, false),   // heroes follow in her lane up the foyer
+    leadFollow(c, [[20.6, -68.8], [21.9, -66.35]], 1.12, CF, false),   // heroes follow in her lane up the foyer
     staffFace(c, 23, -66.35, .45),          // gesture AT the door leaf (east), not SW
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // Sydney holds the DYN ticket: no baked ticket regrows for the gesture
     staffEmote(c, 'usher', 1.2),
