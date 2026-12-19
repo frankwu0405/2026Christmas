@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=2', KEEP = 'xt-unlock-v1'; // versioned: returning visits unlock from HTTP cache; bump when re-encrypted
+  const VAULT = 'memories/vault.json?v=3', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -98,17 +98,34 @@
   /* ---------------- the vault ---------------- */
   let DATA = null, vaultP = null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  // a failed/hanging fetch is not cached and times out: one stall must not lock the town or wedge retries
-  const getVault = () => vaultP || (vaultP = fetch(VAULT, { signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined })
-    .then(r => r.ok ? r.json() : (vaultP = null, null)).catch(() => (vaultP = null, null)));
+  // Cache the ciphertext (already public) in Cache Storage keyed by the
+  // versioned URL: Pages' short max-age otherwise re-downloads 1.73 MB on
+  // most return visits, competing with the engine. Decrypted data is never
+  // persisted. A failed/hanging fetch is not cached and times out (manual
+  // AbortController: AbortSignal.timeout is Safari 16+), so one stall must
+  // not lock the town or wedge retries.
+  const getVault = () => vaultP || (vaultP = (async () => {
+    try { const c = await caches.open('xt-vault-v1'); const hit = await c.match(VAULT);
+      if (hit) return await hit.json(); } catch (e) {}
+    let to = null;
+    try { const ac = new AbortController();
+      to = setTimeout(() => ac.abort(), 12000);
+      const r = await fetch(VAULT, { signal: ac.signal }); if (!r.ok) return null;
+      try { const c = await caches.open('xt-vault-v1'); await c.put(VAULT, r.clone()); } catch (e) {}
+      return await r.json();
+    } catch (e) { return null; } finally { clearTimeout(to); }
+  })().then(v => { if (!v) vaultP = null; return v; }));
   // persist the derived non-extractable CryptoKey in IndexedDB, never the digits themselves
-  const idb = (mode, fn) => new Promise(res => { try {
+  // 3 s race + onblocked: a blocked IDB open must not hang the boot IIFE
+  // forever (no unlock prompt, no relock, memories silently dead)
+  const idb = (mode, fn) => Promise.race([new Promise(res => { try {
     const rq = indexedDB.open('xt-memories-v1', 1);
     rq.onupgradeneeded = () => rq.result.createObjectStore('k');
     rq.onerror = () => res(null);
+    rq.onblocked = () => res(null);
     rq.onsuccess = () => { try { const tx = rq.result.transaction('k', mode), st = tx.objectStore('k'), r = fn(st);
       r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } };
-  } catch (e) { res(null); } });
+  } catch (e) { res(null); } }), new Promise(res => setTimeout(() => res(null), 3000))]);
   async function decryptWith(key) {
     const v = await getVault(); if (!v) return 'missing';
     try {
@@ -278,6 +295,12 @@
   window.MEM = {
     lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder() { lastOrder = null; },   // the waiter consumes the pick at the order beat
+    // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
+    snapshot: () => ({ seen: [...seen], midnight }),
+    restore: s => { if (!s) return;
+      for (const id of s.seen || []) seen.add(id);
+      if (s.midnight && !midnight) { midnight = true;
+        document.dispatchEvent(new CustomEvent('xt-midnight')); } },
     get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }, get order() { return lastOrder; }
   };
 })();
