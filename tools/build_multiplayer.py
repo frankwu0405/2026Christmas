@@ -396,7 +396,8 @@ def main():
     ACT.handhold = false; say2('Let go · 放手');
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
-  const begin = () => { if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
+  const begin = cancelled => { if (cancelled) { refreshAct(); return; }   // ✕ on the approach never starts the hold
+    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
     PEOPLE.frank.emote('handhold_frank', true); PEOPLE.sydney.emote('handhold_sydney', true);
     actShown = ''; refreshAct(); };""",
         """function toggleHandhold() {
@@ -406,7 +407,8 @@ def main():
     PEOPLE.frank.emote('idle', true); PEOPLE.sydney.emote('idle', true);
     actShown = ''; refreshAct(); return; }
   const __me = window.__MP_ROLE, __them = __me === 'frank' ? 'sydney' : 'frank';
-  const begin = () => { if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
+  const begin = cancelled => { if (cancelled) { refreshAct(); return; }
+    if (Math.hypot(FR.x - tx, FR.z - tz) > .85) { say2('等 Frank 過來 · Wait for Frank'); refreshAct(); return; } ACT.handhold = true; say2('Hand in hand · 牽手');
     PEOPLE.frank.emote('handhold_' + __them, true); PEOPLE.sydney.emote('handhold_' + __me, true);
     actShown = ''; refreshAct(); };""")
     html = replace(
@@ -438,11 +440,11 @@ def main():
         "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands') &&"
         " !(ACT.handhold && s.label === '🤝 Hold hands') &&")
     html = replace(html, "walkTo stride by identity (local slot)",
-                   "PEOPLE.sydney.acts.walk.timeScale = spd / .70;",
-                   "PEOPLE.sydney.acts.walk.timeScale = spd / (window.__MP_ROLE === 'frank' ? .83 : .70);")
+                   "PEOPLE.sydney.acts.walk.timeScale = spd / .70 * (ACT.skip ? 6 : 1);",
+                   "PEOPLE.sydney.acts.walk.timeScale = spd / (window.__MP_ROLE === 'frank' ? .83 : .70) * (ACT.skip ? 6 : 1);")
     html = replace(html, "walkTo stride by identity (companion slot)",
-                   "PEOPLE.frank.acts.walk.timeScale = spd / .83;",
-                   "PEOPLE.frank.acts.walk.timeScale = spd / (window.__MP_ROLE === 'frank' ? .70 : .83);")
+                   "PEOPLE.frank.acts.walk.timeScale = spd / .83 * (ACT.skip ? 6 : 1);",
+                   "PEOPLE.frank.acts.walk.timeScale = spd / (window.__MP_ROLE === 'frank' ? .70 : .83) * (ACT.skip ? 6 : 1);")
     html = replace(
         html, "peopleTick MP frame hook",
         "function peopleTick(dt, mag) {\n  SFX.tick(dt);",
