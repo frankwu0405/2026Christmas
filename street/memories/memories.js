@@ -237,10 +237,15 @@
       CAFE.map(([d, n, t, price], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t} · ${price}</div></div></div>`).join('') +
       `<div class="mem-foot">點一樣吧，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
     const h = show(p);
-    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { el.classList.add('on'); const [, n, , price, key] = CAFE[+el.dataset.i];
-      setTimeout(() => { h.close(true); say(n + '，馬上來 · Coming right up');
-        if (onPick) onPick({ key, name: n, price }); }, 260); });   // the town delivers the tapped item; no callback = browse only
-    p.querySelector('.mem-btn').onclick = () => h.close();
+    let picked = false, timer = 0;   // double-tap / tap-then-close must not fire the order twice (or after closing)
+    p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { if (picked) return; picked = true;
+      el.classList.add('on'); const [, n, , price, key] = CAFE[+el.dataset.i];
+      timer = setTimeout(() => { h.close(true);
+        /* the town delivers the tapped item; only then promise it.
+           No callback (menu opened outside the seated state) = no promise either. */
+        if (onPick && onPick({ key, name: n, price }) !== false) say(`${n} ${price}，馬上來 · Coming right up`);
+        else if (!onPick) say('坐下來再點 · Order once seated'); }, 260); });
+    p.querySelector('.mem-btn').onclick = () => { picked = true; clearTimeout(timer); h.close(); };
   }
   let lastOrder = null;
   function dineMenu() {
