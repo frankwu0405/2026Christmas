@@ -152,7 +152,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261219i';  // vendor carts scaled to sightline height
+const BUILD = '20261219j';  // Frank pays for movie tickets; red ropes attached pole to pole
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -975,7 +975,7 @@ const TEA_MENU = [['黑糖珍珠鮮奶', '半糖少冰'], ['烏龍綠茶', '微�
 const NOODLE_STAGE = [15.6, -74.9, -PI / 2];   // open floor in the late-night hotpot shop between its four tables, kept clear for the noodle-dancing staff Muse will add (x, z, facing)
 const BOOTH_FRAMES = [];   // photo-booth strip wall: [x, y, z, tilt]; Frank's strips are hung by hangBoothStrips() once the vault opens
 const PLUSH = []; const MERCH = []; // apparel/bags: [x,y,z,scale,ry,kind,tint] kind 0/1 tee s3/s5, 2/3 hoodie s3/s5, 4/5 tote s3/s5, 6/7 cap s3/s5 (print baked into texture)   // instanced puppies: [x,y,z,scale,ry,variant]; each entry remembers the interior it was placed in
-const ROPE = [], ROPE_WALLS = []; // red velvet rope barrier posts: [x,y,z,ry]; the post is 1 m tall, its sagging rope spans 1.55 m along local +X to the next post (or a wall hook)
+const ROPE = [], ROPE_WALLS = [], ROPE_ENDS = []; // red velvet rope barrier posts: [x,y,z,ry,segLen]; the post is 1 m tall, its sagging rope spans local +X to the NEXT silver pole; ROPE_ENDS are the terminal poles (pole only, no rope of their own) so every rope end lands on a pole, never floats
 const PBOX = [], PBOX_WALLS = []; // poster light boxes on stands: [x,y,z,ry]; 1.02 m wide, 1.92 m tall, lit face toward local +Z, feet at y
 const PLUME = []; // pastel plume flowers in a floor vase: [x,y,z,scale,ry]; the GLB is normalised to 1 m tall, centred, base at y (y sits inside the vase, below its rim)
 const DECS = []; // box of Christmas decorations (CC-BY 3.0, Jakers_H via Poly Pizza): [x,y,z,scale,ry]; normalised to 1 m tall, centred, base at y, lettered face toward local +X
@@ -984,6 +984,7 @@ const ROSE = []; // single red rose stems (CC-BY, Erbay ÇELIK via Poly Pizza): 
 const ORCHID = []; const PROPS = []; // approved board props: [file,x,y,z,height,ry,tint]; GLB normalised to 1 m tall, centred, base at y, front +Z // orchid in white pot (CC-BY 3.0, Poly by Google): [x,y,z,scale,ry]; normalised to 1 m tall, pot base at y, blooms toward local +Z
 { const push = PLUSH.push.bind(PLUSH); PLUSH.push = (...a) => push(...a.map(e => (ZONE && (e.zone = ZONE), e))); const mp = MERCH.push.bind(MERCH); MERCH.push = (...a) => mp(...a.map(e => (ZONE && (e.zone = ZONE), e)));
   const rp = ROPE.push.bind(ROPE); ROPE.push = (...a) => rp(...a.map(e => (ZONE && (e.zone = ZONE), e)));
+  const re = ROPE_ENDS.push.bind(ROPE_ENDS); ROPE_ENDS.push = (...a) => re(...a.map(e => (ZONE && (e.zone = ZONE), e)));
   const pp = PBOX.push.bind(PBOX); PBOX.push = (...a) => pp(...a.map(e => (ZONE && (e.zone = ZONE), e)));
   const fp = FLOWER.push.bind(FLOWER); FLOWER.push = (...a) => fp(...a.map(e => (ZONE && (e.zone = ZONE), e)));
   const plp = PLUME.push.bind(PLUME); PLUME.push = (...a) => plp(...a.map(e => (ZONE && (e.zone = ZONE), e)));
@@ -1004,13 +1005,22 @@ function pbox(x, y, z, ry) {
   light(x + Math.sin(ry) * .6, y + 1.25, z + Math.cos(ry) * .6, [1, .8, .55], .55, 3.5, 'led');
   CM.copy(o);
 }
-// chain rope posts through pts (post positions, last point is where the final rope hooks on); ropes block walking, posts block the camera
+// chain rope posts through pts: every segment ends ON a silver pole (the
+// final point gets a terminal pole of its own), and spans longer than the
+// model's 1.55 m rope are subdivided so no rope falls short of its pole.
+// Ropes block walking, posts block the camera.
 function ropeRun(pts, y) {
   for (let i = 0; i < pts.length - 1; i++) { const [x, z] = pts[i], [nx, nz] = pts[i + 1];
-    ROPE.push([x, y, z, Math.atan2(-(nz - z), nx - x)]);
+    const dist = Math.hypot(nx - x, nz - z), n = Math.max(1, Math.ceil(dist / 1.55 - 1e-6));   // epsilon: exact 1.55 m spans stay one segment, no doubled poles
+    for (let k = 0; k < n; k++) { const ax = x + (nx - x) * k / n, az = z + (nz - z) * k / n,
+        bx = x + (nx - x) * (k + 1) / n, bz = z + (nz - z) * (k + 1) / n;
+      ROPE.push([ax, y, az, Math.atan2(-(bz - az), bx - ax), dist / n]); }
     const blk = [Math.min(x, nx) - .07, Math.max(x, nx) + .07, Math.min(z, nz) - .07, Math.max(z, nz) + .07, y - .2, y + 1.1];
     const circ = [x, z, .24, y + 1.15, y - .2];
     BLK.push(blk); CIRC.push(circ); ROPE_WALLS.push([BLK, blk], [CIRC, circ]); }
+  const [ex, ez] = pts[pts.length - 1];   // terminal silver pole: the last rope hooks onto it
+  ROPE_ENDS.push([ex, y, ez, 0]);
+  const ecirc = [ex, ez, .24, y + 1.15, y - .2]; CIRC.push(ecirc); ROPE_WALLS.push([CIRC, ecirc]);
 }
 function atlasPlane(w, h, u0, v0, u1, v1) { const g = plane(w, h), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0)); return g; }
 // poster atlas: 4 film posters on top (portrait), then menu, showtimes, two paintings (landscape)
@@ -2482,7 +2492,7 @@ const ESC_ANIMS = [];
   for (let i = 0; i <= 7; i++) add('trim', box(.06, .86, .05).translate(-23.75 + i * 1.4 + (i === 7 ? -.1 : 0), CF + .55, kz + .47), '#2a201c');
   add('trim', box(10.5, .12, .05).translate(-18.6, CF + .06, kz + .47), '#1a1412'); BLK.push([-23.95, -13.25, kz - .5, kz + .5, CF - .2, CF + 1.4]);
   STAFF.push([-18.6, kz - .8, 0, 'cinema', CF]);   // cinema Frank behind the ticket counter
-  PROPS.push(['card-reader.glb', -18.95, CF + 1.16, kz + .4, .17, 0]);   // ticket pay reader, counter south edge at Sydney's right hand (front +Z, to the customer)
+  PROPS.push(['card-reader.glb', -18.95, CF + 1.16, kz + .4, .17, 0]);   // ticket pay reader, counter south edge between Sydney and Frank's pay mark (front +Z, to the customer)
   for (let i = 0; i < 5; i++) { const x = -22.6 + i * 2; add('trim', box(.45, .35, .3).translate(x, CF + 1.33, kz - .1), '#1c1a22'); add('glow', box(.38, .26, .01).translate(x, CF + 1.35, kz + .06), [.8, 1.3, 1.8]); }
   // the box-office queue: one short red-rope lane in front of the counter.
   // Entry is the open east end; the line runs west, turns north through the
@@ -2817,7 +2827,9 @@ const CAR = { ang: 0, speed: .35, speedT: .35, rot: null, horses: [] };
       add('gloss', sph(.06, 8, 6).translate(px2, WALK + .88, pz2), GOLD); CIRC.push([px2, pz2, .16, WALK + 1.0, WALK - .2]); }   // posts solid, not walk-through at the gap sectors
     for (let i = 0; i < posts.length; i++) { const A = posts[i], B = posts[(i + 1) % posts.length];
       if (Math.hypot(B[0] - A[0], B[1] - A[1]) > 2.6) continue;   // the boarding gap stays open
-      beam(new V3(A[0], WALK + .8, A[1]), new V3(B[0], WALK + .8, B[1]), .028, 'trim', '#a01c2c'); }
+      for (let k = 0; k < 6; k++) { const t0 = k / 6, t1 = (k + 1) / 6, sag = t => WALK + .8 - Math.sin(t * PI) * .13;
+        beam(new V3(A[0] + (B[0] - A[0]) * t0, sag(t0), A[1] + (B[1] - A[1]) * t0),
+             new V3(A[0] + (B[0] - A[0]) * t1, sag(t1), A[1] + (B[1] - A[1]) * t1), .028, 'trim', '#a01c2c'); } }   // sagging rope, ends on the gold posts
   }
 }
 
@@ -3593,10 +3605,25 @@ for (const m in parts) {
       list.forEach(([x, y, z, ry], i) => { const g = bake([x, y + .55, z], [Math.cos(ry), .4, -Math.sin(ry)], 1);
         glow.set([g[0] * 1.25 + .05, g[1] * 1.25 + .04, g[2] * 1.25 + .03], i * 3); });
       for (const part of parts) { const g = part.geo.clone(); g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(glow, 3));
+        const pm = new THREE.InstancedMesh(g, part.mat, list.length), isRope = part.mat.name !== 'metal';
+        list.forEach(([x, y, z, ry, seg], i) => { q.setFromAxisAngle(new V3(0, 1, 0), ry);
+          // rope parts stretch/compress along local +X so the rope end lands exactly on the next pole
+          // (model rope spans x -.075..1.609); the silver pole itself is never scaled
+          M4.compose(new V3(x, y, z), q, new V3(isRope && seg ? seg / 1.609 : 1, 1, 1)); pm.setMatrixAt(i, M4); });
+        pm.computeBoundingSphere(); pm.name = 'rope-barrier-post'; scene.add(pm); if (zone) { pm.visible = !!zone.on; zone.meshes.push(pm); } } }
+    // terminal poles: silver post only (metal part), no rope of their own
+    const egroups = new Map();
+    for (const e of ROPE_ENDS) { const key = e.zone ? ZONES.indexOf(e.zone) : -1; if (!egroups.has(key)) egroups.set(key, []); egroups.get(key).push(e); }
+    for (const [zi, list] of egroups) {
+      const zone = zi >= 0 ? ZONES[zi] : null, glow = new Float32Array(list.length * 3);
+      list.forEach(([x, y, z], i) => { const g = bake([x, y + .55, z], [1, .4, 0], 1);
+        glow.set([g[0] * 1.25 + .05, g[1] * 1.25 + .04, g[2] * 1.25 + .03], i * 3); });
+      for (const part of parts) { if (part.mat.name !== 'metal') continue;
+        const g = part.geo.clone(); g.setAttribute('aGlow', new THREE.InstancedBufferAttribute(glow, 3));
         const pm = new THREE.InstancedMesh(g, part.mat, list.length);
         list.forEach(([x, y, z, ry], i) => { q.setFromAxisAngle(new V3(0, 1, 0), ry);
           M4.compose(new V3(x, y, z), q, new V3(1, 1, 1)); pm.setMatrixAt(i, M4); });
-        pm.computeBoundingSphere(); pm.name = 'rope-barrier-post'; scene.add(pm); if (zone) { pm.visible = !!zone.on; zone.meshes.push(pm); } } }
+        pm.computeBoundingSphere(); pm.name = 'rope-barrier-post-end'; scene.add(pm); if (zone) { pm.visible = !!zone.on; zone.meshes.push(pm); } } }
   }).catch(e => { console.warn('rope barrier posts not used:', e.message);
     for (const [arr, entry] of ROPE_WALLS) { const i = arr.indexOf(entry); if (i >= 0) arr.splice(i, 1); } CR_GRID = null; });   // NPC grid must not steer round the removed invisible ropes
   // poster light boxes: CC0 one-piece GLB (3DAssets.dev), instanced per zone, warm light baked per box.
@@ -12369,8 +12396,10 @@ function ticketPutBack() {
       wait(.45)], () => refreshAct()); };
   fn.mark = [-18.6, -82.45, CF]; return fn;
 }
-spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
-  const c = staffAt('cinema', -18.6, -84.15), inside = P.z < -81.35, takeSide = freeHand(PEOPLE.sydney), payer = heroPayer();
+spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets · Frank pays', () => {
+  const c = staffAt('cinema', -18.6, -84.15), inside = P.z < -81.35, takeSide = freeHand(PEOPLE.sydney);
+  const frkKeepsakes = [...ACT.held.entries()].filter(([q, h]) => h.person === PEOPLE.frank && isPocketable(q)).map(([q]) => q);   // Frank pays: his keepsakes pocket, bags go beside his legs
+  const hadBags = BAG_PROPS().some(q => ACT.held.get(q)?.person === PEOPLE.frank);   // bag + keepsake counts: bagsAsideSteps' build-time gate would miss it after the pocket step
   let paid = false;
   runSeq([
     staffReady(c),
@@ -12382,9 +12411,13 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
     ...staffGreet(c, -18.6, -82.45, 'Two tickets? · 兩張票嗎？', 'Back for another film? · 再看一場？'),
     procStep('sydney', 'order', 1.4),
     doStep(() => say2('Two, please · 兩張謝謝')),
-    ...(payer.bagsDown ? bagsAsideSteps([-19.55, -81.55, CF]) : []),   // bags beside his legs so a hand can tap
-    procStep(payer.who, payer.side === 'L' ? 'scanL' : 'scan', .9, false, 1.4),   // whoever has a free hand taps; cocoa stays in the other hands, ticket pockets
-    doStep(() => { paid = true; say2('Tap · 兩張 NT$640 嗶'); }),
+    doStep(() => say2('兩張 NT$640 · Two tickets, NT$640')),
+    ...frkKeepsakes.flatMap(q => pocketSteps(q)),   // Frank's pocketable keepsakes tuck away before he pays
+    ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
+      doStep(() => { setBagsDown([-19.55, -81.55, CF]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),   // bags beside Frank's legs so his hands are free to pay
+    walkTo({ frk: [[-19.15, -82.45, CF]], frkFace: PI }),   // Frank steps up to the reader himself — Sydney never pays
+    par([clipStep('frank', 'payphone', 2.0), staffPose(c, 'reach', 2.0)]),   // Frank taps his phone on the reader, clerk holds it out
+    doStep(() => { paid = true; say2('Frank 付好了 · Frank paid NT$640 嗶'); }),
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // counted: DYN ticket is the ticket, no baked twin; released below
     staffClip('cinema', -18.6, -84.15, 'usher', 1.2),
     ...staffFetch(c, DYN.ticket, 'R', [0, -.03, .05]),
@@ -12407,7 +12440,10 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets', () => {
       else { DYN.ticket.userData.scanned = false; DYN.ticket.userData.show = null;
         if (paid) refundCaption();   // paid at the tap, no ticket taken: money back, said out loud
         if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); } } });
-}, () => P.z > -82.9 && !ACT.held.has(DYN.ticket) && !DYN.ticket.userData.pocketed, { hands: 'any' });   // ticket pockets: cocoa in any of the four hands never bars buying; customer side only
+}, () => P.z > -82.9 && !ACT.held.has(DYN.ticket) && !DYN.ticket.userData.pocketed && frkObserverOrPocket(), { hands: 'any' });   // Frank pays: his hands hold only bags (aside) / keepsakes (pocket); Sydney may hold anything, tickets pocket
+spot(-18.6, -81.7, CF, 3.4, '🙌 Frank needs a free hand · 票', () => {
+  say2('Frank 手上沒空付錢 · Frank needs a free hand to pay for the tickets');
+}, () => P.z > -82.9 && !ACT.held.has(DYN.ticket) && !DYN.ticket.userData.pocketed && !frkObserverOrPocket(), { hands: 'any' });   // refusal stays visible and says why, never Sydney paying instead
 spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of concessions, customer side (was behind counter, staff lane)
   const c = staffAtPost('usher') || staffAt('cinema', 20.35, -70.8);   // by post: a returning usher is never swapped for the seller
   const heldSide = ACT.held.get(DYN.ticket)?.person === PEOPLE.sydney ? ACT.held.get(DYN.ticket).side : null;
