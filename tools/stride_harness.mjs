@@ -2501,6 +2501,12 @@ scenario('DESKTOP37 anchor-stable exception / ambiguous suspect / gait', () => {
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
     `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 
+// DESKTOP40: instant tier0 / 90 s-any-tier fastNeed reset to 5
+// let a 15 s cool plateau promote tier3->1 then hot demote back
+// (thermal osc ch23/600 s); reset needs tier0 sustained 30 s and
+// 90 s reset drops only to 8 at tier>=2 (ch23->15). Cadence-flip
+// regime and probe-changed-panel recovery still reset to 5.
+// Sweep1823 worse0 better44 probes4290= tierChanges-310.
 // DESKTOP39: rd>=60 tab-return reset + stable-streak reset also
 // fired on ordinary 80 ms stalls, blocking silent refresh-down
 // discovery (144->50 + stall/3-4 s: probe@167 s memory expiry,
@@ -2521,11 +2527,11 @@ scenario('DESKTOP37 anchor-stable exception / ambiguous suspect / gait', () => {
 // clearing slow-confirm on resize (genuine 50Hz resize/30 s tier3
 // ch25), extending probe memory (silent-up discovery delay).
 // Sweep1060 worse0 better22 probes2213->1948. Old = shipped r37.
-scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-tolerant stable streak / gait', () => {
+scenario('DESKTOP38+39+40 tab-return reset / resize-cadence probe memory / stall-tolerant stable streak / thermal-osc fastNeed reset / gait', () => {
   const clamp33=(v,a,b)=>Math.max(a,Math.min(b,v));
   const run34 = (o) => { if(o.fix35&&o.fix35.stickyDivMax&&o.fix34)o={...o,fix34:{...o.fix34,stickyDivMax:o.fix35.stickyDivMax}}; if(o.fix34&&o.fix34.boundaryGuard)o={...o,fix33:{...o.fix33,boundaryGuard:true,guardT:!!o.fix34.guardT}};
    const {sched,cpu=5,gpu=null,vrr=false,warm=true,dur=30000,tier0=0,relGov=true,
-          cadence=null,jitter=0,seed0=7,fix=false,resizeAt=[],cineUntil=0,fix33=null,fix34=null,fix35=null,fix36=null,fix37=null,fix38=null,fix39=null,stallAt=[],cineAt=null}=o; let suspect=0,suspectCb=0,oldPanel=0,guardSince=-1,guardHold=60,bndPendEff=false,trialUntil=-1,stableCb=0,prevRd36=0;
+          cadence=null,jitter=0,seed0=7,fix=false,resizeAt=[],cineUntil=0,fix33=null,fix34=null,fix35=null,fix36=null,fix37=null,fix38=null,fix39=null,fix40=null,stallAt=[],cineAt=null}=o; let lastCadFlip=-99,probeChangedAt=-1e9; let suspect=0,suspectCb=0,oldPanel=0,guardSince=-1,guardHold=60,bndPendEff=false,trialUntil=-1,stableCb=0,prevRd36=0;
    let panelMs=16.7,seen=0,div=1,wait=0,cd=0,t=0,next=0,lastCb=null,lastR=0,workMs=0,slowCb=0,slowRd=0,prevRender=false;
    let probe=0,confirmUntil=-1,probes=0,lastProbe=-1e9,distress=0,ema=16.7,acc=0,frames=0,T=0,tier=tier0,tierMax=tier0,slow=0,fast=0,lastChange=-99,fastNeed=5,lastPromote=-99;
    let cineEndedAt=-1,wasCine=false,probePanelMem=0,probePeriodMem=0,probeMemAt=-1e9; let nextDue=0; const dts=[],perSec={},probeTimes=[]; let seed=seed0,tierChanges=0,maxDt6=0,cineProbes=0,deadWin=0; const stallDone=new Set(); const inCine=tt=>cineAt?cineAt.some(([a,b])=>tt>=a&&tt<b):tt<cineUntil;
@@ -2546,7 +2552,7 @@ scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-to
       if(cadPrev!==null&&cad!==cadPrev){stale=true;staleAt=t;confirmUntil=-1;if(!fix38)probePanelMem=0;}
       for(const ra of resizeAt)if(t>=ra&&!resizeDone.has(ra)){resizeDone.add(ra);stale=true;staleAt=t;if(!fix38)probePanelMem=0;if(fix38)suspect=0;}
     }
-    cadPrev=cad; const _cine=inCine(t); if(wasCine&&!_cine)cineEndedAt=t; wasCine=_cine; if(fix33&&(fix33.cineDefer||fix33.cineSettle)&&_cine&&confirmUntil>t)confirmUntil=Math.max(confirmUntil,t+3000);
+    if(cadPrev!==null&&cad!==cadPrev)lastCadFlip=T; cadPrev=cad; const _cine=inCine(t); if(wasCine&&!_cine)cineEndedAt=t; wasCine=_cine; if(fix33&&(fix33.cineDefer||fix33.cineSettle)&&_cine&&confirmUntil>t)confirmUntil=Math.max(confirmUntil,t+3000);
     let nearMult=false,probeRender=false;
     if(cad&&rd>0){
      if(fix37&&suspect>0&&!prevRender){if(Math.abs(rd-suspect)<suspect*.06){if(++suspectCb>=36){div=clamp33(Math.round((1000/suspect)/72+.01),1,8);probePanelMem=suspect;lastProbe=t;suspect=0;suspectCb=0;}}else suspectCb=0;}
@@ -2563,7 +2569,7 @@ scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-to
       else if(probe===2){probe=0;suspect=0;probeRender=true;oldPanel=panelMs;panelMs=rd;probePanelMem=rd;slowCb=0;wait=0;stale=false;evidenceAt=t;
         div=(fix36&&fix36.probeKeepDiv&&rd>oldPanel*1.35&&(!(fix36.probeKeepRatio)||rd<probePeriodMem*.9)&&!(fix37&&suspect>0&&Math.abs(rd-suspect)<suspect*.06))?div:clamp33(Math.round((1000/panelMs)/72-((fix34&&fix34.halfDown)?.01:0)+((fix34&&fix34.probeEps)?.01:0)),1,8);
         if(fix37&&rd>oldPanel*1.35&&rd<probePeriodMem*.9&&clamp33(Math.round((1000/rd)/72+.01),1,8)!==div&&!(suspect>0&&Math.abs(rd-suspect)<suspect*.06)){suspect=rd;suspectCb=0;probePanelMem=0;lastProbe=t-10000;} else if(fix37){suspect=0;suspectCb=0;}
-        if(rd>17){confirmUntil=t+((fix34&&fix34.confirmLong&&confirmPanel>0&&Math.abs(rd-confirmPanel)<confirmPanel*.06)?((fix35&&fix35.confirmMs)||120000):25000);confirmPanel=rd;} if(fix33&&fix33.evidenceTtlLong&&rd>12.4)evidenceTtl=240000;}
+        if(Math.abs(rd-oldPanel)>oldPanel*.06)probeChangedAt=t; if(rd>17){confirmUntil=t+((fix34&&fix34.confirmLong&&confirmPanel>0&&Math.abs(rd-confirmPanel)<confirmPanel*.06)?((fix35&&fix35.confirmMs)||120000):25000);confirmPanel=rd;} if(fix33&&fix33.evidenceTtlLong&&rd>12.4)evidenceTtl=240000;}
       else{
        if(rd>panelMs*1.12){
          if(Math.abs(rd-slowRd)<Math.max(.6,slowRd*.04))slowCb++;else{slowRd=rd;slowCb=1;}
@@ -2623,7 +2629,7 @@ scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-to
       const slowOk=relGov&&t<confirmUntil&&(!fix||ema<=confirmPanel*1.06);
       const demoteMs=slowOk?targetMs*1.18:relGov?Math.min(targetMs*1.18,19.8):(o.portrait?22.2:19.8);
       const pm=(fix33&&fix33.promoteMult)||1.04; const promoteMs=slowOk?targetMs*pm:relGov?Math.min(targetMs*pm,16.9):16.9;
-      if(((fix36&&fix36.fastNeedKeep)?false:tier===0)||T-lastChange>90)fastNeed=5;
+      { const _pc=fix40&&tier<=2&&ema<promoteMs&&t-probeChangedAt<60000; if(fix40?((tier===0&&T-lastChange>30)||T-lastChange>90||_pc):(((fix36&&fix36.fastNeedKeep)?false:tier===0)||T-lastChange>90))fastNeed=fix40?((T-lastCadFlip<90||_pc)?5:(tier>=2?8:5)):5; }
       if(fix36&&fix36.guardTrial){const _raw=tier===1&&boundaryPending();if(T<trialUntil)bndPendEff=false;else if(_raw){if(guardSince<0)guardSince=T;if(T-guardSince>=guardHold){trialUntil=T+30;guardHold=Math.min(480,guardHold*2);guardSince=-1;bndPendEff=false;}else bndPendEff=true;}else{guardSince=-1;bndPendEff=false;}if(tier===0&&T-lastChange>90)guardHold=fix36.guardTrial;}
       if(ema>demoteMs){fast=0;
         deadWin=0; if((slow=Math.min(2,slow+1))>=2&&tier<3){if(T-lastPromote<45){fastNeed=Math.min(60,fastNeed*2);if(fix36&&fix36.guardTrial)guardHold=Math.min(480,guardHold*2);}tier++;tierChanges++;tierMax=Math.max(tierMax,tier);lastChange=T;slow=fast=0;}}
@@ -2667,7 +2673,13 @@ scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-to
     stallAt: Array.from({ length: Math.floor(200000 / every) }, (_, i) => [62000 + every * i, 80]) }));
   const bg39 = [both39({ sched: [[0, 90]], gpu: 14, dur: 250000, stallAt: [[60000, 130000]] }),
                 both39({ sched: [[0, 144]], gpu: 14, vrr: true, dur: 300000, stallAt: Array.from({ length: 9 }, (_, i) => [30000 + 25000 * i, 300]) })];
-  return { bg, rz, move, capable, gait, idleEff: 0, ss, bg39 };
+  const both40 = o => ({ old: run34({ ...o, fix: true, fix33: ALL33, fix34: ALL34, fix35: ALL35, fix36: ALL36, fix37: true, fix38: true, fix39: { bgResetMs: 1000, stableStallTol: true } }),
+                       neu: run34({ ...o, fix: true, fix33: ALL33, fix34: ALL34, fix35: ALL35, fix36: ALL36, fix37: true, fix38: true, fix39: { bgResetMs: 1000, stableStallTol: true }, fix40: true }) });
+  const therm40 = [144, 172].map(hz => both40({ sched: [[0, hz]], gpu: t => Math.floor(t / 15000) % 2 ? 17 : 12, vrr: true, dur: 600000 }));
+  const rec40 = [both40({ sched: [[0, 90], [30000, 144]], gpu: 14, vrr: true, dur: 150000 }),
+                 both40({ sched: [[0, 165]], gpu: 14, dur: 600000, cadence: t => Math.floor(t / 30000) % 2 === 0 }),
+                 both40({ sched: [[0, 144]], gpu: t => t < 300000 ? (Math.floor(t / 15000) % 2 ? 17 : 12) : 10, vrr: true, dur: 360000 })];
+  return { bg, rz, move, capable, gait, idleEff: 0, ss, bg39, therm40, rec40 };
 }, (r) => [[r.bg.every(m => m.neu.probes === m.old.probes - 1 && m.neu.fps >= m.old.fps - 1 && m.neu.tier === m.old.tier),
     `tab return probes once after settle, no poison repeat (${r.bg.map(m => 'probes' + m.old.probes + '->' + m.neu.probes + ' @' + m.neu.probeTimes.join('/')).join(', ')})`],
   [r.rz.every(m => m.neu.probes <= m.old.probes - 10 && m.neu.fps >= m.old.fps - 1 && m.neu.tier === m.old.tier),
@@ -2680,10 +2692,15 @@ scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-to
     `DESKTOP39 silent-down+periodic-stall discovery not blocked to memory expiry (${r.ss.map(m => 'probe@' + m.old.probeTimes[1] + '->' + m.neu.probeTimes[1] + ' ch' + m.old.tierChanges + '->' + m.neu.tierChanges).join(', ')})`],
   [r.bg39.every(m => m.neu.probes === m.old.probes && m.neu.fps === m.old.fps && m.neu.tier === m.old.tier),
     `DESKTOP39 true tab-return + short-bg unchanged (${r.bg39.map(m => 'probes' + m.neu.probes + ' ' + m.neu.fps + 'fps').join(', ')})`],
+  [r.therm40.every(m => m.neu.tierChanges <= m.old.tierChanges - 8 && m.neu.fps === m.old.fps && m.neu.tier === m.old.tier && m.neu.probes === m.old.probes),
+    `DESKTOP40 thermal-osc tier churn cut, fps/tier/probes unchanged (${r.therm40.map(m => 'ch' + m.old.tierChanges + '->' + m.neu.tierChanges).join(', ')})`],
+  [r.rec40.every(m => m.neu.tier <= m.old.tier && m.neu.fps === m.old.fps && m.neu.probes === m.old.probes),
+    `DESKTOP40 panel-change/cadence-flip/osc-recovery unchanged (${r.rec40.map(m => 'tier' + m.neu.tier + ' ch' + m.old.tierChanges + '->' + m.neu.tierChanges).join(', ')})`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
     `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 
 for (const [re, name] of [
+  [/round40 thermal-osc fastNeed reset/, 'DESKTOP40 thermal-osc fastNeed reset'],
   [/round39 tab-return threshold/, 'DESKTOP39 bg reset only rd>=1000'],
   [/round39 stable-stall tolerance/, 'DESKTOP39 stall-tolerant stable streak'],
   [/round38 tab-return reset/, 'DESKTOP38 tab-return streak/settle reset'],
