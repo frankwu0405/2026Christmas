@@ -62,7 +62,7 @@ const REQUIRED = [
   [/e\.crew\.p\.phase !== e\._crewPh/, 'slim-copy phase sync gated on crew phase advancing (frozen crew phase must not freeze copy feet)'],
   [/if \(c\.p\) crewLoco\(c, locoSpSigned\(c\), dt\);   \/\/ loco even while capped out/, 'homeWalk loco runs capped-out (copy phase advances)'],
   [/rate = Math\.min\(rate, crLayered\(_clip\) \? 1\.2 : \.35\)/, 'shops-slide layered pivot cap 1.2 shuffle, strum .35'],
-  [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 2\.6/, 'crew gesture/sing pivot cap .55 concurrent residual'],
+  [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 1\.35/, 'round22 crew pivot cap .55 busy / 1.35 shuffle (was 2.6 tangential .44)'],
   [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
   [/const arcRate = clamp\(1\.35 \/ Math\.max\(e\.vel \|\| 0, \.75\), 1\.05, 1\.8\)/, 'round20 arc-yaw cap 1.8 (was 1.5/vel cap3: veer sweep .27-.51 m/s)'],
   [/crTurn\(e, want, dt, arcRate \* clamp\(diff \/ \.45, \.35, 1\)\)/, 'round20 main turn arc+proportional diff'],
@@ -92,7 +92,7 @@ const REQUIRED = [
   // Person.loco NPC branch + hero preservation
   [/const npc = !!this\.npcLoco/, 'Person.loco npc branch'],
   [/p\.npcLoco = true/, 'crew npcLoco set'],
-  [/wMove = \(npc \? sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) : sm\(\(Math\.abs\(phaseSp\) - \.02\) \/ \.025\)\) \* amp/, 'Person creep ramp NPC .005/.015, hero idle latch .02->.045 (mains marching at static)'],
+  [/wMove = \(npc \? sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) : sm\(\(Math\.abs\(phaseSp\) - \.016\) \/ \.022\)\) \* amp/, 'Person creep ramp NPC .005/.015, hero .016->.038 (round22 shop creep W; latch gates jitter)'],
   [/p\._strideOn = true/, 'heroStride standstill latch enter (net-displacement, oscillation cancels)'],
   [/Math\.hypot\(p\._netX, p\._netZ\) >= \.012/, 'heroStride latch net-travel entry 1.2cm (sustained creep enters, jitter does not)'],
   [/p\.turnSp = Math\.sign\(dFace\) \* clamp/, 'hero turn shuffle signed (face oscillation cancels, not rectified)'],
@@ -106,7 +106,7 @@ const REQUIRED = [
   [/this\.acts\.run\.time = warpRunPhase\(this\.phase, this\.kind === 'her'\)/, 'Person run warp (slide2)'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
-  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
+  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : \.9\)\)/, 'staffFace peak omega .55 gesture / 1.35 shuffle (round22 was 2.55)'],
   // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
   [/if \(!layered && this\._locoSettle && this\.cur !== 'loco'/, 'shops-slide Person settle heroes+crew counter arrival'],
@@ -126,11 +126,11 @@ const REQUIRED = [
   [/e\._dispStreak = dsp > \.006 && mv < dsp \* \.5/, 'shops-slide dispEff streak gate .006 queue creep'],
   [/e\._dispStreak >= 2 && Math\.abs\(dispEff\) > Math\.abs\(eff\)/, 'dispEff override only on streak>=2 (slide2)'],
   [/rate \* 2 \* dt \* \(\(window\.__act && __act\.skip && e\._shuffle\) \? 6 : 1\)/, 'fast-forward gait phase x6 full+proxy, ONE skip rule (slide2 integration)'],
-  [/Math\.abs\(fwd\) > \.25 \|\| e\.holding \|\| e\.clipNow/, 'pivot compensation translating + holding/clip face-back turns (twohand)'],
+  [/Math\.abs\(fwd\) > \.25 \|\| e\.holding \|\| e\.clipNow \|\| e\.clipHold \|\| e\.pose === 'hold' \|\| turnEff > \.07/, 'pivot compensation translating/holding/clip + pose-only shop turns turnEff>.07 (round22)'],
   [/const sh = \.5 \* \.55 \* crK\(e\) \* e\._impAmp \* rate \* dt/, 'settle half root-shift (slide2 planted drag .35->.14)'],
   [/if \(typeof crowdPickT !== 'undefined'\) crowdPickT = 9/, 'governor tier repick same frame (slide2)'],
   [/e\.asideT <= 0\) \{   \/\/ aside mark was recomputed/, 'aside mark committed, no hero-chase heading flips (slide2)'],
-  [/const amp = clamp\(Math\.sqrt\(Math\.abs\(phaseSp\) \/ \.72\), \.34, 1\)/, 'Person sqrt amp heroes+NPC (hero creep legs visible)'],
+  [/const ampRaw = clamp\(Math\.sqrt\(Math\.abs\(phaseSp\) \/ \.72\), \.34, 1\), amp = shuf > Math\.abs\(sp\) \? Math\.min\(ampRaw, \.42\) : ampRaw/, 'Person sqrt amp + pure-shuffle cap .42 crowd parity (round22)'],
   [/let eff = Math\.abs\(fwd\) >= shuffle \? \(e\._trans && fwd < 0 \? fwd \* \(1 - sitA\) : fwd\)/, 'sit travel forward full, back-in suppressed, shuffle fallback (round19 merged)'],
   [/e\._eff = eff;/, 'gait eff stored for full walkSp + proxy bob (round19 merged)'],
   [/if \(this\.busy > 0 && !layered && Math\.abs\(phaseSp\) <= \.12\) return;/, 'Person non-layered busy cancels when body translates heroes+NPC'],
@@ -139,14 +139,16 @@ const REQUIRED = [
   [/if \(c\.p\) crewLoco\(c, 0, dt \|\| \.016\); \},   \/\/ turn-shuffle legs under any clip/, 'shops-slide staffFace crewLoco unconditional after clip'],
   [/arrival settle self-drive: nobody calls loco during clip\/wait steps/, 'shops-slide hero arrival settle self-drive'],
   [/const capTot = d > 3 \? 4\.3 : d > 1\.6 \? 3\.9 : 3\.45/, 'Frank follow TOTAL speed cap (was feedforward+catch=7.5)'],
-  [/s\.dur = Math\.max\(dur, ang \/ 2\.6\)/, 'hero turnTo angle-scaled duration + pivot shuffle'],
+  [/s\.dur = Math\.max\(dur, ang \/ 1\.45\)/, 'hero turnTo ease peak 2.18 (round22 was 3.9) + pivot shuffle'],
+  [/const wantA = Math\.atan2\(ux, uz\)/, 'round22 walkTo align/face read pre-clamp desired dir (90deg mark arced 8.5m)'],
+  [/FR\.face \+= clamp\(angDiff\(FR\.face, face\) \* Math\.min\(1, dt \* 2\.5\), -2\.6 \* dt, 2\.6 \* dt\)/, 'round22 Frank idle align capped 2.6 (was 7.85 peak shop-exit)'],
   [/s\.dur = clamp\(Math\.max\(1\.15, Math\.hypot\(chairPos\[0\] - from\[0\]/, 'sitDown duration by root-travel distance'],
   [/PEOPLE\.resetLoco = p =>/, 'teleport/tour/snap stride reset to passing'],
   [/e\._dispSp = Math\.min\(dsp, 1\.6\)/, 'measured-displacement walk trigger (concurrent 339762c kept)'],
   [/c\.copy\.obj\.visible = \(!on \|\| !c\.p\) && !!c\.copy\._live/, 'crewCopy single-owner _live cap (concurrent 339762c kept)'],
   // round20 still-slides deep trace
   [/c\.p\.turnSp = clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.20 - \.05, 0, \.55\)/, 'crew turn shuffle ONE rule .20w-.05 (slide2)'],
-  [/const amp0 = \(npc \? sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) : sm\(\(Math\.abs\(phaseSp\) - \.02\) \/ \.025\)\) \* clamp/, 'loco-entry amp0 seed = steady wMove, not amp floor (re-entry marching)'],
+  [/const amp0 = \(npc \? sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) : sm\(\(Math\.abs\(phaseSp\) - \.016\) \/ \.022\)\) \* \(shuf > Math\.abs\(sp\)/, 'loco-entry amp0 seed = steady wMove + shuffle cap (round22)'],
   [/const LAYER_CLIP = \/\^\(wave\|bow\|clap/, 'action-clip layering whitelist (Frank wave/carry/serve upper-body, loco legs)'],
   [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\|shin\|foot\)/, 'layered clips strip hips/leg tracks at load (constant leg tracks replaced loco)'],
   [/const layered = LAYER_CLIP\.test\(this\.cur \|\| ''\)/, 'loco layered gate: busy/held action no longer early-returns legs'],
@@ -311,7 +313,7 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
     const t = f * dt, sp = profile(t); x += sp * dt;
     const wRun = sp > 0 ? sm((sp - VWALK) / 1.2) : 0;
     const amp = clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1);
-    const wMove = sm((Math.abs(sp) - .02) / .025) * amp;   // hero idle latch .02->.045
+    const wMove = sm((Math.abs(sp) - .016) / .022) * amp;   // hero ramp .016->.038 (round22)
     if (!W) { const a0 = Math.abs(sp) > .14 ? amp : 0; W = { idle: 1 - a0, walk: a0 * (1 - wRun), run: a0 * wRun }; }   // loco entry amp0
     const h0 = ((phase % .5) + .5) % .5, settleD = .25 - h0;
     const settling = Math.abs(sp) <= .012 && (W.walk + W.run) >= .15 && Math.abs(settleD) > .02;
@@ -359,7 +361,7 @@ function latchSim({ profile, dt = 1 / 60, seconds = 6 }) {
     if (on) feed = Math.max(inst, clamp(turnRate * .20 - .05, 0, .55));
     maxFeed = Math.max(maxFeed, feed);
     const amp = clamp(Math.sqrt(feed / .72), .34, 1);
-    const wMove = sm((feed - .02) / .025) * amp;
+    const wMove = sm((feed - .016) / .022) * amp;
     Wwalk += (wMove - Wwalk) * Math.min(1, dt * 11);
   }
   return { on: on ? 1 : 0, enteredAt: +enteredAt.toFixed(2), Wwalk: +Wwalk.toFixed(3), maxFeed: +maxFeed.toFixed(3) };
@@ -456,9 +458,12 @@ scenario('hero sustained creep 0.06 (full creep amp)',
 scenario('hero walk then stop (latch exits, idle recovers)',
   () => latchSim({ profile: (t, dt) => ({ dz: t < 2 ? 1.2 * dt : 0 }), seconds: 6 }),
   (r) => [[r.on === 0, 'latch stuck on after stop'], [r.Wwalk < 0.01, `walk weight ${r.Wwalk} marching after stop`]]);
-scenario('hero residual feed 0.02 sustained (below idle latch: no marching)',
-  () => heroSim({ profile: () => 0.02, seconds: 6 }),
-  (r) => [[r.Wwalk < 0.01, `walk weight ${r.Wwalk} at .02 residual feed`]]);
+scenario('hero residual feed 0.014 sustained (below hero ramp: no marching)',
+  () => heroSim({ profile: () => 0.014, seconds: 6 }),
+  (r) => [[r.Wwalk < 0.01, `walk weight ${r.Wwalk} at .014 residual feed`]]);
+scenario('hero shop creep 0.03 sustained (arrive tail legs step, round22)',
+  () => heroSim({ profile: () => 0.03, seconds: 6 }),
+  (r) => [[r.Wwalk > 0.18, `walk weight ${r.Wwalk} idle-glide at .03 shop creep`]]);
 scenario('hero creep 0.08 (above latch: legs step)',
   () => heroSim({ profile: () => 0.08, seconds: 6 }),
   (r) => [[r.Wwalk > 0.3, `walk weight ${r.Wwalk} idle-glide at .08 creep`]]);

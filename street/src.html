@@ -4328,6 +4328,7 @@ function frame() {
       const e = edgeNear(P.x, P.z, Y, mx, mz);
       const want = stickSpeed(mag) * (e === .55 ? .45 : e === .9 ? .72 : 1) * (window.__act && window.__act.handhold ? .44 : 1);  // hand-holding caps at a stroll (.52 let her run-hold at 1.66 m/s, legs at 3 steps/s)
       dvx = mx * want; dvz = mz * want;
+      { const f = clamp(.4 + .6 * Math.cos(angDiff(face, Math.atan2(mx, mz))), .15, 1); dvx *= f; dvz *= f; }   // turn-first exit: leaving a counter stick-away translated .16 m backward/lateral while face pivoted 4.2 rad/s; align scale (crMove/walkTo parity, gentler) cuts it to .04 m (round22 sim)
       if (-jy > .35 && performance.now() - lastLook > 900) yaw += angDiff(yaw, Math.atan2(-mx, -mz)) * Math.min(1, dt * 1.6 * Math.abs(jx) + dt * .5);
     }
     const dvLen = Math.hypot(dvx - PV.x, dvz - PV.z), accel = (dvx || dvz) ? 5.2 : 6.4;  // run start/stop in a few real steps, no glide
@@ -4693,7 +4694,7 @@ class Person {
       else { const W = this.locoW, sm2 = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
         const h0 = (((this.phase || 0) % .5) + .5) % .5, settleD = .25 - h0, w0 = W.walk;
         const settling = Math.abs(phaseSp) <= .02 && Math.abs(settleD) > .02;
-        const Wt = settling ? W.walk : sm2((Math.abs(phaseSp) - .005) / .015) * clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1);
+        const Wt = settling ? W.walk : sm2((Math.abs(phaseSp) - .005) / .015) * (shuf > Math.abs(sp) ? Math.min(clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), .42) : clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1));   // shuffle amp cap parity (see loco amp)
         W.walk += (Wt - W.walk) * Math.min(1, dt * (!settling && Math.abs(phaseSp) <= .02 ? 14 : 7));   // feet at passing: decay fast, gesture arms undilute
         let dPhase;
         if (settling) { const cap = .35 / (nat.walkL * this.k * Math.max(W.walk, .18));
@@ -4718,14 +4719,14 @@ class Person {
     if (layered) {   // action clip stays cur (prop gating/busy tail read it); loco blend runs underneath
       if (!this._locoOn) { this._locoOn = true;
         for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
-        if (!settling0) { const amp0 = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .02) / .025)) * clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1);   // seed = steady wMove, not amp floor: re-entry at .021 re-pinned W=.34 (marching) vs steady .17
+        if (!settling0) { const amp0 = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .016) / .022)) * (shuf > Math.abs(sp) ? Math.min(clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), .42) : clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1));   // seed = steady wMove, not amp floor: re-entry at .021 re-pinned W=.34 (marching) vs steady .17
         this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; } }   // preserve arrival split only while settling (re-seed = foot pop); else seed=wMove
       const la = this.acts[this.cur], lw = Math.abs(phaseSp) > .14 ? 3 : 6;   // cruise: walk arm-swing breathes through; standing: action owns arms
       if (la) la.weight += clamp(lw - la.weight, -dt * 8, dt * 8); }
     else if (this.cur !== 'loco') { for (const [n, a] of Object.entries(this.acts)) if (n !== 'idle' && n !== 'walk' && n !== 'run') fadeOutFrom(a, .06);   // stale-clip fast-fade (anim): previous transition's clip diluted loco excursion up to .3 s
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this._locoOn = true; this.cur = 'loco'; this.base = 'idle';
-      if (!settling0) { const amp0 = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .02) / .025)) * clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1);   // seed = steady wMove (see layered branch), walk/run split
+      if (!settling0) { const amp0 = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .016) / .022)) * (shuf > Math.abs(sp) ? Math.min(clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), .42) : clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1));   // seed = steady wMove (see layered branch), walk/run split
       this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; }   // entry at cruise: weight ramped from 0 diluted excursion and dragged the planted foot
       }
     if (this.cur === 'loco' && !this._locoOn) { this._locoOn = true;   // round21: busy expiry during ACT.lock set cur='loco' without loco() ever scheduling walk/run: weights landed on stopped actions, legs idle-glided under the next translation
@@ -4736,7 +4737,7 @@ class Person {
     // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
     // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
     // ground-per-cycle shrink together so the planted foot still matches.
-    const amp = clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), wMove = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .02) / .025)) * amp;   // sqrt amp heroes+NPC; NPC creep ramp .005/.015, heroes idle latch .02->.045 (Frank: mains walked non-stop at static -- .005 threshold + .34 floor turned residual .02-.035 feed into full creep walking; real hero creep .05+ still full amp)
+    const ampRaw = clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), amp = shuf > Math.abs(sp) ? Math.min(ampRaw, .42) : ampRaw, wMove = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .016) / .022)) * amp;   // sqrt amp heroes+NPC; pure turn/lateral shuffle amp cap .42 small-fast steps (crowd parity: uncapped .8 amp = one slow scissor per 70deg of clerk pivot); NPC creep ramp .005/.015, hero ramp .016->.038 (round22: .02->.045 left Frank arrive-tail/Sydney shop creep .03 at W=.12 idle-glide; latch net-travel still gates jitter, .014 residual stays idle)
     // stop-settle: at a full stop the walk weight used to decay with
     // the phase frozen, dragging the planted foot up to ~.21 m to centre at
     // ~1.7 m/s (Santa greeting, lane end, blocked staff). Hold the weight
@@ -4790,7 +4791,7 @@ class Person {
     const shufSign = latEff >= turnEff ? (Math.sign(this.latSp) || 1) : (Math.sign(this.turnSp) || 1);
     this.latSp = 0; this.turnSp = 0;
     const shuf = Math.max(latEff, turnEff), phaseSp = shuf > Math.abs(sp) ? shufSign * shuf : sp;   // sidestep steps; signed shuffle cancels oscillation
-    const want = Math.abs(phaseSp) > .04 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .3, 1) : 0;   // sqrt amp: linear left slow-stroll legs near-still
+    const want = Math.abs(phaseSp) > .04 ? (shuf > Math.abs(sp) ? Math.min(clamp(Math.sqrt(Math.abs(phaseSp) / .72), .3, 1), .42) : clamp(Math.sqrt(Math.abs(phaseSp) / .72), .3, 1)) : 0;   // sqrt amp; pure pivot shuffle cap .42 (see loco amp)
     const settleD = .25 - ((((this.hhPhase || 0) % .5) + .5) % .5);
     if (Math.abs(phaseSp) <= .02 && this.hhAmt > .15 && Math.abs(settleD) > .02) {
       this.hhPhase = ((this.hhPhase || 0) + clamp(settleD, -dt * .5, dt * .5)) % 1;   // stop-settle: step to passing before amplitude decays and drags feet to centre
@@ -5015,7 +5016,7 @@ function frankTick(dt) {
     { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // hard partner boundary, mirroring the crowd ring (mark is .58, ring .57)
       if (ed > .01 && ed < .57) { const px = P.x + ex / ed * .57, pz = P.z + ez / ed * .57;
         if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
-    FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += angDiff(FR.face, face) * Math.min(1, dt * 6);
+    FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);   // capped: uncapped exp peaked 9.4 rad/s on a 90deg handhold turn (shoe sweep 1.6 m/s)
     FR.sp += ((dt > 0 ? Math.hypot(FR.x - _hox, FR.z - _hoz) / dt : 0) - FR.sp) * Math.min(1, dt * 14);   // total-speed EMA for state only; stride feeds measured displacement below
     FR.hhSp = heroStride(p, FR.x - _hox, FR.z - _hoz, dt, FR.face, angDiff(_hof, FR.face));   // signed fwd + lat/turn shuffle: sidestep/reverse/pivot step, never glide
     // honest hands: palms actually apart >0.9 m for >1 s drops both to
@@ -5043,7 +5044,7 @@ function frankTick(dt) {
       else if ((h = support(nx, FR.z, FR.y)) !== null) { FR.x = nx; FR.y = h; }
       else if ((h = support(FR.x, nz, FR.y)) !== null) { FR.z = nz; FR.y = h; }
       FR.face += clamp(angDiff(FR.face, Math.atan2(ux, uz)) * Math.min(1, dt * 10), -4.2 * dt, 4.2 * dt); }
-    else FR.face += angDiff(FR.face, face) * Math.min(1, dt * 4);
+    else FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 4), -2.6 * dt, 2.6 * dt);   // capped pivot (see handhold align)
     FR.sp = dt > 0 ? Math.hypot(FR.x - _tox, FR.z - _toz) / dt : 0;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, 0, 'YXZ');
     p.loco(heroStride(p, FR.x - _tox, FR.z - _toz, dt, FR.face, angDiff(_tof, FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle'); p.update(dt); return; }
@@ -5082,7 +5083,7 @@ function frankTick(dt) {
   if (FR.sp > .18) { const turn = angDiff(FR.face, Math.atan2(FR.vx, FR.vz));
     FR.face += clamp(turn * Math.min(1, dt * 10), -4.2 * dt, 4.2 * dt);   // pivot rate matches Sydney: no backwards glide on a direction flip
     FR.lean += (clamp(-turn * FR.sp * .05, -.1, .1) - FR.lean) * Math.min(1, dt * 7); }
-  else { FR.face += angDiff(FR.face, face) * Math.min(1, dt * 2.5); FR.lean += (0 - FR.lean) * Math.min(1, dt * 7); }
+  else { FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 2.5), -2.6 * dt, 2.6 * dt); FR.lean += (0 - FR.lean) * Math.min(1, dt * 7); }   // capped: shop-exit 180 align peaked 7.85 rad/s uncapped, planted shoe 1.34 m/s (round22)
   // keep a little space from her
   const hx = FR.x - P.x, hz = FR.z - P.z, hd = Math.hypot(hx, hz); if (hd < .75 && hd > 1e-3) { const nx = P.x + hx / hd * .75, nz = P.z + hz / hd * .75; if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz;
     const inw = FR.vx * hx / hd + FR.vz * hz / hd; if (inw < 0) { FR.vx -= inw * hx / hd; FR.vz -= inw * hz / hd; } } }   // kill into-body velocity (mirrors Sydney): stored .56 m/s re-penetrated/lunged every frame
@@ -5156,7 +5157,7 @@ function crewUpdate(dt) {
         else { const look = c.a + .28; crMove(c, c.ring[0] + Math.cos(look) * c.ring[2], c.ring[1] + Math.sin(look) * c.ring[2], dt, c.sp, .18);
           c.a = Math.atan2(c.z - c.ring[1], c.x - c.ring[0]); }   // ring angle follows where he actually is, avoidance included
         mv = c.moving; }
-      else { c.moving = 0; c.vel = 0; const piv = c.p && (c.p.busy > 0 || c.p.held) ? .55 : 2.6;   // clip-owned pivot: shuffle gated off, .9 still swept planted feet ~.15 m/s   // gesture/sing owns the legs (no shuffle): 2.6 rad/s was a planted-foot pivot slide close-up; .9 reads as a deliberate ball-of-foot turn
+      else { c.moving = 0; c.vel = 0; const piv = c.p && (c.p.busy > 0 || c.p.held) ? .55 : 1.35;   // clip-owned pivot .55; round22 non-busy 2.6->1.35 (staffFace parity, tangential .44->.23)   // gesture/sing owns the legs (no shuffle): 2.6 rad/s was a planted-foot pivot slide close-up; .9 reads as a deliberate ball-of-foot turn
         c.ry += clamp(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4), -piv * dt, piv * dt);   // capped pivot + crewLoco turn-shuffle: exp turn spun feet at up to 5 rad/s
         // close-up behaviour, not an idle stare: she sings (book up) while they are near, he ho-hos once
         const settled = !c.p || !c.p.locoW || c.p.locoW.walk < .18;   // instant cruise->stop: let settle-step land before gesture/sing or feet drag to stance
@@ -5186,7 +5187,7 @@ function crewUpdate(dt) {
     const staged = window.__act && window.__act.staffHold && window.__act.staffHold.has(c);
     const serving = T < (c.serveUntil || 0);   // serving a queue head (west cocoa cart): face them, sell gesture, no ambient greet over it
     if (!staged && !c.path && !c.ring) {   // face whoever they are greeting, then settle back to their post (turn capped: exp dt*5 pivoted feet at up to 5 rad/s on idle legs)
-      const piv = c.p.busy > 0 || c.p.held ? .55 : 2.6, turnCap = d => clamp(d, -piv * dt, piv * dt);   // serving/greeting gesture owns legs: slow pivot, no shuffle under it (see roamer near-turn)
+      const piv = c.p.busy > 0 || c.p.held ? .55 : 1.35, turnCap = d => clamp(d, -piv * dt, piv * dt);   // serving/greeting gesture owns legs: slow pivot; round22 greet/home return 2.6->1.35 (every shop entry clerk pivoted at tangential .44 m/s)
       if (serving) { c.ry += turnCap(angDiff(c.ry, Math.atan2(c.serveX - c.x, c.serveZ - c.z)) * Math.min(1, dt * 5));
         if (!c.serveGestured && c.clip !== '') c.serveGestured = c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // retry next tick if busy greeting: serve gesture is not dropped
       else if (c.look > 0) { c.look -= dt; c.ry += turnCap(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 5)); }
@@ -6892,7 +6893,7 @@ function crowdTick(dt) {
     // foot like a person. Steering owns the path and absorbs the <=~5 cm
     // deviation; _gx excludes the shift so dispEff never double-counts it.
     // Not crewCopy/_shuffle (their roots are owned absolutely elsewhere).
-    if (dRyS !== 0 && (Math.abs(fwd) > .25 || e.holding || e.clipNow || e.clipHold || e.pose === 'hold') && sitA < .5 && !e._trans && !e.tourHold &&
+    if (dRyS !== 0 && (Math.abs(fwd) > .25 || e.holding || e.clipNow || e.clipHold || e.pose === 'hold' || turnEff > .07) && sitA < .5 && !e._trans && !e.tourHold &&   // round22: pose-only shop turns too (keeper scan face 1.9, stall-customer order, queue face-counter 1.5, browse shelf) swivelled planted shoe .26-.32 m/s with no comp; root drift sim .014-.036 m/90deg, steering absorbs
         e.kind !== 'crewCopy' && !e._shuffle) {   // holding/clip turns at fwd~0 (purchaser face-back 90-180deg) swept planted shoe .30-.53 m/s: comp arcs root round stance shoe there too
       const cycP = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1, ampP = e._impAmp ?? amp0;
       const sdP = cycP < .5 ? 0 : 1, qP = sdP ? cycP - .5 : cycP;
@@ -8807,12 +8808,13 @@ function walkTo(o) {
         const markNear = Math.hypot(tx - e.x, tz - e.z) < .7;   // staged beside someone: approach, don't orbit
         if (ed > .01 && ed < .95 && !markNear) { const wgt = (.95 - ed) * 1.6; ux += ex / ed * wgt; uz += ez / ed * wgt; } }
       { const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul; }
-      { const hd = clamp(angDiff(a.face(), Math.atan2(ux, uz)), -.12, .12), ha = a.face() + hd;   // crMove parity: step dir clamped to facing, corner/avoidance lateral deficit slid both-hands purchasers
+      const wantA = Math.atan2(ux, uz);   // desired dir BEFORE the step clamp: align/face must read it, or align is cos(<=.12)~1 always and face chases the clamped dir at .12*10=1.2 rad/s -- a 90deg shop mark arced 8.5 m at full speed round a 1.25 m circle (round22)
+      { const hd = clamp(angDiff(a.face(), wantA), -.12, .12), ha = a.face() + hd;   // crMove parity: step dir clamped to facing, corner/avoidance lateral deficit slid both-hands purchasers
         ux = Math.sin(ha); uz = Math.cos(ha); }
       // accel + arrive + facing alignment: constant spd from frame one
       // glided backwards/sideways while the face turned (fwd stride clamped
       // to idle), and stopped dead at 1.5 m/s on the mark
-      const align = clamp(Math.cos(angDiff(a.face(), Math.atan2(ux, uz))), .06, 1);   // facing-away floor: pivot before travelling
+      const align = clamp(Math.cos(angDiff(a.face(), wantA)), .06, 1);   // facing-away floor: pivot before travelling (pre-clamp dir, see wantA)
       const arrive = w.i === w.pts.length - 1 ? clamp(d / .6, .07, 1) : clamp(d / .35, .35, 1);   // final creep .07: .22 stopped dead at .33 m/s into idle fade (foot drag)
       const target = spd * align * arrive;
       w.vel = (w.vel || 0) + clamp(target - (w.vel || 0), -dt * 3.4, dt * 2.4);
@@ -8831,7 +8833,7 @@ function walkTo(o) {
       else if ((h = support(x, nz, y)) !== null) { a.set(x, nz, h); w.stuck += dt; }
       if (w.stuck > 2.2) { w.i++; w.stuck = 0; }   // detouring in circles: give up on this mark, never hang the sequence
       else { w.stuck += dt; if (w.stuck > 1.6) { w.i++; w.stuck = 0; } }
-      a.setFace(a.face() + clamp(angDiff(a.face(), Math.atan2(ux, uz)) * Math.min(1, dt * 10), -4.2 * dt, 4.2 * dt));   // face actual travel (avoidance included), pivot rate
+      a.setFace(a.face() + clamp(angDiff(a.face(), wantA) * Math.min(1, dt * 10), -2.6 * dt, 2.6 * dt));   // face desired travel (avoidance included, pre-clamp), counter pivot cap 2.6 like final face
       return false;
     }
     w.done = true; return true;
@@ -8888,7 +8890,7 @@ function turnTo(sydFace, frkFace, dur = .55) {
     () => { f0 = pf = face; r0 = pr = FR.face;
       const ang = Math.max(sydFace !== undefined ? Math.abs(angDiff(f0, sydFace)) : 0,
         frkFace !== undefined ? Math.abs(angDiff(r0, frkFace)) : 0);
-      s.dur = Math.max(dur, ang / 2.6); });   // ease peak omega <=3.9 rad/s (fixed .55 spun a half-turn at 8.6, foot sweep 1.0 m/s)
+      s.dur = Math.max(dur, ang / 1.45); });   // ease peak omega <=2.18 rad/s (round22: 2.6 peaked 3.9, tangential .66, 98deg/yaw-step at shop show/try turns; fixed .55 spun a half-turn at 8.6)
   return s;
 }
 /* turn to face each other, angles read at step start (after the walk to marks);
@@ -8910,7 +8912,7 @@ function faceEachOther(dur = .55) {
     if (PEOPLE.frank) PEOPLE.frank.loco(heroStride(PEOPLE.frank, 0, 0, dt || .016, FR.face, angDiff(pr, FR.face)), dt || .016, { walkL: .55, runL: 1.24 }, 'idle');
     pf = face; pr = FR.face; },
     () => { f0 = pf = face; r0 = pr = FR.face; sf = faceTo(P.x, P.z, FR.x, FR.z); rf = faceTo(FR.x, FR.z, P.x, P.z);
-      s.dur = Math.max(dur, Math.max(Math.abs(angDiff(f0, sf)), Math.abs(angDiff(r0, rf))) / 2.6); });
+      s.dur = Math.max(dur, Math.max(Math.abs(angDiff(f0, sf)), Math.abs(angDiff(r0, rf))) / 1.45); });   // ease peak <=2.18 rad/s (see turnTo)
   return s;
 }
 const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, () => {},
@@ -9052,7 +9054,7 @@ const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0, t = 0;   // target angl
   const s = step(dur, (k, dt) => { c.ry = r0 + angDiff(r0, t) * ease(k);
       if (c.p) crewLoco(c, 0, dt || .016); },   // turn-shuffle legs under any clip: loco gates non-layered busy/held itself, layered serve/sell shuffles through the turn (was: after a clip, no loco call at all = pivot on frozen legs)
     () => { r0 = c.ry; t = Math.atan2(tx - c.x, tz - c.z);
-      s.dur = Math.max(dur, Math.abs(angDiff(r0, t)) / (c.p && (c.p.busy > 0 || c.p.held) ? .37 : 1.7));   // round20: ease peak omega =1.5*divisor -- .8 peaked 1.2 rad/s under gesture (tangential .19 m/s, 2.2x the .55 clip-pivot cap everywhere else); .37 peaks .55. Shuffle case peak 2.55 unchanged
+      s.dur = Math.max(dur, Math.abs(angDiff(r0, t)) / (c.p && (c.p.busy > 0 || c.p.held) ? .37 : .9));   // round20: ease peak omega =1.5*divisor -- .37 peaks .55 under gesture; round22 shuffle case 1.7->.9 peaks 1.35 (was 2.55, tangential .43 m/s, 70deg/yaw-step at every cafe/tea/till face-back; crowd layered cap is 1.2)
       ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); });
   return s; };
 const staffRelease = c => doStep(() => ACT.staffHold.delete(c));
