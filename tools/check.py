@@ -315,6 +315,14 @@ def main():
                         ("pot/bottle tilts into/out of the pour", "proxy pour pitch envelope, no tilted pop"),
                         ("elapsed / full 2.0 s clip", "slim/proxy stream window matches full .72-1.48 s")]:
         check(needle in src, f"street round36: {why}", needle[:60])
+    # Round37 hands-npc invariants: seated/holding businessman briefcase,
+    # hall tray dangle plane, dine tray grow at proxy, pitcher pitch envelope.
+    for needle, why in [("must not regrow it in his lap (round37)", "seated businessman briefcase stays suppressed on wave/blank"),
+                        ("holding gate vanished the briefcase at the proxy swap (round37)", "proxy holding businessman briefcase L + item R"),
+                        ("hall tray dangles vertical beside the thigh", "proxy hall traybare plane matches slim/full idle FK"),
+                        ("dine tray grows onto the palm on slim, proxy popped full-size (round37)", "proxy dine tray grow scale parity"),
+                        ("pitcher pitch envelopes at pour-window edges", "proxy barista pitcher tilt in/out, no pop")]:
+        check(needle in src, f"street round37: {why}", needle[:60])
     # Round36 world invariants: crew preload/cap, other queue marks,
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
