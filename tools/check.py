@@ -199,6 +199,31 @@ def main():
           "mp.js round21: creep send rate + speed clamp not reject")
     check("Math.min(5, Math.max(0, msg.speed))" in worker,
           "worker round21: state speed clamped before broadcast (rides next deploy, srv stays act3)")
+    # Round22 npcworld invariants: cap-overflow/zone-off people never
+    # invisible-solid, proxy seated tables keep their items, roamer
+    # proxies while loading, prop carry between marks, floor-gated
+    # greet, yaw-flick repick, prefetch backoff, bell wall factor.
+    for needle, why in [("nearHero(e) || (e.kind === 'crewCopy'",
+                         "zone-off cap-overflow near hero keeps proxy (not invisible-solid)"),
+                        ("const crDrawn = e =>",
+                         "table items follow full-or-proxy drawn body"),
+                        ("roamProxy = CREW.filter",
+                         "Santa/caroler proxy while loading / beyond full cap"),
+                        ("IMP_N - roamProxy.length",
+                         "roamer proxies reserve slots inside IMP_N cap"),
+                        ("fashionclerk': return want === 'fold' || want === 'walk'",
+                         "fashion clerk garment carried between marks"),
+                        ("giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan'",
+                         "gift clerk piece held between customers"),
+                        ("Math.abs(c.y - Y) < 2.5 && dist < 3.0",
+                         "crew greet floor-gated (no wave through slab)"),
+                        ("Math.abs(angDiff(yaw, crowdPickYaw)) > .5",
+                         "yaw flick repicks crowd (no .3 s invisible view)"),
+                        ("flat 30 s prefetch failure blocked must-draw loading",
+                         "prefetch failure uses exponential backoff"),
+                        ("Math.exp(-cd / 14) * carouZone",
+                         "carousel bell follows shop wall factor")]:
+        check(needle in src, f"street round22: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
