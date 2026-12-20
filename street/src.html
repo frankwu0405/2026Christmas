@@ -6063,8 +6063,8 @@ function crPropOn(e, group, want) {
     case 'fashionclerk': return want === 'fold' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // floor clerk carries the stack between marks like the streetwear clerk: fold-only made it vanish for the walk and regrow on arrival
     case 'barista': return want === 'pour' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // idle: jug/mug dangle at her sides like the full model, never vanish for the rest beat and regrow on the next pour   // jug/cup stays in hand between pours (chef pan/bartender shaker precedent): pour-only vanished it every rest beat and regrew it on the next pour
     case 'bobavendor': return want === 'serve' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // cup stays in hand between serves, same vanish/regrow as barista
-    case 'chef': return want === 'stir' || e.pose === 'foldArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // pan/spoon stay in hand between stirs   // pan/spoon in hand while stirring or plating
-    case 'bartender': return want === 'shake' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // shaker stays in hand between shakes, never vanishes mid-service
+    case 'chef': return !(group === 'pan' && e.post === 'potChef') && (want === 'stir' || e.pose === 'foldArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose));   // potChef stirs the real stew pot: slim pan was a second vessel in his L hand (full postHide parity, round34)   // pan/spoon stay in hand between stirs   // pan/spoon in hand while stirring or plating
+    case 'bartender': return group !== 'coupe' && (want === 'shake' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose));   // coupe already waits filled on the bar: slim L-hand coupe duplicated it through shake/idle (full postHide parity, round34)   // shaker stays in hand between shakes, never vanishes mid-service
     case 'giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan' || e.pose === 'chat' || (want === 'idle' && !e.pose);   // stall keeper holds the piece between customers (chef pan / bartender shaker already stay): wrap-only vanished it for every scan/chat beat and regrew it on the next wrap; propBlankT still blanks the handed-over twin
     case 'vendor': return want === 'sell' && !!e.giftPost && e.post !== 'popcornCart';
     case 'cinema': return (want === 'usher' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose)) && e.post !== 'popcorn';   // programme/torch in hand at the counter between serves: usher-only popped it in for the serve clip and out again after
@@ -6084,6 +6084,38 @@ function crowdMake(e, s) {
   const mat = crowdMat(e.hue, e.val); e.propNodes = []; e.propBones = {};
   root.traverse(o => { if (o.isMesh) { o.material = mat; if (/^prop_/.test(o.name || '')) e.propNodes.push(o); }
     if (o.isBone && /^prop_/.test(o.name || '')) e.propBones[o.name] = o; });   // split prop meshes + waiter prop joints
+  /* Slim merged prop_prop split (round34): barista mug L/pitcher R, bartender
+     coupe L/shaker R, chef pan L/spoon R, giftclerk giftbox L/tape R ship as
+     ONE skinned mesh, so no per-piece suppression was possible -- the slim
+     barista poured beside a duplicate mug, the slim bartender held a second
+     coupe, the potChef a second pan. Measured on shipped GLBs: every vertex
+     weight 1.0 to a single hand joint, ZERO triangles cross hands (barista
+     1270L/504R tris 1781/596, bartender 1235/805, chef 388/328, giftclerk
+     590/327), so an index-only split is exact: no vertex moved, added or
+     decimated, head/hands untouched, GLB unchanged. Any guard failure keeps
+     the merged mesh as-is. Names match full-tier suppression (prop_mug). */
+  const CR_SPLIT = { barista: ['prop_mug', 'prop_pitcher'], bartender: ['prop_coupe', 'prop_shaker'],
+    chef: ['prop_pan', 'prop_spoon'], giftclerk: ['prop_giftbox', 'prop_tape'] }[e.m];
+  if (CR_SPLIT) for (let pi = e.propNodes.length - 1; pi >= 0; pi--) { const o = e.propNodes[pi];
+    if (o.name !== 'prop_prop' || !o.isSkinnedMesh || !o.geometry.index) continue;
+    const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight;
+    const bones = o.skeleton.bones, iL = bones.findIndex(b => b.name === 'handL'), iR = bones.findIndex(b => b.name === 'handR');
+    if (!si || !sw || iL < 0 || iR < 0) continue;
+    const dom = new Int32Array(si.count); let ok = true;
+    for (let v = 0; v < si.count && ok; v++) { let bj = -1, bw = 0;
+      for (let c = 0; c < 4; c++) if (sw.getComponent(v, c) > bw) { bw = sw.getComponent(v, c); bj = si.getComponent(v, c); }
+      if (bw < .999 || (bj !== iL && bj !== iR)) ok = false; else dom[v] = bj; }
+    const idx = o.geometry.index.array, sub = [[], []];
+    for (let t = 0; t < idx.length && ok; t += 3) { const d = dom[idx[t]];
+      if (dom[idx[t + 1]] !== d || dom[idx[t + 2]] !== d) ok = false;
+      else sub[d === iL ? 0 : 1].push(idx[t], idx[t + 1], idx[t + 2]); }
+    if (!ok || !sub[0].length || !sub[1].length) continue;   // guard failed: merged mesh stays, no risky model change
+    const parts = sub.map((arr, k) => { const g = o.geometry.clone(); g.setIndex(arr);
+      const m = new THREE.SkinnedMesh(g, mat); m.name = CR_SPLIT[k];
+      m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale);
+      m.frustumCulled = o.frustumCulled; m.bind(o.skeleton, o.bindMatrix); return m; });
+    o.parent.add(parts[0], parts[1]); o.parent.remove(o);
+    e.propNodes.splice(pi, 1, parts[0], parts[1]); }
   e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj); addBlink(root, 'frank');
   e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 31, 30) : /^(idle|strum)$/.test(c.name) ? c : new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => !/^(hips|thigh|shin|foot)[._]/.test(t.name))));   // round21: action overlay strips leg/hip tracks, walk/idle base owns legs (see crowdPlay)
   e.b = {}; for (const n of [...SIT_BONES, 'head', 'chest', 'spine', 'neck', 'handL', 'handR']) e.b[n] = root.getObjectByName(n);
@@ -6285,6 +6317,7 @@ function crItem(kind) {
   else if (kind === 'bottle') { cyl(.042, .2, '#274a32', 0, .02); cyl(.014, .09, '#274a32', 0, .16); cyl(.016, .03, '#7a1622', 0, .21); box(.07, .09, .005, '#f4ead7', 0, .02, .042); }   // wine bottle gripped low, label forward
   else if (kind === 'pitcher') { cyl(.045, .1, '#c9ccd2', 0, .01); cyl(.038, .015, '#fbf6ef', 0, .065); const sp = box(.05, .02, .03, '#c9ccd2', .05, .055); sp.rotation.z = -.4; box(.015, .06, .015, '#8a8f96', -.055, .01); }   // barista milk pitcher, spout forward over the mug
   else if (kind === 'spoon') { const m = box(.014, .17, .008, '#b07a3e', 0, .02); m.rotation.z = .35; const b = new THREE.Mesh(new THREE.SphereGeometry(.028, 8, 6), mat('#c98f4a')); b.position.set(.032, -.055, 0); b.scale.set(1, 1.3, .45); g.add(b); }   // chef spoon down into the pan
+  else if (kind === 'tape') { const m = cyl(.045, .035, '#e8e2d2', 0, 0); m.rotation.x = PI / 2; const core = cyl(.02, .04, '#b8a888', 0, 0); core.rotation.x = PI / 2; const st = box(.03, .09, .004, '#f4efe0', .03, -.07); st.rotation.z = .3; }   // gift tape roll in the R fist, strip hanging to the box
   else if (kind === 'radio') { box(.055, .1, .03, '#22262e', 0, 0); cyl(.005, .09, '#22262e', .018, .09); box(.04, .03, .005, '#bcd6e8', 0, .02, .017); }   // security radio, antenna up
   else { box(.17, .15, .17, col); box(.18, .04, .06, '#f2d27a'); box(.06, .04, .18, '#f2d27a'); }
   g.visible = false; return g;
@@ -7510,7 +7543,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'bartender' && e.staffClip !== '' && (clip === 'shake' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'shaker';   // shaker stays between shakes; proxy bartender shook air
       else if (e.m === 'cinema' && e.staffClip !== '' && (clip === 'usher' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02)) && e.post !== 'popcorn') baked = 'programme';   // programme cen x-.14 in R fingers; proxy usher empty-handed
       else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';   // crPropOn parity (giftPost unset today: baked gift suppressed at vendor posts, reach/showArm poses instead)
-      else if (e.m === 'giftclerk' && e.staffClip !== '' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
+      else if (e.m === 'giftclerk' && e.staffClip !== '' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; baked2 = 'tape'; }   // tape roll rides the R wrapping hand (slim hand.R 327 verts); proxy wrapped with an empty R fist (round34)   // box cen x+.03..+.05, both hands, L-lean
     }
     if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
         pose !== 'photo' && pose !== 'cheer' && pose !== 'clap') { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
@@ -7911,7 +7944,8 @@ function crowdTick(dt) {
     impList = CROWD.filter(e => (!e.on || !e.obj) && !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&   // loading full model (e.on, no obj yet) keeps its proxy: excluded, a must-draw person was invisible-solid until MAKEQ/decode landed, then popped in close-up
       (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && Math.hypot(e.x - cx, e.z - cz) < 30)) &&   // nearHero zone exception mirrors the full pick: cap-overflow must-draw people in a zoned-off room got NEITHER full nor proxy (invisible-solid at touching distance)
       Math.hypot(e.x - cx, e.z - cz) < impR)   // no Y gate: elevated routes still see people; seated proxies sit on real chairs
-      .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length).concat(roamProxy);   // IMP_N total unchanged: roamers reserve slots inside the cap
+      .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length)
+      .concat(roamProxy.map(e => (e._impScore = impScore(e), e))).sort((a, b) => a._impScore - b._impScore);   // IMP_N total unchanged: roamers reserve slots inside the cap, but claim pooled items in centre order like everyone -- appended last, a near Santa bell/caroler book lost the cap44 pool to far crowd cups (round34)
     for (const e of CROWD) e._imp = false; for (const c of CREW) c._imp = false; for (const e of impList) e._imp = true;   // crDrawn flag + next pick's hysteresis (roamers are CREW, flag harmless)
     impColors(); _impColSig = impList.reduce((a, e, i) => (e.tourHold || (e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) ? (a * 31 + i + 1) >>> 0 : a, 0);   // colours already compacted for this exact skip set (round29/30)
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
@@ -9407,7 +9441,7 @@ Person.prototype.update = function (dt) {
     // by tray scale x walk amp; standing idle keeps the dangling tray.
     const ua = this.bone('upper_arm.L'), fa = this.bone('forearm.L');
     if (ua && fa) {
-      if (!this._qTrayTgt && this.cur === 'idle' && (!this.locoW || this.locoW.walk < .05)) {
+      if (!this._qTrayTgt && (this.cur === 'idle' || this.cur === 'loco') && (!this.locoW || this.locoW.walk < .05)) {   // crewLoco(0) leaves standing crew cur='loco' from the first frame and layered expiry returns to 'loco', so the idle-only capture never fired and the pin was dead code -- tray sloshed the full .138 walk swing (round34)
         const tu = ua.quaternion.clone(); tu.multiply(_aq.setFromAxisAngle(_crX, .75)); tu.multiply(_aq.setFromAxisAngle(_crZ, -.25));
         const tf = fa.quaternion.clone(); tf.multiply(_aq.setFromAxisAngle(_crX, .85));
         this._qTrayTgt = { ua: tu, fa: tf }; }

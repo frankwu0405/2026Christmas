@@ -279,6 +279,15 @@ def main():
                         ("baked = 'cup'; bakedSide = 'L'; baked2 = 'pitcher'", "proxy barista mug L + pitcher R"),
                         ("tray arm pin: baked tray rides hand.L", "full hall waiter tray cradled, not walk-swung")]:
         check(needle in src, f"street round33: {why}", needle[:60])
+    # Round34 hands-npc invariants: slim merged-prop index split, coupe/pan
+    # slim hides, proxy gift tape, roamer pool order, tray-pin capture.
+    for needle, why in [("Slim merged prop_prop split (round34)", "slim barista/bartender/chef/giftclerk per-piece suppression"),
+                        ("group !== 'coupe'", "slim bartender coupe hidden, bar coupe only"),
+                        ("group === 'pan' && e.post === 'potChef'", "slim potChef pan hidden, real pot only"),
+                        ("baked2 = 'tape'", "proxy gift tape in R wrapping hand"),
+                        ("claim pooled items in centre order", "roamer bell/book pool claim not appended last"),
+                        ("the idle-only capture never fired", "hall tray pin captures on standing loco")]:
+        check(needle in src, f"street round34: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
