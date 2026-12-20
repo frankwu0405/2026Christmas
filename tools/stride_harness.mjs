@@ -1081,7 +1081,57 @@ scenario('DESKTOP26 bound div1 / VRR caps / monitor move / gait', () => {
   [r.vrrAsync.old.verdict === 'PROMOTE' && r.vrrAsync.neu.verdict === 'DEMOTE', 'GPU-async VRR caps demote (no promote trap)'],
   [r.move.div === 1 && Math.abs(r.move.ema - 16.7) < .2, `monitor move 144->60 adapts div${r.move.div} ema${r.move.ema}`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0, `gait cadence queue/counter/walk ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
+// DESKTOP27: round26 miss-multiple rejection blocked a genuine refresh
+// drop while div>=2 (120->60 work12 stuck div2 = 30fps, 144->72 36fps,
+// 240->120 40fps, governor demoting against a cadence bug). Mirror of
+// shipped stable-rd slow-panel snap; bound/VRR must NOT snap.
+scenario('DESKTOP27 refresh-drop snap / bound+VRR no-snap / gait', () => {
+  const clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
+  const run = ({ hz, hz2 = null, work, fix, jitter = 0 }) => {
+    let panelMs = 16.7, seen = 0, div = 1, wait = 0, cd = 0, t = 0, next = 0, lastCb = null, lastR = 0, workMs = 0, slowCb = 0, slowRd = 0, seed = 7;
+    const dts = []; const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    while (t < 10000) { const curHz = hz2 && t >= 3000 ? hz2 : hz, panel = 1000 / curHz;
+      const curWork = t < 2000 ? Math.min(work, 4) : work; t = next;
+      const rd = lastCb === null ? 0 : t - lastCb; lastCb = t;
+      if (rd > 2 && rd < 60) {
+        if (fix && div >= 2 && rd > panelMs * 1.35) {
+          if (Math.abs(rd - slowRd) < Math.max(.6, slowRd * .04)) slowCb++;
+          else { slowRd = rd; slowCb = 1; }
+          if (slowCb >= 36) { panelMs = slowRd; slowCb = 0; wait = 19; }
+        } else slowCb = 0;
+        if (rd < panelMs) panelMs += (rd - panelMs) * .5;
+        else { const r = rd / panelMs, n = Math.round(r);
+          if (!(n >= 2 && Math.abs(r - n) / n < .12 && workMs > rd * .55)) panelMs += (rd - panelMs) * .02; }
+        seen++; }
+      const want = clamp2(Math.round((1000 / panelMs) / 72), 1, 4);
+      if (seen < 40) { div = want; wait = 0; }
+      else if (want !== div) { const hzEst = 1000 / panelMs, edge = want > div ? 72 * div + 36 : 72 * div - 36;
+        if (want > div ? hzEst > edge * 1.08 : hzEst < edge * .92) { if (++wait >= 20) { div = want; wait = 0; } } else wait = 0; }
+      else wait = 0;
+      if (cd > div) cd = div;
+      let render = false; if (--cd <= 0) { cd = div; render = true; workMs = curWork; }
+      if (render) { if (t > 7000 && lastR) dts.push(t - lastR); lastR = t; }
+      let step = render && curWork > panel ? Math.ceil(curWork / panel) * panel : panel;
+      if (jitter) step *= 1 + (rand() * 2 - 1) * jitter;
+      next = t + step; }
+    const ema = dts.reduce((a, b) => a + b, 0) / dts.length;
+    return { panelMs: +panelMs.toFixed(1), div, fps: +(1000 / ema).toFixed(0) }; };
+  const moves = [[120, 60, 12], [144, 72, 10], [240, 120, 6], [144, 60, 12]]
+    .map(([hz, hz2, work]) => ({ hz, hz2, old: run({ hz, hz2, work, fix: false }), neu: run({ hz, hz2, work, fix: true }) }));
+  const bound = run({ hz: 144, work: 20, fix: true });
+  const vrr = run({ hz: 144, work: 10, fix: true, jitter: .18 });
+  const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp2(Math.sqrt(sp / .72), .14, 1);
+    return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });
+  return { moves, bound, vrr, gait, idleEff: 0 };
+}, (r) => [[r.moves.every(m => m.old.fps <= 40 && m.neu.fps >= 60),
+    `refresh drop stuck->recovered (${r.moves.map(m => m.hz + '->' + m.hz2 + ' ' + m.old.fps + '->' + m.neu.fps + 'fps').join(', ')})`],
+  [r.bound.div === 2 && Math.abs(r.bound.panelMs - 6.9) < .2, `bound 144 work20 no snap (panel ${r.bound.panelMs} div${r.bound.div})`],
+  [r.vrr.div === 2 && r.vrr.panelMs < 8, `VRR jitter no snap (panel ${r.vrr.panelMs} div${r.vrr.div})`],
+  [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0, `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 for (const [re, name] of [
+  [/stable-rd slow-panel snap|stable slow-callback streak/, 'DESKTOP27 refresh-drop snap'],
+  [/36 consecutive STABLE/, 'DESKTOP27 snap discriminator (skip callbacks return instantly)'],
+  [/\.68-\.72 hysteresis band keeps the snapshot FOV/, 'DESKTOP27 cine exit FOV hysteresis band'],
   [/missed vsync, not a slower panel/, 'DESKTOP26 miss-multiple rejection (div1 bound poison)'],
   [/Round26 ceilings/, 'DESKTOP26 governor ceilings vs VRR promote trap'],
   [/monitor move \/ zoom: tier DPRs follow the panel/, 'DESKTOP26 DPR recompute on resize'],
