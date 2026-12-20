@@ -181,17 +181,7 @@
       }
       status('connected');
       emit({ t: 'welcome', role: MP.role, room: MP.room, peerPresent: MP.peerPresent });
-      if (MP._pendingEmote && performance.now() - MP._pendingEmote.at < 5000) {
-        sendRaw({ t: 'emote', role: MP.role, name: MP._pendingEmote.name });
-      }
-      MP._pendingEmote = null;
-      if (MP._pendingHandhold !== null) {   // grab/let-go while disconnected: latest wins —
-        const ph = MP._pendingHandhold; MP._pendingHandhold = null;
-        // a stale GRAB must not land on a much later welcome (possibly a
-        // different partner); a let-go always converges, however old.
-        if (!ph.on || performance.now() - ph.at < 5000)   // even if welcome peers is empty: partner may be connected with no saved state yet, relay still broadcasts
-          sendRaw({ t: 'handhold', role: MP.role, on: ph.on });
-      }
+      flushPendingSocial();   // only if welcome actually has a peer; empty room keeps them for the join (round28)
       flushPendingAct();   // terminal queued while down/absent: partner must not stay locked in the beat
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
       return;
@@ -227,7 +217,7 @@
       const first = !MP.peerPresent;
       if (pushSnap(msg)) {
         MP.peerPresent = true;
-        if (first) { status('connected'); emit({ t: 'peer-join', role: msg.role }); flushPendingAct(); }
+        if (first) { status('connected'); emit({ t: 'peer-join', role: msg.role }); flushPendingSocial(); flushPendingAct(); }
       }
     } else if (msg.t === 'peer-join') {
       if (msg.role !== other()) { MP.invalid++; return; }
@@ -241,7 +231,7 @@
         sendRaw({ t: 'peer-join', role: MP.role, reply: true });
       }
       emit({ t: 'peer-join', role: msg.role });   // always: a rejoin that evicted its own ghost sends peer-join with NO peer-leave first (peerPresent already true) -- swallowing it left glue act/handhold/tour state from the dead session unconverged
-      flushPendingAct();   // terminal queued while they were gone lands on the returning partner, fresh only
+      flushPendingSocial(); flushPendingAct();   // terminal queued while they were gone lands on the returning partner, fresh only
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
     } else if (msg.t === 'peer-leave' || msg.t === 'away') {
       if (msg.role && msg.role !== other()) return;
@@ -280,6 +270,35 @@
     }
   }
 
+  function flushPendingSocial() {
+    // Pending emote/handhold land only on a PRESENT partner (round28):
+    // welcome into an empty room used to broadcast them to nobody and
+    // clear the queue, so a wave/grab queued while reconnecting was lost
+    // when the partner joined seconds later. Keep them (fresh-only) and
+    // flush on welcome-with-peer / peer-join / first state instead.
+    if (!MP.peerPresent) {
+      // Welcome peers can be empty while the partner IS in the relay with
+      // no saved state yet: a let-go broadcast reaches them now AND stays
+      // queued for a later join (idempotent, convergence either way).
+      // Grab/emote stay queued only: a duplicate wave seconds later is
+      // visible, and grab converges via state.handhold meanwhile.
+      if (MP._pendingHandhold && !MP._pendingHandhold.on)
+        sendRaw({ t: 'handhold', role: MP.role, on: false });
+      return;
+    }
+    if (MP._pendingEmote) {
+      if (performance.now() - MP._pendingEmote.at < 5000)
+        sendRaw({ t: 'emote', role: MP.role, name: MP._pendingEmote.name });
+      MP._pendingEmote = null;
+    }
+    if (MP._pendingHandhold !== null) {
+      const ph = MP._pendingHandhold; MP._pendingHandhold = null;
+      // a stale GRAB must not land on a much later join (possibly a
+      // different partner); a let-go always converges, however old.
+      if (!ph.on || performance.now() - ph.at < 5000)
+        sendRaw({ t: 'handhold', role: MP.role, on: ph.on });
+    }
+  }
   function flushPendingAct() {
     if (!MP._pendingAct) return;
     const p = MP._pendingAct;
@@ -327,13 +346,13 @@
   };
   MP.sendEmote = function (name) {
     if (!EMOTES.has(name)) return;
-    if (!sendRaw({ t: 'emote', role: MP.role, name })) {
-      MP._pendingEmote = { name, at: performance.now() }; // flush on welcome
+    if (!MP.peerPresent || !sendRaw({ t: 'emote', role: MP.role, name })) {
+      MP._pendingEmote = { name, at: performance.now() }; // flush on peer present (empty-room broadcast is lost, round28)
     }
   };
   MP.setHandhold = (on) => {
-    if (!sendRaw({ t: 'handhold', role: MP.role, on: !!on }))
-      MP._pendingHandhold = { on: !!on, at: performance.now() }; // flush on welcome (grab expires, let-go converges)
+    if (!MP.peerPresent || !sendRaw({ t: 'handhold', role: MP.role, on: !!on }))
+      MP._pendingHandhold = { on: !!on, at: performance.now() }; // flush on peer present (grab expires, let-go converges)
   };
   MP.sendMidnight = () => sendRaw({ t: 'midnight', role: MP.role });
   MP.sendAct = function (phase, id, nonce, reason) {

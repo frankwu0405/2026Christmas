@@ -587,5 +587,20 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 17. round28: emote queued while alone survives welcome into an empty
+// room and lands when the partner joins (was broadcast to nobody + cleared).
+{
+  const a = makeClient({ role: 'frank', room: 'pendemote1' });
+  await sleep(10);
+  a.MP.sendEmote('wave'); // alone: must queue, not broadcast into the void
+  const b = makeClient({ role: 'sydney', room: 'pendemote1' });
+  await sleep(10);
+  b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  ok(b.events.some((e) => e.t === 'emote' && e.name === 'wave'),
+     'pending emote kept through empty room, flushed on partner join');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
