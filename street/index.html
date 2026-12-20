@@ -14098,7 +14098,8 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
       : BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)
         ? [procStep('frank', 'pullchair', .5, false, 1.0),
            doStep(() => { setBagsDown([CINE.shX, CINE.frkZ + .58, CINE.shY]); ACT.bagsAside = true; })] : []),   // bag + handed-over concession: bag still goes beside his legs, not seated in his fist
-    doStep(() => { for (const it of items) detach(it.q, it.at, 0); }),   // bucket armrest, drink cup holder, food armrest
+    doStep(() => { for (const it of items) { it.q.userData.restWho = it.person === PEOPLE.frank ? 'frank' : 'sydney';
+        it.q.userData.restSide = it.side; detach(it.q, it.at, 0); } }),   // bucket armrest, drink cup holder, food armrest; restWho: refresh returns it to that hand
     par([sitDown('sydney', [CINE.x + .1, CINE.sydZ], PI / 2, seatTop - .185 * 1.62),   // +.1: cushion centre
          sitDown('frank', [CINE.x + .1, CINE.frkZ], PI / 2, seatTop - .165 * 1.78)]),
     doStep(() => { seated = true; FILM_SHOW = show;   // screen keeps this show across midnight
@@ -14872,6 +14873,19 @@ function blobTick() {
    ticket/stub are, so a refresh never eats a keepsake. Multiplayer (__MP_ROLE set) neither saves nor restores solo
    state: the couple spawn and room state own that page. */
 const XT_PERSIST = !window.__MP_ROLE, SAVE_KEY = 'xt-state-v1';
+const restingEdible = prop => {   // paid edible resting on the café table / cinema armrest (seated session itself still resets): refresh returns it to a hand, portions intact, never eats it
+  const near = at => Math.hypot(prop.position.x - at[0], prop.position.z - at[2]) < .4 &&
+    Math.abs(prop.position.y - at[1]) < .4, nm = prop.userData.name;
+  if (near(CAFE.cupSpot)) return ['sydney', 'R', [0, -.02, .05], 'prop_cup'];
+  if (near(CAFE.cupSpotF)) return ['frank', 'R', [0, -.02, .05], 'prop_cup'];
+  if (near(CAFE.treatSpot)) return ['sydney', 'R', [0, -.04, .05],
+    nm === 'cafeLatte' || nm === 'cafeCocoa' ? 'prop_cup' : 'prop_plate'];
+  if (Math.abs(prop.position.x - (CINE.x + .24)) < .4 && prop.position.z > -72.1 &&
+      prop.position.z < -70.1 && Math.abs(prop.position.y - (CINE.hf + .66)) < .4)
+    return [prop.userData.restWho || (nm.endsWith('F') ? 'frank' : 'sydney'),
+      prop.userData.restSide || 'R', nm === 'popcorn' ? [0, -.24, .05] : [0, -.06, .05],
+      /cola|Cocoa|Cup/.test(nm) ? 'prop_cup' : 'prop_plate'];
+  return null; };
 const saveState = () => { if (!XT_PERSIST) return; try {
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}   // one corrupt blob must not kill saving forever
   const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock;
@@ -14921,11 +14935,25 @@ const saveState = () => { if (!XT_PERSIST) return; try {
         .filter(([nm]) => DYN[nm] && DYN[nm].userData.edible && !ACT.held.has(DYN[nm]))
         .map(([nm, q]) => [nm, q.who, q.side, DYN[nm].userData.edible.max, false,
           q.label || DYN[nm].userData.label || null, q.off, 0, q.suppress]),
+      // resting on the café table / cinema armrest: same record, current
+      // portions (not fresh), exactly one copy — held/servePaid excluded above
+      ...Object.values(DYN)
+        .filter(q => q.userData.edible && q !== DYN.sushiPlate && DYN[q.userData.name] === q &&
+          !ACT.held.has(q) && q.visible && !q.userData.disposed &&
+          !(ACT.servePaid || {})[q.userData.name] && restingEdible(q))
+        .map(q => { const [who, side, off, suppress] = restingEdible(q);
+          return [q.userData.name, who, side, q.userData.edible.portions,
+            !!q.userData.trash, q.userData.label || null, off, 0, suppress]; }),
     bouquet: (() => { const e = [...ACT.held.entries()].find(([q, h]) =>
         q.userData.shopItem === 'bouquet' && (h.person === PEOPLE.sydney || h.person === PEOPLE.frank));
       return e ? [e[1].person === PEOPLE.frank ? 'frank' : 'sydney', e[1].side]
         : ACT.bouquetPaid ? ['sydney', 'R'] : null; })(),   // paid bouquet in a hero hand (or mid-present) survives refresh, exactly one copy
     carPaid: !!ACT.carouselPaid,   // paid carousel ride a refresh interrupted: next ride is the make-up
+    cookieHeld: (() => { const e = [...ACT.held.entries()].find(([q, h]) =>
+        q.userData.shopItem === 'cookieBox' && !q.userData.owned &&
+        (h.person === PEOPLE.sydney || h.person === PEOPLE.frank));
+      return e ? [e[1].person === PEOPLE.frank ? 'frank' : 'sydney', e[1].side] : null; })(),   // boxed-but-unpaid cookies she baked: held refresh keeps the box (set-down already did; owned restores via purchases, never both)
+    earsWorn: !!DYN.boothEars.userData.worn,   // Frank's paid bunny ears stay on his head across refresh, never re-sold at the counter
     met: Object.keys(ACT.met || {}).filter(k => ACT.met[k]).slice(0, 64),   // welcome-back greetings persist (the ACT.met comment always promised this)
     ticketPocket: (DYN.ticket.userData.pocketed || DYN.ticket.userData.show || DYN.ticket.userData.paidPending ||
         [PEOPLE.sydney, PEOPLE.frank].includes(ACT.held.get(DYN.ticket)?.person))
@@ -15091,6 +15119,23 @@ if (XT_PERSIST) {
           if (attach(item, person, useSide, [0, -.06, .06], 0, ['prop_bouquet', 'prop_gift'])) {
             if (holder === 'sydney') setState(holdingState(item, 'the bouquet')); else refreshAct();
           } else scene.remove(item); }, 100); }
+      if (Array.isArray(s.cookieHeld)) {   // her baked box back in hand, still unpaid: till/put-back live, Frank pays once at the counter
+        const [who, side] = s.cookieHeld, holder = who === 'frank' ? 'frank' : 'sydney';
+        const item = spawnShopItem('cookieBox');
+        ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
+        item.visible = false; recloneWhenLoaded(item, 'cookieBox');
+        let tries = 0;
+        const iv = setInterval(() => { if (ACT.held.has(item) || ++tries > 300) { clearInterval(iv); return; }
+          const person = PEOPLE[holder]; if (!person) return;
+          const useSide = !handBusy(person, side === 'L' ? 'L' : 'R') ? (side === 'L' ? 'L' : 'R') : freeHand(person);
+          if (!useSide) { if (tries > 50) { clearInterval(iv); scene.remove(item); } return; }
+          clearInterval(iv);
+          item.position.set(holder === 'frank' ? FR.x : P.x, (holder === 'frank' ? (FR.y ?? Y) : Y) + 1, holder === 'frank' ? FR.z : P.z);
+          if (attach(item, person, useSide, SHOP_META.cookieBox.off, 0, 'prop_gift')) {
+            if (holder === 'sydney') setState(holdingState(item, 'the cookie box')); else refreshAct();
+          } else scene.remove(item); }, 100); }
+      if (s.earsWorn) { DYN.boothEars.userData.worn = true; let tries = 0;   // claimed at once (props counter must not re-sell them while Frank loads); ears back on his head once the bone exists
+        const iv = setInterval(() => { if (++tries > 300 || wearBoothEars()) clearInterval(iv); }, 100); }
       if (Number.isInteger(s.tourI) && s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
         if (s.tourOn) { $('tour').classList.add('on'); document.body.classList.add('touring');
           $('tourb').setAttribute('aria-pressed', 'true');
