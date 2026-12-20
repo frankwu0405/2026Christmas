@@ -8264,6 +8264,7 @@ Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end po
   if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
       !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) fadeOutFrom(this.acts[this.cur], .22);
   if (!same || a.time >= a.getClip().duration) a.reset();   // re-emoting a clamped clip must replay, not stay frozen at the end
+  if (n === 'handhold_sydney' && !same) a.time = .5;   // sway phase offset: inner hands swing out of phase in the authored pair (palms part 10.6 cm at f12 standing); +0.5 s caps the bone gap at 5.6 cm (FK, street scale) and the walk-freeze warp still lands both on t=0
   a.setLoop(ping ? THREE.LoopPingPong : repeat ? THREE.LoopRepeat : THREE.LoopOnce, ping || repeat ? Infinity : 1);
   a.clampWhenFinished = !repeat && !ping; a.timeScale = (typeof ACT !== 'undefined' && ACT.skip) ? 6 : 1; a.enabled = true;   // skip speeds clips too, not just steps
   a.paused = false;   // same-clip re-emote / hold->pingpong must unfreeze, not stay clamped paused
@@ -8477,7 +8478,7 @@ const POSES = {
   shareBite: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
     return [['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
             ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0],
-            ['chest', .3 * r, 0, 0], ['head', .24 * r, 0, 0]]; },
+            ['chest', .42 * r, 0, 0], ['spine', .12 * r, 0, 0], ['head', .3 * r, 0, 0]]; },
   /* baking at the island: both forearms forward over the tray, rolling in
      alternation; decorating is one pinch hand working, the other steadying */
   baking: k => [['upper_arm.R', .72 + Math.sin(k * 12) * .13, 0, -.22], ['forearm.R', .42 + Math.cos(k * 12) * .1, 0, 0],
@@ -8500,7 +8501,31 @@ const POSES = {
   shareSip: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
     return [['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
             ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0],
-            ['chest', .24 * r, 0, 0], ['head', -.2 * r + .06 * r, 0, 0]]; },
+            ['chest', .38 * r, 0, 0], ['spine', .12 * r, 0, 0], ['head', -.18 * r, 0, 0]]; },
+  /* offering a bite/sip up to Frank's mouth: the plain reach held the food
+     at his chest (hand 42 cm below his head bone, FK); offer lifts the
+     hand to chin height while he leans down to it (shareBite/shareSip) */
+  offer: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+    return [['upper_arm.R', .5 + 1.05 * r, 0, -.3 + .22 * r], ['forearm.R', .55 - .3 * r, 0, 0],
+            ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0],
+            ['chest', .15 * r, 0, 0], ['head', .1 * r, 0, 0]]; },
+  offerL: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+    return [['upper_arm.L', .5 + 1.05 * r, 0, .3 - .22 * r], ['forearm.L', .55 - .3 * r, 0, 0],
+            ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
+            ['chest', .15 * r, 0, 0], ['head', .1 * r, 0, 0]]; },
+  offerHoldL: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+    return [['upper_arm.R', .5 + 1.05 * r, 0, -.3 + .22 * r], ['forearm.R', .55 - .3 * r, 0, 0],
+            ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0],
+            ['chest', .15 * r, 0, 0], ['head', .1 * r, 0, 0]]; },
+  offerLHoldR: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+    return [['upper_arm.L', .5 + 1.05 * r, 0, .3 - .22 * r], ['forearm.L', .55 - .3 * r, 0, 0],
+            ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
+            ['chest', .15 * r, 0, 0], ['head', .1 * r, 0, 0]]; },
+  /* feed-each-other leans over the authored clips: at street scale her
+     fork fell 43 cm short of his head bone while his reached her mouth;
+     he leans down to her fork, she leans in a little (FK-tuned, d=.66) */
+  feedLeanF: k => [['chest', .26, 0, 0], ['spine', .08, 0, 0], ['head', .2, 0, 0]],
+  feedLeanS: k => [['chest', .14, 0, 0], ['spine', .05, 0, 0], ['upper_arm.R', .18, 0, 0]],
 };
 
 /* --- dynamic scene props: one real instance each, at a real home spot --- */
@@ -9748,7 +9773,7 @@ function handOver(prop) {
       !(bagsFirst && who === 'frank' && BAG_PROPS().includes(q)));   // bags/pocketed keepsake will be gone by reach time: no cradling empty air
     return side === 'L' ? (other ? 'reachLHoldR' : 'reachL') : (other ? 'reachHoldL' : 'reach'); };
   const steps = [];
-  if (Math.hypot(FR.x - P.x, FR.z - P.z) > .95) {   // Frank comes close first: hands must actually meet, never an arc across 1.4 m
+  if (Math.hypot(FR.x - P.x, FR.z - P.z) > .72) {   // Frank comes close first: hands must actually meet (FK palm gap .11 m at the .65 mark, .34 m at .95), never an arc across the plaza
     const rx = -Math.cos(face), rz = Math.sin(face), fx = Math.sin(face), fz = Math.cos(face);
     const mark = [[rx, rz], [fx, fz], [-rx, -rz], [-fx, -fz]]
       .map(([mx, mz]) => [P.x + mx * .65, P.z + mz * .65])
@@ -9913,14 +9938,14 @@ function shareEdible(prop) {
   if (!e || !h || h.person !== PEOPLE.sydney || prop.userData.trash) { refreshAct(); return false; }
   if (Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }
   const drink = /Drink|sip/i.test(e.verb), steps = [];
-  if (Math.hypot(FR.x - P.x, FR.z - P.z) > 1.05) {   // Frank steps in front of her first, never a bite across the plaza
-    let ax = P.x + Math.sin(face) * .72, az = P.z + Math.cos(face) * .72;
-    if (support(ax, az, Y) === null) { ax = P.x - Math.cos(face) * .65; az = P.z + Math.sin(face) * .65; }
+  if (Math.hypot(FR.x - P.x, FR.z - P.z) > .78) {   // Frank steps in front of her first, never a bite across the plaza (FK: offer hand reaches his chin only inside ~.66 m)
+    let ax = P.x + Math.sin(face) * .62, az = P.z + Math.cos(face) * .62;
+    if (support(ax, az, Y) === null) { ax = P.x - Math.cos(face) * .62; az = P.z + Math.sin(face) * .62; }
     if (support(ax, az, Y) === null) { say2('等 Frank 過來 · Wait for Frank'); return false; }   // no approach mark: refuse BEFORE the offer mime, never mime across the distance then refuse
     steps.push(walkTo({ frk: [[ax, az]] }),
       arrivedOrCancel('frank', ax, az, '等 Frank 過來 · Wait for Frank', 1.0)); }
   const other = [...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE.sydney && q !== prop);
-  const offerPose = h.side === 'L' ? (other ? 'reachLHoldR' : 'reachL') : (other ? 'reachHoldL' : 'reach');
+  const offerPose = h.side === 'L' ? (other ? 'offerLHoldR' : 'offerL') : (other ? 'offerHoldL' : 'offer');   // lifted to his mouth, not held at his chest
   steps.push(faceEachOther(),
     par([procStep('sydney', offerPose, 2.2, true, 2.2),
          procStep('frank', drink ? 'shareSip' : 'shareBite', 2.2)]),
@@ -15288,15 +15313,19 @@ spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
   { label: 'arch-photo', cancel: () => { heroesIdle(); setState(null); } });
 }, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'photo'));
 /* couple beats from the approved library, distributed so no spot stack overflows */
-const coupleBeat = (x, z, r, label, clip, d, say) => spot(x, z, WALK, r, label, () => runSeq([
+const coupleBeat = (x, z, r, label, clip, d, say, poses = null) => spot(x, z, WALK, r, label, () => runSeq([
   walkTo({ syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),
-  par([clipStep('sydney', clip + '_sydney', 2.4), clipStep('frank', clip + '_frank', 2.4)]),
+  par([clipStep('sydney', clip + '_sydney', 2.4), clipStep('frank', clip + '_frank', 2.4),
+    ...(poses ? [procStep('sydney', poses[0], 2.4, true), procStep('frank', poses[1], 2.4, true)] : [])]),
   doStep(() => say2(say)),
 ]), () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
-coupleBeat(0, 1.2, 3.4, '💃 Twirl under the arch', 'twirl', .58, 'Again, again · 再轉一次');
-coupleBeat(0, -44.8, 3.4, '🙌 High five', 'highfive', .65, 'Yes! · 耶');
+/* spacings FK-measured at street scale (Frank 1.78 / Sydney 1.62), not the
+   authored unit d x 1.7: twirl joined hands parted 20 cm mid-spin at .58
+   (max 15 cm at .50, heads still clear), high-five palms meet at f30 */
+coupleBeat(0, 1.2, 3.4, '💃 Twirl under the arch', 'twirl', .50, 'Again, again · 再轉一次');
+coupleBeat(0, -44.8, 3.4, '🙌 High five', 'highfive', .63, 'Yes! · 耶');
 coupleBeat(22, -125.6, 3.4, '💗 Forehead boop', 'forehead', .68, 'Boop · 啵');
-coupleBeat(-13.5, -5.2, 3.4, '🍰 Feed each other', 'feed', .71, 'Ahh · 啊——');
+coupleBeat(-13.5, -5.2, 3.4, '🍰 Feed each other', 'feed', .66, 'Ahh · 啊——', ['feedLeanS', 'feedLeanF']);
 spot(0, -53.8, WALK, 3.6, '🤳 Selfie by the tree', () => runSeq([
   walkTo({ syd: [[.32, -53.8, WALK]], frk: [[-.31, -53.8, WALK]], sydFace: 0, frkFace: 0, cam: [.15, .18, 4.2] }),
   par([clipStep('sydney', 'selfie_sydney', 2.4), clipStep('frank', 'selfie_frank', 2.4)]),

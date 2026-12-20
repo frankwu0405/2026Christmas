@@ -198,3 +198,17 @@ paired renders (palms meet on highfive/handhold, waist/neck/cheek contact
 on hugs/forehead, fork tips at partner mouths, phone/bag handles in
 palms). No finger bones, so grips are rigid-hand placement. Twirl
 mid-spin joined-hand reach is the weakest contact (~2–3 cm at f24–30).
+
+Street-scale re-audit (2026-12-20, hands-couple): authored unit spacings
+do not scale uniformly to Frank 1.78 m / Sydney 1.62 m. FK-measured
+street marks now: twirl d=0.50 m (joined-hand gap max 20 cm at 0.58,
+15 cm at 0.50 mid-spin), highfive d=0.63 m (palms meet f30, fist bump
+f36–42), feed d=0.66 m plus proc leans (`feedLeanF/S`: he leans down to
+her fork, which fell 43 cm short of his head bone at 0.71 m). Handhold
+standing sway: Sydney's clip starts +0.5 s phase-offset in `emote()`
+(inner hands swing out of phase authored; palm gap max 10.6 cm → 5.6 cm;
+walk-freeze still lands both on t=0). Share-a-bite uses the `offer`
+pose (hand lifted to his chin, he leans down) inside 0.66 m instead of
+the chest-height reach. Toast glasses still cannot clink across the
+1.92 m seat spacing (FK gap ~0.95 m) — needs a chair scoot or closer
+seats, not a pose tweak.
