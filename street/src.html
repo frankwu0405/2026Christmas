@@ -5038,7 +5038,7 @@ class Person {
       else a.timeScale = 1; }
   }
   gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; }
-    if (this.proc && !this.proc.carry) { procRestore(this); this.proc = null; }   // round21: procEmote no longer busy-blocks gestures; a live proc pose must not double-bend arms under the gesture clip
+    procRelease(this);   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s)
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered wave rides over walking legs, never fades them out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) fadeOutFrom(this.acts[this.cur], .2);
@@ -9101,6 +9101,21 @@ function procStart(p) {   // where the arms are when a gesture replaces carry/pr
            busy: carryLive ? held : [], carryBoth: held.length > 1 }; }
 function procHold(p, dur, pose, name = null) { if (p) { const st = procStart(p); procRestore(p); p.proc = { t: 0, dur, pose, hold: true, name }; Object.assign(p.proc, st); } }
 function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p); procRestore(p); p.emote('idle', true); p.proc = { t: 0, dur, pose, name }; Object.assign(p.proc, st); } }   // round21: emote('idle') set busy=1.8s (idle dur-.2) and Person.loco early-returned for heroes -- proc arms froze the legs while the root translated; looping idle keeps busy=0, loco legs run under the proc pose
+/* round30: interruption (cancel / gesture clip / ride end / state exit) used
+   to proc=null at plateau -- empty hands snapped 17-77 cm in one frame (FK:
+   carousel hi .60-.77, warmhands .43, seated scan .39, rail .30, lookup .24;
+   held hands already blended via applyCarry's live-angle resume, empty hands
+   had no carry to resume into). Release instead: pose [] from the live
+   angles, two-phase tick blends start -> rest (carry if still busy, else
+   base) over .38 s, ends exactly at rest. No-op on carry/release/no pose. */
+function procRelease(p) { if (!p || !p.proc || p.proc.carry || p.proc.name === 'release') return;
+  const from = p._procAngles;
+  if (!from || !Object.values(from).some(a => a.some(v => Math.abs(v) > .01))) { procRestore(p); p.proc = null; return; }
+  const held = (typeof ACT !== 'undefined' && ACT.held)
+    ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
+  procRestore(p);
+  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release',
+    from, busy: held, carryBoth: held.length > 1 }; }
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
   browse: k => [['upper_arm.R', .55 + Math.sin(k * 9) * .12, 0, -.15], ['forearm.R', .5, 0, 0], ['head', .28, Math.sin(k * 4) * .3, 0], ['chest', .12, 0, 0]],
@@ -9481,6 +9496,8 @@ function applyCarry() { const persons = [PEOPLE.sydney, PEOPLE.frank,
         !(p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk)))
       p.proc = { t: 0, dur: .7, hold: true, pose: CARRY[putting[0]], name: 'putting',
         from: liveAngles, busy: [putting[0]], carryBoth: false };
+    else if (p.proc && p.proc.carry && liveAngles && Object.values(liveAngles).some(a => a.some(v => Math.abs(v) > .01))) {   // detach without a putting arc (pocket/transfer): cradle decays to base, never snaps 21-35 cm (round30)
+      p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', from: liveAngles, busy: [], carryBoth: false }; }
     else if (p.proc && p.proc.carry) p.proc = null;
     continue; }
   if (p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) continue;   // a live gesture owns the arm; seq end re-applies
@@ -9679,7 +9696,7 @@ function finishCheckpointCancel(cur) {   // registry cleanup, then done(true): s
   resetClipScales();
   if (!(ACT.state && ACT.state.kind === 'riding') && typeof CAR !== 'undefined' && CAR.speedT < .3) CAR.speedT = MIDNIGHT ? .18 : .35;
   for (const [who, pp] of [['sydney', PEOPLE.sydney], ['frank', PEOPLE.frank]]) { if (!pp) continue;
-    if (pp.proc && !pp.proc.carry) { procRestore(pp); pp.proc = null; }
+    procRelease(pp);   // round30: cancelled beat's hands settle, never snap
     const seated = pp.base === 'sit' || pp.held === 'sit';   // table-for-two cancels at bothSeated with state still null: never idle a seated hero
     if (seated) { pp.busy = Infinity; pp.base = 'sit';
       if (pp.cur && pp.cur !== 'sit' && pp.acts[pp.cur]) { pp.acts[pp.cur].fadeOut(.25); pp.cur = 'sit'; } }   // ✕ mid seated clap/eat: busy=Infinity froze the layered clip at its clamped end pose in the seat; fade it back to the still-running sit
@@ -9729,7 +9746,7 @@ function cancelSeq(force = false) {   // default-deny: unregistered sequences ar
     if (p.base === 'sit' || p.held === 'sit') { p.busy = Infinity; p.base = 'sit';
       if (p.cur && p.cur !== 'sit' && p.acts[p.cur]) { p.acts[p.cur].fadeOut(.25); p.cur = 'sit'; } }   // same seated layered-clip freeze as checkpoint cancel
     else if (p.busy === Infinity) p.busy = 0;
-    if (p.proc && !p.proc.carry) { procRestore(p); p.proc = null; } }
+    procRelease(p); }   // round30: cancelled beat's hands settle, never snap
   ACT.escRiding = false;
   if (!(ACT.state && ACT.state.kind === 'riding') && typeof CAR !== 'undefined' && CAR.speedT < .3) CAR.speedT = MIDNIGHT ? .18 : .35;
   try { cleanup(); } catch (e) { ACT.log.push(['seq-cancel', String(e)]); }   // registered: props/chairs/door/staff home, pre-sequence state restored
@@ -16672,15 +16689,14 @@ function escalatorRide(hug, down = false, sydSide = 'R', frkSide = 'R') {
       FR.x = fx; FR.z = E.zc; FR.y = E.h(fx);
       FR.face = faceV;
       if (hug && phase === 0 && sx < -33.2) { phase = 1;
-        if (PEOPLE.frank) { procRestore(PEOPLE.frank); PEOPLE.frank.proc = null; }   // both arms for the hug, not one on the rail
+        procRelease(PEOPLE.frank);   // both arms for the hug, not one on the rail; rail hand decays like Sydney's env-out, never snaps (round30)
         PEOPLE.sydney.emote('escalatorhug_sydney', 'pingpong'); PEOPLE.frank.emote('escalatorhug_frank', 'pingpong'); }   // 4.4 s phase, 2 s clip: sway, never a frozen clamp mid-ride
       if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
         if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
           PEOPLE.frank.emote('idle', true); procHold(PEOPLE.sydney, 99, ...railPoseFor(PEOPLE.sydney, sydSide)); procHold(PEOPLE.frank, 99, ...railPoseFor(PEOPLE.frank, frkSide)); } }   // both back on the rail after the hug
       else face += angDiff(face, faceV) * Math.min(1, dt * 3.2);
     },
-    end() { ACT.escRiding = false; face = FR.face = faceV; if (PEOPLE.sydney) { procRestore(PEOPLE.sydney); PEOPLE.sydney.proc = null; }
-      if (PEOPLE.frank) { procRestore(PEOPLE.frank); PEOPLE.frank.proc = null; } } };
+    end() { ACT.escRiding = false; face = FR.face = faceV; procRelease(PEOPLE.sydney); procRelease(PEOPLE.frank); } };   // rail hands leave the balustrade over .38 s, never snap to the thigh (round30)
 }
 const frkBagIn = side => BAG_PROPS().find(b => ACT.held.get(b)?.person === PEOPLE.frank && ACT.held.get(b).side === side);
 const foldBagStep = st => doStep(() => {   // rail hand busy with a bag: both bags ride in the left hand, right hand on the rail (any two bags: shopBag combo / swapped sides included)
@@ -16713,7 +16729,7 @@ function escRecover(down, fold, sydSide, frkSide) {
       P.x = xL; P.z = E.zc; Y = vy = E.h(xL);
       FR.x = xL - dir * .4; FR.z = E.zc; FR.y = E.h(FR.x); face = FR.face = faceV;
       ACT.escRiding = false;
-      for (const pp of [PEOPLE.sydney, PEOPLE.frank]) if (pp) { procRestore(pp); pp.proc = null; }
+      for (const pp of [PEOPLE.sydney, PEOPLE.frank]) procRelease(pp);
       say2(down ? 'Back down · 下來囉' : 'Made it · 到囉'); }
     unfoldBagNow(fold);   // the ACTUAL folded bag (any two bags) back in R, or down beside his legs if R busy — never a hardcoded bagB arc
     return; }
@@ -16730,7 +16746,7 @@ function escRecover(down, fold, sydSide, frkSide) {
       P.x = sx; P.z = E.zc; Y = vy = E.h(sx);
       FR.x = fx; FR.z = E.zc; FR.y = E.h(fx); face = FR.face = faceV; },
     end() { ACT.escRiding = false;
-      for (const pp of [PEOPLE.sydney, PEOPLE.frank]) if (pp) { procRestore(pp); pp.proc = null; } } };
+      for (const pp of [PEOPLE.sydney, PEOPLE.frank]) procRelease(pp); } };
   runSeq([resume,
     ...(down ? [walkTo({ syd: [[-28.2, -67.8, WALK]], frk: [[-29.0, -67.8, WALK]],
         sydFace: PI / 2, frkFace: PI / 2 })]
@@ -16860,7 +16876,7 @@ spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel toget
       st.off = true;
       const waitStop = waitHorse(() => st.tick(dt0)); let off = false, down = false;
       runSeq([waitStop,
-        doStep(() => { for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { procRestore(p); p.proc = null; } }),
+        doStep(() => { for (const p of [PEOPLE.sydney, PEOPLE.frank]) procRelease(p); }),   // rail/hi hands settle over .38 s into the dismount, never snap .23-.77 m in one frame (round30)
         par([standUp('sydney', [0, -44.4], WALK + .35), standUp('frank', [3.0, -45.27], WALK + .35)]),   // Frank steps down outside his horse, clear of its pole
         Object.assign(walkTo({ syd: [[0, -43.3, WALK + .35], [0, -42.3, WALK]],
           frk: [[1.15, -43.55, WALK + .35], [1.6, -42.3, WALK]], sydFace: PI, frkFace: PI }), { noCancel: true }),
@@ -17082,8 +17098,7 @@ spot(0, -53.8, WALK, 3.6, '🤳 Selfie by the tree', () => runSeq([
 const hungOrnament = { item: null };
 const sydOrnament = () => [...ACT.held.entries()]
   .find(([q, h]) => h.person === PEOPLE.sydney && q.userData.shopItem === 'ornament')?.[0] || null;
-const clearProc = () => { for (const pp of [PEOPLE.sydney, PEOPLE.frank])
-  if (pp) { procRestore(pp); pp.proc = null; } };
+const clearProc = () => { for (const pp of [PEOPLE.sydney, PEOPLE.frank]) procRelease(pp); };   // wish/lookup exit: raised hands lower over .38 s, never snap (round30)
 const wishState = (hung) => ({ kind: 'wish', lockMove: true, buttons: () => [
   { label: '✨ Wish again', fn: () => { SFX.label('ornament');
       say2(oneOf(['願望收到了 · Wish received', '明年也一起來 · Same time next year',
