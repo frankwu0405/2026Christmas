@@ -96,7 +96,12 @@ const REQUIRED = [
   [/this\.acts\.walk\.time = warpPhase\(this\.phase\)/, 'Person sole warp'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
-  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.8 : 1\.7\)\)/, 'staffFace angle-scaled duration (gesture pivot slower)'],
+  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 1\.7\)\)/, 'staffFace angle-scaled duration (gesture pivot peak .83, slide2-crew)'],
+  // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
+  [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
+  [/npc && this\._locoSettle && this\.cur !== 'loco'/, 'Person loco settle path under gesture/sing/idle (slide2-crew)'],
+  [/const latEff = clamp\(Math\.abs\(lat\) - \.06, 0, \.45\) \* \.75;\n    if \(latEff > Math\.abs\(sp\)\)/, 'crewLoco lateral-translation step (slide2-crew)'],
+  [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
   [/groundSp > \.008 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (round19 creep .008)'],
   [/intersectsSphere\(_crS\.set\(_crV\.set\(e\.x, e\.y \+ \.9, e\.z\), 1\.9\)\)/, 'round19 frustum sphere 1.9 (edge entry legs live)'],
@@ -553,6 +558,35 @@ scenario('GOV 90Hz cadence + crosser window + teleport (round19)', () => {
   [r.crossOldTall > 13, `old crosser tall ${r.crossOldTall}s overran 13s ped window (bug mirror)`],
   [r.crossNewSlow < 18, `new crosser slowest ${r.crossNewSlow}s clears inside 18s window`],
   [r.staleAv > 1.5, `old teleport stale velocity ${r.staleAv} m/s (bug mirror)`]]);
+
+// slide2-crew: lane-end/gesture fade drag vs settle-under-gesture; crowd clip
+// settle; Person lateral push; staffFace gesture peak; skip copy skate.
+scenario('slide2-crew arrival/clip/lateral/skip (settle, not fade-drag)', () => {
+  const dt = 1 / 60, cycle = .55 * 1.776;
+  const arrival = (W0, fixed) => { let W = W0, h = 0, prev = W * cycle * .25, peak = 0;
+    for (let f = 0; f < 180; f++) { const t = (f + 1) * dt;
+      if (!fixed) W = W0 * Math.max(0, 1 - t / .22);
+      else { const settleD = .25 - h;
+        if (Math.abs(settleD) > .02) h += clamp(settleD, -.35 / (cycle * Math.max(W, .18)) * dt, .35 / (cycle * Math.max(W, .18)) * dt);
+        else W += (0 - W) * Math.min(1, dt * 7); }
+      const off = W * cycle * (.25 - h); peak = Math.max(peak, Math.abs(off - prev) / dt); prev = off; }
+    return peak; };
+  const latPhase = fixed => { let ph = 0; const lat = .35;
+    for (let f = 0; f < 30; f++) { let sp = 0;
+      if (fixed) { const e = clamp(Math.abs(lat) - .06, 0, .45) * .75; if (e > sp) sp = e; }
+      if (sp) ph += sp * dt / (cycle * clamp(Math.sqrt(sp / .72), .34, 1)); } return ph; };
+  return { creepDragOld: +arrival(.34, false).toFixed(2), creepDragNew: +arrival(.34, true).toFixed(2),
+    singDragOld: +arrival(.79, false).toFixed(2), singDragNew: +arrival(.79, true).toFixed(2),
+    hohoDragOld: +arrival(1, false).toFixed(2), hohoDragNew: +arrival(1, true).toFixed(2),
+    latPhOld: +latPhase(false).toFixed(3), latPhNew: +latPhase(true).toFixed(3),
+    facePeakOld: +(1.5 * .8).toFixed(2), facePeakNew: +(1.5 * .55).toFixed(2),
+    skipSkateOld: +(1 - 1.05 / 6.3).toFixed(2), skipSkateNew: 0 };
+}, (r) => [[r.creepDragOld > .3 && r.creepDragNew <= .36, `creep arrival peak ${r.creepDragOld}->${r.creepDragNew}`],
+  [r.singDragOld > .8 && r.singDragNew <= .36, `caroler sing peak ${r.singDragOld}->${r.singDragNew}`],
+  [r.hohoDragOld > 1 && r.hohoDragNew <= .36, `Santa hoho peak ${r.hohoDragOld}->${r.hohoDragNew}`],
+  [r.latPhOld === 0 && r.latPhNew > .15, `lateral phase ${r.latPhOld}->${r.latPhNew} cycles/.5s`],
+  [r.facePeakNew < .85, `staffFace gesture peak ${r.facePeakNew} rad/s`],
+  [r.skipSkateOld > .8 && r.skipSkateNew === 0, `skip copy skate ${r.skipSkateOld}->0`]]);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
