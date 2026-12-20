@@ -8947,7 +8947,9 @@ const staffPlace = (c, prop, at, ry = 0) => [
   staffPose(c, 'reach', .45, .9),
   doStep(() => detach(prop, at, ry)), wait(.45)];
 const heroTake = (who, prop, side = 'R', off = [0, -.02, .05], suppress = null) => [
-  procStep(who, side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+  procStep(who, [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
+      !isPocketable(q) && !BAG_PROPS().includes(q))   // other hand's item cradles (keepsakes pocket / bags aside inside these seqs before the take)
+    ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'), .45, false, .9),
   doStep(() => attach(prop, who === 'frank' ? PEOPLE.frank : PEOPLE.sydney,
     side, off, 0, suppress)), wait(.45)];
 const staffEmote = (c, clip, dur) => step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } if (c && c.p) c.p.emote(clip); });
@@ -10715,6 +10717,9 @@ const heroDests = n => { const dests = [];
    pockets; else bags go beside his legs. Null only when both his hands hold
    non-bag, non-pocketable things — then the menu/till refuses naming Frank,
    never Sydney paying instead. */
+const destReachPose = (who, side) => [...ACT.held.entries()].some(([q, h]) =>
+    h.person === PEOPLE[who] && !isPocketable(q) && !BAG_PROPS().includes(q))   // concessions take: other hand's cocoa/plush cradles (keepsake pockets / bags aside inside the seq)
+  ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
 const frankCanPay = () => !!freeHand(PEOPLE.frank) ||
   [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank &&
     (BAG_PROPS().includes(q) || isPocketable(q)));
@@ -11234,6 +11239,13 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
     cupFFromSyd = ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.sydney,   // handed over: his cup still lands on his half, not seated in her fist
     cupF = ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank || cupFFromSyd,
     hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);   // bag + his cocoa: aside east, carry round, aside west beside his chair
+  const bothCupsFrank = cupFromFrank && cupF && !cupFFromSyd;   // both cups in Frank's hands: he hands hers back before the chair pull, never pulls through two cups (round21 residue)
+  const cupReach = prop => { const sd = ACT.held.get(prop)?.side || 'R';
+    const other = [DYN.cafeCup, DYN.cafeCupF].some(q => q !== prop &&
+      ACT.held.get(q)?.person === ACT.held.get(prop)?.person);
+    return other ? (sd === 'L' ? 'reachLHoldR' : 'reachHoldL') : (sd === 'L' ? 'reachL' : 'reach'); };   // set down with the cup hand, other cup cradled (was reach R even for an L cup)
+  const pullPoseSit = bothCupsFrank
+    ? (ACT.held.get(DYN.cafeCupF)?.side === 'R' ? 'pullchairL' : 'pullchairR') : frankPullPose();   // after the hand-back one cup remains: pull with the free hand
   let seated = false, sydSeated = false;   // cancel must not install seated state while standing
   const physSat = () => [PEOPLE.sydney?.base === 'sit', PEOPLE.frank?.base === 'sit'];
   const sitCleanup = () => { if (seated) return [];   // both seated: cancel completes the seating, done installs the state
@@ -11265,23 +11277,28 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
     arrivedOrCancel('sydney', -12.6, -1.9), arrivedOrCancel('frank', -12.35, -0.9, '等 Frank 過來 · Wait for Frank', 2.0),
     ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes tuck away before the chair pull / cup set-down reach
     ...bagsAsideSteps(),   // beside Frank's legs BEFORE the chair pull: pullchair is a two-arm pose
-    par([procStep('frank', frankPullPose(), .9), slideChair('cafeE', [-12.65, -0.9, -PI / 2], .9)]),   // cup in one hand: pull with the free hand, cradle the cup
+    ...(bothCupsFrank ? [par([procStep('frank', cupReach(DYN.cafeCup), .55, false, 1.1),
+        procStep('sydney', 'reach', .55, false, 1.1)]),
+      doStep(() => { if (attach(DYN.cafeCup, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R',
+          [0, -.02, .05], 0, 'prop_cup')) say2('你的那杯 · Yours — Frank needs a hand for your chair'); }),
+      wait(.35)] : []),   // her cup back in her hand: she sets it on her half below, Frank pulls one-handed cradling his
+    par([procStep('frank', pullPoseSit, .9), slideChair('cafeE', [-12.65, -0.9, -PI / 2], .9)]),   // cup in one hand: pull with the free hand, cradle the cup
     walkTo({ syd: [[-12.6, -0.9], [-12.95, -0.9]], frk: [[-12.15, -0.9]], sydFace: -PI / 2, frkFace: -PI / 2 }),
-    ...(cup && !cupFromFrank ? [procStep('sydney', 'reach', .8, false, 1.0),
+    ...(cup && (!cupFromFrank || bothCupsFrank) ? [procStep('sydney', bothCupsFrank ? 'reach' : cupReach(DYN.cafeCup), .8, false, 1.0),
       doStep(() => detach(DYN.cafeCup, CAFE.cupSpot, 0))] : []),   // reach pose over the table, then the cup is set down
-    ...(cupFFromSyd ? [procStep('sydney', 'reach', .8, false, 1.0),
+    ...(cupFFromSyd ? [procStep('sydney', cupReach(DYN.cafeCupF), .8, false, 1.0),
       doStep(() => detach(DYN.cafeCupF, CAFE.cupSpotF, 0))] : []),   // Frank's cup on his half before she sits
     par([sitDown('sydney', [-13.44, -0.9], -PI / 2), slideChair('cafeE', [-13.37, -0.9, -PI / 2], 1.15),
-      procStep('frank', frankPullPose(), 1.15)]),   // roots ±.66 on the .48 top: .44 knee gap
+      procStep('frank', pullPoseSit, 1.15)]),   // roots ±.66 on the .48 top: .44 knee gap
     doStep(() => sydSeated = true),
     ...bagsAttachNowSteps(hadBags),   // pick them back up east side, carry them round himself
     Object.assign(walkTo({ frk: [[-12.6, -2.15], [-14.85, -2.05], [-15.35, -0.9]], frkFace: PI / 2 }),
       { noCancel: true }),   // Sydney is seated: no ✕ until both are seated (or standing again)
     ...bagsAsideSteps([-15.15, -1.25, WALK]),   // beside his own chair legs BEFORE his chair pull (he is standing right there: no teleport)
-    par([procStep('frank', frankPullPose(), .9), slideChair('cafeW', [-15.38, -0.9, PI / 2], .9)]),   // his chair pulled too, free hand on its back, cup cradled
-    ...(cupFromFrank ? [procStep('frank', 'reach', .8, false, 1.0),
+    par([procStep('frank', pullPoseSit, .9), slideChair('cafeW', [-15.38, -0.9, PI / 2], .9)]),   // his chair pulled too, free hand on its back, cup cradled
+    ...(cupFromFrank && !bothCupsFrank ? [procStep('frank', cupReach(DYN.cafeCup), .8, false, 1.0),
       doStep(() => detach(DYN.cafeCup, CAFE.cupSpot, 0))] : []),   // Frank sets her cup on her half before he sits
-    ...(cupF && !cupFFromSyd ? [procStep('frank', 'reach', .8, false, 1.0),
+    ...(cupF && !cupFFromSyd ? [procStep('frank', cupReach(DYN.cafeCupF), .8, false, 1.0),
       doStep(() => detach(DYN.cafeCupF, CAFE.cupSpotF, 0))] : []),
     par([sitDown('frank', [-14.76, -0.9], PI / 2), slideChair('cafeW', [-14.83, -0.9, PI / 2], 1.15)]),   // scoot in together
     doStep(() => { seated = true; say2('Warm hands, warm heart · 暖暖的'); window.MEM && MEM.card('cafe'); }),
@@ -13045,8 +13062,10 @@ ANIM.push(() => { const inside = P.x < -11.8 && P.z < -11.6 && P.z > -23.6;
 function sushiSeatedState(phase = {}) {
   const plate = DYN.sushiPlate;
   const bothSat = () => PEOPLE.sydney?.base === 'sit' && PEOPLE.frank?.base === 'sit';
-  const reachPose = who => { const side = freeHand(PEOPLE[who]) || 'R';
-    const other = [...ACT.held.entries()].some(([, h]) => h.person === PEOPLE[who]);
+  const reachPose = who => { const pocket = [...ACT.held.entries()]
+      .find(([q, h]) => h.person === PEOPLE[who] && isPocketable(q));
+    const side = freeHand(PEOPLE[who]) || pocket?.[1].side || 'R';   // item R + keepsake L: pocket steps free L, reach must be L (was R through the item, plate landed in L)
+    const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && !isPocketable(q));
     return { side, pose: other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach') }; };
   const handsFull = who => !freeHand(PEOPLE[who]) &&
     ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && isPocketable(q));
@@ -13115,9 +13134,12 @@ function sushiSeatedState(phase = {}) {
         const frankTea = !!frankTeaSide;
         const putCups = () => { for (const who of ['sydney', 'frank']) { const cup = sushiTeaCups[who];
           if (ACT.held.get(cup)?.person === PEOPLE[who]) detach(cup, cup.userData.home, 0); } };
+        const teaPose = (who, side) => [...ACT.held.entries()].some(([q, h]) =>
+            h.person === PEOPLE[who] && !isPocketable(q))   // item in the other hand cradles, never rides the idle arm
+          ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
         runSeq([...(sydPocket ? pocketSteps(sydPocket) : []), ...(frkPocket ? pocketSteps(frkPocket) : []),
-          par([procStep('sydney', sydTeaSide === 'L' ? 'reachL' : 'reach', .45, false, .9),
-                     ...(frankTea ? [procStep('frank', frankTeaSide === 'L' ? 'reachL' : 'reach', .45, false, .9)] : [])]),
+          par([procStep('sydney', teaPose('sydney', sydTeaSide), .45, false, .9),
+                     ...(frankTea ? [procStep('frank', teaPose('frank', frankTeaSide), .45, false, .9)] : [])]),
           doStep(() => { attach(sushiTeaCups.sydney, PEOPLE.sydney, sydTeaSide, [0, -.02, .06], 0, 'prop_cup');
             if (frankTea) attach(sushiTeaCups.frank, PEOPLE.frank, frankTeaSide, [0, -.02, .06], 0, 'prop_cup'); }),
           par([procStep('sydney', 'seatedDrink', 2.0, true),
@@ -14159,7 +14181,11 @@ function ticketPutBack() {
       arrivedOrCancel(holderWho, -18.6, -82.45, 'Could not reach the counter · 沒走到櫃台，先拿著', 0.8),   // pre-mime, like shop/concession put-backs: no reach at a blocked queue mark, then a refusal
       arrivedOrCancel(holderWho === 'frank' ? 'sydney' : 'frank', -19.55, -82.35,
         holderWho === 'frank' ? '等 Sydney 過來 · Wait for Sydney' : '等 Frank 過來 · Wait for Frank', 2.0),
-      procStep(holderWho, ACT.held.get(DYN.ticket)?.side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+      procStep(holderWho, (() => { const sd = ACT.held.get(DYN.ticket)?.side;
+        const other = [...ACT.held.entries()].some(([q, h]) =>
+          h.person === PEOPLE[holderWho] && q !== DYN.ticket);
+        return other ? (sd === 'L' ? 'reachLHoldR' : 'reachHoldL')   // other hand's popcorn/bag cradles at the counter
+          : (sd === 'L' ? 'reachL' : 'reach'); })(), .45, false, .9),
       doStep(() => { const [hx, hz] = holderWho === 'frank' ? [FR.x, FR.z] : [P.x, P.z];
         if (Math.hypot(hx + 18.6, hz + 82.45) > 0.8) { say2('Could not reach the counter · 沒走到櫃台，先拿著'); return; }
         if (DYN.ticket.userData.pocketed) {   // pocket -> counter in her reach: visible again, never put back into invisibility
@@ -14448,7 +14474,7 @@ function buyPopcorn() {   // concessions menu item (below), not its own proximit
     staffWalk(c, [[20.65, ZM - .9]], 1.2),
     staffFace(c, 18.55, ZM - .9),
     ...staffPlace(c, DYN.popcorn, [19.6, CF + 1.16, ZM - .9]),   // counter centre: 1.05 m, not 1.40
-    procStep(dest.who, takeSide === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    procStep(dest.who, destReachPose(dest.who, takeSide), .45, false, .9),
     doStep(() => { attach(DYN.popcorn, PEOPLE[dest.who], takeSide, [0, -.24, .05]);
       say2(dest.who === 'frank' ? 'Frank carries the popcorn · Frank 拿爆米花' : 'Popcorn for two · 爆米花'); ACT.staffHold.delete(c); }),
     wait(.45),
@@ -14504,7 +14530,7 @@ function buyConcession(prop, sayLine, price) {   // concessions menu item, not i
       ...staffFetch(c, prop, 'R', [0, -.08, .05]),
       staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9),
       ...staffPlace(c, prop, [19.6, CF + 1.16, ZM - .9]),
-      procStep(dest.who, takeSide === 'L' ? 'reachL' : 'reach', .45, false, .9),
+      procStep(dest.who, destReachPose(dest.who, takeSide), .45, false, .9),
       doStep(() => { attach(prop, PEOPLE[dest.who], takeSide, [0, -.06, .05]);
         say2(dest.who === 'frank' ? 'Frank carries it · Frank 先拿著' : 'Here you are · 給你'); ACT.staffHold.delete(c); }),
       wait(.45),
@@ -14548,14 +14574,14 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
     wait(.45),
     staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9),
     ...staffPlace(c, DYN.popcorn, [19.6, CF + 1.16, ZM - .9]),
-    procStep(popDest.who, popDest.side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    procStep(popDest.who, destReachPose(popDest.who, popDest.side), .45, false, .9),
     doStep(() => attach(DYN.popcorn, PEOPLE[popDest.who], popDest.side, [0, -.24, .05])),
     wait(.45),
     staffWalk(c, [[20.35, ZM - 2.0]], 1.2), staffFace(c, 19.55, ZM - 2.0, .4),
     ...staffFetch(c, DYN.cola, 'R', [0, -.08, .05]),
     staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9),
     ...staffPlace(c, DYN.cola, [19.6, CF + 1.16, ZM - .9]),
-    procStep(colaDest.who, colaDest.side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    procStep(colaDest.who, destReachPose(colaDest.who, colaDest.side), .45, false, .9),
     doStep(() => { attach(DYN.cola, PEOPLE[colaDest.who], colaDest.side, [0, -.06, .05]);
       say2('Combo — popcorn and cola · 套餐好了'); ACT.staffHold.delete(c); }),
     wait(.45),
@@ -14709,7 +14735,11 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
                ? (say2('Frank 手上沒空 · Frank has no free hand'), refreshAct())   // plush+item in his hands: no empty-hand mime + phantom portion; keepsake+item pockets instead (round17 P3)
              : runSeq([
              ...pocketHeldSteps('frank'),
-             procStep('frank', freeHand(PEOPLE.frank) === 'L' ? 'reachL' : 'reach', .8, false, 1.0),
+             procStep('frank', (() => { const side = freeHand(PEOPLE.frank) ||
+                 [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE.frank && isPocketable(q))?.[1].side || 'R';
+               const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank && !isPocketable(q));
+               return other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')   // keepsake L + item R: pocket frees L, reach L cradling the item (was reach R through it)
+                 : (side === 'L' ? 'reachL' : 'reach'); })(), .8, false, 1.0),
              doStep(() => attach(it.q, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', it.off, 0, it.drink ? 'prop_cup' : 'prop_plate')),
              procStep('frank', it.drink ? 'seatedDrink' : 'seatedEat', 2.6, true),
              doStep(() => { if (ACT.held.get(it.q)?.person === PEOPLE.frank) { consumeEdible(it.q, 'frank'); detach(it.q, it.at, 0); } })],
