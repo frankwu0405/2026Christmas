@@ -5410,8 +5410,11 @@ function crewUpdate(dt) {
     // while a sequence holds staff (staffHold leak fix)
     if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && Math.abs(c.y - Y) < 2.5 && dist < 3.0 && T - c.hi > 14 && c.p.busy <= 0 && (c.moving || 0) < .03) {   // floor gate: xz distance alone greeted/waved through the slab at heroes a storey away (roamer near-turn already had it)   // roamer on a queue slot translating: no mid-stride gesture fade-drag
       if (Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
-      else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role]
-            : ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(c.post) ? (c.post === 'passChef' ? 'bow' : c.clip ?? ROLE_CLIP[c.role]) : 'wave');   // restaurant staff greet from their job: no shaker/pan/tray vanishing for a wave
+      else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) {
+          if (c.role === 'vendor') procEmote(c.p, 1.8, POSES.reach, 'reach');   // present toward the counter: wave clip is an empty gift cradle at vendor posts
+          else c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role]
+            : c.post === 'passChef' ? 'bow'
+            : ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) ? (c.clip ?? ROLE_CLIP[c.role]) : 'wave'); }   // staff greet from their job: no pitcher/pan/box/programme/shaker vanishing for a wave (cinema wave presented an empty hand, programme hidden)
           say(c.hiText || ROLE_HI[c.role], 2.6, -1);   // already singing to them: greet words only, no song restart
         if ((c.path || c.ring) && window.__act && __act.met) __act.met[c.role] = true; } }   // ambient hello counts: the button then uses the again-line, not a second first hello
     else if (!staged && !c.path && !c.ring && !(c.look > 0) && (c.next -= dt) <= 0) {
@@ -5713,13 +5716,13 @@ function crPropOn(e, group, want) {
     case 'hipster': return (want === 'coffee' || (e.kind === 'hipster' && e.seq && e.sitAmt < .5)) && !e.holding && e.seatAct !== 'drink';   // cafe hipster carries his cup in/out; seated it waits on the table
     case 'streetwearclerk': return want === 'show' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // wardrobe floor clerk carries the piece he is presenting between marks: it must not vanish for the walk and regrow on arrival
     case 'fashionclerk': return want === 'fold' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // floor clerk carries the stack between marks like the streetwear clerk: fold-only made it vanish for the walk and regrow on arrival
-    case 'barista': return want === 'pour' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan';   // jug/cup stays in hand between pours (chef pan/bartender shaker precedent): pour-only vanished it every rest beat and regrew it on the next pour
-    case 'bobavendor': return want === 'serve' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan';   // cup stays in hand between serves, same vanish/regrow as barista
-    case 'chef': return want === 'stir' || e.pose === 'foldArm' || e.pose === 'chat' || e.pose === 'scan';   // pan/spoon stay in hand between stirs   // pan/spoon in hand while stirring or plating
-    case 'bartender': return want === 'shake' || e.pose === 'chat' || e.pose === 'scan';   // shaker stays in hand between shakes, never vanishes mid-service
-    case 'giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan' || e.pose === 'chat';   // stall keeper holds the piece between customers (chef pan / bartender shaker already stay): wrap-only vanished it for every scan/chat beat and regrew it on the next wrap; propBlankT still blanks the handed-over twin
+    case 'barista': return want === 'pour' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // idle: jug/mug dangle at her sides like the full model, never vanish for the rest beat and regrow on the next pour   // jug/cup stays in hand between pours (chef pan/bartender shaker precedent): pour-only vanished it every rest beat and regrew it on the next pour
+    case 'bobavendor': return want === 'serve' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // cup stays in hand between serves, same vanish/regrow as barista
+    case 'chef': return want === 'stir' || e.pose === 'foldArm' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // pan/spoon stay in hand between stirs   // pan/spoon in hand while stirring or plating
+    case 'bartender': return want === 'shake' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose);   // shaker stays in hand between shakes, never vanishes mid-service
+    case 'giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan' || e.pose === 'chat' || (want === 'idle' && !e.pose);   // stall keeper holds the piece between customers (chef pan / bartender shaker already stay): wrap-only vanished it for every scan/chat beat and regrew it on the next wrap; propBlankT still blanks the handed-over twin
     case 'vendor': return want === 'sell' && !!e.giftPost && e.post !== 'popcornCart';
-    case 'cinema': return (want === 'usher' || e.pose === 'chat' || e.pose === 'scan') && e.post !== 'popcorn';   // programme/torch in hand at the counter between serves: usher-only popped it in for the serve clip and out again after
+    case 'cinema': return (want === 'usher' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose)) && e.post !== 'popcorn';   // programme/torch in hand at the counter between serves: usher-only popped it in for the serve clip and out again after
     default: return false;
   } }
 const CR_WAITER_SETS = { order: ['prop_notepad', 'prop_pen'], placefood: ['prop_plate', 'prop_tray'],
@@ -5902,6 +5905,7 @@ function crItem(kind) {
   else if (kind === 'camera') { box(.17, .11, .09, '#2a2c30'); cyl(.038, .07, '#17181c', 0, 0, .07).rotation.x = PI / 2; box(.06, .035, .05, '#3a3d42', 0, .07); }
   else if (kind === 'programme') { box(.15, .21, .02, '#9c2f3c'); box(.13, .19, .022, '#f4ead7', .006); box(.09, .05, .024, '#e0a83c', .006, .05); }
   else if (kind === 'notepad') { box(.13, .18, .018, '#f4efe6'); box(.13, .03, .02, '#3d3d48', 0, .085); }
+  else if (kind === 'bell') { const b = new THREE.Mesh(new THREE.ConeGeometry(.055, .11, 12), mat('#d4a640')); b.position.y = -.07; g.add(b); cyl(.012, .05, '#6e4526', 0, .01); }   // Santa's bell, hangs below the fist
   else if (kind === 'guitar') { const b = new THREE.Mesh(new THREE.SphereGeometry(.17, 12, 9), mat('#b07a3e')); b.scale.set(1, 1.15, .42); b.position.set(0, -.1, 0); g.add(b);
     const nk = box(.045, .42, .03, '#6e4526', .1, .18); nk.rotation.z = -.42; }
   else { box(.17, .15, .17, col); box(.18, .04, .06, '#f2d27a'); box(.06, .04, .18, '#f2d27a'); }
@@ -7046,6 +7050,8 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         if (pose === 'lookdown' || clip === 'commute') baked = 'phone';
         else if (!['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }
       else if (e.m === 'photographer') { baked = 'camera'; bakedSide = 'L'; }
+      else if (e.m === 'santa') baked = 'bell';   // bell hangs below his R fist in hoho/idle/walk (full propBones.bell); proxy Santa swung empty hands
+      else if (e.m === 'caroler') { baked = 'book'; bakedSide = 'L'; }   // songbook in both hands in sing/idle/walk (baked addons mesh); proxy caroler walked bookless
       else if (e.m === 'security' && e.seat === undefined &&
           (clip === 'patrol' || pose === 'radio' || pose === 'scan' || pose === 'carryBoth' || (e.moving || 0) > .02)) { baked = 'torch'; bakedSide = 'L'; }   // flashlight cen x+.126 (L), radio x-.191 (R, arm aim only: one pooled item per proxy)
       else if ((e.kind === 'student' || e.kind === 'hipster') && e.seq && (sitA < .5 || clip === 'sip' || clip === 'coffee')) baked = 'cup';   // seated sip: table cup hides, hand cup must not
@@ -7054,17 +7060,17 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'performer' && (clip === 'strum' || clip === 'wave' || pose === 'bow' || pose === 'chat')) { baked = 'guitar'; bakedSide = 'L'; }
       else if (e.m === 'waiter' && clip === 'order') { baked = 'notepad'; bakedSide = 'L'; }   // notepad in L, pen writes with R
       else if (e.m === 'waiter' && (clip === 'serve' || clip === 'placefood' || e.post === 'hallWaiter')) { baked = 'tray'; bakedSide = 'L'; }   // tray cen x+.22 under handL; proxy put it in R
-      else if (e.m === 'barista' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) baked = 'cup';   // jug/cup stays between pours (chat/scan vanished it at swap)
-      else if (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) { baked = 'cup'; bakedSide = 'L'; }   // boba cup cen x+.042, presented in L
-      else if (e.m === 'chef' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan')) { baked = 'pan'; bakedSide = 'L'; }   // pan cen x+.08 in L, spoon stirs with R; proxy chef stirred empty-handed
-      else if (e.m === 'bartender' && (clip === 'shake' || pose === 'chat' || pose === 'scan')) baked = 'shaker';   // shaker stays between shakes; proxy bartender shook air
-      else if (e.m === 'cinema' && (clip === 'usher' || pose === 'chat' || pose === 'scan') && e.post !== 'popcorn') baked = 'programme';   // programme cen x-.14 in R fingers; proxy usher empty-handed
+      else if (e.m === 'barista' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'cup';   // jug/cup stays between pours (chat/scan vanished it at swap)
+      else if (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'cup'; bakedSide = 'L'; }   // boba cup cen x+.042, presented in L
+      else if (e.m === 'chef' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'pan'; bakedSide = 'L'; }   // pan cen x+.08 in L, spoon stirs with R; proxy chef stirred empty-handed
+      else if (e.m === 'bartender' && (clip === 'shake' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'shaker';   // shaker stays between shakes; proxy bartender shook air
+      else if (e.m === 'cinema' && (clip === 'usher' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02)) && e.post !== 'popcorn') baked = 'programme';   // programme cen x-.14 in R fingers; proxy usher empty-handed
       else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';   // crPropOn parity (giftPost unset today: baked gift suppressed at vendor posts, reach/showArm poses instead)
-      else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
+      else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
     }
     if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
         !['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
-    if (e.reactT > 0 && baked !== 'briefcase' && baked !== 'guitar') baked = null;   // wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
+    if (e.reactT > 0 && baked !== 'briefcase' && baked !== 'guitar' && baked !== 'book') baked = null;   // caroler book stays in the L hand through the wave, like the full addons mesh   // wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
     const handPos = _impHandPos;
     for (let sd = 0; sd < 2; sd++) { const side = sd ? 1 : -1, ft = feet[sd], other = feet[1 - sd], R = sd === 0;
       const swing = -Math.asin(clamp(other.fwd / .37, -1, 1)) * 1.1;   // contralateral, shape-matched, no warp surge
@@ -7102,8 +7108,9 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (clip && /^(serve|sell|wrap|fold|show|stir|shake|pour|order|placefood|usher|refill|wine|present|receive|flowers|umbrella|opendoor|pullchair)$/.test(clip))
         set(-1.2 + (R ? osc : -osc) * .15, .38, .92);   // work gesture, both hands at the counter
       else if (clip && /^(carrybag|carryboth|bags_)/.test(clip)) { if (R) set(-.08, -.04); }
-      if (!armSet && baked && (bakedSide === 'R') === R) {
-        if (baked === 'briefcase') set(-.08, -.05);   // stiff at the side, never swinging
+      if (!armSet && baked === 'book') set(-1.02, .48, .92);   // songbook up in both hands, sing/idle/walk alike (wave: R armSet raised, L keeps the book)
+      else if (!armSet && baked && (bakedSide === 'R') === R) {
+        if (baked === 'briefcase' || baked === 'bell' || pose === 'scan' || (!clip && !pose)) set(-.08, -.05);   // stiff at the side, never swinging: briefcase, Santa bell, and the idle/scan staff prop dangling at the thigh like the slim/full model (proxy cradled it at the waist, swap popped it 20 cm)
         else if (baked === 'camera' || baked === 'garment') set(-1.2, .42, .93);
         else if (baked === 'torch') set(-1.25, .3, .95);   // flashlight arm forward, lens ahead, not swinging at the hip
         else if (baked === 'guitar') set(-1.5, .3, .9);
@@ -7124,9 +7131,9 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1, 0); }
     // pooled item in the same hand the full model holds it in (swap continuity)
     const kind = typeof e.holding === 'string' ? e.holding : e._xfer || baked;
-    if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar')))) { const obj = impItem(kind);   // briefcase/guitar stay in hand through the wave, like the full model
+    if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar' || kind === 'book')))) { const obj = impItem(kind);   // briefcase/guitar stay in hand through the wave, like the full model
       if (obj) { const lp = kind === 'popcorn' ? [0, seatHip + .1, .3]
-          : pose === 'hold' && e.holding ? [(handPos[0][0] + handPos[1][0]) / 2, (handPos[0][1] + handPos[1][1]) / 2, (handPos[0][2] + handPos[1][2]) / 2]
+          : (pose === 'hold' && e.holding) || (kind === 'book' && e.reactT <= 0) ? [(handPos[0][0] + handPos[1][0]) / 2, (handPos[0][1] + handPos[1][1]) / 2, (handPos[0][2] + handPos[1][2]) / 2]   // songbook centred between both hands; wave: L handPos via bakedSide
           : handPos[kind === 'tray' || (!e.holding && !e._xfer && bakedSide === 'L') ? 1 : 0];   // carried tray rides L like the baked one
         obj.position.set(e.x + (lp[0] * cy + lp[2] * sy) * h, e.y + lp[1] * h + bob + (kind === 'tray' ? .03 : 0),
           e.z + (-lp[0] * sy + lp[2] * cy) * h);
@@ -8736,14 +8743,21 @@ Person.prototype.update = function (dt) {
     // cafe pour: the sequence suppresses the baked mug set only, so the
     // pitcher stays in her hand over the DYN cup (was '*' = empty-hand mime)
     const mugSuppressed = this.role === 'barista' && this.propOff.has('prop_mug');
-    const on = !dynInHand && (!dynNear || mugSuppressed) && !this.proc && STAFF_PROP_CLIP[this.role] === this.cur && !this.propOff.has('*');
-    const sAct = this.acts && this.acts[this.cur], sRamp = sAct ? clamp(Math.min(sAct.time / .28, (sAct.getClip().duration - sAct.time) / .28), 0, 1) : 1;
+    // work prop stays in hand through idle (pitcher/mug, pan/spoon, shaker,
+    // box, programme dangle at the sides, measured idle renders): work-clip-
+    // only scaled it out at every gesture end and regrew it at the next,
+    // while the slim/proxy tiers kept it through chat/scan/idle. Off only
+    // for wave/walk/proc/DYN-in-hand, smoothed so those never snap either.
+    const on = !dynInHand && (!dynNear || mugSuppressed) && !this.proc && STAFF_PROP_CLIP[this.role] &&
+      (STAFF_PROP_CLIP[this.role] === this.cur || this.cur === 'idle') && !this.propOff.has('*');
+    this._propS = clamp((this._propS ?? (on ? 1 : 0)) + clamp((on ? 1 : 0) - (this._propS ?? (on ? 1 : 0)), -dt * 4, dt * 4), 0, 1);
+    const sRamp = this._propS;
     // scene duplicate at the post: potChef stirs the real stew pot (baked
     // pan was a second vessel, a black slab in his L hand); the bartender's
     // coupe already waits filled on the bar (baked one = two coupes)
     const postHide = this.post === 'potChef' ? /^prop_pan$/ : this.role === 'bartender' ? /^prop_coupe/ : null;
-    for (const g of this.propGroups) { g.visible = on && !this.propOff.has(g.name) && !(postHide && postHide.test(g.name));
-      if (g.visible) g.scale.setScalar(Math.max(.001, sRamp)); }   // shaker/pan scale in with the work gesture, never snap
+    for (const g of this.propGroups) { g.visible = sRamp > .02 && !this.propOff.has(g.name) && !(postHide && postHide.test(g.name));
+      if (g.visible) g.scale.setScalar(Math.max(.001, sRamp)); }
   }
   if (this.hhAmt > .01 && /^handhold_/.test(this.cur || '')) {
     // procedural stride over the frozen hold pose (see handholdStride):
@@ -9774,7 +9788,10 @@ ACT.met = {};   // who they have already greeted: first hello vs welcome-back ca
 const staffGreet = (c, tx, tz, first, again) => [
   staffFace(c, tx, tz),
   doStep(() => { say2(ACT.met[c.id || c.role] ? again : first); ACT.met[c.id || c.role] = true; }),
-  staffEmote(c, 'wave', 1.3)];
+  // greet from the job where a baked prop owns the hands (pour/stir/wrap/
+  // usher/shake): wave vanished the pitcher/pan/box/programme/shaker and
+  // cinema presented an empty hand; waiter/vendor wave empty-handed as before
+  staffEmote(c, ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) ? (c.clip ?? ROLE_CLIP[c.role]) : 'wave', 1.3)];
 
 /* --- live chairs: the builder records the chairs of the two hero tables in
    LIVECHAIRS instead of baking them; here they are built to the exact chair()
