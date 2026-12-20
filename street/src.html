@@ -5020,6 +5020,7 @@ const fadeOutFrom = (a, dur) => { if (a) { a.weight = a.getEffectiveWeight(); a.
    Round21: feed/highfive/selfie leg tracks measured CONSTANT (range 0.000,
    both heroes, shipped GLBs) -- layered too, loco legs under them. */
 const LAYER_CLIP = /^(wave|bow|clap|point|lookaround|heart|eat|drink|payphone|showclothes|holdplush|tryhat|showitem|receive|present|receiveflowers|flowers|umbrella|opendoor|pullchair|carrybag|carryboth|bags_.+|serve|sell|stir|shake|wrap|pour|order|placefood|refill|wine|showway|usher|hoho|sing|patrol|feed_.+|highfive_.+|selfie_.+)$/;
+const CONTACT_CLIP = /^(handhold_|escalatorhug|sidehug|forehead|twirl|treehug|highfive_)/;   // couple-contact clips: palms/trunk must meet on the clip fade, release decay runs fast (round34)
 const crLayered = n => !!n && !/^(idle|walk|strum)$/.test(n);   // crowd action overlay clips (round21 stripped legs): keeper/clerk turns shuffle under them
 class Person {
   constructor(s, height, kind) {
@@ -5064,7 +5065,7 @@ class Person {
        until the proc's own expiry). Same release, same idle/walk/run
        exclusion (proc-over-idle is the designed beat). No caller plays
        these today; parity keeps a future bags/handhold base honest. */
-    if (!/^(idle|walk|run)$/.test(n)) procRelease(this, LAYER_CLIP.test(n));
+    if (!/^(idle|walk|run)$/.test(n)) procRelease(this, LAYER_CLIP.test(n), CONTACT_CLIP.test(n), LAYER_CLIP.test(n) || CONTACT_CLIP.test(n));   // round34: layered/contact clip owns the arms -- a live carry cradle decays into it instead of blanking in one frame (pose [] over layered snapped the held hand 21-35 cm to the thigh, then the clip fade raised it again)
     this.held = null;   // a looping clip replaces any clamped hold; never leave held stale (loco early-returned forever on stale held)
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered clip rides over loco, never fades the legs out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== this.acts[n] &&
@@ -5223,7 +5224,7 @@ class Person {
       else a.timeScale = 1; }
   }
   gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; }
-    procRelease(this, LAYER_CLIP.test(n));   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s); round31: layered clip owns the arms, so release ends at base not carry (carry is [] over layered, cradle end snapped at expiry)
+    procRelease(this, LAYER_CLIP.test(n), CONTACT_CLIP.test(n), LAYER_CLIP.test(n) || CONTACT_CLIP.test(n));   // round34 carry-force/contact-fast as in play()   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s); round31: layered clip owns the arms, so release ends at base not carry (carry is [] over layered, cradle end snapped at expiry)
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered wave rides over walking legs, never fades them out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) fadeOutFrom(this.acts[this.cur], .2);
@@ -9196,7 +9197,7 @@ Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end po
      settle. Carry proc untouched (procRelease no-ops on it; layered clips
      already blank its pose, sit/handhold keep the cradle). Layered target
      ends at base (round31), full-body target ends at rest/carry. */
-  if (!/^(idle|walk|run)$/.test(n)) procRelease(this, LAYER_CLIP.test(n));
+  if (!/^(idle|walk|run)$/.test(n)) procRelease(this, LAYER_CLIP.test(n), CONTACT_CLIP.test(n), LAYER_CLIP.test(n) || CONTACT_CLIP.test(n));   // round34: carry cradle decays into a layered/contact clip (never blanks); sit/standup keep the cradle, contact clips keep an outer-hand cradle as release rest (toBase only for layered, else applyCarry bobbles it back at expiry); a putting hand is never released (procRelease no-ops on it, hand finishes the set-down)
   const ping = loop === 'pingpong';
   const hold = ping || loop === 'hold' || (loop === true && !LOOPABLE.test(n));
   const repeat = loop === true && !hold;
@@ -9251,10 +9252,13 @@ Person.prototype.update = function (dt) {
       selfie_frank:['prop_phone'] };   // selfie_sydney is the peace hand: no phone node, none shown
     const allow = new Set(HERO_PROP_CLIP[this.cur] || []);
     const forkProc = this.proc && (/^seatedEat(HoldL)?$/.test(this.proc.name || '') ||
-      (this.proc.name === 'release' && /^seatedEat(HoldL)?$/.test(this.proc.fromName || '')));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay
+      (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay. round34: any successor proc (release/putting/new gesture) carrying fromFork keeps it shrinking in the fist instead of vanishing at the hand-off
     if (forkProc) allow.add('prop_fork');   // R-fork variants only: an L-hand item (seatedEatL*) eats from the hand, Sydney's baked fork is hand.R-parented and must not ride the cradle fist   // fork in hand for the seated courses, plate stays the DYN one on the table
     const forkRamp = forkProc
-      ? clamp(Math.min(this.proc.name === 'release' ? 1 : this.proc.t / .4, (this.proc.dur - this.proc.t) / .4), 0, 1) : 1;   // fork is picked up / set back on the plate by scale at the dip, never pops in mid-air
+      ? /^seatedEat(HoldL)?$/.test(this.proc.name || '')
+        ? clamp(Math.min(this.proc.t / .4, (this.proc.dur - this.proc.t) / .4), 0, 1)
+        : this.proc.fromFork * clamp(1 - this.proc.t / Math.min(.38, this.proc.dur || .38), 0, 1)   // round34: decay from the scale the fork actually had at interruption -- cancel at the dip (ramp .25) regrew it to .95 in one frame under the old release ramp
+      : 1;   // fork is picked up / set back on the plate by scale at the dip, never pops in mid-air
     for (const g of this.propGroups) { const on = allow.has(g.name) && !ACT.suppress[who].has(g.name);
       g.visible = on; g.scale.setScalar(on ? (g.name === 'prop_fork' ? Math.max(.001, forkRamp) : 1) : 0); }   // visible AND scale: dress/plush stayed on her body after put-back/purchase on visible alone
     for (const [n, b] of Object.entries(this.propBones))
@@ -9322,7 +9326,8 @@ Person.prototype.update = function (dt) {
   if (this.proc) {
     this.proc.t += dt * ((typeof ACT !== 'undefined' && ACT.skip && ACT.run) ? 6 : 1);   // ⏭ scales proc poses too: no drinking from an empty hand after the seq ends
     const k = clamp(this.proc.t / this.proc.dur, 0, 1);
-    const env = this.proc.hold ? clamp(Math.min(this.proc.t * 3.2, (this.proc.dur - this.proc.t) * 3.2 + .001), 0, 1)   // was negative on the overshoot frame: pose applied reversed, residue stuck
+    const envRate = this.proc.envRate || 3.2;   // round34: fast contact release runs its envelope at 1/dur so the decay ends on the clip fade with no start snap (shortening dur alone snapped (1-dur*3.2) of the overlay off in one frame)
+    const env = this.proc.hold ? clamp(Math.min(this.proc.t * envRate, (this.proc.dur - this.proc.t) * envRate + .001), 0, 1)   // was negative on the overshoot frame: pose applied reversed, residue stuck
       : Math.min(1, Math.min(k, 1 - k) * 5);   // no .15 floor: constant poses snapped 7 deg at both ends
     /* round28: a gesture proc replaced the carry overlay at env=0, so a
        cradled prop snapped 21-35 cm to the idle/sit thigh in ONE frame and
@@ -9347,30 +9352,40 @@ Person.prototype.update = function (dt) {
     const heldSides = this.proc.toBase ? []   // round31: release into a layered clip ends at base, not carry -- carry pose is [] over layered clips, so ending at cradle snapped .20-.29 m to the clip arm at release expiry
       : (typeof ACT !== 'undefined' && ACT.held)
       ? [...ACT.held.values()].filter(h => h.person === this && !h.putting).map(h => h.side) : [];
+    const putSides = (typeof ACT !== 'undefined' && ACT.held)   // round34: a prop mid set-down arc still belongs to its hand -- that arm's target stays the cradle (rest stays base/carry) under ANY proc (release/carry/gesture), so the hand follows the prop to the surface and only lowers on env-out after it lands; a pose that specifies the arm (reach to the next item) still wins via poseA
+      ? [...ACT.held.values()].filter(h => h.person === this && h.putting).map(h => h.side) : [];
     const from = this.proc.from || null, wasBusy = this.proc.busy || [];
-    const inP = this.proc.hold ? clamp(this.proc.t * 3.2, 0, 1) : clamp(k * 5, 0, 1);
-    const outP = this.proc.hold ? clamp((this.proc.dur - this.proc.t) * 3.2 + .001, 0, 1) : clamp((1 - k) * 5, 0, 1);
-    const sig = heldSides.slice().sort().join('');
+    const inP = this.proc.hold ? clamp(this.proc.t * envRate, 0, 1) : clamp(k * 5, 0, 1);
+    const outP = this.proc.hold ? clamp((this.proc.dur - this.proc.t) * envRate + .001, 0, 1) : clamp((1 - k) * 5, 0, 1);
+    const sig = heldSides.slice().sort().join('') + '|' + putSides.slice().sort().join('');
     if (this.proc._sig === undefined) this.proc._sig = sig;
-    else if (sig !== this.proc._sig) { if (this._procAngles) this.proc._rebase = { from: this._procAngles, t: 0 }; this.proc._sig = sig; }
+    else if (sig !== this.proc._sig) {
+      const putChanged = sig.split('|')[1] !== this.proc._sig.split('|')[1];
+      const poseOwnsPut = putChanged && [...sig.split('|')[1], ...this.proc._sig.split('|')[1]]
+        .every(side => poseA['forearm.' + side]);   // putting proc / reach pose already specifies the arm: applied is continuous at landing, a rebase+dur-extension bobbles the hand back up to cradle
+      if (this._procAngles && !poseOwnsPut) this.proc._rebase = { from: this._procAngles, t: 0 };
+      if (putChanged && !poseOwnsPut && Number.isFinite(this.proc.dur))
+        this.proc.dur = Math.max(this.proc.dur, this.proc.t + .28);   // round34: putting-land rebase must finish before expiry, else the residual overlay snapped off at proc end (~.22 rad forearm)
+      this.proc._sig = sig; }
     let applied;
-    if ((!from && !heldSides.length && !wasBusy.length) || (this.proc.carry && !from) ||
-        (this.proc.carry && !Object.keys(poseA).length)) {   // carry pose [] = layered clip owns the arms, no overlay
+    if ((!from && !heldSides.length && !wasBusy.length && !putSides.length) || (this.proc.carry && !from && !putSides.length) ||
+        (this.proc.carry && !Object.keys(poseA).length && !putSides.length)) {   // carry pose [] = layered clip owns the arms, no overlay (unless a putting hand still has to follow its prop down)
       applied = {}; for (const [bone, a] of Object.entries(poseA)) applied[bone] = a.map(v => v * env);
     } else {
       const carryA = (bone, both) => bone.startsWith('forearm')
         ? [both ? .55 : 1.0, 0, 0]
         : [both ? .35 : .5, 0, (bone.endsWith('.L') ? 1 : -1) * (both ? .35 : .3)];   // CARRY single/both values
       const bones = new Set([...Object.keys(poseA), ...Object.keys(from || {})]);
-      for (const side of [...heldSides, ...wasBusy]) { bones.add('upper_arm.' + side); bones.add('forearm.' + side); }
+      for (const side of [...heldSides, ...wasBusy, ...putSides]) { bones.add('upper_arm.' + side); bones.add('forearm.' + side); }
       applied = {};
       for (const bone of bones) {
         const side = bone.endsWith('.L') ? 'L' : bone.endsWith('.R') ? 'R' : null;
         const arm = /^(upper_arm|forearm)\./.test(bone), nowBusy = arm && heldSides.includes(side);
-        const target = poseA[bone] || (nowBusy ? carryA(bone, heldSides.length > 1) : [0, 0, 0]);
+        const putBusy = arm && putSides.includes(side);
+        const target = poseA[bone] || (nowBusy || putBusy ? carryA(bone, heldSides.length + putSides.length > 1) : [0, 0, 0]);
         const rest = nowBusy ? carryA(bone, heldSides.length > 1) : [0, 0, 0];
-        const start = arm && wasBusy.includes(side)
-          ? (from && from[bone] || carryA(bone, wasBusy.length > 1))
+        const start = arm && (wasBusy.includes(side) || putBusy)
+          ? (from && from[bone] || carryA(bone, wasBusy.length + putSides.length > 1))
           : (from && from[bone] || [0, 0, 0]);
         applied[bone] = start.map((v, i) => { const mid = v + (target[i] - v) * inP;
           return mid + (rest[i] - mid) * (1 - outP); });
@@ -9416,7 +9431,7 @@ Person.prototype.update = function (dt) {
         ua.quaternion.slerp(this._qTrayTgt.ua, w); fa.quaternion.slerp(this._qTrayTgt.fa, w); } } }
   if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc &&
       (/^seatedEat/.test(this.proc.name || '') ||
-       (this.proc.name === 'release' && /^seatedEat(HoldL)?$/.test(this.proc.fromName || '')))) {   // round33: Frank's root-node fork follows the decaying hand too, never frozen at the mouth while the fist leaves
+       (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0))) {   // round33/34: Frank's root-node fork follows the decaying/successor hand too, never frozen at the mouth while the fist leaves
     const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name || '') ? 'hand.L' : 'hand.R');
     if (fork && hand && fork.parent && !fork.parent.isBone) {   // Frank's fork is a root node (sit clip parks it at y=-1: he ate with an empty fist); Sydney's is hand-parented already
       this.wrap.updateMatrixWorld(true);
@@ -9432,6 +9447,18 @@ function procRestore(p) {   // bones the old pose touched but the new one doesn'
   if (!p || !p._procBase) return;
   for (const [bone, base] of p._procBase) { const b = p.bone(bone);
     if (b && b.quaternion.equals(base.out)) b.quaternion.copy(base.clip); } }
+function forkState(p) {   // round34: seated-eat fork scale at hand-off, so a successor proc shrinks it from where it is (dip cancel regrew .25 -> .95) instead of vanishing/regrowing
+  const q = p && p.proc; if (!q) return {};
+  if (/^seatedEat(HoldL)?$/.test(q.name || ''))
+    return { fromName: q.name, fromFork: clamp(Math.min(q.t / .4, (q.dur - q.t) / .4), 0, 1) };
+  if (/^seatedEat(HoldL)?$/.test(q.fromName || '') && q.fromFork > 0)
+    return { fromName: q.fromName, fromFork: q.fromFork * clamp(1 - q.t / Math.min(.38, q.dur || .38), 0, 1) };
+  return {}; }
+function puttingRemain(p) {   // seconds until the longest set-down arc in this person's hand lands
+  if (typeof ACT === 'undefined' || !ACT.held) return 0;
+  let r = 0; for (const h of ACT.held.values())
+    if (h.person === p && h.putting) r = Math.max(r, (1 - h.putting.t) * (h.putting.dur || .34));
+  return r; }
 function procStart(p) {   // where the arms are when a gesture replaces carry/previous pose (round28 blend)
   const held = (typeof ACT !== 'undefined' && ACT.held)
     ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
@@ -9439,7 +9466,7 @@ function procStart(p) {   // where the arms are when a gesture replaces carry/pr
     !(typeof PEOPLE !== 'undefined' && p === PEOPLE.frank && ACT.base.frank === 'carryboth' &&
       typeof FR !== 'undefined' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk));   // mirror applyCarry: layered clip / standing carryboth owns the arms, overlay was []
   return { from: p.proc ? (p._procAngles || null) : null,
-           busy: carryLive ? held : [], carryBoth: held.length > 1 }; }
+           busy: carryLive ? held : [], carryBoth: held.length > 1, ...forkState(p) }; }
 function procHold(p, dur, pose, name = null) { if (p) { const st = procStart(p); procRestore(p); p.proc = { t: 0, dur, pose, hold: true, name }; Object.assign(p.proc, st); } }
 function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p); procRestore(p); p.emote('idle', true); p.proc = { t: 0, dur, pose, name }; Object.assign(p.proc, st); } }   // round21: emote('idle') set busy=1.8s (idle dur-.2) and Person.loco early-returned for heroes -- proc arms froze the legs while the root translated; looping idle keeps busy=0, loco legs run under the proc pose
 /* round30: interruption (cancel / gesture clip / ride end / state exit) used
@@ -9448,22 +9475,49 @@ function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p)
    held hands already blended via applyCarry's live-angle resume, empty hands
    had no carry to resume into). Release instead: pose [] from the live
    angles, two-phase tick blends start -> rest (carry if still busy, else
-   base) over .38 s, ends exactly at rest. No-op on carry/release/no pose. */
-function procRelease(p, toBase = false) { if (!p || !p.proc || p.proc.carry) return;
+   base) over .38 s, ends exactly at rest. No-op on carry/release/no pose.
+   round34: (a) a putting hand is never released -- the set-down proc is
+   prop-grounded like carry, converting it to release left the prop arcing
+   alone while the hand decayed to base up to .38 s before it landed
+   (same-spot emote within .7 s of a set-down); the tick keeps a putting
+   arm on its cradle target under any proc, and a release created while a
+   putting arc is live (other hand held) extends past the landing.
+   (b) forceCarry: a layered/contact clip owns the arms, so a live carry
+   cradle decays into the clip instead of blanking pose-[] in one frame.
+   (c) fast: couple-contact clips decay over .30 s at envRate 1/dur --
+   residual overlay .44/.11 at .1/.2 s vs .61/.21, palms meet on the .22 s
+   clip fade; peak angular velocity +17% over the old mid-decay peak, no
+   start snap (f(0)=1 exactly). */
+function procRelease(p, toBase = false, fast = false, forceCarry = false) {
+  if (!p || !p.proc || p.proc.name === 'putting') return;
+  if (p.proc.carry && !forceCarry) return;
+  const putRemain = puttingRemain(p);
   if (p.proc.name === 'release') {   // cancel release already decaying, then a layered clip starts: retarget its rest to base (sig rebase smooths it), else it ends at cradle and snaps to the clip arm
     if (toBase && !p.proc.toBase) { p.proc.toBase = true; p.proc.busy = []; }
     else if (!toBase && p.proc.toBase) {   // round33 symmetric: layered clip then sit/handhold inside the .38 s decay -- release was ending at base, held prop dipped to the clip arm then bobbed back to cradle when applyCarry resumed; retarget rest to carry (sig rebase smooths it)
       const held = (typeof ACT !== 'undefined' && ACT.held)
         ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
       if (held.length) { p.proc.toBase = false; p.proc.busy = held; p.proc.carryBoth = held.length > 1; } }
+    if (fast && !p.proc.fast) {   // contact clip after a plain release (clipStep then emote): rescale preserving the residual factor, no jump
+      const rate = p.proc.envRate || 3.2;
+      const f = clamp(1 - p.proc.t * rate, 0, 1) * clamp((p.proc.dur - p.proc.t) * rate, 0, 1);
+      p.proc.fast = true; p.proc.envRate = 1 / .3; p.proc.dur = .3;
+      p.proc.t = .3 * (1 - Math.sqrt(f)); }
+    if (putRemain > 0) p.proc.dur = Math.max(p.proc.dur, p.proc.t + putRemain + .3125);   // putting hand lowers only after the prop lands
     return; }
-  const from = p._procAngles, fromName = p.proc.name || null;
+  const fresh = typeof T === 'undefined' || T - (p._procAnglesAt ?? -9) < .05;
+  const from = p.proc.carry && !fresh ? null : p._procAngles;   // a carry overlay not on screen (pose [] / not yet ticked) has nothing to decay; stale angles must not resurrect
+  const fk = forkState(p), fromName = fk.fromName || p.proc.name || null;
   if (!from || !Object.values(from).some(a => a.some(v => Math.abs(v) > .01))) { procRestore(p); p.proc = null; return; }
   const held = toBase ? [] : (typeof ACT !== 'undefined' && ACT.held)
     ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
+  const putSides = (typeof ACT !== 'undefined' && ACT.held)
+    ? [...ACT.held.values()].filter(h => h.person === p && h.putting).map(h => h.side) : [];
   procRestore(p);
-  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', fromName, toBase,
-    from, busy: held, carryBoth: held.length > 1 }; }   // fromName: prop gating keyed to the source pose (seatedEat fork) survives the decay instead of vanishing at the mouth on cancel/stand
+  const dur = Math.max(fast ? .3 : .38, putRemain > 0 ? putRemain + .3125 : 0);
+  p.proc = { t: 0, dur, pose: () => [], hold: true, name: 'release', fromName, toBase,
+    fast: !!fast, envRate: fast ? 1 / .3 : undefined, fromFork: fk.fromFork || 0,
+    from, busy: [...held, ...putSides], carryBoth: held.length + putSides.length > 1 }; }   // fromName/fromFork: prop gating keyed to the source pose (seatedEat fork) survives the decay instead of vanishing at the mouth on cancel/stand
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
   browse: k => [['upper_arm.R', .55 + Math.sin(k * 9) * .12, 0, -.15], ['forearm.R', .5, 0, 0], ['head', .28, Math.sin(k * 4) * .3, 0], ['chest', .12, 0, 0]],
@@ -9836,20 +9890,24 @@ function applyCarry() { const persons = [PEOPLE.sydney, PEOPLE.frank,
     ...[...ACT.held.values()].map(h => h.person)].filter((p, i, a) => p && a.indexOf(p) === i);
   for (const p of persons) { if (!p) continue;
   const sides = [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side);   // waiter/staff carry too: plates cradled level in bent arms, never welded to swinging hands
+  const putSides = [...ACT.held.values()].filter(h => h.person === p && h.putting).map(h => h.side);
   const liveAngles = (p.proc || (typeof T !== 'undefined' && T - (p._procAnglesAt ?? -9) < .05)) ? (p._procAngles || null) : null;   // resume from where the arms actually are; stale angles from a long-expired pose must not resurrect
   if (!sides.length) {   // set-down arc: the hand follows the prop down instead of the carry-clear snap (21-35 cm, FK round29)
     const putting = [...ACT.held.values()].filter(h => h.person === p && h.putting).map(h => h.side);
     if (putting.length && liveAngles && !(p.proc && p.proc.name === 'putting') &&
-        !(p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) && !LAYER_CLIP.test(p.cur || '') &&
+        !(p.proc && !p.proc.carry && p.proc.name !== 'release' && p.proc.t < p.proc.dur - .01) && !LAYER_CLIP.test(p.cur || '') &&
         !(p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk)))
-      p.proc = { t: 0, dur: .7, hold: true, pose: CARRY[putting[0]], name: 'putting',
-        from: liveAngles, busy: [putting[0]], carryBoth: false };
+      p.proc = { t: 0, dur: .7, hold: true, pose: CARRY[putting[0]], name: 'putting',   // round34: a set-down starting inside a release decay replaces it (was blocked: hand finished decaying to base while the prop arced alone); fork state carries over
+        from: liveAngles, busy: [putting[0]], carryBoth: false, ...forkState(p) };
     else if (p.proc && p.proc.carry && liveAngles && Object.values(liveAngles).some(a => a.some(v => Math.abs(v) > .01))) {   // detach without a putting arc (pocket/transfer): cradle decays to base, never snaps 21-35 cm (round30)
       p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', from: liveAngles, busy: [], carryBoth: false }; }
     else if (p.proc && p.proc.carry) p.proc = null;
     continue; }
+  if (p.proc && p.proc.name === 'release' && putSides.length)   // round34: set-down of one hand while the other still holds, inside a release: extend past the landing (tick keeps the putting arm on its cradle target)
+    p.proc.dur = Math.max(p.proc.dur, p.proc.t + puttingRemain(p) + .3125);
   if (p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) continue;   // a live gesture owns the arm; seq end re-applies
-  const pose = CARRY[sides.length > 1 ? 'both' : sides[0]], sig = sides.slice().sort().join('');
+  const pose = CARRY[sides.length > 1 ? 'both' : sides[0]],
+    sig = sides.slice().sort().join('') + '|' + putSides.slice().sort().join('');   // tick sig parity (round34 putting sides)
   p.proc = { t: p.proc && p.proc.carry && p.proc._sig === sig ? p.proc.t : 0, dur: Infinity, hold: true, carry: true, _sig: sig,
     from: liveAngles, busy: sides.slice(), carryBoth: sides.length > 1,   // round29: carry resumes from live angles (gesture-end cradle stays cradled, no env-in dip to the thigh)
     pose: () => (LAYER_CLIP.test(p.cur || '') ||
@@ -10749,8 +10807,7 @@ function faceEachOther(dur = .55) {
 }
 const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, () => {},
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
-    if (p && p.proc && p.proc.carry) p.proc = null;   // the clip owns both arms (show/drink/hug); carry re-applies at seq end
-    else if (p) procRelease(p, LAYER_CLIP.test(name));   // round31: a live gesture proc (procDur tail past its step, dinner-chat hold, cancel release) kept ticking its overlay over the clip arms until its own expiry -- FK hand dev .16-.46 vs clip alone (warmhands over eat .42, toast over wave .46, pull tail over payphone); release decays it over the clip fade-in instead, no snap, ending at base under a layered clip (release proc itself is a no-op here)
+    if (p) procRelease(p, LAYER_CLIP.test(name), CONTACT_CLIP.test(name), LAYER_CLIP.test(name) || CONTACT_CLIP.test(name));   // round34: carry cradle decays into the clip (was proc=null: held hand snapped cradle -> thigh in one frame at clip start, then the fade raised it); sit/handhold clipSteps keep the cradle, carry re-applies at seq end   // round31: a live gesture proc (procDur tail past its step, dinner-chat hold, cancel release) kept ticking its overlay over the clip arms until its own expiry -- FK hand dev .16-.46 vs clip alone (warmhands over eat .42, toast over wave .46, pull tail over payphone); release decays it over the clip fade-in instead, no snap, ending at base under a layered clip (release proc itself is a no-op here)
     if (suppress) suppressCount(ACT.suppress[who], suppress, 1); if (p) p.emote(name, loop); },
   () => { if (suppress) suppressCount(ACT.suppress[who], suppress, -1); });   // gating regrows the baked twin only in its owning clip, never at detach
 const procStep = (who, pose, dur, hold = false, procDur = dur) => step(dur, () => {},
@@ -17101,8 +17158,8 @@ function escalatorRide(hug, down = false, sydSide = 'R', frkSide = 'R') {
   const x0 = down ? -42.55 : -30.35, xTop = down ? -30.35 : -42.55, dur = Math.abs(xTop - x0) / E.belt;
   return { dur, noCancel: true,   // mid-incline has no honest landing: ⏭ is the escape
     start() { phase = 0; t = 0; ACT.escRiding = true; face = FR.face = faceV;
-      procHold(PEOPLE.sydney, hug ? 5.4 : dur, ...railPoseFor(PEOPLE.sydney, sydSide));
-      procHold(PEOPLE.frank, hug ? 5.4 : dur, ...railPoseFor(PEOPLE.frank, frkSide));   // rail hand = free hand, whole ~22 s ride (hug starts ~5.2 s in); other hand cradles its cocoa/strip/bag (round27)
+      procHold(PEOPLE.sydney, hug ? 99 : dur, ...railPoseFor(PEOPLE.sydney, sydSide));
+      procHold(PEOPLE.frank, hug ? 99 : dur, ...railPoseFor(PEOPLE.frank, frkSide));   // rail hand = free hand, whole ~22 s ride (hug starts ~5.18 s in); other hand cradles its cocoa/strip/bag (round27). round34: hug rail was dur 5.4, env-out started ~5.09 s and both rail hands pre-lowered ~.09 s before the hug clip; hold to the trigger and release into the hug instead
       say2(hug ? 'One step lower, as always · 老樣子' : 'Hold the rail · 扶好扶手'); },
     update(k, dt) { t += dt;
       const sx = x0 + dir * E.belt * t, fx = sx - dir * .4;
@@ -17110,7 +17167,7 @@ function escalatorRide(hug, down = false, sydSide = 'R', frkSide = 'R') {
       FR.x = fx; FR.z = E.zc; FR.y = E.h(fx);
       FR.face = faceV;
       if (hug && phase === 0 && sx < -33.2) { phase = 1;
-        procRelease(PEOPLE.frank);   // both arms for the hug, not one on the rail; rail hand decays like Sydney's env-out, never snaps (round30)
+        procRelease(PEOPLE.frank, false, true);   // both arms for the hug, fast contact decay (Sydney's emote does the same centrally), not one on the rail; rail hand decays like Sydney's env-out, never snaps (round30)
         PEOPLE.sydney.emote('escalatorhug_sydney', 'pingpong'); PEOPLE.frank.emote('escalatorhug_frank', 'pingpong'); }   // 4.4 s phase, 2 s clip: sway, never a frozen clamp mid-ride
       if (hug && phase === 1) { face += angDiff(face, PI / 2) * Math.min(1, dt * 3.2);
         if (sx < -35.6) { phase = 2; PEOPLE.sydney.emote('idle', true);
@@ -17798,7 +17855,7 @@ function peopleTick(dt, mag) {
     else { s.latSp = 0; s.turnSp = 0; }   // no consumer this frame (lock/walk-actor): never feed stale shuffle later
     player.position.x = P.x; player.position.z = P.z; player.rotation.y = face; s.update(dt); }   // STRICT23 root set BEFORE update: enforcer displacement includes this frame's actTick travel (was lagged stick-only, generic-step translation rescued a frame late or never under loco(0) settle)
   frankTick(dt); crewUpdate(dt); crowdTick(dt); finaleTick(); blinkTick(dt); tourTick(dt); blobTick();
-  if (ACT.held.size && [PEOPLE.sydney, PEOPLE.frank].some(p => p && !p.proc)) applyCarry();   // re-apply after a gesture proc expires (skip/cancel), not only at seq end
+  if (ACT.held.size && [...ACT.held.values()].some(h => h.person && !h.person.proc)) applyCarry();   // re-apply after a gesture/release proc expires (skip/cancel), not only at seq end; round34: any holder, not just heroes -- a staff carry force-released into a layered clip must resume its cradle too
   heldTick(dt * (ACT.skip ? 6 : 1));
   if (sayT > 0 && (sayT -= dt) <= 0) sayEl.classList.remove('on');
 }
