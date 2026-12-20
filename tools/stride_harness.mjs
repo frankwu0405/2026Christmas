@@ -92,12 +92,12 @@ const REQUIRED = [
   // Person.loco NPC branch + hero preservation
   [/const npc = !!this\.npcLoco/, 'Person.loco npc branch'],
   [/p\.npcLoco = true/, 'crew npcLoco set'],
-  [/wMove = \(npc \? sm\(Math\.abs\(phaseSp\) \/ \.01\) : sm\(\(Math\.abs\(phaseSp\) - \.01\) \/ \.02\)\) \* amp/, 'STRICT Person creep ramp NPC no-deadband /0.01 hero .01/.02 (latch guards standstill)'],
+  [/wMove0 = \(npc \? sm\(Math\.abs\(phaseSp\) \/ \.01\) : sm\(\(Math\.abs\(phaseSp\) - \.01\) \/ \.02\)\) \* amp, wMove = Math\.abs\(phaseSp\) > \.004 \? Math\.max\(wMove0, Math\.min\(amp, \.07\)\) : wMove0/, 'STRICT23 Person creep ramp + wMove floor .07 past stillness (hero .015 planted 47% before)'],
   [/p\._strideOn = true/, 'heroStride standstill latch enter (net-displacement, oscillation cancels)'],
   [/Math\.hypot\(p\._netX, p\._netZ\) >= \.008/, 'STRICT heroStride latch net entry 8mm'],
   [/p\.turnSp = Math\.sign\(dFace\) \* clamp/, 'hero turn shuffle signed (face oscillation cancels, not rectified)'],
   [/npc \? 24 : 32/, 'TRANSITION loco W accel smoothing npc24/hero32, brake 12/16 (loco-on start cadence)'],
-  [/const cyc = Math\.max\(this\.k \* \(W\.walk \* nat\.walkL \+ W\.run \* nat\.runL\), \.05 \* nat\.walkL \* this\.k\)/, 'blended-cycle denom C=k*(W.walk*walkL+W.run*runL) (run-band 95% phase error fixed)'],
+  [/const cyc = Math\.max\(this\.k \* \(W\.walk \* nat\.walkL \+ W\.run \* nat\.runL\), \.02 \* nat\.walkL \* this\.k\)/, 'STRICT23 blended-cycle denom, floor .02 (was .05: creep-band planted halved)'],
   [/if \(Math\.abs\(phaseSp\) >= \.02 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* \(\.21 - h0\) \/ cyc/, 'Person amp-ramp FK coeff .21-h, gated at standstill (settle alone repositions)'],
   [/const settling0 = Math\.abs\(phaseSp\) <= \.012 && this\.locoW && \(this\.locoW\.walk \+ this\.locoW\.run\) >= \.08/, 'TRANSITION Person creep-stop settle gate W>=.08'],
   [/function locoSpSigned\(e\)/, 'crew signed stride helper'],
@@ -111,6 +111,7 @@ const REQUIRED = [
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
   [/if \(!layered && this\._locoSettle && this\.cur !== 'loco'/, 'shops-slide Person settle heroes+crew counter arrival'],
   [/c\.p\.latSp = \(c\.avx !== undefined && \(c\.moving \|\| 0\) > \.002 && c\._avT === _ct\)/, 'transitions crewLoco signed latSp feed, av freshness stamp (diagonal hypot, no stale-av march)'],
+  [/\? clamp\(c\.avx \* Math\.cos\(c\.ry\) - c\.avz \* Math\.sin\(c\.ry\)/, 'STRICT23 crewLoco latSp hypot parity (max-fold diagonal skate 29%)'],
   [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
   [/groundSp > \.002 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (STRICT creep .002)'],
@@ -123,7 +124,7 @@ const REQUIRED = [
   // round19 same-kind walk-vs-slide state coverage
   [/let ampT = Math\.abs\(eff\) > \.0005 \? clamp\(Math\.sqrt\(Math\.abs\(eff\) \/ \.72\), \.14, 1\) : settling \? amp0 : \.14/, 'STRICT crowd amp floor .14 gate .0005'],
   [/if \(shuffle > Math\.abs\(fwd\) && Math\.abs\(eff\) > \.0005\) ampT = Math\.min\(ampT, \.65\)/, 'STRICT pure shuffle amp cap .65'],
-  [/e\._dispStreak = dsp > \.002 && mv < dsp \* \.5/, 'STRICT dispEff streak gate .002'],
+  [/e\._dispStreak = dsp > \.002 && mv < dsp \* \.85/, 'STRICT23 dispEff streak gate .85 (60-80% under-report skated before)'],
   [/e\._dispStreak >= 1 && Math\.abs\(dispEff\) > Math\.abs\(eff\)/, 'STRICT dispEff override immediate streak>=1'],
   [/rate \* 2 \* dt \* \(\(window\.__act && __act\.skip && e\._shuffle\) \? 6 : 1\)/, 'fast-forward gait phase x6 full+proxy, ONE skip rule (slide2 integration)'],
   [/STRICT pivot comp for pure standing turns/, 'STRICT pivot comp standing turns too'],
@@ -151,7 +152,8 @@ const REQUIRED = [
   [/c\.copy\.obj\.visible = \(!on \|\| !c\.p\) && !!c\.copy\._live/, 'crewCopy single-owner _live cap (concurrent 339762c kept)'],
   // round20 still-slides deep trace
   [/clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.26 - \.02, 0, \.65\) : 0/, 'STRICT crew turn shuffle .26w-.02, stale-ry gap zeroed (swap-in)'],
-  [/const amp0 = \(npc \? sm\(Math\.abs\(phaseSp\) \/ \.01\) : sm\(\(Math\.abs\(phaseSp\) - \.01\) \/ \.02\)\) \* \(shuf > Math\.abs\(sp\)/, 'STRICT loco-entry amp0 seed = steady wMove + round22 shuffle cap'],
+  [/c\.p\.turnSp = \(_ryFresh && dt > 0\)/, 'STRICT23 crew turn shuffle gated on fresh ry (swap-in)'],
+  [/const amp0 = Math\.max\(\(npc \? sm\(Math\.abs\(phaseSp\) \/ \.01\)/, 'STRICT23 loco-entry amp0 seed = steady wMove incl .07 floor'],
   [/const LAYER_CLIP = \/\^\(wave\|bow\|clap/, 'action-clip layering whitelist (Frank wave/carry/serve upper-body, loco legs)'],
   [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\|shin\|foot\)/, 'layered clips strip hips/leg tracks at load (constant leg tracks replaced loco)'],
   [/const layered = LAYER_CLIP\.test\(this\.cur \|\| ''\)/, 'loco layered gate: busy/held action no longer early-returns legs'],
@@ -170,7 +172,16 @@ const REQUIRED = [
   [/if \(this\.cur === 'loco' && !this\._locoOn\)/, 'round21 stale cur=loco reschedules walk/run actions'],
   [/STRICT UNIVERSAL INVARIANT/, 'Person.update measured-displacement enforcer (any translator)'],
   [/const _unfed = this\._locoT !==/, 'transitions enforcer fed-magnitude audit (loco(0) poison)'],
-  [/if \(_unfed && _d > \.0005 && _d < 1\)/, 'enforcer displacement gate .5mm..1m (teleport exempt)'],
+  [/if \(_unfed && \(\(_d > \.0005 && _d < 1\)/, 'enforcer displacement gate .5mm..1m (teleport exempt)'],
+  [/Math\.abs\(_dYaw\) \/ dt > \.1/, 'STRICT23+round24 enforcer: pure rotation under loco(0) feed is unfed (fedMag audit)'],
+  [/Math\.abs\(_dYaw\) > \.001 && Math\.abs\(_dYaw\) < \.5/, 'STRICT23 enforcer yaw shuffle (rotating translator without loco)'],
+  [/Math\.hypot\(p\._creepX, p\._creepZ\) >= \.01 \|\| Math\.abs\(p\._creepF\) >= \.06/, 'STRICT23 sustained-creep latch entry 1cm/.06rad (sub-.0133 glide forever before)'],
+  [/const shuf = Math\.hypot\(latEff, turnEff\), phaseSp = \(Math\.abs\(sp\) > \.01/, 'STRICT23 handhold hypot phaseSp parity'],
+  [/Math\.max\(this\.hhAmt, \.1\)/, 'STRICT23 handhold denom floor .1 (was .22: creep planted 82%)'],
+  [/face \+= clamp\(turn \* Math\.min\(1, dt \* 10\), -2\.6 \* dt, 2\.6 \* dt\)/, 'STRICT23 Sydney pivot cap 2.6 (was 4.2, 75deg/step)'],
+  [/const turn = \(cur, want, dt, cap = 2\.6\)/, 'STRICT23+venues leadFollow hero pivot cap 2.6 default, 1.6 in-place (was 3.4)'],
+  [/STRICT23 loading roamer proxy turn shuffle/, 'STRICT23 loading roamer proxy pivot steps + settle'],
+  [/player\.position\.x = P\.x; player\.position\.z = P\.z; player\.rotation\.y = face; s\.update\(dt\)/, 'STRICT23 Sydney root before update (enforcer sees actTick travel)'],
   [/Math\.abs\(phaseSp\) <= \.001 && !settling0 && baseIdle/, 'STRICT base/carry clip only at true standstill'],
   [/const latEff = clamp\(Math\.abs\(latSp\) - \.01, 0, \.55\) \* \.8/, 'STRICT Person lateral .01/.8'],
 ];
@@ -321,18 +332,18 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
   for (let f = 0; f < Math.round(seconds / dt); f++) {
     const t = f * dt, sp = profile(t); x += sp * dt;
     const wRun = sp > 0 ? sm((sp - VWALK) / 1.2) : 0;
-    const amp = clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1);
-    const wMove = sm((Math.abs(sp) - .016) / .022) * amp;   // hero ramp .016->.038 (round22)
-    if (!W) { const a0 = Math.abs(sp) > .14 ? amp : 0; W = { idle: 1 - a0, walk: a0 * (1 - wRun), run: a0 * wRun }; }   // loco entry amp0
+    const amp = clamp(Math.sqrt(Math.abs(sp) / .72), .15, 1);
+    const wMove0 = sm((Math.abs(sp) - .01) / .02) * amp, wMove = Math.abs(sp) > .004 ? Math.max(wMove0, Math.min(amp, .07)) : wMove0;   // STRICT23 hero ramp .01/.02 + wMove floor .07
+    if (!W) { const a0 = wMove; W = { idle: 1 - a0, walk: a0 * (1 - wRun), run: a0 * wRun }; }   // loco entry seed = steady wMove
     const h0 = ((phase % .5) + .5) % .5, settleD = .25 - h0;
     const settling = Math.abs(sp) <= .012 && (W.walk + W.run) >= .15 && Math.abs(settleD) > .02;
     if (settling) settleFrames++;
     const Wt = settling ? { idle: 1 - W.walk - W.run, walk: W.walk, run: W.run }
       : { idle: 1 - wMove, walk: wMove * (1 - wRun), run: wMove * wRun };
     const cyc0 = k * (W.walk * walkL + W.run * runL);
-    const wa = Math.min(1, dt * 11);
+    const wa = Math.min(1, dt * 16);   // hero weight tau dt*16
     for (const n of ['idle', 'walk', 'run']) W[n] += (Wt[n] - W[n]) * wa;
-    const cyc = Math.max(k * (W.walk * walkL + W.run * runL), .05 * walkL * k);
+    const cyc = Math.max(k * (W.walk * walkL + W.run * runL), .02 * walkL * k);   // STRICT23 cyc floor .02
     let dPhase;
     if (settling) dPhase = clamp(settleD, -.35 / Math.max(cyc, .18 * walkL * k) * dt, .35 / Math.max(cyc, .18 * walkL * k) * dt);
     else { dPhase = sp * dt / cyc; if (Math.abs(sp) >= .02 && cyc > .02) dPhase += (cyc - cyc0) * (0.21 - h0) / cyc; }
@@ -351,27 +362,29 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
 
 // ---- heroStride standstill-latch mirror (mains marching at static) ----
 // profile(t) -> {dx, dz, dFace} per-frame displacement. Latch: enter on
-// instant >=.14 / net 1.2cm / turnRate>=.6 / netFace .12; exit .25s still.
-// Feed then drives hero wMove idle latch .02->.045.
+// instant >=.08 / net 8mm / turnRate>=.4 / netFace .08 / STRICT23 sustained
+// creep accumulator 1cm net travel or .06 rad net pivot; exit .25s still.
 function latchSim({ profile, dt = 1 / 60, seconds = 6 }) {
   const sm = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
-  let on = false, netX = 0, netZ = 0, netF = 0, stillT = 0, Wwalk = 0, enteredAt = -1, maxFeed = 0;
+  let on = false, netX = 0, netZ = 0, netF = 0, creepX = 0, creepZ = 0, creepF = 0, stillT = 0, Wwalk = 0, enteredAt = -1, maxFeed = 0;
   for (let f = 0; f < Math.round(seconds / dt); f++) {
     const t = f * dt, { dx = 0, dz = 0, dFace = 0 } = profile(t, dt);
     const decay = Math.exp(-dt / .6);
     netX = netX * decay + dx; netZ = netZ * decay + dz; netF = netF * decay + dFace;
+    const cDecay = Math.exp(-dt / 4);
+    creepX = creepX * cDecay + dx; creepZ = creepZ * cDecay + dz; creepF = creepF * cDecay + dFace;
     const inst = Math.hypot(dx, dz) / dt, turnRate = Math.abs(dFace) / dt;
     let feed = 0;
     if (!on) {
-      if (inst >= .14 || Math.hypot(netX, netZ) >= .012 || turnRate >= .6 || Math.abs(netF) >= .12) { on = true; if (enteredAt < 0) enteredAt = t; }
-    } else if (inst < .012 && Math.hypot(netX, netZ) / .6 < .012 && turnRate < .25) {
-      if ((stillT += dt) > .25) { on = false; stillT = 0; }
+      if (inst >= .14 || Math.hypot(netX, netZ) >= .008 || turnRate >= .4 || Math.abs(netF) >= .08 || Math.hypot(creepX, creepZ) >= .01 || Math.abs(creepF) >= .06) { on = true; creepX = creepZ = creepF = 0; if (enteredAt < 0) enteredAt = t; }
+    } else if (Math.hypot(netX, netZ) / .6 < .0035 && Math.abs(netF) < .036) {
+      if ((stillT += dt) > .25) { on = false; stillT = 0; creepX = creepZ = creepF = 0; }
     } else stillT = 0;
-    if (on) feed = Math.max(inst, clamp(turnRate * .20 - .05, 0, .55));
+    if (on) feed = Math.max(inst, clamp(turnRate * .26 - .02, 0, .65));
     maxFeed = Math.max(maxFeed, feed);
-    const amp = clamp(Math.sqrt(feed / .72), .34, 1);
-    const wMove = sm((feed - .016) / .022) * amp;
-    Wwalk += (wMove - Wwalk) * Math.min(1, dt * 11);
+    const amp = clamp(Math.sqrt(feed / .72), .15, 1);
+    const wMove0 = sm((feed - .01) / .02) * amp, wMove = feed > .004 ? Math.max(wMove0, Math.min(amp, .07)) : wMove0;
+    Wwalk += (wMove - Wwalk) * Math.min(1, dt * 16);
   }
   return { on: on ? 1 : 0, enteredAt: +enteredAt.toFixed(2), Wwalk: +Wwalk.toFixed(3), maxFeed: +maxFeed.toFixed(3) };
 }
@@ -463,13 +476,25 @@ scenario('hero sustained creep 0.03 (net travel enters latch, legs step)',
   (r) => [[r.on === 1, 'creep never entered latch (idle-glide)'], [r.Wwalk > 0.05, `walk weight ${r.Wwalk} too low at creep`]]);
 scenario('hero sustained creep 0.06 (full creep amp)',
   () => latchSim({ profile: (t, dt) => ({ dz: .06 * dt }) }),
-  (r) => [[r.on === 1, 'creep never entered'], [r.Wwalk > 0.3, `walk weight ${r.Wwalk}`]]);
+  (r) => [[r.on === 1, 'creep never entered'], [r.Wwalk > 0.25, `walk weight ${r.Wwalk}`]]);
+scenario('STRICT23 hero sustained creep 0.01 (accumulator enters, was glide-forever)',
+  () => latchSim({ profile: (t, dt) => ({ dz: .01 * dt }), seconds: 6 }),
+  (r) => [[r.on === 1 && r.enteredAt > 0 && r.enteredAt < 3, `enteredAt ${r.enteredAt}`], [r.Wwalk >= 0.05, `walk weight ${r.Wwalk}`]]);
+scenario('STRICT23 hero slow pivot 0.1 rad/s (accumulator enters, was swivel-forever)',
+  () => latchSim({ profile: (t, dt) => ({ dFace: .1 * dt }), seconds: 6 }),
+  (r) => [[r.on === 1 && r.enteredAt > 0 && r.enteredAt < 3, `enteredAt ${r.enteredAt}`]]);
+scenario('STRICT23 hero creep 0.015 (wMove floor: excursion reads, planted exact)',
+  () => heroSim({ profile: () => 0.015, seconds: 6 }),
+  (r) => [[r.Wwalk >= 0.05, `walk weight ${r.Wwalk} (was .023, 47% planted)`]]);
+scenario('STRICT23 hero walk then projection jitter (net-rate exit, no marching)',
+  () => latchSim({ profile: (t, dt) => t < 2 ? { dz: 1.2 * dt } : { dx: (Math.floor(t / dt) % 2 ? 1 : -1) * .0002, dFace: (Math.floor(t / dt) % 2 ? 1 : -1) * .003 }, seconds: 6 }),
+  (r) => [[r.on === 0, 'latch stuck on jitter after stop'], [r.Wwalk < 0.01, `walk weight ${r.Wwalk} marching on jitter`]]);
 scenario('hero walk then stop (latch exits, idle recovers)',
   () => latchSim({ profile: (t, dt) => ({ dz: t < 2 ? 1.2 * dt : 0 }), seconds: 6 }),
   (r) => [[r.on === 0, 'latch stuck on after stop'], [r.Wwalk < 0.01, `walk weight ${r.Wwalk} marching after stop`]]);
-scenario('hero residual feed 0.014 sustained (below hero ramp: no marching)',
+scenario('STRICT23 hero residual feed 0.014 sustained (real travel: legs step at floor)',
   () => heroSim({ profile: () => 0.014, seconds: 6 }),
-  (r) => [[r.Wwalk < 0.01, `walk weight ${r.Wwalk} at .014 residual feed`]]);
+  (r) => [[r.Wwalk >= 0.05, `walk weight ${r.Wwalk} at .014 sustained feed`]]);
 scenario('hero shop creep 0.03 sustained (arrive tail legs step, round22)',
   () => heroSim({ profile: () => 0.03, seconds: 6 }),
   (r) => [[r.Wwalk > 0.18, `walk weight ${r.Wwalk} idle-glide at .03 shop creep`]]);
