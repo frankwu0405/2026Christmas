@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220w';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220x';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4671,9 +4671,10 @@ class Person {
     // are the sideways/pivot components of the same displacement.
     const turnSp = this.turnSp || 0, latSp = this.latSp || 0; this.turnSp = 0; this.latSp = 0;
     const latEff = clamp(Math.abs(latSp) - .03, 0, .45) * .6;   // ONE lateral rule (see crewLoco)
-    const turnEff = turnSp * (1 - clamp(Math.abs(sp) / .3, 0, 1));   // pivot shuffle, fades as arc travel takes over
+    const turnEff = Math.abs(turnSp) * (1 - clamp(Math.abs(sp) / .3, 0, 1));   // pivot shuffle, fades as arc travel takes over; turnSp signed for heroes (oscillation cancels), unsigned crew
     const shuf = Math.max(latEff, turnEff);
-    const phaseSp = shuf > Math.abs(sp) ? (sp < 0 ? -shuf : shuf) : sp;   // phase speed incl. shuffle; sign = travel sign
+    const shufSign = latEff >= turnEff ? (Math.sign(latSp) || 1) : (Math.sign(turnSp) || 1);
+    const phaseSp = shuf > Math.abs(sp) ? shufSign * shuf : sp;   // phase speed incl. shuffle; sign = dominant component (rectified unsigned shuffle marched heroes in place on jitter)
     // layered action (wave/carry/serve/sing, action-legs): upper body is the
     // clip's, hips/legs stay loco's at measured phaseSp -- no busy/held
     // early-return, no gesture cancel. Non-layered: walking wins past .12
@@ -4710,21 +4711,21 @@ class Person {
     if (!this.acts.walk) return;
     if (this.held && !layered) { if (Math.abs(phaseSp) < .02) return; this.held = null; }
     const h0 = (((this.phase || 0) % .5) + .5) % .5, settleD = .25 - h0;
-    const settling0 = Math.abs(phaseSp) <= .02 && this.locoW && (this.locoW.walk + this.locoW.run) >= .15 && Math.abs(settleD) > .02;
+    const settling0 = Math.abs(phaseSp) <= .012 && this.locoW && (this.locoW.walk + this.locoW.run) >= .15 && Math.abs(settleD) > .02;
     if (!layered && Math.abs(phaseSp) < (npc ? .14 : .04) && !settling0 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     const wRun = this.acts.run && sp > 0 ? sm((sp - VWALK) / 1.2) : 0;   // signed sp: reverse steps never blend run; run only past VWALK (stick last 15%)
     if (layered) {   // action clip stays cur (prop gating/busy tail read it); loco blend runs underneath
       if (!this._locoOn) { this._locoOn = true;
         for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
-        const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;   // round21+slide2: sqrt amp heroes+NPC on phaseSp, walk/run split
+        const amp0 = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .02) / .025)) * clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1);   // seed = steady wMove, not amp floor: re-entry at .021 re-pinned W=.34 (marching) vs steady .17
         this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; }
       const la = this.acts[this.cur], lw = Math.abs(phaseSp) > .14 ? 3 : 6;   // cruise: walk arm-swing breathes through; standing: action owns arms
       if (la) la.weight += clamp(lw - la.weight, -dt * 8, dt * 8); }
     else if (this.cur !== 'loco') { for (const [n, a] of Object.entries(this.acts)) if (n !== 'idle' && n !== 'walk' && n !== 'run') fadeOutFrom(a, .06);   // stale-clip fast-fade (anim): previous transition's clip diluted loco excursion up to .3 s
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this._locoOn = true; this.cur = 'loco'; this.base = 'idle';
-      const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;   // creep-entry gate .02, walk/run split, sqrt heroes+NPC (round21)
+      const amp0 = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .02) / .025)) * clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1);   // seed = steady wMove (see layered branch), walk/run split
       this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; }   // entry at cruise: weight ramped from 0 diluted excursion and dragged the planted foot
     if (this.cur === 'loco' && !this._locoOn) { this._locoOn = true;   // round21: busy expiry during ACT.lock set cur='loco' without loco() ever scheduling walk/run: weights landed on stopped actions, legs idle-glided under the next translation
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
@@ -4734,7 +4735,7 @@ class Person {
     // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
     // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
     // ground-per-cycle shrink together so the planted foot still matches.
-    const amp = clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), wMove = sm((Math.abs(phaseSp) - .005) / .015) * amp;   // sqrt amp + .015 creep ramp heroes+NPC (round21: hero linear/.03 left 18-28% excursion shuffle under layered wave; slide2 phaseSp feed)
+    const amp = clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1), wMove = (npc ? sm((Math.abs(phaseSp) - .005) / .015) : sm((Math.abs(phaseSp) - .02) / .025)) * amp;   // sqrt amp heroes+NPC; NPC creep ramp .005/.015, heroes idle latch .02->.045 (Frank: mains walked non-stop at static -- .005 threshold + .34 floor turned residual .02-.035 feed into full creep walking; real hero creep .05+ still full amp)
     // stop-settle: at a full stop the walk weight used to decay with
     // the phase frozen, dragging the planted foot up to ~.21 m to centre at
     // ~1.7 m/s (Santa greeting, lane end, blocked staff). Hold the weight
@@ -4764,7 +4765,7 @@ class Person {
     else { dPhase = phaseSp * dt / cyc;   // cyc = weighted cycle of clips on screen (hero+anim same denom; old wRun>.5 switch halved/doubled phase)
       // amp-ramp compensation FK coeff .21-h (anim): .25-h overcorrected by
       // .04*cycle*dW/dt = up to .18 m/s shoe error on Person starts.
-      if (phaseSp !== 0 && cyc > .02) dPhase += (cyc - cyc0) * (.21 - h0) / cyc; }
+      if (Math.abs(phaseSp) >= .02 && cyc > .02) dPhase += (cyc - cyc0) * (.21 - h0) / cyc; }   // comp gated at standstill: settle alone repositions the foot, comp kicks pumped phase on jitter
     this.phase = ((this.phase || 0) + dPhase) % 1;
     for (const n of ['idle', 'walk', 'run']) { const a = this.acts[n]; if (!a) continue;
       a.enabled = W[n] > .001; a.setEffectiveWeight(W[n]); }
@@ -4784,9 +4785,10 @@ class Person {
     // slower steps). Scaling amplitude alone left the phase cycling at the
     // full-length rate, so at .24 m/s the feet covered half the ground per
     // cycle and the pair glided at 52% skate.
-    const latEff = clamp(Math.abs(this.latSp || 0) - .03, 0, .45) * .6, turnEff = (this.turnSp || 0) * (1 - clamp(Math.abs(sp) / .3, 0, 1));   // ONE lateral rule
+    const latEff = clamp(Math.abs(this.latSp || 0) - .03, 0, .45) * .6, turnEff = Math.abs(this.turnSp || 0) * (1 - clamp(Math.abs(sp) / .3, 0, 1));   // ONE lateral rule; turnSp signed
+    const shufSign = latEff >= turnEff ? (Math.sign(this.latSp) || 1) : (Math.sign(this.turnSp) || 1);
     this.latSp = 0; this.turnSp = 0;
-    const shuf = Math.max(latEff, turnEff), phaseSp = shuf > Math.abs(sp) ? (sp < 0 ? -shuf : shuf) : sp;   // sidestep round a table steps; signed sp reverse-steps
+    const shuf = Math.max(latEff, turnEff), phaseSp = shuf > Math.abs(sp) ? shufSign * shuf : sp;   // sidestep steps; signed shuffle cancels oscillation
     const want = Math.abs(phaseSp) > .04 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .3, 1) : 0;   // sqrt amp: linear left slow-stroll legs near-still
     const settleD = .25 - ((((this.hhPhase || 0) % .5) + .5) % .5);
     if (Math.abs(phaseSp) <= .02 && this.hhAmt > .15 && Math.abs(settleD) > .02) {
@@ -4835,9 +4837,29 @@ function locoSpSigned(e) { const m = e.moving || 0;
    Teleport-sized displacement resets to passing instead of spinning. */
 function heroStride(p, dx, dz, dt, faceV, dFace = 0) {
   if (!p || dt <= 0) return 0;
-  if (Math.hypot(dx, dz) > 1) { p.phase = .25; p.locoW = { idle: 1, walk: 0, run: 0 }; p.latSp = 0; p.turnSp = 0; return 0; }
+  if (Math.hypot(dx, dz) > 1) { p.phase = .25; p.locoW = { idle: 1, walk: 0, run: 0 }; p.latSp = 0; p.turnSp = 0; p._strideOn = false; p._netX = p._netZ = p._netF = 0; return 0; }
+  /* standstill latch (Frank: both mains walked non-stop at a static
+     position): measured displacement rectifies jitter -- crowd-boundary
+     projection, Frank follow-steering/repulsion limit cycle, face easing
+     -- into a sustained .02-.06 m/s feed, and loco's .34 amp floor turned
+     that into perpetual creep walking. Net displacement over a leaky
+     ~.6 s window separates real travel (accumulates) from oscillation
+     (cancels): enter instantly on real speed/turn, or after ~1.2 cm of
+     net travel (sustained .02 creep enters in ~.8 s, <=1.7 cm glide);
+     exit after .25 s truly still. While off, feed exact zero: loco
+     settles to passing and idles. */
+  const decay = Math.exp(-dt / .6);
+  p._netX = (p._netX || 0) * decay + dx; p._netZ = (p._netZ || 0) * decay + dz;
+  p._netF = (p._netF || 0) * decay + dFace;
+  const inst = Math.hypot(dx, dz) / dt, turnRate = Math.abs(dFace) / dt;
+  if (!p._strideOn) {
+    if (inst >= .14 || Math.hypot(p._netX, p._netZ) >= .012 || turnRate >= .6 || Math.abs(p._netF) >= .12) p._strideOn = true;
+    else { p.latSp = 0; p.turnSp = 0; return 0; } }
+  else if (inst < .012 && Math.hypot(p._netX, p._netZ) / .6 < .012 && turnRate < .25) {
+    if ((p._stillT = (p._stillT || 0) + dt) > .25) { p._strideOn = false; p._stillT = 0; p.latSp = 0; p.turnSp = 0; return 0; } }
+  else p._stillT = 0;
   p.latSp = clamp((dx * Math.cos(faceV) - dz * Math.sin(faceV)) / dt, -4.5, 4.5);
-  p.turnSp = clamp(Math.abs(dFace) / dt * .20 - .05, 0, .55);   // ONE turn rule (crowd .20w-.05 + shuffle amp cap: 124->64 deg/step)
+  p.turnSp = Math.sign(dFace) * clamp(Math.abs(dFace) / dt * .20 - .05, 0, .55);   // ONE turn rule, signed: face oscillation cancels in phase instead of rectifying forward
   return clamp((dx * Math.sin(faceV) + dz * Math.cos(faceV)) / dt, -4.5, 4.5); }
 function crewLoco(c, sp, dt) { if (!c.p) return;
   if (c._locoRy !== undefined && dt > 0)
@@ -4935,7 +4957,7 @@ function steerPoint(tx, tz, dt) {
       Math.hypot(FR.path[FR.pathI][0] - FR.x, FR.path[FR.pathI][1] - FR.z) < .35) FR.pathI++;
   return FR.path[FR.pathI] || [tx, tz];
 }
-PEOPLE.resetLoco = p => { if (p) { p.phase = .25; p.hhPhase = .25; p.hhAmt = 0; p.locoW = { idle: 1, walk: 0, run: 0 }; p.latSp = 0; p.turnSp = 0; p._locoSettle = false; p._mpPrev = null; } };
+PEOPLE.resetLoco = p => { if (p) { p.phase = .25; p.hhPhase = .25; p.hhAmt = 0; p.locoW = { idle: 1, walk: 0, run: 0 }; p.latSp = 0; p.turnSp = 0; p._locoSettle = false; p._mpPrev = null; p._strideOn = false; p._netX = p._netZ = p._netF = 0; p._stillT = 0; } };
 PEOPLE.snap = mark => { const [x, z] = mark || frankSpot(), h = support(x, z, Y); FR.x = x; FR.z = z; FR.y = h ?? Y; FR.face = face; FR.stuck = 0; FR.stuckTotal = 0; FR.bestD = 1e9; FR.vx = FR.vz = FR.sp = 0; FR.hhSp = 0;
   FR.spotI = 0; FR.spotT = 0; FR.path = null; FR.detour = 0; PEOPLE.resetLoco(FR.p); };   // no stale follow-offset/path/stride from free roam
 loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);
