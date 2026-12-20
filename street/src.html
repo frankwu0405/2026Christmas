@@ -5246,8 +5246,8 @@ function crewUpdate(dt) {
       c.next = dinePost ? R(3.5, 6.5) : R(6, 12);
       if (serving && c.post === 'passChef') procEmote(c.p, 2.2, POSES.pullchair, 'pullchair');   // plating/garnishing at the pass, hands over the dishes
       else if (!serving && c.clip !== '' && dist < (dinePost ? 10 : 4.5)) c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
-    if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk))
-      crewLoco(c, 0, dt);   // staged between walk beats / under layered clip / after any clip: settle+shuffle, never pivot on clip legs or freeze split (loco gates non-layered busy/held itself; isWalk excluded: his own lane drives loco(sp) in actTick)
+    if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk && !__act.run.heroWalk))
+      crewLoco(c, 0, dt);   // staged between walk beats / under layered clip / after any clip: settle+shuffle, never pivot on clip legs or freeze split (loco gates non-layered busy/held itself; only his OWN lane is excluded: staffWalk/leadFollow drive loco(sp) in actTick. Hero walkTo must NOT exclude him -- waiter holding Sydney's/Frank's chair through the side-lane entry/exit froze at the waiterSlide ease-out split, walk weight .59-.75, for the whole ~2 s hero walk)
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
   }
 }
@@ -11178,6 +11178,7 @@ registerHolding(DYN.shopBag, 'the bag', [], bagsPutBack);
 
 const par = steps => { let started = false;
   return { isWalk: steps.some(s2 => s2.isWalk),   // par-walk steps keep instant ✕ (queue shuffle, seatBoth)
+    heroWalk: steps.some(s2 => s2.heroWalk) && !steps.some(s2 => s2.isWalk && !s2.heroWalk),   // hero-only walk par: staged staff still settle in crewUpdate (a staffWalk child keeps the exclusion, his lane drives his loco)
     noCancel: steps.some(s2 => s2.noCancel),
     dyn: () => Math.max(...steps.map(s => s.dyn ? s.dyn() : s.dur)),   // per tick: a walkTo child reports ACT.t+.5 until it arrives, so par cannot end early and snap facing/idle mid-path
     start() { started = true; for (const s of steps) if (s.start) s.start(); },
@@ -12034,14 +12035,14 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
       const spOf = (x, z, i, f) => clamp(((x - prev[i]) * Math.sin(f) + (z - prev[i + 1]) * Math.cos(f)) / Math.max(dt, 1e-4), -3.4, 3.4);
       crewLoco(c, spOf(c.x, c.z, 0, c.ry), dt);
       const pf = prevFace || [face, FR.face];
-      if (PEOPLE.sydney) PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - prev[2], P.z - prev[3], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, 'idle');
-      if (PEOPLE.frank) PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - prev[4], FR.z - prev[5], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle');
+      if (PEOPLE.sydney) PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - prev[2], P.z - prev[3], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');
+      if (PEOPLE.frank) PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - prev[4], FR.z - prev[5], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, ACT.base.frank || 'idle');   // carry base parity with walkTo: 'idle' here dropped Frank's carryboth arms for the whole lead in/out, bags swinging in idle hands (applyCarry pose is [] while base is carryboth, expecting the clip)
       prev = [c.x, c.z, P.x, P.z, FR.x, FR.z]; prevFace = [face, FR.face];
       if (camFollow) { yaw += angDiff(yaw, wf + PI + .18) * Math.min(1, dt * 1.7); pitch = lerp(pitch, .26, Math.min(1, dt * 2));
         zoomT = lerp(zoomT, 4.0, Math.min(1, dt * 1.5)); } },   // indoor framing: 5.2 zoom desired positions were through walls/over tables, clamp-snapping at every door
     end() { c.moving = 0; c.vel = 0; c.avx = 0; c.avz = 0; if (c.p) crewLoco(c, 0, .016);   // waiter settle-step, no idle fade-drag; av zeroed (stale av fed copy/crewLoco lateral)
-      if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true);
-      if (PEOPLE.frank) PEOPLE.frank.emote('idle', true); } };
+      if (PEOPLE.sydney) PEOPLE.sydney.emote(ACT.base.sydney || 'idle', true);
+      if (PEOPLE.frank) PEOPLE.frank.emote(ACT.base.frank || 'idle', true); } };   // arrival keeps the carry pose (walkTo end parity), never idle arms under two bags
 }
 /* seat both heroes, the waiter pulling each chair (Sydney east, Frank west) */
 function seatBoth(c, setPhase = () => {}) {
