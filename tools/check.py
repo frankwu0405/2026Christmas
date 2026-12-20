@@ -351,6 +351,8 @@ def main():
                         ("smooth(-78, -86, z)", "north-plaza music bed eased in, no z=-82 step"),
                         ("smooth(-104, -116, z)", "corner music/cutoff/wind gradients, no z=-110 steps"),
                         ("smooth(XS, XS + 2.5, Math.abs(P.x))", "carousel wash/bell door muffle eased over 2.5 m"),
+                        ("FILM_PICK = null; if (window.__xtSave) __xtSave(); refundCaption(640)",
+                         "round25 integrator: ticket refund clears latched film pick (venues residue, post-upload)"),
                         ("info: true, label: '🥂 Toast'", "restaurant toast stand-first refusal keeps drawer + Stand up"),
                         ("info: true, label: eatLabel(RSV.course)", "restaurant eat stand-first refusal keeps drawer"),
                         ("started = cineCamStart(id); dur = CINE_CAM.dur", "cine step comfort read at start, refused start collapses")]:
