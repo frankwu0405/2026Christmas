@@ -5687,7 +5687,10 @@ function crewUpdate(dt) {
       if (!crewUpdate._slots && typeof QUEUES !== 'undefined' && Object.keys(QUEUES).length)
         crewUpdate._slots = Object.values(QUEUES).flatMap(Q => Q.slots);   // queue slots are static: flatten once, not Object.values+some closures per roamer per frame
       const onSlot = crewUpdate._slots && crewUpdate._slots.some(([sx, sz]) => Math.hypot(c.x - sx, c.z - sz) < .9);
-      const near = Math.hypot(c.x - P.x, c.z - P.z) < 4.0 && Math.abs(Y - c.y) < 1.2 && !onSlot,   // height gate: no freezing for Sydney on the 2F terrace; onSlot: keep patrolling out of a queue slot instead of parking in the line
+      const _dP = Math.abs(Y - c.y) < 1.2 ? Math.hypot(c.x - P.x, c.z - P.z) : 99,
+        _dF = Math.abs(FR.y - c.y) < 1.2 ? Math.hypot(c.x - FR.x, c.z - FR.z) : 99,
+        hx = _dF < _dP ? FR.x : P.x, hz = _dF < _dP ? FR.z : P.z,   // either hero on the roamer's floor (round34): Santa/caroler patrolled straight past Frank (MP remote / split floor) without freezing, facing or ho-hoing -- only Sydney counted
+        near = Math.min(_dP, _dF) < 4.0 && !onSlot,   // height gate per hero: no freezing for a hero on the 2F terrace; onSlot: keep patrolling out of a queue slot instead of parking in the line
         held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
       if (held) { c.moving = 0; c.avx = 0; c.avz = 0;   // staged by an interaction: never march in place while the couple walks up
         if (c.p && (c.p.cur === 'walk' || c.p.cur === 'run' || c.p.cur === 'loco') && c.p.busy <= 0) c.p.emote('idle', true); }
@@ -5698,14 +5701,14 @@ function crewUpdate(dt) {
           c.a = Math.atan2(c.z - c.ring[1], c.x - c.ring[0]); }   // ring angle follows where he actually is, avoidance included
         mv = c.moving; }
       else { c.moving = 0; c.vel = 0; c.avx = 0; c.avz = 0; const piv = c.p && (c.p.busy > 0 || c.p.held) ? .55 : 1.35;   // clip-owned pivot .55; round22 non-busy 2.6->1.35 (staffFace parity, tangential .44->.23)   // gesture/sing owns the legs (no shuffle): 2.6 rad/s was a planted-foot pivot slide close-up; .9 reads as a deliberate ball-of-foot turn
-        c.ry += clamp(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4), -piv * dt, piv * dt);   // capped pivot + crewLoco turn-shuffle: exp turn spun feet at up to 5 rad/s
+        c.ry += clamp(angDiff(c.ry, Math.atan2(hx - c.x, hz - c.z)) * Math.min(1, dt * 4), -piv * dt, piv * dt);   // face the nearer on-floor hero; capped pivot + crewLoco turn-shuffle: exp turn spun feet at up to 5 rad/s
         // close-up behaviour, not an idle stare: she sings (book up) while they are near, he ho-hos once
         const settled = !c.p || !c.p.locoW || c.p.locoW.walk < .18;   // instant cruise->stop: let settle-step land before gesture/sing or feet drag to stance
         if (c.role === 'caroler' && c.p && settled && c.p.busy <= 0 && c.p.cur !== 'sing') c.p.emote('sing', 'hold');
         if (c.role === 'santa' && c.p && c.p.busy <= 0 && c.p.held && c.p.held !== 'sing')
           c.p.emote('idle', true);   // photo Done deletes staffHold but leaves the hoho hold clamp; loco(0) early-returns on held, so he froze mid-ho-ho while they stood near
         if (c.role === 'santa' && c.p && settled && c.p.busy <= 0 && T - c.hi > 14 && !tourOn() &&
-            Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) < .6 &&   // turned to them first, never ho-ho to their back
+            Math.abs(angDiff(c.ry, Math.atan2(hx - c.x, hz - c.z))) < .6 &&   // turned to them first, never ho-ho to their back
             !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size)))) {
           c.hi = T; c.look = 4; c.p.gesture('hoho'); say(c.hiText || ROLE_HI[c.role], 2.6, -1);
           if (window.__act && __act.met) __act.met[c.role] = true; } }
@@ -5732,6 +5735,9 @@ function crewUpdate(dt) {
       continue; }
     if (!c.p || !c.on) continue;
     const dist = Math.hypot(c.x - P.x, c.z - P.z);
+    const _dF = Math.abs(c.y - FR.y) < 2.5 ? Math.hypot(c.x - FR.x, c.z - FR.z) : 99,
+      _dP = Math.abs(c.y - Y) < 2.5 ? dist : 99,
+      gx = _dF < _dP ? FR.x : P.x, gz = _dF < _dP ? FR.z : P.z, gDist = Math.min(_dP, _dF);   // either hero on the staff floor (round34): full-model clerk greeted/worked only for Sydney -- Frank at the counter while she was a floor away got a statue (the slim-copy twin was fixed round33, this tier was not)
     const staged = window.__act && window.__act.staffHold && window.__act.staffHold.has(c);
     const serving = T < (c.serveUntil || 0);   // serving a queue head (west cocoa cart): face them, sell gesture, no ambient greet over it
     if (!staged && !c.path && !c.ring) {   // face whoever they are greeting, then settle back to their post (turn capped: exp dt*5 pivoted feet at up to 5 rad/s on idle legs)
@@ -5740,7 +5746,7 @@ function crewUpdate(dt) {
         if (!c.serveGestured && c.clip !== '') {   // vendor sell cradles a suppressed gift: reach the cup over instead
           if (c.role === 'vendor') { procEmote(c.p, 2.2, POSES.holdReach, 'holdReach'); c.serveGestured = true; }
           else c.serveGestured = c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); } }   // retry next tick if busy greeting: serve gesture is not dropped
-      else if (c.look > 0) { c.look -= dt; c.ry += turnCap(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 5)); }
+      else if (c.look > 0) { c.look -= dt; c.ry += turnCap(angDiff(c.ry, Math.atan2((c.lookX ?? P.x) - c.x, (c.lookZ ?? P.z) - c.z)) * Math.min(1, dt * 5)); }   // face whoever was greeted (either hero), not always Sydney
       else c.ry += turnCap(angDiff(c.ry, c.homeRy) * Math.min(1, dt * 2.5));
       c.moving = 0; c.avx = 0; c.avz = 0;   // ambient post: no translator this frame, stale lane velocity must not feed legs
       crewLoco(c, 0, dt); }   // turn-shuffle/settle legs under the pivot incl. layered serve/wave upper body; non-layered busy loco returns itself
@@ -5749,8 +5755,9 @@ function crewUpdate(dt) {
     // greet only when the gesture can actually fire (busy gesture = bubble with no wave + 14 s
     // cooldown burned), roughly facing her (turn first via look, greet next frames), and not
     // while a sequence holds staff (staffHold leak fix)
-    if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && Math.abs(c.y - Y) < 2.5 && dist < 3.0 && T - c.hi > 14 && c.p.busy <= 0 && (c.moving || 0) < .03) {   // floor gate: xz distance alone greeted/waved through the slab at heroes a storey away (roamer near-turn already had it)   // roamer on a queue slot translating: no mid-stride gesture fade-drag
-      if (Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
+    if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && gDist < 3.0 && T - c.hi > 14 && c.p.busy <= 0 && (c.moving || 0) < .03) {   // per-hero floor gate: xz distance alone greeted/waved through the slab at heroes a storey away   // roamer on a queue slot translating: no mid-stride gesture fade-drag
+      c.lookX = gx; c.lookZ = gz;
+      if (Math.abs(angDiff(c.ry, Math.atan2(gx - c.x, gz - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
       else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) {
           if (c.role === 'vendor') procEmote(c.p, 1.8, POSES.reach, 'reach');   // present toward the counter: wave clip is an empty gift cradle at vendor posts
           else if (c.clip === '' && ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) && c.post !== 'passChef')
@@ -5764,7 +5771,7 @@ function crewUpdate(dt) {
       const dinePost = ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(c.post);
       c.next = dinePost ? R(3.5, 6.5) : R(6, 12);
       if (serving && c.post === 'passChef') procEmote(c.p, 2.2, POSES.pullchair, 'pullchair');   // plating/garnishing at the pass, hands over the dishes
-      else if (!serving && c.clip !== '' && Math.abs(c.y - Y) < 2.5 && dist < (dinePost ? 10 : 4.5)) {
+      else if (!serving && c.clip !== '' && gDist < (dinePost ? 10 : 4.5)) {   // either hero on this floor (round34)
         if (c.role === 'vendor') procEmote(c.p, 1.8, POSES.reach, 'reach');   // present toward the cart counter, no empty gift cradle
         else c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); } }   // same floor gate for the ambient work gesture; restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
     if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk && !__act.run.heroWalk))
@@ -6825,10 +6832,24 @@ function crQueueWaitersPose(Q, dt, join) {   // capacity waiters wait like peopl
   _qWaitScratch.length = 0; let waiter = null;
   for (const e of CROWD) if (e.qWait === Q) { _qWaitScratch.push(e); if (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0)) waiter = e; }   // one CROWD scan per queue, not three (round28 perf)
   if (join && waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
+  // Capacity waiters queue BEHIND the tail, staggered (round34): every
+  // inside guest returning to a full dine line arrived at the same approach
+  // mark and posed there -- two or three bodies stacked in one spot,
+  // sway/scan, no separation (the pose branch never moved them). Marks
+  // extend the slot line past the tail at queue spacing, which is each
+  // lane's entry extension (cafe/cocoa/globe/cinema east-or-west entry,
+  // dine south gap), ranked by arrival so nobody overtakes.
+  _qWaitScratch.sort((a, b) => (a.qWaitT || 0) - (b.qWaitT || 0));
+  const tail = Q.slots[Q.slots.length - 1], prev = Q.slots[Q.slots.length - 2] || Q.face || tail;
+  let qdx = tail[0] - prev[0], qdz = tail[1] - prev[1]; const qdl = Math.hypot(qdx, qdz) || 1; qdx /= qdl; qdz /= qdl;
+  let rank = 0;
   for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
+    const mx = tail[0] + qdx * .85 * ++rank, mz = tail[1] + qdz * .85 * rank;
     if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
-    e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29)
-    const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
+    e.clipNow = null;
+    if (!e.tourHold && !heroNearPt(mx, mz, e.y, 1.0) && Math.hypot(e.x - mx, e.z - mz) > .12) { e.pose = null; crMove(e, mx, mz, dt, .8); continue; }   // walk to the staggered mark (strict-walk legs via crMove); never while tour-held hidden, never into a hero standing on the mark (dine waiter mark 1 is Frank's hero-queue spot)
+    e.moving = 0; e.avx = 0; e.avz = 0;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29)
+    crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
     e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];

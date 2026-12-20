@@ -122,11 +122,16 @@
         // Seq-reset recovery (round33): partner reloaded (seq restarts at 1)
         // and the relay's peer-join was lost -- every state dropped as stale
         // until the 4 s stale kick tore down handhold/act, then rejoined.
-        // A regression to near-zero after a long session is a new sender,
-        // not a replay (WS is ordered: buffered states arrive in seq order
-        // and catch up past _peerSeq; a replay sits just behind it). Short
-        // prior sessions keep the old path: seq catches up or stale-kicks.
-        if (MP._peerSeq >= 40 && s.seq <= 20) return 'reset';
+        // A regression to near-zero is a new sender, not a replay (WS is
+        // ordered: buffered states arrive in seq order and catch up past
+        // _peerSeq; a replay of the relay's saved state sits just behind
+        // it, never back at 1-3). Round34: the round33 >=40 gate left
+        // short/idle prior sessions (2 Hz heartbeat: seq 12 = 6 s together)
+        // dropping the reloaded partner's states until catch-up, and
+        // _lastRemoteAt never refreshed meanwhile -- the 4 s stale kick
+        // tore down handhold/act for a live partner who was already back.
+        if ((MP._peerSeq >= 40 && s.seq <= 20) ||
+            (MP._peerSeq >= 8 && s.seq <= 3)) return 'reset';
         return false; // stale replay after a stall
       }
       MP._peerSeq = s.seq;
