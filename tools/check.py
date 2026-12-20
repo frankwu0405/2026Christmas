@@ -670,6 +670,27 @@ def main():
                         ("mid-sit take-out cradle-watches the farewell instead of waving/bowing through it",
                          "Etoile farewell wave/bow cradle")]:
         check(needle in src, f"street round32-venues: {why}", needle[:60])
+    # Round33 venues invariants: waiter copy chairArm cleared on abort,
+    # bags-attach cradle-watch when Frank both-hands-full, bake wall pull
+    # only with bags in hand, Etoile greet keepsakes pocket, ticket
+    # put-back refunds NT$640 + clears pick, music corridor/foyer edges blend.
+    for needle, why in [("slim copy must not keep both hands on an invisible chair back",
+                         "waiter holdchair copy clipHold cleared on checkpoint force-cancel"),
+                        ("chairArm copy sync outlived the abort (round33",
+                         "waiter holdchair copy clipHold cleared on instant cancel"),
+                        ("const frankBagsPose = () =>",
+                         "bags-attach cradle-watch when Frank both hands take-outs"),
+                        ("attach failed at the island (both hands take-outs): cradle-watch, no pull mime at the wall (round33)",
+                         "bake leave wall pull only with bags in hand"),
+                        ("keepsakes tuck away before wave/bow (MP skips wrapper auto-pocket; farewell parity round33)",
+                         "Etoile greet keepsakes pocket before wave/bow"),
+                        ("unused tickets back at the box office: NT$640 back to Frank",
+                         "ticket put-back refund + film pick cleared"),
+                        ("corridor z-edges blend to the plaza/shop targets (round33",
+                         "music corridor z=-86 edge blended, no target step"),
+                        ("off the bridge band the terrace target .25 stepped to foyer .16",
+                         "music foyer door-plane blend off bridge band")]:
+        check(needle in src, f"street round33-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
@@ -961,7 +982,7 @@ def main():
                         ("cine, film }", "zoneMix reports cinema/film for fade + wall gates"),
                         ("smooth(2.2, -1.6, z)", "no music before arch"),
                         ("zoneMix", "zoneMix exposed via __sfx for golden table"),
-                        ("wind = .03 + .124", "corridor wind matched at portal, no door-plane step"),
+                        ("wind + (.03 + .124", "corridor wind matched at portal, no door-plane step (round33 z-edge blend)"),
                         ("filmRelease(C.k)", "decrypted film blob revoked on stop/exit"),
                         ("FILM_PICK === film", "spent pick cannot replay on re-sit"),
                         ("window.__MP_PEER) { cineStop()", "partner join stops film: no double audio"),
