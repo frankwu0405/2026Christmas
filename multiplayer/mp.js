@@ -51,6 +51,7 @@
     _ws: null, _bc: null, _gen: 0, _inited: false,
     _lastSend: 0, _lastState: null, _lastSentKey: '', _seq: 0, _peerSeq: -1,
     _snaps: [], _remote: null, _lastRemoteAt: 0, _staleFired: false,
+    _regressRun: 0, _regressSeq: -1,
     _backoff: 500, _closed: false, _suspended: false, _server: null,
     _pendingEmote: null, _pendingHandhold: null, _lastEmoteAt: 0, _lastEmoteName: null,
     _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
@@ -132,9 +133,24 @@
         // tore down handhold/act for a live partner who was already back.
         if ((MP._peerSeq >= 40 && s.seq <= 20) ||
             (MP._peerSeq >= 8 && s.seq <= 3)) return 'reset';
+        // Round35: first-seen seq can already be >4 (early states missed
+        // while our socket reconnected / partner moved at 15 Hz on
+        // reload): seq 5,6,7 against _peerSeq 12 matched neither gate,
+        // every state dropped, _lastRemoteAt frozen, stale kick tore
+        // down a live partner. A run of 3 increasing regressed seqs
+        // still >=4 behind the mark is a new sender (the relay never
+        // replays a batch; its only replay is the single welcome
+        // snapshot, and a near replay run ends within diff<4).
+        MP._regressRun = s.seq > MP._regressSeq ? MP._regressRun + 1 : 1;
+        MP._regressSeq = s.seq;
+        if (MP._regressRun >= 3 && MP._peerSeq - s.seq >= 4) return 'reset';
+        // A dropped regressed state still proves the partner socket is
+        // alive NOW (relay forwards on receipt): stale means silent,
+        // never stale-kick while states are arriving.
+        MP._lastRemoteAt = performance.now(); MP._staleFired = false;
         return false; // stale replay after a stall
       }
-      MP._peerSeq = s.seq;
+      MP._peerSeq = s.seq; MP._regressRun = 0; MP._regressSeq = -1;
     }
     noteBuild(s.build);
     s.at = performance.now();
@@ -155,7 +171,7 @@
     MP.peerPresent = false;
     MP._snaps = [];
     MP._remote = null;
-    MP._peerSeq = -1;
+    MP._peerSeq = -1; MP._regressRun = 0; MP._regressSeq = -1;
     MP.peerBuild = null;
     MP._lastEmoteAt = 0; MP._lastEmoteName = null;   // spam guards are per partner session:
     MP._lastHandholdAt = 0; MP._lastHandholdOn = null;   // a (re)joiner's first event is never a duplicate

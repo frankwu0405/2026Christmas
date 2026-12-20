@@ -4154,10 +4154,15 @@ function moveCars(dt) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
       const toCross = (-car.dir * 6.5 - car.p) * car.dir;
       let ahead = 99;
+      // a > -2.6, not a > 0 (round35): a hero/crosser beside the rear
+      // half (split heroes crossing: Sydney clears the lane, Frank is
+      // still alongside the flank) was invisible to the driver -- the
+      // car pulled away through him and carPush shoved him sideways.
+      // step cap max(0, ahead-2.7) holds the car until the flank clears.
       for (const q of crossers) { const a = (q.x - car.p) * car.dir;
-        if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
-      { const a = (P.x - car.p) * car.dir; if (Y < 1.9 && Math.abs(P.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a;   // skybridge hero is not in the lane (round32)
-        const b = (FR.x - car.p) * car.dir; if (FR.y < 1.9 && Math.abs(FR.z - car.c) < 1.8 && b > 0 && b < ahead) ahead = b; }
+        if (Math.abs(q.z - car.c) < 1.8 && a > -2.6 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
+      { const a = (P.x - car.p) * car.dir; if (Y < 1.9 && Math.abs(P.z - car.c) < 1.8 && a > -2.6 && a < ahead) ahead = a;   // skybridge hero is not in the lane (round32)
+        const b = (FR.x - car.p) * car.dir; if (FR.y < 1.9 && Math.abs(FR.z - car.c) < 1.8 && b > -2.6 && b < ahead) ahead = b; }
       const near = ahead < 8;
       let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
       const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
@@ -6842,9 +6847,18 @@ function crQueueWaitersPose(Q, dt, join) {   // capacity waiters wait like peopl
   _qWaitScratch.sort((a, b) => (a.qWaitT || 0) - (b.qWaitT || 0));
   const tail = Q.slots[Q.slots.length - 1], prev = Q.slots[Q.slots.length - 2] || Q.face || tail;
   let qdx = tail[0] - prev[0], qdz = tail[1] - prev[1]; const qdl = Math.hypot(qdx, qdz) || 1; qdx /= qdl; qdz /= qdl;
+  // Authored waitLine [x,z,dx,dz] overrides the slot-line extension
+  // (round35): dine's extension IS the hero queue lane (waiter marks
+  // landed .05 m from Sydney's mark and on Frank's, and with heroes
+  // queueing heroNearPt blocked both marks so waiters stacked at the
+  // approach point); dine waiters now stand east of the rope, cinema
+  // waiters on the north vacate lane clear of the hero window lane.
+  const wl = Q.waitLine;
   let rank = 0;
   for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
-    const mx = tail[0] + qdx * .85 * ++rank, mz = tail[1] + qdz * .85 * rank;
+    ++rank;
+    const mx = wl ? wl[0] + wl[2] * (rank - 1) : tail[0] + qdx * .85 * rank,
+      mz = wl ? wl[1] + wl[3] * (rank - 1) : tail[1] + qdz * .85 * rank;
     if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
     e.clipNow = null;
     if (!e.tourHold && !heroNearPt(mx, mz, e.y, 1.0) && Math.hypot(e.x - mx, e.z - mz) > .12) { e.pose = null; crMove(e, mx, mz, dt, .8); continue; }   // walk to the staggered mark (strict-walk legs via crMove); never while tour-held hidden, never into a hero standing on the mark (dine waiter mark 1 is Frank's hero-queue spot)
@@ -7053,12 +7067,17 @@ function crReactTick(e, dt) {
   if (dh > 4.5) e.reactT = 0;   // hero left the floor / walked off mid-wave: no waving through the slab or at nobody
   if (e.reactT > 0 && dh < 1.0 && !e.seq && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'chat' &&
       e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud') e.reactT = 0;   // hero about to walk through a waver: cancel wave, let step-aside run
-  if (e.reactT > 0) { e.reactX = nearHero.x; e.reactZ = nearHero.z;
+  if (e.reactT > 0) { // sticky wave target (round35): the hero who earned
+    // the wave keeps it while on this floor within 4.5 m -- nearer-hero
+    // switching pivoted the waver to the other hero mid-clip when the
+    // split pair crossed on either side (wave stolen, back to its owner)
+    const rh = e.reactHero === 'frank' && dF < 4.5 ? FR : e.reactHero === 'sydney' && dP < 4.5 ? P : nearHero;
+    e.reactX = rh.x; e.reactZ = rh.z;
     // wave clip only starts once roughly facing (waveOk gate .6 rad in the
     // render loop): burning reactT at full rate through the turn (up to
     // ~.8 s from behind at 2.8 rad/s) truncated the 2 s clip to a stub raise
-    e.reactT -= dt * (Math.abs(angDiff(e.ry, Math.atan2(nearHero.x - e.x, nearHero.z - e.z))) < .6 ? 1 : .3);
-    crFacePt(e, nearHero.x, nearHero.z, dt, 2.8); e.moving = 0; if (!e._shuffle) { e.avx = 0; e.avz = 0; } e.pose = null; e.clipNow = null; return true; }   // stale av cycled the gait under the wave until velTrack decayed it (~5 frames of march-in-place); _shuffle movers keep their exact act av
+    e.reactT -= dt * (Math.abs(angDiff(e.ry, Math.atan2(rh.x - e.x, rh.z - e.z))) < .6 ? 1 : .3);
+    crFacePt(e, rh.x, rh.z, dt, 2.8); e.moving = 0; if (!e._shuffle) { e.avx = 0; e.avz = 0; } e.pose = null; e.clipNow = null; return true; }   // stale av cycled the gait under the wave until velTrack decayed it (~5 frames of march-in-place); _shuffle movers keep their exact act av
   if (e.crew || (Math.abs(e.y - Y) > 2.5 && Math.abs(e.y - FR.y) > 2.5)) return false;   // either hero's floor (round32): gating on Sydney's floor alone killed step-aside/wave for Frank on e's floor while she was a floor away (MP: he is the player); walker-aside still runs with both heroes far on this floor
   // step aside: a hero bearing down on a standing person
   const standing = !e.seq && !e.path && !e.clipHold && !e.holding && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud' && e.mode !== 'chat' && e.mode !== 'work';   // a server mid-handover / item in hand does not sidestep away from the customer
@@ -7083,11 +7102,16 @@ function crReactTick(e, dt) {
   // and no waving the cup/item that is already in the wave hand.
   const waveFree = !e.seq && !e.clipHold && !e.holding && e.clipNow !== 'sip' && e.clipNow !== 'coffee' && e.clipNow !== 'commute' && e.mode !== 'queue' && e.mode !== 'chat' &&   // no cup/phone vanishing for the wave (array literal was per member per frame)
     e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud' && e.mode !== 'work';
-  if (waveFree && e.sociable && dh > .8 && dh < 2.7 && e.reactCd <= 0 && crWaveCd <= 0 && e.sitAmt < .5) {
-    const toE = Math.atan2(e.x - nearHero.x, e.z - nearHero.z);
-    const heroFace = nearHero === FR ? FR.face : face;
-    if (Math.abs(angDiff(heroFace, toE)) < 1.35 || dh < 1.9) {
-      e.reactT = 2.3; e.reactCd = R(24, 48); crWaveCd = 1.4; e.pose = null; return true;   // 2 s clip + .25 fade-in, tail clamps before idle fade
+  if (waveFree && e.sociable && e.reactCd <= 0 && crWaveCd <= 0 && e.sitAmt < .5) {
+    // eligible hero, not merely nearer (round35): split pair, nearer
+    // hero facing away at 2 m blocked the wave the farther hero (2.4 m,
+    // looking straight at them) had earned; pick nearer ELIGIBLE hero
+    let waveHero = null, waveD = 99;
+    for (const [h, d, hf, nm] of [[P, dP, face, 'sydney'], [FR, dF, FR.face, 'frank']]) {
+      if (d <= .8 || d >= 2.7 || d >= waveD) continue;
+      if (Math.abs(angDiff(hf, Math.atan2(e.x - h.x, e.z - h.z))) < 1.35 || d < 1.9) { waveHero = nm; waveD = d; } }
+    if (waveHero) {
+      e.reactT = 2.3; e.reactHero = waveHero; e.reactCd = R(24, 48); crWaveCd = 1.4; e.pose = null; return true;   // 2 s clip + .25 fade-in, tail clamps before idle fade
     }
   }
   return false;
@@ -7472,12 +7496,13 @@ function impColors() {   // natural colours per person, coat by role; called on 
    stays in the same hand across the swap. Pool is reused by kind, capped,
    no per-frame allocation once warm. */
 const impItems = [];
+const _imp2 = []; let _imp2N = 0;   // deferred second-hand claims (round35), records pooled
 function impItem(kind) {
   let it = null; for (const o of impItems) if (o.kind === kind && !o.used) { it = o; break; }   // find closure per item per proxy per frame
   if (!it) {
-    if (impItems.length >= 44) {   // pool fragmentation (round33): the 44 cap is across ALL kinds, so a long session through dine (fork/glass) + cinema (popcorn) + street (bag/cup) filled it with stale kinds and a near proxy's cup vanished while most of the pool sat unused. Evict the oldest item unused >5 s (another venue's kind, never one this frame still needs -- those were claimed seconds ago at most) and repurpose the slot; cap stays 44 even with round33 baked2 second-hand items (pen/plate/pot/bottle/pitcher/spoon/radio) sharing this pool: eviction is what the +6 cap raise was compensating for (new kinds permanently fragmenting the pool), and at genuine saturation a near staffer's second item displacing the farthest proxy's main item is the intended farthest-first degradation -- perf cap invariant preserved (integrator reconciliation).
+    if (impItems.length >= 44) {   // pool fragmentation (round33): the 44 cap is across ALL kinds, so a long session through dine (fork/glass) + cinema (popcorn) + street (bag/cup) filled it with stale kinds and a near proxy's cup vanished while most of the pool sat unused. Evict the oldest item unused >1.2 s (round35: 5 s starved a near proxy's new kind for a whole tour stop / wave while invisible items sat in the pool; 1.2 s still prevents frame-to-frame kind churn recreating geometry) and repurpose the slot; cap stays 44 even with round33 baked2 second-hand items (pen/plate/pot/bottle/pitcher/spoon/radio) sharing this pool: eviction is what the +6 cap raise was compensating for (new kinds permanently fragmenting the pool), and at genuine saturation mains claim first and second-hand items take only leftover (round35 second pass), farthest-first degradation -- perf cap invariant preserved (integrator reconciliation).
       const now = performance.now();
-      for (const o of impItems) if (!o.used && now - (o.at || 0) > 5000 && (!it || (o.at || 0) < (it.at || 0))) it = o;
+      for (const o of impItems) if (!o.used && now - (o.at || 0) > 1200 && (!it || (o.at || 0) < (it.at || 0))) it = o;
       if (!it) return null;   // genuinely 44 in recent use: farthest holders lose items, nearest-first (cap behaviour)
       scene.remove(it.obj);
       it.obj.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); });
@@ -7679,11 +7704,16 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         obj.rotation.set(-(e.itemPitch || 0), e.ry, kind === 'guitar' ? .45 : 0);
         const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : e._itemK ?? 1);
         obj.scale.setScalar(Math.max(.001, ks)); } }
-    if (baked2 && !e.holding && e.reactT <= 0) { const o2 = impItem(baked2);   // second-hand twin in the R hand spot the arm branch already aims at
-      if (o2) { const lp = handPos[0];
-        o2.position.set(e.x + (lp[0] * cy + lp[2] * sy) * h, e.y + lp[1] * h + bob, e.z + (-lp[0] * sy + lp[2] * cy) * h);
-        o2.rotation.order = 'YXZ'; o2.rotation.set(clip === 'pour' && e.m === 'barista' ? -.7 : pose === 'pourArm' ? -.55 : 0, e.ry, 0);   // pitcher/pot/bottle tilt into the pour, upright otherwise
-        o2.scale.setScalar(Math.max(.001, h / 1.72)); } } }
+    if (baked2 && !e.holding && e.reactT <= 0) {   // second-hand twin deferred to second pass (round35): interleaved claims let a near staffer's pen/pitcher steal the cap44 pool from a farther proxy's main cup/bag -- mains for everyone first, seconds only from leftover
+      const lp = handPos[0], r = _imp2[_imp2N] || (_imp2[_imp2N] = {});
+      r.kind = baked2; r.x = e.x + (lp[0] * cy + lp[2] * sy) * h; r.y = e.y + lp[1] * h + bob;
+      r.z = e.z + (-lp[0] * sy + lp[2] * cy) * h; r.ry = e.ry;
+      r.pitch = clip === 'pour' && e.m === 'barista' ? -.7 : pose === 'pourArm' ? -.55 : 0;
+      r.s = Math.max(.001, h / 1.72); _imp2N++; } }
+  for (let i2 = 0; i2 < _imp2N; i2++) { const r = _imp2[i2], o2 = impItem(r.kind);   // second pass (round35)
+    if (o2) { o2.position.set(r.x, r.y, r.z); o2.rotation.order = 'YXZ';
+      o2.rotation.set(r.pitch, r.ry, 0); o2.scale.setScalar(r.s); } }   // pitcher/pot/bottle tilt into the pour, upright otherwise
+  _imp2N = 0;
   for (const o of impItems) if (!o.used) o.obj.visible = false;
   if (skipSig !== _impColSig) { _impColSig = skipSig; impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29). Recolour on EVERY signature change incl. back to zero skipped (round31): the old `if (skipped)` gate left compacted colours on shifted indices when the skip set emptied before the next pick
   impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
@@ -8299,6 +8329,7 @@ if (!NOCROWD) {
   const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
   { const slots = Array.from({ length: 6 }, (_, i) => [-10.6, -56.0 + i * .75]);
     const Q = crQueue('dine', slots, { face: [-11.6, -57.7], serve: 34, serveDur: 1.6, headPose: 'chat', servingPose: 'sway',
+      waitLine: [-9.35, -51.4, 0, .85],   // capacity waiters east of the rope (round35): slot-line extension marks overlapped the hero queue marks (-10.6,-51.45/-50.6)
       vias: [[-10.6, -50.95]],   // joined members enter through the south gap, never across the east rope
       keeperBlank: false, onServe: head => { Q._keeper = crewServe(-13.1, -59.35, head, 1.6, 'bow'); },   // host bows them in through the glass — no tray served 4.38 m through it; keeper assigned so the round27 freeze/tourHold hold extends his bow too (was unassigned: bow expired mid-freeze)
       freeze: () => staffHeldQ('waiter', -13.1, -59.35) || !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),   // host held in the reserved dinner / heroes queueing: line waits, never orders at an empty stand; idling at the door must not starve it
@@ -8369,6 +8400,7 @@ if (!NOCROWD) {
     const slots = [[-22.6, kz + .85], [-22.6, kz + 2.78], [-21.75, kz + 2.78], [-20.9, kz + 2.78],
                    [-20.05, kz + 2.78], [-19.2, kz + 2.78], [-18.35, kz + 2.78], [-17.5, kz + 2.78]];
     const Q = crQueue('cinema', slots, { face: [-22.6, kz - .6], serve: 10,
+      waitLine: [-16.65, kz + 2.35, .85, 0],   // capacity waiters on the north vacate lane (round35), not the hero window lane kz+3.2
       onServe: head => { Q._keeper = crewServe(-18.6, -84.15, head); },   // clerk faces head, usher clip, before the ticket appears
       // heroes walk the north side of the lane to the centre window: the line
       // steps to the north rope (z kz+2.35, .85 clear of the hero lane kz+3.2);
@@ -17466,32 +17498,44 @@ spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel toget
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'riding'));   // both ride, both hold on: no props in either pair of hands
 const TREE_S = -56.2;
 spot(0, TREE_S, WALK, 4.6, '🎄 Tree hug', () => {
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
   let held = false; runSeq([
     walkTo({ syd: [[-.32, -56.8, WALK]], frk: [[.32, -56.8, WALK]], sydFace: PI, frkFace: PI,   // at the planter rim, outer hands to the foliage
       cam: [.45, .16, 5.8] }),
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
     par([clipStep('sydney', 'treehug_sydney', 2.6, 'pingpong'), clipStep('frank', 'treehug_frank', 2.6, 'pingpong')]),
     doStep(() => { held = true; say2('Merry Christmas · 聖誕快樂'); }),
-  ], () => held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(),
+  ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags beside his legs through the hold, fetched after Let go (round35)
+    held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(); },
   { label: 'tree-hug', cancel: () => { heroesIdle(); setState(null); } });
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
 spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
   let held = false; runSeq([
     walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,
       cam: [.15, .2, 5.0] }),
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
     doStep(() => say2('Say cheese · 笑一個')),
     par([clipStep('sydney', 'heart', 5.6, 'pingpong'), clipStep('frank', 'heart', 5.6, 'pingpong'),
       cineCamStep('tree-photo')]),   // cinematic browse: orbit/pull back to couple + full tree + star
     doStep(() => { held = true; }),
-  ], () => held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(),
+  ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
+    held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(); },
   { label: 'tree-photo', cancel: () => { heroesIdle(); setState(null); } });
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
 spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
   let held = false; runSeq([
     walkTo({ syd: [[-.32, TREE_S, WALK]], frk: [[.32, TREE_S, WALK]], sydFace: PI, frkFace: PI,
       cam: [.52, -.30, 12.5, 3.0] }),   // portrait measured: star top v+24.9, all burst centres in frame, feet v-21.1; yaw .52 clears the carousel camera clamp
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
     par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => { held = true; firework(); say2('Fireworks · 煙火'); }),
-  ], () => { if (!held) { refreshAct(); return; }
+  ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
+    if (!held) { refreshAct(); return; }
     for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
       if (p) { p.emote(n, 'pingpong'); p.base = n; }   // hold the hug until Let go, not idle apart
     setState({ kind: 'hug', lockMove: true, buttons: () => [
@@ -17505,13 +17549,17 @@ spot(0, TREE_S, WALK, 4.6, '🎆 Fireworks hug', () => {
 let cornerCardSeen = false;   // the steps card + midnight fire once; repeat corner hugs don't replay them
 spot(SPOT[0], -127.15, WALK, 3.4, '📸 在我們的角落', () => {
   const sx = SPOT[0]; let held = false;
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
   runSeq([
     doStep(() => { setNight(2); SFX.duck(.3); }),   // she may arrive without the tree beat; intimacy duck
     walkTo({ syd: [[sx + .32, -128.6, .47]], frk: [[sx - .32, -128.6, .47]], sydFace: 0, frkFace: 0,   // on the second tread by the blanket/cocoa, where the tour stop stands
       cam: [.06, -.20, 8.5, 1.2] }),   // portrait: facade bursts (-12.2,+15.1)/(-0.1,+18.4)/(+11.7,+23.3), feet v-18.4
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
     par([clipStep('sydney', 'sidehug_sydney', 2.2, 'pingpong'), clipStep('frank', 'sidehug_frank', 2.2, 'pingpong')]),
     doStep(() => { held = true; say2('Same corner, same us · 一樣的角落'); }),
-  ], () => { if (!held) { refreshAct(); return; }
+  ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
+    if (!held) { refreshAct(); return; }
     for (const [p, n] of [[PEOPLE.sydney, 'sidehug_sydney'], [PEOPLE.frank, 'sidehug_frank']])
       if (p) { p.emote(n, 'pingpong'); p.base = n; }
     setState({ kind: 'hug', lockMove: true, buttons: () => [
@@ -17560,6 +17608,7 @@ function roamerSpot(role, label, clip, say, listen = false) {
     if (!stage) { say2(listen ? '太擠了，等一下再聽 · Too crowded for a song'
       : '太擠了，等一下再拍 · Too crowded for a photo'); return; }   // never unsupported marks
     const { ry, fx, fz, m, via } = stage;
+    const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();   // bag+keepsake: wrapper splice only fires bags-only, MP skips auto-pocket (round35)
     const heroFace = listen ? ry + PI : ry;   // Santa trio faces the lens; audience faces the caroler
     let doneFlag = false;
     const endState = { kind: 'roamer', lockMove: true, buttons: () => [
@@ -17569,6 +17618,8 @@ function roamerSpot(role, label, clip, say, listen = false) {
       staffReady(c),
       walkTo({ syd: [via[0], m[0]], frk: [via[1], m[1]],   // separate lanes, never walk into each other
         sydFace: heroFace, frkFace: heroFace, cam: [ry + .12, .18, stage.camD] }),
+      ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+      ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
       staffFace(c, tx + fx * 3, tz + fz * 3, .5),
       doStep(() => { say2(listen ? (again ? 'One more song? · 再聽一首？' : '♪ A carol for you ♪')
         : (again ? 'Ho ho, you again! · 又見面了' : 'Ho ho ho! · 聖誕快樂'));
@@ -17585,7 +17636,8 @@ function roamerSpot(role, label, clip, say, listen = false) {
         doStep(() => heroesIdle()),
       ]),
       doStep(() => { doneFlag = true; c.hi = T; }),   // greet cooldown: ambient greet never refires over the caption
-    ], () => doneFlag ? setState(endState) : refreshAct(),
+    ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();   // bags beside his legs through the photo/listen hold, fetched after Done (round35)
+      doneFlag ? setState(endState) : refreshAct(); },
     { label: role, cancel: () => { c.hi = T; heroesIdle(); setState(null); } });
   };
   const o = spot(0, -30, WALK, 60, label, run,
@@ -17616,23 +17668,32 @@ spot(-10.7, -61.9, WALK, 3.2, '👨‍🍳 Wave to the chef', () => {
 roamerSpot('santa', '🎅 Photo with Santa', 'hoho', '看鏡頭 · Say cheese');
 roamerSpot('caroler', '🎵 Listen to the caroler', 'sing', '♪ Silent night… ♪', true);
 spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
   let held = false; runSeq([
     walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,
       cam: [.06, -.34, 12.8, 2.0] }),   // portrait: star top v+22.5, sign text whole (board bleeds ~1 deg/side), camera in the lane gap
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
     doStep(() => say2('Christmas Town · 聖誕快樂')),
     par([clipStep('sydney', 'photopose', 4.8, 'pingpong'), clipStep('frank', 'photopose', 4.8, 'pingpong'),
       cineCamStep('arch-photo')]),   // cinematic browse: arc/pull back to whole arch + couple + street mouth
     doStep(() => { held = true; }),
-  ], () => held ? setState(holdExitState('photo', '📸 Done')) : refreshAct(),
+  ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
+    held ? setState(holdExitState('photo', '📸 Done')) : refreshAct(); },
   { label: 'arch-photo', cancel: () => { heroesIdle(); setState(null); } });
 }, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'photo'));
 /* couple beats from the approved library, distributed so no spot stack overflows */
-const coupleBeat = (x, z, r, label, clip, d, say, poses = null, zOff = 0) => spot(x, z, WALK, r, label, () => runSeq([
+const coupleBeat = (x, z, r, label, clip, d, say, poses = null, zOff = 0) => spot(x, z, WALK, r, label, () => {
+  const hadBagsBeat = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();   // bag+keepsake: wrapper splice only fires bags-only, MP skips auto-pocket (round35)
+  runSeq([
   walkTo({ syd: [[x + d / 2, z - zOff, WALK]], frk: [[x - d / 2, z + zOff, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),
+  ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35)
+  ...(hadBagsBeat ? bagsAsideSteps() : []),
   par([clipStep('sydney', clip + '_sydney', 2.4), clipStep('frank', clip + '_frank', 2.4),
     ...(poses ? [procStep('sydney', poses[0], 2.4, true), procStep('frank', poses[1], 2.4, true)] : [])]),
+  ...bagsAttachNowSteps(hadBagsBeat),
   doStep(() => say2(say)),
-]), () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
+  ]); }, () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
 /* spacings FK-measured at street scale (Frank 1.78 / Sydney 1.62), not the
    authored unit d x 1.7: twirl joined hands parted 20 cm mid-spin at .58
    (max 15 cm at .50, heads still clear), high-five palms meet at f30 */
@@ -17640,11 +17701,16 @@ coupleBeat(0, 1.2, 3.4, '💃 Twirl under the arch', 'twirl', .48, 'Again, again
 coupleBeat(0, -44.8, 3.4, '🙌 High five', 'highfive', .63, 'Yes! · 耶');
 coupleBeat(22, -125.6, 3.4, '💗 Forehead boop', 'forehead', .68, 'Boop · 啵');
 coupleBeat(-13.5, -5.2, 3.4, '🍰 Feed each other', 'feed', .66, 'Ahh · 啊——', ['feedLeanS', 'feedLeanF']);
-spot(0, -53.8, WALK, 3.6, '🤳 Selfie by the tree', () => runSeq([
+spot(0, -53.8, WALK, 3.6, '🤳 Selfie by the tree', () => {
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
+  runSeq([
   walkTo({ syd: [[.32, -53.8, WALK]], frk: [[-.31, -53.8, WALK]], sydFace: 0, frkFace: 0, cam: [.15, .18, 4.2] }),
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
   par([clipStep('sydney', 'selfie_sydney', 2.4), clipStep('frank', 'selfie_frank', 2.4)]),
+  ...bagsAttachNowSteps(hadBags),
   doStep(() => say2('Cheese · 茄子')),
-]), () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
+  ]); }, () => sydFreeOrPocket() && frkObserverOrPocket() && !ACT.state);
 /* ================= Batch A cheap wins (existing geometry only) =================
    Tree wish + ornament hang on the planter rim, picnic-table sit-together
    on Main Street, snow globe from the ornament-shop stand, chestnuts from
@@ -17687,13 +17753,17 @@ function takeOrnamentDown() {
   { label: 'ornament-takedown', checkpoint: true, cleanup: () => [], homeStaff: false });
 }
 spot(0, TREE_S, WALK, 4.6, '✨ Make a wish at the tree', () => {
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) && !frkBagsOnly();
   let held = false; runSeq([
     walkTo({ syd: [[.32, -57.05, WALK]], frk: [[-.55, -57.0, WALK]], sydFace: PI, frkFace: PI,
       cam: [.45, .16, 5.8] }),
     arrivedOrCancel('sydney', .32, -57.05), arrivedOrCancel('frank', -.55, -57.0, '等 Frank 過來 · Wait for Frank', 2.0),
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)
+    ...(hadBags ? bagsAsideSteps() : []),   // bag+keepsake: wrapper splice only fires bags-only (round35)
     par([procStep('sydney', () => lookupPose('sydney'), 2.6, true, 2.6), procStep('frank', () => lookupPose('frank'), 2.6, true, 2.6)]),
     doStep(() => { held = true; SFX.label('ornament'); say2('閉上眼睛，許個願 · Close your eyes and wish'); }),
-  ], () => { if (!held) { clearProc(); heroesIdle(); refreshAct(); return; }
+  ], () => { if (ACT.bagsAside && ACT.bagsDown) watchBagsPickup();
+    if (!held) { clearProc(); heroesIdle(); refreshAct(); return; }
       for (const pp of [PEOPLE.sydney, PEOPLE.frank]) if (pp) { const pn = lookupPose(pp === PEOPLE.frank ? 'frank' : 'sydney'); procHold(pp, 99, POSES[pn], pn); }
       setState(wishState(false)); },
   { label: 'tree-wish', checkpoint: true, cleanup: () => [], homeStaff: false,
