@@ -325,7 +325,17 @@ def main():
                         ("comp capped: uncapped decel-to-creep",
                          "amp-ramp phase-step cap at queue pulses"),
                         ("desktop churn: bonus 3 let mid-distance periphery flip",
-                         "allocation incumbent hysteresis vs full/proxy flip")]:
+                         "allocation incumbent hysteresis vs full/proxy flip"),
+                        ("hero shuffle step owns movers this frame",
+                         "inspect25 world: hero-queue freeze drives waiting members, no stale march-in-place"),
+                        ("const CR_CELL = 1.8",
+                         "inspect25 world: hash cell covers 1.75m threat radius, no predictive-steering blind band"),
+                        ("tour-return walk had NO body boundary",
+                         "inspect25 world: Frank tour-return rings round crowd like follow/handhold"),
+                        ("cineCamMarkOpeningSeen(); cineCamEnd('interrupted')",
+                         "inspect25 world: interrupted opening still latches once-per-session"),
+                        ("const _finePtr = matchMedia('(pointer:fine)')",
+                         "inspect25 world: pointer:fine MQL cached, no per-RAF allocation")]:
         check(needle in src, f"street round25: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
