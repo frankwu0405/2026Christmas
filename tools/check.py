@@ -463,18 +463,18 @@ def main():
     # miming holding air / teleporting the tray / phantom-eating.
     for needle, why in [("const authoredHandsSay = pairs =>",
                          "authored-hand blocker helper names the held thing, remedy rows stay"),
-                        ("authoredHandsSay([['sydney', 'R'], ['frank', 'L']])",
-                         "Étoile menu R/L attach gated against bag take-outs"),
+                        ("menuHold is two-arm (bottom corners in both fists)",
+                         "Étoile menu either-hand gate (round29 widened from attach hands)"),
                         ("authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // glasses land in R hands",
                          "Étoile toast R-authored glass attach gated"),
-                        ("authoredHandsSay([['sydney', '*'], ['frank', '*']]) ? undefined : runSeq([   // seatedEat is two-arm",
-                         "Étoile course eat two-arm gate"),
-                        ("chopsticks R + seatedEat steadying L",
-                         "hotpot chopsticks + steadying-hand gate (round28 widened to either hand)"),
+                        ("fork R gated; a take-out in L cradles (seatedEatHoldL, sushi one-carry parity round29)",
+                         "Étoile course eat fork-R gate (round29 one-carry)"),
+                        ("chopsticks R gated; a take-out in L cradles instead of steadying the pot",
+                         "hotpot chopsticks R gate (round29 one-carry)"),
                         ("trays land in R hands: refused attach teleported the tray",
                          "baking oven tray R-authored attach gated"),
-                        ("warm cookies R + two-arm eat clip",
-                         "baking warm-cookie gate (round28 widened to either hand), no phantom eat")]:
+                        ("warm cookies R gated; a take-out in L cradles through eatR",
+                         "baking warm-cookie R gate (round29 one-carry), no phantom eat")]:
         check(needle in src, f"street round27-venues: {why}", needle[:60])
     # Round28 venues invariants: seatedEat/seatedDrink are R-arm authored,
     # but café cup/treat, sushi tea and cinema armrest items land in L when
@@ -495,6 +495,27 @@ def main():
                         ("two-arm pose: a bag take-out taken out mid-sit",
                          "picnic warm-hands two-arm gate")]:
         check(needle in src, f"street round28-venues: {why}", needle[:60])
+    # Round29 venues invariants: menuHold two-arm gate, seated Frank-pays
+    # scan hand (cafe treat / Etoile bill / hotpot), popcorn partner L-fork
+    # + both-full cradle-watch, one-carry course/hotpot/cookie, baking box
+    # hands-full refusal + landing-side reach/hang.
+    for needle, why in [("menuHold is two-arm (bottom corners in both fists)",
+                         "Etoile menu either-hand gate"),
+                        ("const scanSide = seatedTakeSide('frank');   // Frank pays with a really free hand",
+                         "cafe treat Frank scan hand"),
+                        ("Frank pays NT$2,880 with a really free hand",
+                         "Etoile bill Frank scan hand"),
+                        ("Frank pays NT$880 with a really free hand",
+                         "hotpot Frank scan hand"),
+                        ("partner take-out in R eats with the L fork (seatedEatLHoldR)",
+                         "popcorn partner L fork / cradle-watch"),
+                        ("seatedPose('sydney', false)",
+                         "Etoile course one-carry pose"),
+                        ("both her hands take-outs: refuse up front, never box-then-return-aprons",
+                         "baking box hands-full refusal"),
+                        ("hang the apron with the hand NOT holding the box",
+                         "baking box apron hang hand")]:
+        check(needle in src, f"street round29-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
