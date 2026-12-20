@@ -45,6 +45,20 @@ button:focus-visible{outline:2px solid #ffd79a;outline-offset:2px}
 .trow{gap:8px}.trow .pill{min-height:44px;padding:10px 14px}
 body.touring #act,body.touring #seqctl{bottom:max(176px,calc(env(safe-area-inset-bottom) + 164px))}   /* action tab + seq controls ride above the compact tour card, both usable */
 #fade{position:fixed;inset:0;background:#160d14;opacity:0;pointer-events:none;transition:opacity .18s;z-index:6}
+/* cinematic browse moments (Frank): subtle letterbox + lower-third title.
+   Bars never take input; the Skip pill is the only cine control. */
+#cine{position:fixed;inset:0;z-index:7;pointer-events:none}
+#cine .bar{position:absolute;left:0;right:0;height:0;background:#0b0710;transition:height .9s cubic-bezier(.3,.8,.3,1)}
+#cine .bar.t{top:0}#cine .bar.b{bottom:0}
+body.cine #cine .bar{height:max(6.5dvh,env(safe-area-inset-top))}
+body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
+#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(19px,5.6vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity 1s ease,transform 1s ease;padding:0 96px 0 24px}   /* right padding clears the Skip pill */
+#cinetitle.on{opacity:1;transform:none}
+#cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
+body.cine-standalone #cineskip{display:block}
+body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob{opacity:0;pointer-events:none!important}
+body.cine #top *,body.cine #act *{pointer-events:none!important}
+@media (prefers-reduced-motion:reduce){#cine .bar,#cinetitle{transition:opacity .3s}}
 #say{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:3;pointer-events:none;background:rgba(255,248,236,.92);color:#3a1a14;border-radius:14px;padding:8px 13px;font-weight:800;font-size:14px;opacity:0;transition:opacity .35s;white-space:normal;max-width:86vw;text-align:center}
 #say.on{opacity:1}
 #pianob{position:fixed;left:50%;bottom:max(118px,calc(env(safe-area-inset-bottom) + 104px));transform:translateX(-50%);z-index:4;display:none;min-height:52px;padding:12px 20px;font-size:15px;white-space:nowrap}
@@ -110,6 +124,7 @@ body.touring .actb{min-height:36px}body.touring .actb.primary{min-height:40px}} 
 <script>try{if(localStorage.getItem('christmas-town-muted')==='1'){var sb0=document.getElementById('soundb');sb0.textContent='🔇';sb0.setAttribute('aria-pressed','false');}}catch(e){}</script>
 <div id="tour" aria-live="polite"><div id="tstep"></div><div id="ttitle"></div><div id="tcap"></div><div class="trow"><button class="pill" id="tprev" aria-label="上一站">‹ 上一站</button><button class="pill" id="trestart" aria-label="重新開始導覽">↺</button><button class="pill" id="tend">自由逛逛</button><button class="pill tnext" id="tnext">下一站 ›</button></div></div>
 <div id="fade"></div>
+<div id="cine" aria-hidden="true"><div class="bar t"></div><div class="bar b"></div><div id="cinetitle"></div><button class="pill" id="cineskip" type="button">Skip ›</button></div>
 <div id="say" role="status" aria-live="polite"></div>
 <div id="hint"><span>Drag on the left to walk — push to the edge to run · drag on the right to look<br>Cross the road to the arch, then explore the stalls and every shop. The cinema is through the lit doorway on the left, under the red bridge</span></div>
 <div id="stick"><div id="knob"></div></div>
@@ -161,7 +176,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220ax';  // round24 integration (hands heroes/npc, movies, shops, world, state); memories v31, vault unchanged
+const BUILD = '20261220ay';  // round24 integration (hands heroes/npc, movies, shops, world, state); memories v31, vault unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4257,11 +4272,27 @@ const hintPoll = setInterval(() => {
 // pinch / wheel zoom: changes how far the camera follows behind her (walls still pull it in)
 const ZOOM_MIN = 1.0, ZOOM_MAX = 15; let zoomT = 6.2, zoom = 6.2;
 let camLift = 0, camLiftT = 0;   // authored framing: raise the look target (finale/arch/corner); raising pitch alone is eaten by the ground clamp
+/* Cinematic browse-moment director (Frank, 2026-12-20): data-driven shots
+   (world-space keyframes: [t, pos|'follow', look|'follow', fov, swell?])
+   rendered over the follow camera, then handed back exactly. Opening runs
+   standalone (Sydney held, Frank still follows in); browse shots run as a
+   sequence step so ⏭/✕/watchdog/save-exclusion come free. Local camera
+   only: nothing here is shared or broadcast in multiplayer. */
+const CINE_CAM = { active: false, standalone: false, lockMove: false, id: '', t: 0, dur: 0,
+  keys: [], snap: null, pos: new V3(), look: new V3(), fov: 68, swell: 0, title: '',
+  returning: 0, retFrom: null, onDone: null, gen: 0,
+  armed: false, prevZ: 26.6, seen: false, log: [] };
+try { CINE_CAM.seen = sessionStorage.getItem('xt-opening-v1') === '1'; } catch (e) {}
+if (/[?&]fresh\b/.test(location.search)) { CINE_CAM.seen = false;
+  try { sessionStorage.removeItem('xt-opening-v1'); } catch (e) {} }
 const ptrs = new Map(); let pinch = null;   // pinch = { a, b, d0, z0 }
 const ptrDist = () => { const [p, q] = [ptrs.get(pinch.a), ptrs.get(pinch.b)]; return Math.hypot(p.x - q.x, p.y - q.y) || 1; };
 function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } look.id = null; pinch = { a, b, d0: 0, z0: zoomT }; pinch.d0 = ptrDist(); }
-canvas.addEventListener('wheel', e => { e.preventDefault(); zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active) return; zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
+  if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
+    if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
+    return; }
   const now = performance.now(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now });
   if (pinch) return;
   if (ptrs.size === 2) { // two fingers: a pinch if both land together or on the same half; a thumb on the stick plus a finger on the right half stays walk + look
@@ -4276,6 +4307,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 let memLock = false; const memLockSrc = new Set();   // overlay lock refcounted by source (veil vs inspect): closing one must not unlock walking behind the other
 canvas.addEventListener('pointermove', e => {
+  if (CINE_CAM.active) return;
   const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
   if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
@@ -4301,24 +4333,41 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 addEventListener('pointerup', up); addEventListener('pointercancel', up);   // iOS can deliver the release to a UI overlay, not the captured canvas: a dead joy.id made every later left-thumb drag a look-drag and Sydney unmovable
 addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = null; joy.x = joy.y = 0; stick.classList.remove('on');
   for (const k in keys) keys[k] = false; });
-addEventListener('keydown', e => { keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
+addEventListener('keydown', e => { if (CINE_CAM.active && CINE_CAM.standalone && CINE_CAM.t > .35 &&
+    /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) cineCamSkip();
+  keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on')) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); }; $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
-function resize() { camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < .7 ? 68 : 62;   // portrait: wider vertical FOV so the horizontal frame is not a slit
+function resize() { camera.aspect = innerWidth / innerHeight; if (!CINE_CAM.active) camera.fov = camera.aspect < .7 ? 68 : 62;   // portrait: wider vertical FOV so the horizontal frame is not a slit
   camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; }
 addEventListener('resize', resize); resize();
 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
+let _rafLast = 0, _rafDt = 16.7, _rafN = 0;   // desktop cadence: measured panel interval + callback count (see frame)
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [];   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
 let ctxLost = false;
 function frame() {
   requestAnimationFrame(frame);  // schedule first: one exception must never freeze the game permanently
   const _now = performance.now();
-  if (_now < _nextDue - 2) return;   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
-  _nextDue = Math.max(_now, _nextDue + 1000 / 60);
+  if (_rafLast) { const _rd = _now - _rafLast; if (_rd > 2 && _rd < 60) _rafDt += (_rd - _rafDt) * .08; }
+  _rafLast = _now; _rafN++;
+  if (matchMedia('(pointer:fine)').matches || innerWidth > innerHeight * 1.2) {
+    /* Desktop sliding (Frank, 2026-12-20): the 60fps due-time cap renders
+       uneven dt on 75/100/144Hz panels (26.7/13.3, 20/10, 20.8/13.9/13.9ms)
+       -- body and legs both scale with dt so nothing skates in formula,
+       but displayed foot-plant judders and reads as sliding across a wide
+       screen. Render on an even divisor of the panel instead (75->75fps,
+       100->100, 120->60, 144->72, 165->82.5): constant dt, governor still
+       demotes DPR/pop if the extra frames cost too much. */
+    const _div = clamp(Math.round((1000 / _rafDt) / 72), 1, 4);
+    if (_rafN % _div) return;
+  } else {
+    if (_now < _nextDue - 2) return;   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
+    _nextDue = Math.max(_now, _nextDue + 1000 / 60);
+  }
   if (ctxLost) { clock.getDelta(); return; }   // dead context: hold still until restored, don't render into it
   const raw = clock.getDelta(), dt = Math.min(raw, .05); T += dt;
   if (memLock && T - (PV.lockCheck || 0) > 1) { PV.lockCheck = T;
@@ -4352,7 +4401,7 @@ function frame() {
   let moving = false;
   { // desired velocity from stick (analog, remapped past deadzone), accel-limited so starts/stops take real steps
     let dvx = 0, dvz = 0;
-    if (mag > .08 && !memLock && !(window.__act && (__act.run || (__act.state && __act.state.lockMove)))) {   // derived, not cached ACT.lock: a cleanup throw must not strand her
+    if (mag > .08 && !memLock && !CINE_CAM.lockMove && !(window.__act && (__act.run || (__act.state && __act.state.lockMove)))) {   // derived, not cached ACT.lock: a cleanup throw must not strand her
       camLiftT = 0;   // free-roam walk restores head-height follow
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       let mx = fx * -jy + rx * jx, mz = fz * -jy + rz * jx; const ml = Math.hypot(mx, mz); mx /= ml; mz /= ml;
@@ -4403,7 +4452,7 @@ function frame() {
     else PV.lean += (0 - PV.lean) * Math.min(1, dt * 7);
     PV.pitch += (clamp((Math.hypot(dvx, dvz) - PV.sp) * .035, -.03, .07) - PV.pitch) * Math.min(1, dt * 6);
   }
-  PV.escDx = 0; for (const A of ESC_ANIMS) { A.tick(T); if (!memLock && !(window.__act && (__act.run || (__act.state && __act.state.lockMove))) && A.on(P.x, P.z, Y)) { const h = support(P.x + A.v * dt, P.z, Y); if (h !== null) { P.x += A.v * dt; PV.escDx += A.v * dt; Y = h; } } }   // belt displacement excluded from stride: standing on a moving step is not walking
+  PV.escDx = 0; for (const A of ESC_ANIMS) { A.tick(T); if (!memLock && !CINE_CAM.lockMove && !(window.__act && (__act.run || (__act.state && __act.state.lockMove))) && A.on(P.x, P.z, Y)) { const h = support(P.x + A.v * dt, P.z, Y); if (h !== null) { P.x += A.v * dt; PV.escDx += A.v * dt; Y = h; } } }   // belt displacement excluded from stride: standing on a moving step is not walking
   vy += (Y - vy) * Math.min(1, dt * 14);
   player.userData.bootPh = (player.userData.bootPh || 0) + Math.hypot(PV.x, PV.z) * dt / .48 * 2 * PI;   // placeholder stride by ground distance, not EMA speed
   player.position.set(P.x, vy + (moving && !PEOPLE.sydney ? Math.abs(Math.sin(player.userData.bootPh)) * .05 : 0), P.z); player.rotation.set(PV.pitch, face, PV.lean, 'YXZ');
@@ -4440,7 +4489,9 @@ function frame() {
       if (!camSolid(px, py, pz, .12)) { cxx = px; cy = py; czz = pz; placed = true; break; }
     if (!placed) { cxx = tgt.x; cy = tgt.y; czz = tgt.z; } }
   camPos.set(cxx, cy, czz);
+  if (typeof cineCamFrame === 'function') cineCamFrame(dt);   // standalone clock + opening trigger (seq shots are clocked by actTick)
   if (FREECAM) { camSnap = false; camera.position.set(FREECAM[0], FREECAM[1], FREECAM[2]); camera.lookAt(FREECAM[3], FREECAM[4], FREECAM[5]); }
+  else if (CINE_CAM.active) { camSnap = false; cineCamRender(); }   // authored pos/look; tgt becomes the cine look so zones/screens/sky follow the travelling lens
   else { // if the lerp chord itself crosses geometry (fast yaw / clamp release), snap instead of sweeping through it;
     // sample spacing <= .18 m so a thin pane/column cannot hide between samples
     const segLen = camera.position.distanceTo(camPos);
@@ -4500,7 +4551,7 @@ function frame() {
     if (T > 5) GOV.ema += (acc / frames * 1000 - GOV.ema) * (1 - Math.exp(-acc / .35));
     frames = 0; acc = 0;
     if (T > 5 && T - GOV.lastChange >= 3) {
-      if (GOV.ema > 22.2) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }
+      if (GOV.ema > (innerWidth > innerHeight ? 19.8 : 22.2)) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }   // desktop dead zone: 45-59fps at tier0 (30 full models, wide DPR) never demoted under 22.2ms; landscape demotes at ~50fps, portrait phone rule unchanged
       else if (GOV.ema < 16.9) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }   // promote only on real 60 fps headroom: 18.2 sat inside the demoted tier's comfort zone, so DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
       else GOV.slow = GOV.fast = 0; } }
 }
@@ -5445,6 +5496,7 @@ function tourFrame(st, instant = false) {   // the authored framing contract, re
   SFX.duck(st.corner ? .3 : SFX.bed());
   if (st.frank && instant) PEOPLE.snap(st.frank); }   // snap only under the tour fade; wander-return Frank walks to the mark in frankTick (visible .35m+ pop before)
 function tourBlocked() {   // never teleport out of a seated/riding/hug state, mid-sequence, hand-in-hand, or under a memory veil
+  if (CINE_CAM.active) { say('等一下 · One moment'); return true; }
   if (memLock) { say('等一下 · One moment'); return true; }
   if (!window.__act) return false;
   if (__act.bagsDown) { ACT.bagsWanted = true; refreshAct();   // far bags + tour attempt: the pick-up button (with distance) appears, not just this caption
@@ -7231,7 +7283,7 @@ function crowdTick(dt) {
       if (settling) { const cap = .28 / (.55 * crK(e) * Math.max(e._impAmp, .18));
         rate = clamp(settleD / Math.max(dt, 1e-4), -cap, cap); }
       else { rate = eff / (.55 * crK(e) * e._impAmp);   // cycles/s, sole cycle
-        if (eff !== 0 && dt > 0) rate += ((e._impAmp - amp0) / dt) * (.21 - h0) / e._impAmp; }   // FK offset coeff .21-h (see Person.loco): .25-h overcorrected .078 m/s during amp slew; both signs
+        if (eff !== 0 && dt > 0) rate += clamp(((e._impAmp - amp0) / dt) * (.21 - h0) / e._impAmp, -2.5, 2.5); }   // FK offset coeff .21-h (see Person.loco); comp capped: uncapped decel-to-creep spiked -6.4cyc/s (0.09cyc/frame @60, 0.28 @20fps) -- swing leg visibly jumped at every queue pulse, dozens in desktop frame
       e._impPh = (e._impPh ?? e.ph * 3) + rate * 2 * dt * ((window.__act && __act.skip && e._shuffle) ? 6 : 1);   // ONE skip rule: gait phase x6 (round20) owns fast-forward for full+proxy; crowd extra-phase formula was the same 6x and is dropped (no double-stepping)
       if (settling && !(e.blockedT > 0)) {   // half the settle travel rides the root (a real step-to-close), half the shoe: planted drag .35 -> .14 m/s, root drift <= ~4.5 cm, never into a blocker
         const sh = .5 * .55 * crK(e) * e._impAmp * rate * dt * ((window.__act && __act.skip && e._shuffle) ? 6 : 1);   // skip: root travel matches x6 phase travel, total drift still <=4.5cm
@@ -7284,7 +7336,7 @@ function crowdTick(dt) {
       const act = Math.min(14, (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 6 : 0) +
         (e.seq ? 4 : 0) + (e.kind === 'dineWaiter' ? 6 : 0) +
         (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 3 : 0));
-      return act + (e.on && e._fwd > 0 ? 3 : 0) +
+      return act + (e.on && e._fwd > 0 ? 6 : 0) +   // desktop churn: bonus 3 let mid-distance periphery flip full<->proxy every .25s pick (excursion differs, reads as shuffle); 6 still loses to centre reserve/action stack
         (dinePerson && inDine && e._centreW > .15 ? 18 : 0) +   // in-frame restaurant people win slots from street crowd; cap itself unchanged (crash-safe)
         viewBonus(e); };
     const heroD = e => Math.min(Math.hypot(e.x - P.x, e.z - P.z), Math.hypot(e.x - FR.x, e.z - FR.z));
@@ -8227,6 +8279,8 @@ const SFX = (() => {
   /* date-beat music: duck = intimacy/hush multiplier inside the existing gain path;
      cue = crossfade to a named track at a story beat, not only on track end. */
   let duckCur = 1, duckTgt = 1, duckUntil = 0, duckRestore = null, nightBed = 1, pendingCue = -1;
+  let cineSwell = 0;   // cinematic floor under the spatial music factor: a swell cannot lift zm.music=0 south of the arch, the floor can (released over the return leg, never a cut)
+  function setCineSwell(v) { cineSwell = clamp01(v || 0); }
   function duck(level, hold = 0) {   // a timed hush restores the duck it interrupted (corner hug .3), not always the night bed
     if (hold) { if (!(duckUntil > performance.now())) duckRestore = duckUntil ? (duckRestore ?? duckTgt) : duckTgt;   // expired hush not yet tick-restored (muted/hidden): keep its restore, never restore to the hush itself
       duckRestore = Math.min(duckRestore, nightBed);   // midnight lowers the bed under a running hush: restore to .72, not the pre-midnight 1 (reload-after-midnight too)
@@ -8356,7 +8410,7 @@ const SFX = (() => {
     if (wall - lastZoneAt > .09) {
       lastZoneAt = wall;
       const zm = zoneMix();
-      if (zm.music > .03 && !pianoStreetPaused) ensureMusic();
+      if ((zm.music > .03 || cineSwell > .03) && !pianoStreetPaused) ensureMusic();
       playlistTick();
       if (duckUntil && performance.now() > duckUntil) { duckUntil = 0; duckTgt = duckRestore ?? nightBed; duckRestore = null; }
       duckCur += (duckTgt - duckCur) * .25;
@@ -8368,7 +8422,7 @@ const SFX = (() => {
          piano pause keeps its own fast tc — neither fights the slow fade. */
       if (zm.cine) musicSlowUntil = wall + 7;
       const slow = wall < musicSlowUntil;
-      setParam(musicBus.gain, pianoStreetPaused ? 0 : zm.music * .92 * duckCur,
+      setParam(musicBus.gain, pianoStreetPaused ? 0 : Math.max(zm.music, cineSwell) * .92 * duckCur,
         pianoStreetPaused ? .12 : zm.film ? .45 : slow ? 1.6 : .28);
       setParam(musicFilter.frequency, zm.cutoff, zm.film ? .6 : slow ? 1.9 : .28);
       // camera-relative pan: right vector is (cos yaw, -sin yaw); street speakers sit at x=0
@@ -8562,7 +8616,7 @@ const SFX = (() => {
   };
   updateButton();
   function leader() { if (!ac || muted) return; const t = ac.currentTime; tone(1000, t, .11, .06, 'sine'); }   // film-leader countdown pip, one per number
-  return { leader, tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, restoreMusic, pianoSeated: pianoSeatedNow, bed: () => nightBed,
+  return { leader, tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, setCineSwell, restoreMusic, pianoSeated: pianoSeatedNow, bed: () => nightBed,
     state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
       musicStarted, musicDead, crossfading, badTracks: [...badAt.keys()].filter(isBad),
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
@@ -9310,6 +9364,225 @@ function camTo(yawT, pitchT, zoomT2, dur = 1.1, liftT = 0) {
     camLiftT = lerp(from.lift, liftT, e); },
     () => { from = { yaw, pitch, zoomT, lift: camLiftT }; });
 }
+/* ---------- cinematic browse-moment director ----------
+   One language for Frank's beats: intimate start, arc/pull-back/zoom-out
+   reveal, gentle hold, settle back to the exact prior follow framing.
+   Shots are data: keys [t, pos, look, fov, swell?] in world space, with
+   'follow' meaning the live marched follow spot / head target (the exact
+   return). Catmull-Rom through the keys keeps velocity continuous; the
+   first/last legs ease. Reduced motion shortens and softens every shot. */
+const CINE_SHOTS = {
+  /* Grand opening: she has just stepped through the gate (trigger z=-0.8,
+     couple under/past the arch, Waltz already fading in). Intimate over
+     the shoulder, pull back and rise past the sign, crane west over the
+     arch into the street canyon, dolly north revealing stalls, carousel
+     and the tree, then arc home to the couple. Title over the reveal. */
+  opening: { dur: 8.6, hold: ['photographer', 'photoSubject'], title: 'For Sydney and Frank', titleAt: [1.5, 6.4], keys: [
+    [0.0, 'follow', 'follow', 58, 0],
+    [1.7, [2.8, 3.6, 12.5], [0, 4.4, 1.0], 60, .82],
+    [3.6, [-3.9, 10.3, 5.5], [0, 3.4, -16], 66, .95],   // x=-3.9/y=10.3: over the sign board, clear of palm fronds at x=-6.5 (evidence t4.6 fronds filled the lens)
+    [5.8, [-4.0, 10.4, -12], [0.5, 3.0, -38], 68, .95],
+    [7.0, [-3.6, 8.8, -6], [0, 2.4, -20], 64, .8],
+    [7.9, [2.2, 3.4, 9.5], [0, 1.6, -0.8], 62, .4],   // return arc lands south-east of the couple, both in frame before control returns (evidence t7.8 cropped Sydney, Frank out)
+    [8.6, 'follow', 'follow', 68, 0] ] },
+  /* Big tree photo: from the photo framing, orbit/pull back south-east
+     and rise until couple + full tree + star share the portrait frame,
+     hold the heart pose in the wide, settle back to the photo framing. */
+  'tree-photo': { dur: 5.6, hold: ['photographer', 'photoSubject'], keys: [
+    [0.0, 'follow', 'follow', 60, 0],
+    [2.2, [5.0, 2.4, -45.6], [-0.6, 6.2, -62.5], 66, .72],
+    [3.8, [5.8, 3.2, -47.0], [-0.8, 7.6, -63.0], 68, .72],   // look west of centre: couple stays in frame at the wide (evidence t4.2 cropped them at the left edge)
+    [5.6, 'follow', 'follow', 68, 0] ] },
+  /* Taipei 101 from the red sky bridge: the glass forbids zooming out
+     through it and portrait HFOV is ~17deg, so the shot is a small arc
+     behind the couple inside the bridge with an FOV widen — couple
+     foreground, red truss, tower over their shoulders, settle back. */
+  tower: { dur: 6.0, keys: [
+    [0.0, 'follow', 'follow', 60, 0],
+    [2.1, [-0.6, 7.5, -72.9], [0.3, 8.7, -90], 75, .55],   // small arc behind the couple + FOV widen: portrait HFOV ~17deg cannot hold couple AND tower from a wide lateral dolly (evidence: couple/101 both left frame, truss filled it)
+    [4.2, [0.1, 7.8, -72.85], [0.1, 9.2, -95], 76, .55],
+    [6.0, 'follow', 'follow', 68, 0] ] },
+  /* Arch photo: start at the measured sign/star framing, slow arc west
+     and pull back so the whole arch + couple + street mouth read, return. */
+  'arch-photo': { dur: 4.8, hold: ['photographer', 'photoSubject'], keys: [
+    [0.0, 'follow', 'follow', 62, 0],
+    [2.0, [-6.4, 3.4, 14.5], [0, 4.6, 2.2], 66, .7],
+    [3.4, [-7.6, 4.6, 16.5], [0, 4.2, -2], 68, .7],
+    [4.8, 'follow', 'follow', 68, 0] ] },
+  /* Carousel wave browse: dolly south-east and rise so couple, horses
+     and canopy share the frame while they wave, then settle back. */
+  'carousel-wave': { dur: 4.6, keys: [
+    [0.0, 'follow', 'follow', 60, 0],
+    [1.9, [-5.5, 3.0, -35.0], [-0.3, 3.8, -44.5], 66, .7],   // south-west arc: east side put the lens inside a palm trunk and cropped Sydney (evidence t1.2/t2.8)
+    [3.2, [-6.2, 4.4, -36.8], [0, 4.6, -47], 68, .7],
+    [4.6, 'follow', 'follow', 68, 0] ] },
+};
+const _cineA = new V3(), _cineB = new V3(), _cineC = new V3(), _cineD = new V3();
+function cineCamSnap() {
+  return { yaw, pitch, zoomT, zoom, camLift, camLiftT, fov: camera.fov,
+    cam: camera.position.clone(), tgt: tgt.clone() };
+}
+function cineCamRestore(snap) {
+  if (!snap) return;
+  yaw = snap.yaw; pitch = snap.pitch; zoomT = snap.zoomT; zoom = snap.zoom;
+  camLift = snap.camLift; camLiftT = snap.camLiftT;
+  camera.fov = snap.fov; camera.updateProjectionMatrix();
+}
+function cineCamResolve(v, followV, out) {
+  if (v === 'follow') return out.copy(followV);
+  if (Array.isArray(v)) return out.set(v[0], v[1], v[2]);
+  return out.copy(v);
+}
+function cineCamCatmull(p0, p1, p2, p3, u, out) {
+  const u2 = u * u, u3 = u2 * u;
+  out.set(
+    .5 * (2 * p1.x + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+    .5 * (2 * p1.y + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3),
+    .5 * (2 * p1.z + (-p0.z + p2.z) * u + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u3));
+  return out;
+}
+function cineCamSample(shot, t, followPos, followTgt) {
+  const keys = shot.keys, dur = shot.dur;
+  t = clamp(t, 0, dur);
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+  const k0 = keys[Math.max(0, i - 1)], k1 = keys[i], k2 = keys[i + 1], k3 = keys[Math.min(keys.length - 1, i + 2)];
+  let u = k2[0] > k1[0] ? (t - k1[0]) / (k2[0] - k1[0]) : 1;
+  if (i === 0 || i === keys.length - 2) u = ease(clamp(u, 0, 1));   // gentle departure and landing
+  cineCamResolve(k0[1], followPos, _cineA); cineCamResolve(k1[1], followPos, _cineB);
+  cineCamResolve(k2[1], followPos, _cineC); cineCamResolve(k3[1], followPos, _cineD);
+  cineCamCatmull(_cineA, _cineB, _cineC, _cineD, u, CINE_CAM.pos);
+  cineCamResolve(k0[2], followTgt, _cineA); cineCamResolve(k1[2], followTgt, _cineB);
+  cineCamResolve(k2[2], followTgt, _cineC); cineCamResolve(k3[2], followTgt, _cineD);
+  cineCamCatmull(_cineA, _cineB, _cineC, _cineD, u, CINE_CAM.look);
+  const e = ease(clamp(u, 0, 1));
+  CINE_CAM.fov = lerp(k1[3] ?? 68, k2[3] ?? 68, e);
+  CINE_CAM.swell = lerp(k1[4] ?? 0, k2[4] ?? 0, e);
+}
+function cineCamStart(id, opts = {}) {
+  const shot = CINE_SHOTS[id];
+  if (!shot || CINE_CAM.active) return false;
+  const comfort = !!window.__comfort;
+  CINE_CAM.active = true; CINE_CAM.id = id; CINE_CAM.t = 0;
+  CINE_CAM.dur = comfort ? Math.min(2.6, shot.dur * .45) : shot.dur;
+  CINE_CAM.keys = shot.keys; CINE_CAM.shot = shot;
+  CINE_CAM.standalone = !!opts.standalone;
+  CINE_CAM.lockMove = !!opts.standalone;   // seq shots are already movement-locked by ACT
+  CINE_CAM.snap = cineCamSnap(); CINE_CAM.returning = 0; CINE_CAM.retFrom = null;
+  CINE_CAM.onDone = opts.onDone || null; CINE_CAM.gen++;
+  CINE_CAM.heldCrowd = !!(shot.hold && !tourOn());   // NPC photo pair stands in the tree/arch frame; tour owns its own hold
+  if (CINE_CAM.heldCrowd) tourHoldCrowd(shot.hold);
+  CINE_CAM.pos.copy(camera.position); CINE_CAM.look.copy(tgt); CINE_CAM.fov = camera.fov;
+  joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on');
+  for (const k in keys) keys[k] = false;   // no held stick/key fights the shot or rescue-cancels it
+  PV.x = PV.z = 0;   // she freezes where the step landed, no glide through the gate
+  document.body.classList.add('cine');
+  document.body.classList.toggle('cine-standalone', CINE_CAM.standalone);
+  const title = $('cinetitle');
+  title.textContent = shot.title || ''; title.classList.remove('on');
+  CINE_CAM.log.push([id, 'start', Math.round(T * 10) / 10]);
+  return true;
+}
+function cineCamEnd(reason) {
+  if (!CINE_CAM.active) return;
+  const done = CINE_CAM.onDone, id = CINE_CAM.id;
+  cineCamRestore(CINE_CAM.snap);
+  CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false;
+  CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = '';
+  if (CINE_CAM.heldCrowd && !tourOn()) tourHoldCrowd(null);
+  CINE_CAM.heldCrowd = false;
+  document.body.classList.remove('cine', 'cine-standalone');
+  $('cinetitle').classList.remove('on');
+  if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(0);
+  CINE_CAM.log.push([id, reason || 'end', Math.round(T * 10) / 10]);
+  if (done) { try { done(reason); } catch (e) { CINE_CAM.log.push([id, 'done-throw', String(e)]); } }
+  refreshAct();
+}
+function cineCamSkip() {   // standalone only: ease home in .4 s from wherever the lens is
+  if (!CINE_CAM.active || !CINE_CAM.standalone || CINE_CAM.returning) return;
+  CINE_CAM.returning = .4;
+  CINE_CAM.retFrom = { pos: CINE_CAM.pos.clone(), look: CINE_CAM.look.clone(), fov: CINE_CAM.fov, swell: CINE_CAM.swell };
+  $('cinetitle').classList.remove('on');
+}
+$('cineskip').addEventListener('click', cineCamSkip);
+function cineCamRender() {
+  /* followPos/followTgt here are this frame's marched camPos and head tgt,
+     computed before the branch; tgt is then handed to the cine look so
+     zones, screens and sky track the travelling lens. */
+  const followPos = camPos, followTgt = _cineFollowTgt.copy(tgt);
+  if (CINE_CAM.returning > 0 && CINE_CAM.retFrom) {
+    const k = ease(clamp(1 - CINE_CAM.returning / .4, 0, 1)), r = CINE_CAM.retFrom;
+    CINE_CAM.pos.lerpVectors(r.pos, followPos, k);
+    CINE_CAM.look.lerpVectors(r.look, followTgt, k);
+    CINE_CAM.fov = lerp(r.fov, CINE_CAM.snap.fov, k);
+    CINE_CAM.swell = lerp(r.swell, 0, k);
+  } else cineCamSample(CINE_CAM.shot, CINE_CAM.t * (CINE_CAM.shot.dur / CINE_CAM.dur), followPos, followTgt);
+  camera.position.copy(CINE_CAM.pos);
+  tgt.copy(CINE_CAM.look);
+  camera.lookAt(CINE_CAM.look);
+  if (Math.abs(camera.fov - CINE_CAM.fov) > .01) { camera.fov = CINE_CAM.fov; camera.updateProjectionMatrix(); }
+  yaw = Math.atan2(CINE_CAM.pos.x - CINE_CAM.look.x, CINE_CAM.pos.z - CINE_CAM.look.z);   // crowd pick + music pan read the lens heading; snapshot restores hers
+  if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(CINE_CAM.swell);
+  const shot = CINE_CAM.shot;
+  if (shot.title && shot.titleAt && !CINE_CAM.returning) {
+    const tt = CINE_CAM.t * (shot.dur / CINE_CAM.dur);
+    $('cinetitle').classList.toggle('on', tt >= shot.titleAt[0] && tt <= shot.titleAt[1]);
+  }
+}
+const _cineFollowTgt = new V3();
+/* sequence-step form: inherits ACT lock, ⏭ 6x, ✕ cancel, watchdog.
+   Cancel restores the snapshot in end(true); the follow march then snaps
+   or lerps home under its own chord rule. */
+function cineCamStep(id) {
+  const shot = CINE_SHOTS[id];
+  const dur = window.__comfort ? Math.min(2.6, shot.dur * .45) : shot.dur;
+  return step(dur, k => { CINE_CAM.t = k * dur; },
+    () => { cineCamStart(id); },
+    cancelled => { cineCamEnd(cancelled ? 'cancel' : 'done'); });
+}
+/* Grand-opening trigger + standalone clock. Armed only when she starts
+   south of the gate this session; edge-triggered on stepping through;
+   deferred while anything owns her, expired once she is deep in town so
+   it can never ambush mid-street. Once per session (sessionStorage):
+   refresh inside town never replays, refresh mid-shot replays from the
+   restored pre-gate spot because the latch is set on finish/skip. */
+function cineCamFrame(dt) {
+  if (CINE_CAM.active && CINE_CAM.standalone) {
+    if (memLock || (window.__act && __act.run)) { cineCamEnd('interrupted'); return; }
+    if (CINE_CAM.returning > 0) {
+      CINE_CAM.returning -= dt;
+      if (CINE_CAM.returning <= 0) { cineCamMarkOpeningSeen(); cineCamEnd('skip'); }
+      return;
+    }
+    CINE_CAM.t += dt;
+    if (CINE_CAM.t >= CINE_CAM.dur) { cineCamMarkOpeningSeen(); cineCamEnd('done'); }
+    return;
+  }
+  if (CINE_CAM.active) return;
+  if (!CINE_CAM.armed) {
+    if (!CINE_CAM.seen && P.z > 2.2 && !tourOn()) CINE_CAM.armed = true;
+    CINE_CAM.prevZ = P.z; return;
+  }
+  const crossed = CINE_CAM.prevZ > -0.8 && P.z <= -0.8;
+  CINE_CAM.prevZ = P.z;
+  if (P.z < -4 || tourOn()) { CINE_CAM.armed = false; return; }   // deep in town / tour took her: no ambush later
+  if (!crossed) return;
+  if (memLock || Math.abs(P.x) > 6.5 || Math.abs(Y - WALK) > .6 ||
+      (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))) ||
+      document.querySelector('.mem-veil')) return;   // blocked at the gate: stay armed only while she is still at the gate
+  CINE_CAM.armed = false;
+  cineCamStart('opening', { standalone: true });
+}
+function cineCamMarkOpeningSeen() {
+  CINE_CAM.seen = true;
+  try { sessionStorage.setItem('xt-opening-v1', '1'); } catch (e) {}
+}
+window.__cine = { start: id => cineCamStart(id, { standalone: true }), skip: cineCamSkip, end: cineCamEnd, seek: t => { CINE_CAM.t = t; },
+  state: () => ({ active: CINE_CAM.active, id: CINE_CAM.id, t: CINE_CAM.t, dur: CINE_CAM.dur,
+    armed: CINE_CAM.armed, seen: CINE_CAM.seen, memLock, actRun: !!(window.__act && __act.run), pos: CINE_CAM.pos.toArray(), look: CINE_CAM.look.toArray(),
+    fov: CINE_CAM.fov, swell: CINE_CAM.swell, log: CINE_CAM.log.slice() }),
+  shots: CINE_SHOTS };
+
 /* walk both actors along authored waypoint paths (collision-sliding, walk clip,
    face travel direction, settle facing the target). Marks are [x,z] or [x,z,y]. */
 function walkTo(o) {
@@ -15704,7 +15977,8 @@ spot(0, -74.5, CF, 4.2, '🌃 Look at the tower', () => {
   runSeq([
     walkTo({ syd: [[-.45, -75.3, CF]], frk: [[.45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,
       cam: [-.27, -.3, 4.8] }),   // camera behind couple facing tower (was NW, tower out of frame)
-    par([procStep('sydney', 'lookout', 3.2), clipStep('frank', 'point', 3.2, 'pingpong')]),
+    par([procStep('sydney', 'lookout', 6.0, false, 6.0), clipStep('frank', 'point', 6.0, 'pingpong'),
+      cineCamStep('tower')]),   // cinematic browse: lateral dolly inside the bridge, couple + truss + 101
     doStep(() => { if (PEOPLE.frank) { PEOPLE.frank.base = 'idle'; PEOPLE.frank.emote('idle', true); } say2('Taipei 101 · 好美'); }),
   ]);
 }, () => Math.abs(Y - CF) < .6 && sydFreeOrPocket() && frkObserverOrPocket());   // lookout + point are arm gestures
@@ -15726,7 +16000,8 @@ spot(0, -42.3, WALK, 3.6, '🎠 Carousel wave', () => {
   runSeq([
     walkTo({ syd: [[-1.1, -42.3]], frk: [[1.0, -42.3]], sydFace: PI, frkFace: PI,
       cam: [.5, .22, 5.6] }),
-    par([clipStep('sydney', 'wave', 2.2), clipStep('frank', 'wave', 2.2)]),
+    par([clipStep('sydney', 'wave', 4.6), clipStep('frank', 'wave', 4.6),
+      cineCamStep('carousel-wave')]),   // cinematic browse: pull back to couple + horses + canopy
   ]);
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'riding'));
 const _carWp = new V3();
@@ -15811,8 +16086,10 @@ spot(0, TREE_S, WALK, 4.6, '📸 Photo & heart', () => {
   let held = false; runSeq([
     walkTo({ syd: [[.38, TREE_S, WALK]], frk: [[-.38, TREE_S, WALK]], sydFace: 0, frkFace: 0,
       cam: [.15, .2, 5.0] }),
-    par([clipStep('sydney', 'heart', 2.4, 'pingpong'), clipStep('frank', 'heart', 2.4, 'pingpong')]),
-    doStep(() => { held = true; say2('Say cheese · 笑一個'); }),
+    doStep(() => say2('Say cheese · 笑一個')),
+    par([clipStep('sydney', 'heart', 5.6, 'pingpong'), clipStep('frank', 'heart', 5.6, 'pingpong'),
+      cineCamStep('tree-photo')]),   // cinematic browse: orbit/pull back to couple + full tree + star
+    doStep(() => { held = true; }),
   ], () => held ? setState(holdExitState('hug', '🤲 Let go')) : refreshAct(),
   { label: 'tree-photo', cancel: () => { heroesIdle(); setState(null); } });
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'hug'));
@@ -15945,8 +16222,10 @@ spot(0, 4.2, WALK, 3.6, '📸 Photo under the arch', () => {
   let held = false; runSeq([
     walkTo({ syd: [[.38, 3.4, WALK]], frk: [[-.38, 3.4, WALK]], sydFace: 0, frkFace: 0,
       cam: [.06, -.34, 12.8, 2.0] }),   // portrait: star top v+22.5, sign text whole (board bleeds ~1 deg/side), camera in the lane gap
-    par([clipStep('sydney', 'photopose', 2.4, 'pingpong'), clipStep('frank', 'photopose', 2.4, 'pingpong')]),
-    doStep(() => { held = true; say2('Christmas Town · 聖誕快樂'); }),
+    doStep(() => say2('Christmas Town · 聖誕快樂')),
+    par([clipStep('sydney', 'photopose', 4.8, 'pingpong'), clipStep('frank', 'photopose', 4.8, 'pingpong'),
+      cineCamStep('arch-photo')]),   // cinematic browse: arc/pull back to whole arch + couple + street mouth
+    doStep(() => { held = true; }),
   ], () => held ? setState(holdExitState('photo', '📸 Done')) : refreshAct(),
   { label: 'arch-photo', cancel: () => { heroesIdle(); setState(null); } });
 }, () => P.z < 9 && P.z > -3 && Math.abs(P.x) < 7 && Math.abs(Y - WALK) < .6 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'photo'));
@@ -16305,7 +16584,7 @@ const restingEdible = prop => {   // paid edible resting on the café table / ci
   return null; };
 const saveState = () => { if (!XT_PERSIST) return; try {
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}   // one corrupt blob must not kill saving forever
-  const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock;
+  const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock && !CINE_CAM.active;
   localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: Date.now(),
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
     tourI: tourBusy ? tourPendingPrev : tourI, tourOn: tourOn() && !tourBusy,   // reload mid-fade resumes at the reached stop, not wander past the next one

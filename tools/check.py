@@ -308,6 +308,25 @@ def main():
           "mp.js round24: burst-delivered states cannot extrapolate partner metres away")
     check("armed for another beat: a stale/duplicate start" in bmp,
           "mp glue round24: start fallback never runs over an armed beat")
+    # Round25 invariants: cinematic browse-moment director (opening once
+    # per session, exact camera return, local-only in MP) + desktop
+    # sliding (even panel cadence, governor dead zone, amp-comp cap,
+    # allocation hysteresis).
+    for needle, why in [("const CINE_SHOTS = {", "data-driven cine shot registry"),
+                        ("xt-opening-v1", "opening once-per-session latch"),
+                        ("cineCamRestore(CINE_CAM.snap)", "cine exit restores exact follow snapshot"),
+                        ("cineCamStep('tree-photo')", "tree photo cinematic browse wired"),
+                        ("cineCamStep('tower')", "101 bridge cinematic browse wired"),
+                        ("setCineSwell", "music swell floor coordinated, no abrupt cut"),
+                        ("Render on an even divisor of the panel instead",
+                         "desktop even cadence vs 75/100/144Hz judder-slide"),
+                        ("desktop dead zone: 45-59fps at tier0",
+                         "landscape governor demotes before tier0-forever"),
+                        ("comp capped: uncapped decel-to-creep",
+                         "amp-ramp phase-step cap at queue pulses"),
+                        ("desktop churn: bonus 3 let mid-distance periphery flip",
+                         "allocation incumbent hysteresis vs full/proxy flip")]:
+        check(needle in src, f"street round25: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

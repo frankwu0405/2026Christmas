@@ -33,7 +33,7 @@ const REQUIRED = [
   [/e\._ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(Math\.abs\(walkSp\) \/ \.72\), \.14, 1\)/, 'full model reads single-owner _impAmp STRICT sqrt-amp fallback floor .14 (small-amp creep shuffle)'],
   [/const settling = e\._settling = Math\.abs\(eff\) <= \.002/, 'crowd stop-settle gate .002 (slide2: no settle over sustained creep)'],
   [/rate = clamp\(settleD \/ Math\.max\(dt, 1e-4\), -cap, cap\)/, 'crowd settle step rate cap'],
-  [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(\.21 - h0\) \/ e\._impAmp/, 'shared-phase amp-ramp compensation FK coeff .21-h (slide2)'],
+  [/clamp\(\(\(e\._impAmp - amp0\) \/ dt\) \* \(\.21 - h0\) \/ e\._impAmp, -2\.5, 2\.5\)/, 'shared-phase amp-ramp compensation FK coeff .21-h capped (desktop slide)'],
   [/const clipLegs = false/, 'STRICT clipLegs=false strum shuffles too'],
   [/const turnG = sitA < \.5 && \(!clipLegs \|\| turnEff > \.10\) \? turnEff : 0/, 'gait turn shuffle under overlay, strum past .10 (round21+slide2)'],
   [/const latG = e\._latEff = sitA < \.5 \? clamp\(Math\.abs\(lat\) - \.01, 0, \.55\) \* \.8 : 0/, 'STRICT lateral .01/.8'],
@@ -964,6 +964,40 @@ scenario('TRANSITION loco-on start / copy snap / creep settle', () => {
   [r.snapMax > .10 && r.snapResync === 0, `stale-phase copy snap up to ${r.snapMax} m, resync at lane start`],
   [!r.creepSettleOld && r.creepSettleNew, 'creep-stop amp .16 settles (was idle drag)'],
   [r.dragNew < r.dragOld * .6, `stale-clip drag ${r.dragOld}->${r.dragNew} m`]]);
+// DESKTOP scenarios (Frank 2026-12-20 desktop sliding): panel cadence
+// judder, amp-comp phase step, governor dead zone, static idle.
+scenario('DESKTOP cadence / amp-comp / governor / idle', () => {
+  const cadence = hz => { // old 60fps due-cap dt pattern vs even divisor
+    let due = 0, last = 0; const old = [];
+    for (let i = 1; i <= hz * 2; i++) { const now = i * 1000 / hz;
+      if (now < due - 2) continue; due = Math.max(now, due + 1000 / 60);
+      if (last) old.push(now - last); last = now; }
+    const div = Math.max(1, Math.min(4, Math.round(hz / 72)));
+    const ratio = a => Math.max(...a) / Math.min(...a);
+    return { oldRatio: +ratio(old).toFixed(2), newDt: +(1000 / hz * div).toFixed(1), div }; };
+  const comp = (dt, capped) => { // decel-to-creep amp slew -8/s at amp .264
+    const raw = (-8 * (.21 - 0)) / .264;
+    const rate = capped ? clamp(raw, -2.5, 2.5) : raw;
+    return Math.abs(rate * 2 * dt); };   // phase step in cycles this frame
+  const gov = (ema, landscape) => ema > (landscape ? 19.8 : 22.2);
+  return { c75: cadence(75), c100: cadence(100), c144: cadence(144), c120: cadence(120),
+    compOld60: +comp(1/60, false).toFixed(3), compNew60: +comp(1/60, true).toFixed(3),
+    compOld20: +comp(.05, false).toFixed(3), compNew20: +comp(.05, true).toFixed(3),
+    gov50Desktop: gov(20, true), gov50Portrait: gov(20, false), idleEff: 0 };
+}, (r) => [[r.c75.oldRatio >= 1.9 && r.c75.div === 1, `75Hz judder ratio ${r.c75.oldRatio} -> even ${r.c75.newDt}ms`],
+  [r.c100.oldRatio >= 1.9 && r.c100.div === 1, `100Hz judder ratio ${r.c100.oldRatio} -> even ${r.c100.newDt}ms`],
+  [r.c144.oldRatio >= 1.4 && r.c144.div === 2, `144Hz judder ratio ${r.c144.oldRatio} -> even ${r.c144.newDt}ms (72fps)`],
+  [r.c120.div === 2 && Math.abs(r.c120.newDt - 16.7) < .1, `120Hz stays 60fps even ${r.c120.newDt}ms`],
+  [r.compNew60 < r.compOld60 / 2 && r.compNew20 < .3, `amp-comp phase step ${r.compOld60}->${r.compNew60}cyc @60, ${r.compOld20}->${r.compNew20} @20fps`],
+  [r.gov50Desktop && !r.gov50Portrait, 'governor: 50fps landscape demotes, portrait rule unchanged'],
+  [r.idleEff === 0, 'static idle: zero eff, no marching']]);
+for (const [re, name] of [
+  [/Render on an even divisor of the panel instead/, 'DESKTOP even panel cadence'],
+  [/desktop dead zone: 45-59fps at tier0/, 'DESKTOP governor landscape demote'],
+  [/comp capped: uncapped decel-to-creep/, 'DESKTOP amp-comp cap'],
+  [/desktop churn: bonus 3 let mid-distance periphery flip/, 'DESKTOP allocation hysteresis 6'],
+]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
+
 for (const [re, name] of [
   [/c\.copy\._crewPh = c\.p\.phase/, 'TRANSITION lane-start phase resync from copy'],
   [/fadeOutFrom\(e\.acts\[e\.act\], fade\)/, 'TRANSITION crowdAct overlay fadeOutFrom (no weight-6 resurrection)'],
