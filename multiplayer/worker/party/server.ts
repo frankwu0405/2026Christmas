@@ -98,6 +98,8 @@ export class ChristmasTown extends Server<Env> {
       }
       if (Math.abs(msg.x) > 200 || Math.abs(msg.z) > 200 || msg.y < -5 || msg.y > 60) return;
       msg.speed = Math.min(5, Math.max(0, msg.speed));   // clamp, never broadcast a state the partner's validator would drop whole
+      msg.ry = Math.atan2(Math.sin(msg.ry), Math.cos(msg.ry));   // unbounded ry froze the partner's angle-wrap loop
+      if (!Number.isInteger(msg.seq) || msg.seq < 0 || msg.seq > 2147483647) msg.seq = null;   // huge seq poisoned the partner's stale-seq guard
       if (msg.act !== null && msg.act !== undefined &&
           (typeof msg.act !== "string" || !/^[a-z0-9-]{1,40}$/.test(msg.act))) msg.act = null;
       if (msg.actNonce !== null && msg.actNonce !== undefined &&
