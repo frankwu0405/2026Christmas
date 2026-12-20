@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220ai';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220aj';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -6719,15 +6719,30 @@ function crSeatTick(e, dt) {
 const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9, crowdPickYaw = 0, crSim = false; const crowdCam = new V3(1e9, 0, 0);
 const crDrawn = e => (e.on && e.obj) || impList.includes(e);   // visible as full model OR proxy (loading full keeps its proxy, so impList membership alone covers that leg)
 /* Low-detail distant people: crowd beyond the full-model cap used to vanish in plain
-   sight, then stood in as rainbow-tinted silhouettes (Frank: creative but weird).
-   Now pooled 3D proxy people -- skin head, hair cap, muted winter coat, trousers,
-   shoes, swinging arms/legs -- in SIX instanced draw calls total, zero model loads,
-   zero new textures, fog OFF on people (Frank: no fog on people). Full models still
-   swap in by the view-aware pick before close-up distance; proxies only fill beyond
-   the cap, so nobody disappears in front of Sydney and memory does not grow. */
+   sight, then stood in as rainbow-tinted silhouettes (Frank: creative but weird),
+   then as dark grey mannequins (Frank screenshot 2026-12-20: rows of them by
+   the tea shop -- "is that the best we could do?" No). Root of the grey read:
+   full models carry ~.22-.24 self-light from their own paint, proxies had flat
+   WHITE emissive .03 under hemi .32 + moon .3, so dark coats (luminance
+   .03-.09) crushed to near-black and the white wash killed what hue remained;
+   the hair sphere was bigger than the head and swallowed the face from the
+   side/back; coat/arms/trousers/hair were all dark muted values with no
+   separation. Now pooled 3D proxy people -- skin face, hair pulled back,
+   saturated winter coat, contrasting scarf, skin hands, coat hem, trousers,
+   shoes, swinging arms/legs -- coloured self-light like the full models, in
+   NINE instanced draw calls total, zero model loads, zero new textures, fog
+   OFF on people (Frank: no fog on people). Full models still swap in by the
+   view-aware pick before close-up distance; proxies only fill beyond the cap,
+   so nobody disappears in front of Sydney and memory does not grow. */
 const IMP_N = 72; let impList = [];
 const impParts = (() => {
-  const mat = () => new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: .03, fog: false });
+  const mat = () => { const m = new THREE.MeshLambertMaterial({ color: '#ffffff', fog: false });
+    // coloured self-light from the instance colour itself, matching the full
+    // models' paint self-light (.22 heroes / .24 crowd): flat white emissive
+    // desaturated dark coats into grey silhouettes at night
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * .30;'); };
+    m.customProgramCacheKey = () => 'imp'; return m; };
   const mk = (geo, n, name) => { const m = new THREE.InstancedMesh(geo, mat(), n);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false;
     // Preallocate the colour buffer at creation: if the material's shader
@@ -6741,35 +6756,48 @@ const impParts = (() => {
   return {
     head:  mk(new THREE.SphereGeometry(.165, 10, 8), IMP_N, 'lod-head'),
     hair:  mk(new THREE.SphereGeometry(.174, 10, 8), IMP_N, 'lod-hair'),
+    scarf: mk(new THREE.TorusGeometry(.112, .04, 6, 12), IMP_N, 'lod-scarf'),
     torso: mk(new THREE.CapsuleGeometry(.175, .2, 3, 10), IMP_N, 'lod-torso'),
-    arm:   mk(new THREE.CapsuleGeometry(.047, .22, 3, 7).translate(0, -.15, 0), IMP_N * 2, 'lod-arm'),
-    leg:   mk(new THREE.CapsuleGeometry(.058, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
+    hem:   mk(new THREE.CylinderGeometry(.185, .235, .24, 10), IMP_N, 'lod-hem'),
+    arm:   mk(new THREE.CapsuleGeometry(.052, .22, 3, 7).translate(0, -.15, 0), IMP_N * 2, 'lod-arm'),
+    hand:  mk(new THREE.SphereGeometry(.04, 8, 6), IMP_N * 2, 'lod-hand'),
+    leg:   mk(new THREE.CapsuleGeometry(.062, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
     shoe:  mk(new THREE.BoxGeometry(.095, .05, .17).translate(0, 0, .035), IMP_N * 2, 'lod-shoe') };
 })();
 const _impFeet = [{}, {}]; let _impPartList = null;
 const _impM = new THREE.Matrix4(), _impQ = new THREE.Quaternion(), _impE = new THREE.Euler(), _impC = new THREE.Color(), _impS = new V3(), _impP = new V3();
-const IMP_COAT = { waiter:'#2e2e34', chef:'#e8e4da', cinema:'#7a2430', vendor:'#8a5a34', barista:'#4a3a30',
-  bartender:'#5a2e3a', bobavendor:'#2e6a66', businessman:'#2c3550', fashionclerk:'#6a4a5e', giftclerk:'#7a3a3a',
-  hipster:'#7a5a3a', performer:'#4a5a6e', photographer:'#5a5a4a', security:'#26324e', streetwearclerk:'#3a3a40', student:'#b07a2e',
-  santa:'#a02c2c', caroler:'#2e5a44' };
-const IMP_GUEST = ['#6e3a3a', '#33506e', '#3f5a44', '#7a5a34', '#5e4468', '#8a6a4a', '#2e6a66', '#93504a'];   // muted winter coats, varied per guest (never one grey default)
-const IMP_SKIN = ['#f3cdb2', '#eec39f', '#e2b28c', '#d9a37e'];
-const IMP_HAIR = ['#2a201c', '#3a2a22', '#17130f', '#5a4632', '#6e6e6e'];
-const IMP_TROU = ['#2c3242', '#3a3a40', '#4a3a30', '#26303a', '#51463c'];
+const IMP_COAT = { waiter:'#3d3d48', chef:'#f0ead8', cinema:'#9c2f3c', vendor:'#a86a38', barista:'#6a4a38',
+  bartender:'#7c3c4c', bobavendor:'#2e8a80', businessman:'#3a4c74', fashionclerk:'#8c5a78', giftclerk:'#9c4640',
+  hipster:'#9c7440', performer:'#5a6c8c', photographer:'#6e7c58', security:'#31456e', streetwearclerk:'#55555e', student:'#c98f34',
+  santa:'#b83434', caroler:'#387a54' };
+const IMP_GUEST = ['#a63a42', '#3a5f96', '#3f7a4e', '#b45a32', '#7a4a7e', '#c98a2e', '#2e7f7a', '#b45a6e', '#d8c8a8', '#6e7a3a'];   // saturated winter coats, varied per guest (never one grey default)
+const IMP_SKIN = ['#f6d3b4', '#f0c8a2', '#e6b891', '#dda87f'];
+const IMP_HAIR = ['#2e2018', '#453022', '#5f3d26', '#7d5533', '#33333a', '#8a6a42'];
+const IMP_TROU = ['#3d4c6e', '#4c4c54', '#6a5138', '#37424e', '#6e5a44', '#5e3a44'];
+const IMP_SCARF = ['#e8dcc0', '#c23b3b', '#2e8a80', '#e0a83c', '#7a4a8c', '#3a6ea8', '#d87a4a', '#4e9c5a'];
+const IMP_SHOE = ['#2c2622', '#4a3424', '#e4ddd0', '#5a2e2e'];
 function impColors() {   // natural colours per person, coat by role; called on each crowd pick + any frame impTick skips a stale entry
   let w = 0;
   for (const e of impList) { if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // MUST match impTick's write-index compaction: colours were written at impList index while matrices compacted past a just-loaded model, so everyone after the skip wore the previous person's coat/skin/hair (chef-white hair on a guest) until the next pick
     const i = w++; let hsh = 0; for (const ch of e.m) hsh = (hsh * 31 + ch.charCodeAt(0)) | 0;
     hsh = Math.abs(hsh + Math.round(e.ph * 97));
-    impParts.head.setColorAt(i, _impC.set(IMP_SKIN[hsh % IMP_SKIN.length]));
-    impParts.hair.setColorAt(i, _impC.set(e.m === 'chef' || e.m === 'santa' ? '#f2eee6' : e.m === 'security' ? '#26324e' : e.m === 'caroler' ? '#3a2a22' :
-      e.m === 'cinema' ? '#7a2430' : IMP_HAIR[hsh % IMP_HAIR.length]));
-    _impC.set(IMP_COAT[e.m] || IMP_GUEST[hsh % IMP_GUEST.length]).multiplyScalar(.92 + (hsh % 5) * .04);
+    const skin = IMP_SKIN[hsh % IMP_SKIN.length];
+    impParts.head.setColorAt(i, _impC.set(skin));
+    impParts.hand.setColorAt(i * 2, _impC); impParts.hand.setColorAt(i * 2 + 1, _impC);
+    impParts.hair.setColorAt(i, _impC.set(e.m === 'chef' || e.m === 'santa' ? '#f6f1e4' : e.m === 'security' ? '#31456e' : e.m === 'caroler' ? '#453022' :
+      e.m === 'cinema' ? '#9c2f3c' : IMP_HAIR[hsh % IMP_HAIR.length]));
+    impParts.scarf.setColorAt(i, _impC.set(e.m === 'waiter' || e.m === 'santa' || e.m === 'caroler' ? '#f0e6cc' :
+      e.m === 'chef' ? '#c23b3b' : e.m === 'cinema' ? '#e0a83c' : IMP_SCARF[(hsh >> 3) % IMP_SCARF.length]));
+    _impC.set(IMP_COAT[e.m] || IMP_GUEST[hsh % IMP_GUEST.length]);
+    if (e.hue) _impC.offsetHSL(e.hue / (2 * PI), 0, 0);   // same hue turn the full model's clothes take (crowdMat): proxy/full swap keeps outfit colour
+    _impC.multiplyScalar((e.val || 1) * (.96 + (hsh % 5) * .045));
     impParts.torso.setColorAt(i, _impC);
     impParts.arm.setColorAt(i * 2, _impC); impParts.arm.setColorAt(i * 2 + 1, _impC);
-    _impC.set(IMP_TROU[hsh % IMP_TROU.length]);
+    impParts.hem.setColorAt(i, _impC.multiplyScalar(.82));   // coat hem a shade darker: torso/legs separation at distance
+    _impC.set(IMP_TROU[(hsh >> 2) % IMP_TROU.length]);
     impParts.leg.setColorAt(i * 2, _impC); impParts.leg.setColorAt(i * 2 + 1, _impC);
-    _impC.set('#242226'); impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); }
+    _impC.set(IMP_SHOE[(hsh >> 4) % IMP_SHOE.length]);
+    impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); }
   for (const m of (_impPartList ??= Object.values(impParts))) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
   const n = Math.min(impList.length, IMP_N); let w = 0, skipped = false;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
@@ -6816,15 +6844,18 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       _impE.set(rx, e.ry, 0, 'YXZ'); _impQ.setFromEuler(_impE);
       _impP.set(e.x + (lx * cy + lz * sy) * h, e.y + ly * h + bob * bobK, e.z + (-lx * sy + lz * cy) * h);
       _impM.compose(_impP, _impQ, _impS.set(sx * h, sy * h, sz * h)); mesh.setMatrixAt(idx, _impM); };
-    put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1, .8);
-    put(impParts.head, i, 0, headY, 0, 0, .96, .96);
-    put(impParts.hair, i, 0, headY + .035, -.028, -.12, 1, 1);
+    put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1.06, .78);
+    put(impParts.hem, i, 0, hipY + .035 - .02 * sitA, 0, .06 * sitA, 1, .8, 1, 1 - .5 * sitA);
+    put(impParts.head, i, 0, headY, 0, 0, .98, .98);
+    put(impParts.hair, i, 0, headY + .018, -.052, -.1, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
+    put(impParts.scarf, i, 0, hipY + .285, .01, 1.32, 1, 1);
     for (let sd = 0; sd < 2; sd++) { const side = sd ? 1 : -1, ft = feet[sd], other = feet[1 - sd];
       let armRx = -.5 * sitA - Math.asin(clamp(other.fwd / .37, -1, 1)) * 1.1 * (1 - sitA);   // contralateral, shape-matched, no warp surge
       if (sitA < .5) { if (e.reactT > 0 && sd === 1) armRx = -2.7 + Math.sin(T * 9 + e.ph) * .35;   // proxy wave: right arm up, not swinging through the gesture
         else if (e.holding || e.pose === 'hold' || e.pose === 'trayArm') armRx = sd === 1 || e.pose === 'hold' ? -.85 : armRx;   // carry cradle while legs walk
         else if (e.pose === 'chat' || e.pose === 'clap' || e.clipNow) armRx = sd === 1 ? -.75 + Math.sin(T * 2.4 + e.ph) * .18 : -.35; }
-      put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, armRx, 1, 1);
+      put(impParts.arm, i * 2 + sd, side * .222, shoY, 0, armRx, 1, 1);
+      put(impParts.hand, i * 2 + sd, side * .222, shoY - Math.cos(armRx) * .305, -Math.sin(armRx) * .305, 0, 1, 1);   // skin hand at the sleeve end: arm reads as an arm, not a coat-coloured stick
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       const lsw = lswWalk * (1 - sitA) - legA * sitA;
       put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1, 0, 1.12);   // legs/shoes grounded: no bob; sy 1.12: capsule .356 long vs .40 hip geometry left a ~2.7 cm ankle gap above the shoe
@@ -6833,8 +6864,8 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         (.025 + ft.lift) * (1 - sitA) + shoeYSeat * sitA,
         ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1, 0); } }
   if (skipped) impColors();   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker
-  impParts.head.count = impParts.hair.count = impParts.torso.count = w;
-  impParts.arm.count = impParts.leg.count = impParts.shoe.count = w * 2;
+  impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
+  impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shoe.count = w * 2;
   for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
 function crowdTick(dt) {
@@ -7000,7 +7031,7 @@ function crowdTick(dt) {
       e.x += shX * shK; e.z += shZ * shK; e._gx += shX * shK; e._gz += shZ * shK; } }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
-  if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6 || Math.abs(angDiff(yaw, crowdPickYaw)) > .5) { crowdPickT = 0; crowdCam.copy(camera.position); crowdPickYaw = yaw; const cx = camera.position.x, cz = camera.position.z;   // fast yaw flick: the .3 s pick left the new view's people neither full nor proxy (invisible-solid) while the old view stayed drawn
+  if ((crowdPickT += dt) > .25 || crowdCam.distanceTo(camera.position) > 4 || Math.abs(angDiff(yaw, crowdPickYaw)) > .35) { crowdPickT = 0; crowdCam.copy(camera.position); crowdPickYaw = yaw; const cx = camera.position.x, cz = camera.position.z;   // fast yaw flick: the .3 s pick left the new view's people neither full nor proxy (invisible-solid) while the old view stayed drawn
     // sequence/director actors get draw priority (serving clerk, queue, photo,
     // performer/audience, chat, anyone holding an item or waving) and anyone
     // already drawn gets hysteresis, so the cap boundary does not blink people
@@ -7008,44 +7039,73 @@ function crowdTick(dt) {
     // tighter zone AABBs switch off sooner than the old circle -- but no +100: far/through-wall
     // hosts used to take the whole phone cap (6 hosts, 0 street crowd = invisible-solid people)
     const camFx = -Math.sin(yaw), camFz = -Math.cos(yaw);   // camera forward: slots go to people she can see, not bodies behind her
-    const bonus = e => { const dx = e.x - cx, dz = e.z - cz, dl = Math.hypot(dx, dz) || 1;
-      const ahead = (dx * camFx + dz * camFz) / dl;
+    const camRx = Math.cos(yaw), camRz = -Math.sin(yaw), tanH = Math.tan(camera.fov * PI / 360) * camera.aspect;
+    // SCREEN-space centre weight, not cosine: portrait phone horizontal half-angle
+    // is ~17deg, so cosine ahead .955 (screen edge) scored nearly centre (14.6 vs
+    // 16) and ahead .8 (37deg, off-screen) still scored +10 -- centre people lost
+    // slots to off-axis incumbents (Frank's grey proxy rows centre-screen).
+    const viewOf = e => { const dx = e.x - cx, dz = e.z - cz;
+      e._dlCam = Math.hypot(dx, dz) || 1; e._fwd = dx * camFx + dz * camFz;
+      e._ndcX = (dx * camRx + dz * camRz) / Math.max(e._fwd, .5) / tanH;
+      e._centreW = e._fwd > 0 ? clamp(1 - Math.abs(e._ndcX), 0, 1) : 0; return e; };
+    const viewBonus = e => e._fwd < 0 ? -14 :
+      20 * Math.pow(e._centreW, 1.5) * clamp(28 / (e._dlCam + 10), .45, 1);
+    const bonus = e => { viewOf(e);
       const dinePerson = e.kind === 'dineSit' || e.kind === 'dineWaiter' ||
         (e.kind === 'crewCopy' && ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(e.post));
       const inDine = P.x < -11 && P.x > -36 && P.z < -41 && P.z > -66 && Math.abs(Y - WALK) < 2.5;
-      return (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 8 : 0) + (e.seq ? 7 : 0) + (e.kind === 'dineWaiter' ? 6 : 0) +
-        (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 5 : 0) + (e.on ? 7 : 0) +
-        (dinePerson && inDine && ahead > .3 ? 18 : 0) +   // in-frame restaurant people win slots from street crowd; cap itself unchanged (crash-safe)
-        // continuous centre-of-view bias (was flat +10 anywhere ahead): full
-        // models go to people in the middle of her screen first, proxies take
-        // the periphery/behind -- Frank's screenshot had grey proxies at
-        // 6-8 m dead centre while full models filled slots off to the sides
-        (ahead > 0 ? ahead * ahead * 16 : ahead * 12); };   // hysteresis 7 + view bias: cap boundary pops behind/out of sight, cap itself unchanged
+      // action stack capped: uncapped clipHold+seq+mode+hysteresis (~25) buried
+      // a centre newcomer under yesterday's periphery (audit worked example)
+      const act = Math.min(14, (e.clipHold ? 12 : 0) + (e.reactT > 0 || e.holding ? 6 : 0) +
+        (e.seq ? 4 : 0) + (e.kind === 'dineWaiter' ? 6 : 0) +
+        (['queue', 'photo', 'perf', 'aud', 'chat'].includes(e.mode) ? 3 : 0));
+      return act + (e.on && e._fwd > 0 ? 3 : 0) +
+        (dinePerson && inDine && e._centreW > .15 ? 18 : 0) +   // in-frame restaurant people win slots from street crowd; cap itself unchanged (crash-safe)
+        viewBonus(e); };
     const heroD = e => Math.min(Math.hypot(e.x - P.x, e.z - P.z), Math.hypot(e.x - FR.x, e.z - FR.z));
     const mustR = COARSE ? 5.5 : 4.2;   // run speed + pick interval: 4.2 popped in at ~3.3 m on phones; weakest tiers (2-3) need it most, cap overflows only for must-draw
     const aheadOf = e => { const dx = e.x - cx, dz = e.z - cz, dl = Math.hypot(dx, dz) || 1;
       return (dx * camFx + dz * camFz) / dl; };
     // must-draw: touching distance in any direction, plus centre-view out to
     // 9 m on phones -- a proxy that close in the middle of the screen reads
-    // as a grey ghost, not a person (cap overflows only for this set)
+    // as a grey ghost, not a person (cap overflows only for this set).
+    // NOT expanded further: must overflow negates the governor pop tier, so
+    // centre people beyond 9 m win slots by reallocation (centre reserve
+    // below), never by raising the full-model count (crash priority).
     const nearHero = e => Math.abs(e.y - Y) < 2.5 &&
       (heroD(e) < mustR || (COARSE && heroD(e) < 9 && aheadOf(e) > .45));
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
-      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && Math.abs(e.y - Y) < 3)))
+      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && Math.abs(e.y - Y) < 3)) &&
+      (viewOf(e)._fwd >= 0 || nearHero(e) || e.clipHold))   // behind-camera bodies held full slots against today's centre; they still render as proxies
       .map(e => (e._pickScore = e.d - bonus(e), e)).sort((a, b) => a._pickScore - b._pickScore);   // bonus() in the comparator ran ~2x per comparison (~3,000 calls/pick incl. dine-room tests); score once
     const movingCopy = e => e.kind === 'crewCopy' && e.crew && ((e.moving || 0) > .01 || Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .05);   // a walking slim copy (hero loading/capped) must be rendered+animated, never capped into a frozen visible statue
-    const must = pick2.filter(e => nearHero(e) || movingCopy(e)).sort((a, b) => heroD(a) - heroD(b));
+    const mustBucket = e => heroD(e) < mustR ? 0 : nearHero(e) ? 1 : 2;
+    const must = pick2.filter(e => nearHero(e) || movingCopy(e))
+      .sort((a, b) => mustBucket(a) - mustBucket(b) || heroD(a) - heroD(b));   // cap-overflow sacrifices periphery/behind before centre
     const cap = Math.max(6, Math.min(CR_MAX, Math.max(Math.round(CR_MAX * GOV.pop[GOV.tier]), must.length)));   // must-draw may overflow the governor pop tier but never the base cap: dense dine/cinema/cafe crowds made must unbounded, defeating the crash/thermal cap exactly where it matters; must is hero-distance sorted, overflow becomes realistic proxies
     // reserve only hosts Sydney could actually be served by (near her, not just near camera);
     // far hosts fill leftover slots last, after all real crowd
     const inDineRoom = P.x < -11 && P.x > -36 && P.z < -41 && P.z > -66 && Math.abs(Y - WALK) < 2.5;
     const mustSet = new Set(must);
     const hosts = pick2.filter(e => e.kind === 'crewCopy' && !mustSet.has(e) &&
-      Math.hypot(e.x - P.x, e.z - P.z) < (inDineRoom ? 14 : 9) && Math.abs(e.y - Y) < 3).slice(0, inDineRoom ? 4 : 2);   // dressed kitchen/bar/pass posts keep their person while she is in the restaurant; slots reallocated, cap unchanged
+      Math.hypot(e.x - P.x, e.z - P.z) < (inDineRoom ? 14 : 9) && Math.abs(e.y - Y) < 3)
+      .slice(0, inDineRoom ? 4 : GOV.tier >= 2 ? 1 : 2);   // dressed posts keep their person; weak tiers free one slot for centre (at-counter host is near-hero/clipHold protected anyway)
     const hostSet = new Set(hosts);
-    const rest = pick2.filter(e => !hostSet.has(e) && !mustSet.has(e));   // includes() inside filter was O(n^2) per pick
-    const pick3 = [...must, ...hosts, ...rest.filter(e => e.kind !== 'crewCopy'),
+    // centre reserve INSIDE the existing cap: centre-screen people (shop staff
+    // copies included -- they used to sort last whatever their score, which is
+    // why clerks were proxies centre-screen while guests filled the cap)
+    const centre = pick2.filter(e => !mustSet.has(e) && !hostSet.has(e) && e._fwd >= 2 &&
+        Math.abs(e._ndcX) <= .65 && e._dlCam <= (COARSE ? 24 : 28) && Math.abs(e.y - Y) < 3)
+      .sort((a, b) => (a._dlCam - 8 * a._centreW) - (b._dlCam - 8 * b._centreW))
+      .slice(0, Math.min(Math.ceil(cap * .45), COARSE ? 7 : 10));
+    const centreSet = new Set(centre);
+    for (const e of must) e._makePri = 0;
+    for (const e of hosts) e._makePri = 1;
+    for (const e of centre) e._makePri = 1;
+    const rest = pick2.filter(e => !hostSet.has(e) && !mustSet.has(e) && !centreSet.has(e));   // includes() inside filter was O(n^2) per pick
+    for (const e of rest) e._makePri = 2;
+    const pick3 = [...must, ...hosts, ...centre, ...rest.filter(e => e.kind !== 'crewCopy'),
                    ...rest.filter(e => e.kind === 'crewCopy')].slice(0, cap);
     for (const e of crowdLive) if (!pick3.includes(e)) { e.on = false; e._live = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick3) { e.on = true; e._live = true; if (e.obj) e.obj.visible = true;
@@ -7060,9 +7120,7 @@ function crowdTick(dt) {
     // Slots sort by centre-of-view bias like the full-model pick, so people
     // behind the camera cannot steal the 72 slots from people ahead. IMP_N
     // and impR unchanged (no caps raised).
-    const impScore = e => { const dx = e.x - cx, dz = e.z - cz, dl = Math.hypot(dx, dz) || 1;
-      const ahead = (dx * camFx + dz * camFz) / dl;
-      return dl - (ahead > 0 ? ahead * ahead * 16 : ahead * 12); };
+    const impScore = e => { viewOf(e); return e._dlCam - viewBonus(e); };   // same screen-space weight: off-screen-ahead people stole proxy slots from centre people
     const roamProxy = CREW.filter(c => (c.path || c.ring) && !(c.on && c.p) && Math.hypot(c.x - cx, c.z - cz) < impR);   // Santa/caroler while loading or beyond the 44 m full cap: they were invisible-solid (hash includes them, no slim copy exists)
     impList = CROWD.filter(e => (!e.on || !e.obj) && !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&   // loading full model (e.on, no obj yet) keeps its proxy: excluded, a must-draw person was invisible-solid until MAKEQ/decode landed, then popped in close-up
       (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && Math.hypot(e.x - cx, e.z - cz) < 30)) &&   // nearHero zone exception mirrors the full pick: cap-overflow must-draw people in a zoned-off room got NEITHER full nor proxy (invisible-solid at touching distance)
@@ -7070,10 +7128,18 @@ function crowdTick(dt) {
       .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length).concat(roamProxy);   // IMP_N total unchanged: roamers reserve slots inside the cap
     impColors();
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
-    CROWD.filter(e => !e.obj && !e.loading && !e.prefetched && !e.tourHold && heroD(e) < 18 && Math.abs(e.y - Y) < 3)
-      .sort((a, b) => heroD(a) - heroD(b)).slice(0, 2).forEach(e => { e.prefetched = true;   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
+    const _preModels = new Set();
+    CROWD.filter(e => !e.obj && !e.loading && !e.tourHold && !CSRC[e.m] && T >= (CSRC_FAIL[e.m] || 0) &&
+        Math.abs(e.y - Y) < 3 && (heroD(e) < 10 || (viewOf(e)._dlCam < 30 && e._fwd > 0 && Math.abs(e._ndcX) < 1.2)))
+      .sort((a, b) => (a._dlCam - 20 * (a._centreW || 0)) - (b._dlCam - 20 * (b._centreW || 0)))
+      .filter(e => !_preModels.has(e.m) && _preModels.add(e.m))   // per-MODEL not per-person: two people in one outfit wasted both slots; cached models need no warming
+      .slice(0, GOV.tier === 0 ? 3 : 2).forEach(e => { e.prefetched = true;   // centre-first distinct models she is walking toward; decode queue serial/prio unchanged, ceiling is the same 16 cached sources   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
         crowdSrc(e.m).catch(() => { CSRC_FAIL[e.m] = T + Math.min(30, 2 ** (CSRC_FAIL[e.m + 'n'] = (CSRC_FAIL[e.m + 'n'] || 0) + 1)); }); }); }   // same exponential backoff as the pick loader: a flat 30 s prefetch failure blocked must-draw loading for half a minute (proxy-only at touching distance)
-  for (let i = 0; i < 1 && MAKEQ.length; i++) { const [e, s] = MAKEQ.shift(); crowdMake(e, s); }   // before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
+  MAKEQ.sort((a, b) => (a[0]._makePri ?? 2) - (b[0]._makePri ?? 2) || (a[0]._pickScore || 0) - (b[0]._pickScore || 0));
+  for (let built = 0; MAKEQ.length && built < 2;) { const [e, s] = MAKEQ.shift();
+    if (!e.on) { e.loading = false; continue; }   // stale (demoted/behind since pick): building a hidden model ate the frame slot a centre person needed; clear loading or they stay proxy forever
+    const _mkT = performance.now(); crowdMake(e, s); built++;
+    if (!(GOV.tier <= 1 && GOV.ema < 19 && performance.now() - _mkT < 3)) break; }   // 2nd build only with real headroom (tier/EMA/first-build cost); weak tiers keep 1/frame. Before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
   impTick();
   camera.updateMatrixWorld();   // matrixWorldInverse was last frame's: edge walkers mixer-skipped a frame while body moved (frozen legs at screen edge)
   _crF.setFromProjectionMatrix(_crM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
