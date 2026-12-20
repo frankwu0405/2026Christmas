@@ -830,6 +830,19 @@ def main():
                         ("middle-click still started browser autoscroll",
                          "round41 cinematic: autoscroll root recorded")]:
         check(needle in src, f"street round41-cinematic: {why}", needle[:60])
+    # Round42 cinematic invariants: release-side browser defaults the
+    # round41 mousedown guard cannot cancel (aux mouseup/auxclick,
+    # history navigation on release) and drag-and-drop file/URL
+    # navigation onto the letterbox.
+    for needle, why in [("['mouseup', 'auxclick']",
+                         "round42 cinematic: aux-button release cannot navigate a shot away"),
+                        ("preventing aux mousedown (round41) does not cancel the release-side defaults",
+                         "round42 cinematic: aux-release root recorded"),
+                        ("['dragover', 'drop']",
+                         "round42 cinematic: dropping a file/URL cannot navigate a shot away"),
+                        ("dropping a file/URL dragged from another window/tab onto the letterbox",
+                         "round42 cinematic: drop-navigation root recorded")]:
+        check(needle in src, f"street round42-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
