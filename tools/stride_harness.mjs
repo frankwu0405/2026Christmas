@@ -61,7 +61,7 @@ const REQUIRED = [
   [/if \(Math\.abs\(fa\) > \.05\)/, 'lateral heading clamp .05 rad (round16: 7%->5% saturated lateral slide)'],
   [/e\.crew\.p\.phase !== e\._crewPh/, 'slim-copy phase sync gated on crew phase advancing (frozen crew phase must not freeze copy feet)'],
   [/if \(c\.p\) crewLoco\(c, locoSpSigned\(c\), dt\);   \/\/ loco even while capped out/, 'homeWalk loco runs capped-out (copy phase advances)'],
-  [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, \.35\)/, 'clip-owned pivot cap .35 concurrent residual (proxy shuffle via clipLegs)'],
+  [/rate = Math\.min\(rate, crLayered\(_clip\) \? 1\.2 : \.35\)/, 'shops-slide layered pivot cap 1.2 shuffle, strum .35'],
   [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 2\.6/, 'crew gesture/sing pivot cap .55 concurrent residual'],
   [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
   [/const arcRate = clamp\(1\.35 \/ Math\.max\(e\.vel \|\| 0, \.75\), 1\.05, 1\.8\)/, 'round20 arc-yaw cap 1.8 (was 1.5/vel cap3: veer sweep .27-.51 m/s)'],
@@ -92,11 +92,14 @@ const REQUIRED = [
   // Person.loco NPC branch + hero preservation
   [/const npc = !!this\.npcLoco/, 'Person.loco npc branch'],
   [/p\.npcLoco = true/, 'crew npcLoco set'],
-  [/wMove = sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) \* amp/, 'round21 Person creep ramp .015 heroes+NPC on phaseSp (hero .03 halved wave-follow excursion)'],
+  [/wMove = \(npc \? sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) : sm\(\(Math\.abs\(phaseSp\) - \.02\) \/ \.025\)\) \* amp/, 'Person creep ramp NPC .005/.015, hero idle latch .02->.045 (mains marching at static)'],
+  [/p\._strideOn = true/, 'heroStride standstill latch enter (net-displacement, oscillation cancels)'],
+  [/Math\.hypot\(p\._netX, p\._netZ\) >= \.012/, 'heroStride latch net-travel entry 1.2cm (sustained creep enters, jitter does not)'],
+  [/p\.turnSp = Math\.sign\(dFace\) \* clamp/, 'hero turn shuffle signed (face oscillation cancels, not rectified)'],
   [/const wa = Math\.min\(1, dt \* \(npc \? 7 : 11\)\)/, 'weight smoothing npc dt*7 hero dt*11'],
   [/const cyc = Math\.max\(this\.k \* \(W\.walk \* nat\.walkL \+ W\.run \* nat\.runL\), \.05 \* nat\.walkL \* this\.k\)/, 'blended-cycle denom C=k*(W.walk*walkL+W.run*runL) (run-band 95% phase error fixed)'],
-  [/if \(phaseSp !== 0 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* \(\.21 - h0\) \/ cyc/, 'Person amp-ramp FK coeff .21-h blended C (slide2)'],
-  [/const settling0 = Math\.abs\(phaseSp\) <= \.02 && this\.locoW && \(this\.locoW\.walk \+ this\.locoW\.run\) >= \.15/, 'Person stop-settle gate heroes+NPC'],
+  [/if \(Math\.abs\(phaseSp\) >= \.02 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* \(\.21 - h0\) \/ cyc/, 'Person amp-ramp FK coeff .21-h, gated at standstill (settle alone repositions)'],
+  [/const settling0 = Math\.abs\(phaseSp\) <= \.012 && this\.locoW && \(this\.locoW\.walk \+ this\.locoW\.run\) >= \.15/, 'Person stop-settle gate .012 (no settle limit-cycle at sustained .02 creep)'],
   [/function locoSpSigned\(e\)/, 'crew signed stride helper'],
   [/crewLoco\(c, locoSpSigned\(c\), dt\)/, 'crew signed stride feeds (roamer/homeWalk/staffWalk)'],
   [/this\.acts\.walk\.time = warpPhase\(this\.phase, this\.kind === 'her'\)/, 'Person per-rig sole warp (slide2)'],
@@ -106,7 +109,7 @@ const REQUIRED = [
   [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
   // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
-  [/npc && !layered && this\._locoSettle && this\.cur !== 'loco'/, 'Person loco settle-under non-layered gesture (slide2-crew+action-legs)'],
+  [/if \(!layered && this\._locoSettle && this\.cur !== 'loco'/, 'shops-slide Person settle heroes+crew counter arrival'],
   [/const latEff = clamp\(Math\.abs\(lat\) - \.03, 0, \.45\) \* \.6;\n    if \(latEff > Math\.abs\(sp\)\)/, 'crewLoco lateral step unified .03/.6 (slide2 integration)'],
   [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
@@ -120,7 +123,7 @@ const REQUIRED = [
   // round19 same-kind walk-vs-slide state coverage
   [/let ampT = Math\.abs\(eff\) > \.002 \? clamp\(Math\.sqrt\(Math\.abs\(eff\) \/ \.72\), \.28, 1\) : settling \? amp0 : \.28/, 'crowd sqrt amp floor .28 gate .002 (slide2)'],
   [/if \(shuffle > Math\.abs\(fwd\) && Math\.abs\(eff\) > \.002\) ampT = Math\.min\(ampT, \.42\)/, 'pure shuffle amp cap .42 small-fast steps (slide2)'],
-  [/e\._dispStreak = dsp > \.02 && mv < dsp \* \.5 \? \(e\._dispStreak \|\| 0\) \+ 1 : 0/, 'dispEff sustained-underreport streak (slide2 diagonal/abrupt-stop hijack)'],
+  [/e\._dispStreak = dsp > \.006 && mv < dsp \* \.5/, 'shops-slide dispEff streak gate .006 queue creep'],
   [/e\._dispStreak >= 2 && Math\.abs\(dispEff\) > Math\.abs\(eff\)/, 'dispEff override only on streak>=2 (slide2)'],
   [/rate \* 2 \* dt \* \(\(window\.__act && __act\.skip && e\._shuffle\) \? 6 : 1\)/, 'fast-forward gait phase x6 full+proxy, ONE skip rule (slide2 integration)'],
   [/Math\.abs\(fwd\) > \.25 \|\| e\.holding \|\| e\.clipNow/, 'pivot compensation translating + holding/clip face-back turns (twohand)'],
@@ -133,6 +136,8 @@ const REQUIRED = [
   [/if \(this\.busy > 0 && !layered && Math\.abs\(phaseSp\) <= \.12\) return;/, 'Person non-layered busy cancels when body translates heroes+NPC'],
   [/if \(this\.held && !layered\) \{ if \(Math\.abs\(phaseSp\) < \.02\) return;/, 'Person held creep threshold .02 heroes+NPC'],
   [/function heroStride\(p, dx, dz, dt, faceV/, 'hero measured-displacement stride feed (signed+lat+turn)'],
+  [/if \(c\.p\) crewLoco\(c, 0, dt \|\| \.016\); \},   \/\/ turn-shuffle legs under any clip/, 'shops-slide staffFace crewLoco unconditional after clip'],
+  [/arrival settle self-drive: nobody calls loco during clip\/wait steps/, 'shops-slide hero arrival settle self-drive'],
   [/const capTot = d > 3 \? 4\.3 : d > 1\.6 \? 3\.9 : 3\.45/, 'Frank follow TOTAL speed cap (was feedforward+catch=7.5)'],
   [/s\.dur = Math\.max\(dur, ang \/ 2\.6\)/, 'hero turnTo angle-scaled duration + pivot shuffle'],
   [/s\.dur = clamp\(Math\.max\(1\.15, Math\.hypot\(chairPos\[0\] - from\[0\]/, 'sitDown duration by root-travel distance'],
@@ -141,7 +146,7 @@ const REQUIRED = [
   [/c\.copy\.obj\.visible = \(!on \|\| !c\.p\) && !!c\.copy\._live/, 'crewCopy single-owner _live cap (concurrent 339762c kept)'],
   // round20 still-slides deep trace
   [/c\.p\.turnSp = clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.20 - \.05, 0, \.55\)/, 'crew turn shuffle ONE rule .20w-.05 (slide2)'],
-  [/const amp0 = Math\.abs\(phaseSp\) > \.02 \?/, 'loco-entry amp0 creep gate .02 walk/run split (slide2)'],
+  [/const amp0 = \(npc \? sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) : sm\(\(Math\.abs\(phaseSp\) - \.02\) \/ \.025\)\) \* clamp/, 'loco-entry amp0 seed = steady wMove, not amp floor (re-entry marching)'],
   [/const LAYER_CLIP = \/\^\(wave\|bow\|clap/, 'action-clip layering whitelist (Frank wave/carry/serve upper-body, loco legs)'],
   [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\|shin\|foot\)/, 'layered clips strip hips/leg tracks at load (constant leg tracks replaced loco)'],
   [/const layered = LAYER_CLIP\.test\(this\.cur \|\| ''\)/, 'loco layered gate: busy/held action no longer early-returns legs'],
@@ -237,7 +242,7 @@ function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
     const amp = clamp(Math.sqrt(Math.abs(sp) / 0.72), 0.34, 1);   // NPC sqrt amp (round19)
     const wMove = sm((Math.abs(sp) - 0.005) / 0.015) * amp;   // round20 NPC ramp
     const h0 = ((phase % 0.5) + 0.5) % 0.5, settleD = 0.25 - h0;
-    const settling = Math.abs(sp) <= 0.02 && W.walk >= 0.15 && Math.abs(settleD) > 0.02;
+    const settling = Math.abs(sp) <= 0.012 && W.walk >= 0.15 && Math.abs(settleD) > 0.02;   // settle gate .012: no limit-cycle at sustained .02 creep
     if (settling) settleFrames++;
     const Wt = settling ? { idle: 1 - W.walk, walk: W.walk, run: 0 } : { idle: 1 - wMove, walk: wMove, run: 0 };
     const wa = Math.min(1, dt * 7), wWalk0 = W.walk;
@@ -246,7 +251,7 @@ function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
     let dPhase;
     if (settling) { const cap = 0.35 / (cycle * Math.max(W.walk, 0.18)); dPhase = clamp(settleD, -cap * dt, cap * dt); }
     else { dPhase = sp * dt / (cycle * ampEff);
-      if (sp !== 0 && W.walk > 0.02) dPhase += (W.walk - wWalk0) * (0.21 - h0) / Math.max(W.walk, 0.05); }
+      if (Math.abs(sp) >= 0.02 && W.walk > 0.02) dPhase += (W.walk - wWalk0) * (0.21 - h0) / Math.max(W.walk, 0.05); }   // ramp-comp gated at standstill
     phase += dPhase;
     const h = ((phase % 1) + 1) % 1 % 0.5;
     const off = W.walk * cycle * (0.21 - h);
@@ -306,10 +311,10 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
     const t = f * dt, sp = profile(t); x += sp * dt;
     const wRun = sp > 0 ? sm((sp - VWALK) / 1.2) : 0;
     const amp = clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1);
-    const wMove = sm((Math.abs(sp) - .005) / .03) * amp;
+    const wMove = sm((Math.abs(sp) - .02) / .025) * amp;   // hero idle latch .02->.045
     if (!W) { const a0 = Math.abs(sp) > .14 ? amp : 0; W = { idle: 1 - a0, walk: a0 * (1 - wRun), run: a0 * wRun }; }   // loco entry amp0
     const h0 = ((phase % .5) + .5) % .5, settleD = .25 - h0;
-    const settling = Math.abs(sp) <= .02 && (W.walk + W.run) >= .15 && Math.abs(settleD) > .02;
+    const settling = Math.abs(sp) <= .012 && (W.walk + W.run) >= .15 && Math.abs(settleD) > .02;
     if (settling) settleFrames++;
     const Wt = settling ? { idle: 1 - W.walk - W.run, walk: W.walk, run: W.run }
       : { idle: 1 - wMove, walk: wMove * (1 - wRun), run: wMove * wRun };
@@ -319,7 +324,7 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
     const cyc = Math.max(k * (W.walk * walkL + W.run * runL), .05 * walkL * k);
     let dPhase;
     if (settling) dPhase = clamp(settleD, -.35 / Math.max(cyc, .18 * walkL * k) * dt, .35 / Math.max(cyc, .18 * walkL * k) * dt);
-    else { dPhase = sp * dt / cyc; if (sp !== 0 && cyc > .02) dPhase += (cyc - cyc0) * (0.21 - h0) / cyc; }
+    else { dPhase = sp * dt / cyc; if (Math.abs(sp) >= .02 && cyc > .02) dPhase += (cyc - cyc0) * (0.21 - h0) / cyc; }
     if (Math.abs(sp) > .5 && t > 2) maxCad = Math.max(maxCad, Math.abs(dPhase) / dt);   // steady cadence; accel transient comp spike is planted-exact (skateRMS)
     phase += dPhase;
     const h = ((phase % 1) + 1) % 1 % .5, off = cyc * (0.21 - h);   // FK offset coeff
@@ -329,7 +334,35 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
   }
   const hEnd = ((phase % 1) + 1) % 1 % .5;
   return { x: +x.toFixed(3), skateRMS: +rms(skate).toFixed(4), maxCad: +maxCad.toFixed(2),
-           settleFrames, finalOff: +((k * (W.walk * walkL + W.run * runL)) * (0.21 - hEnd)).toFixed(3) };
+           settleFrames, Wwalk: +W.walk.toFixed(3), Widle: +W.idle.toFixed(3),
+           finalOff: +((k * (W.walk * walkL + W.run * runL)) * (0.21 - hEnd)).toFixed(3) };
+}
+
+// ---- heroStride standstill-latch mirror (mains marching at static) ----
+// profile(t) -> {dx, dz, dFace} per-frame displacement. Latch: enter on
+// instant >=.14 / net 1.2cm / turnRate>=.6 / netFace .12; exit .25s still.
+// Feed then drives hero wMove idle latch .02->.045.
+function latchSim({ profile, dt = 1 / 60, seconds = 6 }) {
+  const sm = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
+  let on = false, netX = 0, netZ = 0, netF = 0, stillT = 0, Wwalk = 0, enteredAt = -1, maxFeed = 0;
+  for (let f = 0; f < Math.round(seconds / dt); f++) {
+    const t = f * dt, { dx = 0, dz = 0, dFace = 0 } = profile(t, dt);
+    const decay = Math.exp(-dt / .6);
+    netX = netX * decay + dx; netZ = netZ * decay + dz; netF = netF * decay + dFace;
+    const inst = Math.hypot(dx, dz) / dt, turnRate = Math.abs(dFace) / dt;
+    let feed = 0;
+    if (!on) {
+      if (inst >= .14 || Math.hypot(netX, netZ) >= .012 || turnRate >= .6 || Math.abs(netF) >= .12) { on = true; if (enteredAt < 0) enteredAt = t; }
+    } else if (inst < .012 && Math.hypot(netX, netZ) / .6 < .012 && turnRate < .25) {
+      if ((stillT += dt) > .25) { on = false; stillT = 0; }
+    } else stillT = 0;
+    if (on) feed = Math.max(inst, clamp(turnRate * .20 - .05, 0, .55));
+    maxFeed = Math.max(maxFeed, feed);
+    const amp = clamp(Math.sqrt(feed / .72), .34, 1);
+    const wMove = sm((feed - .02) / .025) * amp;
+    Wwalk += (wMove - Wwalk) * Math.min(1, dt * 11);
+  }
+  return { on: on ? 1 : 0, enteredAt: +enteredAt.toFixed(2), Wwalk: +Wwalk.toFixed(3), maxFeed: +maxFeed.toFixed(3) };
 }
 
 const results = {};
@@ -409,6 +442,26 @@ scenario('hero stick ramp walk->run->stop (settle)',
 scenario('hero creep 0.1 + reverse -0.4 (sqrt amp, signed)',
   () => heroSim({ profile: (t) => t < 2 ? 0.1 : -0.4, seconds: 5 }),
   (r) => [[r.skateRMS < 0.05, `skate RMS ${r.skateRMS}`]]);
+
+scenario('hero static jitter (boundary projection +-1.5mm + face +-0.3deg: latch never enters)',
+  () => latchSim({ profile: (t, dt) => ({ dx: (Math.floor(t / dt) % 2 ? 1 : -1) * .0015,
+    dz: (Math.floor(t / dt) % 4 < 2 ? 1 : -1) * .001, dFace: (Math.floor(t / dt) % 2 ? 1 : -1) * .005 }) }),
+  (r) => [[r.on === 0 && r.enteredAt < 0, 'latch entered on jitter'], [r.Wwalk < 0.01, `walk weight ${r.Wwalk} marching at static`]]);
+scenario('hero sustained creep 0.03 (net travel enters latch, legs step)',
+  () => latchSim({ profile: (t, dt) => ({ dz: .03 * dt }) }),
+  (r) => [[r.on === 1, 'creep never entered latch (idle-glide)'], [r.Wwalk > 0.05, `walk weight ${r.Wwalk} too low at creep`]]);
+scenario('hero sustained creep 0.06 (full creep amp)',
+  () => latchSim({ profile: (t, dt) => ({ dz: .06 * dt }) }),
+  (r) => [[r.on === 1, 'creep never entered'], [r.Wwalk > 0.3, `walk weight ${r.Wwalk}`]]);
+scenario('hero walk then stop (latch exits, idle recovers)',
+  () => latchSim({ profile: (t, dt) => ({ dz: t < 2 ? 1.2 * dt : 0 }), seconds: 6 }),
+  (r) => [[r.on === 0, 'latch stuck on after stop'], [r.Wwalk < 0.01, `walk weight ${r.Wwalk} marching after stop`]]);
+scenario('hero residual feed 0.02 sustained (below idle latch: no marching)',
+  () => heroSim({ profile: () => 0.02, seconds: 6 }),
+  (r) => [[r.Wwalk < 0.01, `walk weight ${r.Wwalk} at .02 residual feed`]]);
+scenario('hero creep 0.08 (above latch: legs step)',
+  () => heroSim({ profile: () => 0.08, seconds: 6 }),
+  (r) => [[r.Wwalk > 0.3, `walk weight ${r.Wwalk} idle-glide at .08 creep`]]);
 
 scenario('proxy cruise 0.9 (stance-linear)', () => proxySim({ profile: () => 0.9 }),
   (r) => [[r.skateRMS < 0.01, `planted shoe RMS ${r.skateRMS}`], [r.skateMax < 0.03, `max ${r.skateMax}`]]);
