@@ -61,7 +61,7 @@ const REQUIRED = [
   [/if \(Math\.abs\(fa\) > \.05\)/, 'lateral heading clamp .05 rad (round16: 7%->5% saturated lateral slide)'],
   [/e\.crew\.p\.phase !== e\._crewPh/, 'slim-copy phase sync gated on crew phase advancing (frozen crew phase must not freeze copy feet)'],
   [/if \(c\.p\) crewLoco\(c, locoSpSigned\(c\), dt\);   \/\/ loco even while capped out/, 'homeWalk loco runs capped-out (copy phase advances)'],
-  [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, \.35\)/, 'clip-owned pivot cap .35 concurrent residual (proxy shuffle via clipLegs)'],
+  [/rate = Math\.min\(rate, crLayered\(_clip\) \? 1\.2 : \.35\)/, 'shops-slide layered pivot cap 1.2 shuffle, strum .35'],
   [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 2\.6/, 'crew gesture/sing pivot cap .55 concurrent residual'],
   [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
   [/const arcRate = clamp\(1\.35 \/ Math\.max\(e\.vel \|\| 0, \.75\), 1\.05, 1\.8\)/, 'round20 arc-yaw cap 1.8 (was 1.5/vel cap3: veer sweep .27-.51 m/s)'],
@@ -109,7 +109,7 @@ const REQUIRED = [
   [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
   // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
-  [/npc && !layered && this\._locoSettle && this\.cur !== 'loco'/, 'Person loco settle-under non-layered gesture (slide2-crew+action-legs)'],
+  [/if \(!layered && this\._locoSettle && this\.cur !== 'loco'/, 'shops-slide Person settle heroes+crew counter arrival'],
   [/const latEff = clamp\(Math\.abs\(lat\) - \.03, 0, \.45\) \* \.6;\n    if \(latEff > Math\.abs\(sp\)\)/, 'crewLoco lateral step unified .03/.6 (slide2 integration)'],
   [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
@@ -123,7 +123,7 @@ const REQUIRED = [
   // round19 same-kind walk-vs-slide state coverage
   [/let ampT = Math\.abs\(eff\) > \.002 \? clamp\(Math\.sqrt\(Math\.abs\(eff\) \/ \.72\), \.28, 1\) : settling \? amp0 : \.28/, 'crowd sqrt amp floor .28 gate .002 (slide2)'],
   [/if \(shuffle > Math\.abs\(fwd\) && Math\.abs\(eff\) > \.002\) ampT = Math\.min\(ampT, \.42\)/, 'pure shuffle amp cap .42 small-fast steps (slide2)'],
-  [/e\._dispStreak = dsp > \.02 && mv < dsp \* \.5 \? \(e\._dispStreak \|\| 0\) \+ 1 : 0/, 'dispEff sustained-underreport streak (slide2 diagonal/abrupt-stop hijack)'],
+  [/e\._dispStreak = dsp > \.006 && mv < dsp \* \.5/, 'shops-slide dispEff streak gate .006 queue creep'],
   [/e\._dispStreak >= 2 && Math\.abs\(dispEff\) > Math\.abs\(eff\)/, 'dispEff override only on streak>=2 (slide2)'],
   [/rate \* 2 \* dt \* \(\(window\.__act && __act\.skip && e\._shuffle\) \? 6 : 1\)/, 'fast-forward gait phase x6 full+proxy, ONE skip rule (slide2 integration)'],
   [/Math\.abs\(fwd\) > \.25 \|\| e\.holding \|\| e\.clipNow/, 'pivot compensation translating + holding/clip face-back turns (twohand)'],
@@ -136,6 +136,8 @@ const REQUIRED = [
   [/if \(this\.busy > 0 && !layered && Math\.abs\(phaseSp\) <= \.12\) return;/, 'Person non-layered busy cancels when body translates heroes+NPC'],
   [/if \(this\.held && !layered\) \{ if \(Math\.abs\(phaseSp\) < \.02\) return;/, 'Person held creep threshold .02 heroes+NPC'],
   [/function heroStride\(p, dx, dz, dt, faceV/, 'hero measured-displacement stride feed (signed+lat+turn)'],
+  [/if \(c\.p\) crewLoco\(c, 0, dt \|\| \.016\); \},   \/\/ turn-shuffle legs under any clip/, 'shops-slide staffFace crewLoco unconditional after clip'],
+  [/arrival settle self-drive: nobody calls loco during clip\/wait steps/, 'shops-slide hero arrival settle self-drive'],
   [/const capTot = d > 3 \? 4\.3 : d > 1\.6 \? 3\.9 : 3\.45/, 'Frank follow TOTAL speed cap (was feedforward+catch=7.5)'],
   [/s\.dur = Math\.max\(dur, ang \/ 2\.6\)/, 'hero turnTo angle-scaled duration + pivot shuffle'],
   [/s\.dur = clamp\(Math\.max\(1\.15, Math\.hypot\(chairPos\[0\] - from\[0\]/, 'sitDown duration by root-travel distance'],
