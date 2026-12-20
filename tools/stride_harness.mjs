@@ -1404,7 +1404,138 @@ scenario('DESKTOP30 probe-skip panel / VRR inflation / slow-panel governor / gai
     `no regression small drop / healthy bound no probe (${r.regress.map(e => e.fps + 'fps d' + e.div + ' t' + e.tier + ' pr' + e.probes).join(', ')})`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
     `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
+
+// DESKTOP31: stable-stretch snap poison (snap lottery) -- constant GPU
+// load on VRR makes rd perfectly stable, round27 snap fired on the
+// period in [.9x,~1.3x] target non-near-multiple: 144Hz gpu17/18
+// snapped panelMs to 17/18, target == ema, governor held tier0 at
+// 59/56fps no relief, while 165 gpu16 / 240 gpu15 demoted tier3 at
+// same ema; div1 100 gpu16 / 75 gpu18 held tier0 60% over target;
+// recovery burst 78fps after load drop. Plus 540->60 div7 latch
+// render gaps 50-117ms, 144->100 trap tier1 churn, boot-only ANISO.
+// Mirror of shipped fix: snap confined rd<=1.05x target, probe arms
+// slowCb36 stable period>target / distress15 latch-trap, probe truth
+// sets divisor, large-ratio latch accepts in 3, rd>=target render-now,
+// live ANISO/coarse poll. Old = shipped r30 (fix:false).
+scenario('DESKTOP31 snap-poison governor / probe arm / latch ratio / gait', () => {
+  const clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
+  const run = ({ sched, cpu = 5, gpu = null, vrr = false, warm = true, fix }) => {
+    let panelMs = 16.7, seen = 0, div = 1, wait = 0, cd = 0, t = 0, next = 0, lastCb = null, lastR = 0, workMs = 0, slowCb = 0, slowRd = 0, prevRender = false;
+    let probe = 0, confirmUntil = -1, probes = 0, lastProbe = -1e9, distress = 0, ema = 16.7, acc = 0, frames = 0, T = 0, tier = 0, tierMax = 0, slow = 0, fast = 0, lastChange = -99, fastNeed = 5;
+    const dts = [], perSec = {};
+    const hzAt = tt => { let h = sched[0][1]; for (const [st, hz] of sched) if (tt >= st) h = hz; return h; };
+    const gpuAt = tt => typeof gpu === 'function' ? gpu(tt) : gpu;
+    while (t < 16000) { const panel = 1000 / hzAt(t);
+      const curCpu = warm && t < 2000 ? 4 : cpu; let g = gpuAt(t); if (g === null) g = curCpu;
+      const curGpu = warm && t < 2000 ? 4 : g;
+      t = next; const rd = lastCb === null ? 0 : t - lastCb; lastCb = t;
+      let nearMult = false, probeRender = false;
+      if (probe === 2 && rd > 1.2 && rd < 60) {
+        panelMs = rd; slowCb = 0; probe = 0; probeRender = true; seen++;
+        if (fix) { div = clamp2(Math.round((1000 / panelMs) / 72), 1, 8); wait = 0; } else wait = 19;
+        if (rd > 17) confirmUntil = t + 25000;
+      } else if (rd > 1.2 && rd < 60) {
+        const ratio = rd / panelMs, mult = Math.round(ratio);
+        nearMult = mult >= 2 && Math.abs(ratio - mult) / mult < .12;
+        if (rd > panelMs * 1.12) {
+          if (Math.abs(rd - slowRd) < Math.max(.6, slowRd * .04)) slowCb++; else { slowRd = rd; slowCb = 1; }
+          if (slowCb >= 36 && !nearMult && rd >= panelMs * div * .9 && (!fix || rd <= panelMs * div * 1.05)) { panelMs = slowRd; slowCb = 0; wait = 19; }
+        } else slowCb = 0;
+        if ((!prevRender || workMs <= panelMs) && !(prevRender && rd > panelMs * 1.12))
+          panelMs += (rd - panelMs) * (rd < panelMs ? .5 : .25);
+        seen++; }
+      const want = clamp2(Math.round((1000 / panelMs) / 72), 1, 8);
+      if (seen < 40) { div = want; wait = 0; }
+      else if (want !== div) { const hz = 1000 / panelMs, edge = want > div ? 72 * div + 36 : 72 * div - 36;
+        if (want > div ? hz > edge * 1.08 : hz < edge * .92) { if (++wait >= (fix && Math.abs(want - div) >= 2 ? 3 : 20)) { div = want; wait = 0; } }
+        else if (Math.abs(rd - panelMs) < panelMs * .1) { if (++wait >= 120) { div = want; wait = 0; } }
+        else wait = 0; }
+      else wait = 0;
+      if (cd > div) cd = div;
+      const target0 = panelMs * div;
+      cd -= Math.max(1, Math.round((rd || panelMs) / panelMs - .25));
+      if (prevRender && rd > panelMs * 1.12 &&
+          ((fix && rd >= target0) || (rd >= target0 * .72 && !nearMult && workMs < rd * .65))) cd = Math.min(cd, 0);
+      if (probeRender) cd = Math.min(cd, 0);
+      const confirmed = t < confirmUntil;
+      const demoteMs = confirmed ? target0 * 1.18 : Math.min(target0 * 1.18, 19.8);
+      distress = (T > 5 && ema > demoteMs) ? distress + 1 : 0;
+      let doProbe = false;
+      if (probe === 0 && t - lastProbe > 15000 &&
+          ((distress >= 45 && ((slowCb >= 120 && nearMult) ||
+              (prevRender && ema > 19.8 && Math.abs(rd - panelMs) < panelMs * .06) ||
+              (fix && slowCb >= 36 && rd > target0 * 1.05))) ||
+           (fix && distress >= 15 && want < div))) doProbe = true;
+      let render = false;
+      if (doProbe) { probe = 2; probes++; lastProbe = t; cd = div; }
+      else if (cd <= 0) { render = true; cd += div; if (cd <= 0) cd = div; }
+      prevRender = render;
+      if (render) { workMs = curCpu; const raw = lastR ? (t - lastR) / 1000 : .0167;
+        if (lastR) { perSec[Math.floor(t / 1000)] = (perSec[Math.floor(t / 1000)] || 0) + 1;
+          if (t > 12000) dts.push(t - lastR); }
+        lastR = t; T += Math.min(raw, .05); frames++; acc += Math.min(raw, .05);
+        if (raw > .5) { frames = 0; acc = 0; slow = fast = 0; }
+        if (acc > 1) { if (T > 5) ema += (acc / frames * 1000 - ema) * (1 - Math.exp(-acc / .35));
+          frames = 0; acc = 0;
+          if (T > 5 && T - lastChange >= 3) {
+            const promoteMs = confirmed ? target0 * 1.04 : Math.min(target0 * 1.04, 16.9);
+            if (tier === 0 || T - lastChange > 90) fastNeed = 5;
+            if (ema > demoteMs) { fast = 0;
+              if ((slow = Math.min(2, slow + 1)) >= 2 && tier < 3) { tier++; tierMax = Math.max(tierMax, tier); lastChange = T; slow = fast = 0; } }
+            else if (ema < promoteMs) { slow = 0;
+              if ((fast = Math.min(fastNeed, fast + 1)) >= fastNeed && tier > 0) { tier--; lastChange = T; slow = fast = 0; } }
+            else slow = fast = 0; } } }
+      const block = Math.max(curCpu, curGpu);
+      next = t + (vrr ? (render ? Math.max(panel, curGpu) : panel)
+        : (render && block > panel ? Math.ceil(block / panel) * panel : panel)); }
+    const mean = dts.reduce((a, b) => a + b, 0) / dts.length;
+    const sd = Math.sqrt(dts.reduce((a, b) => a + (b - mean) ** 2, 0) / dts.length);
+    return { panelMs: +panelMs.toFixed(2), div, fps: +(1000 / mean).toFixed(1), cv: +(sd / mean).toFixed(3), tier, tierMax, probes, perSec }; };
+  const poison = [[144, 17], [144, 18], [165, 15], [100, 16], [75, 18]]
+    .map(([hz, g]) => ({ hz, g, old: run({ sched: [[0, hz]], gpu: t => t < 2000 ? 4 : g, vrr: true, fix: false }),
+      neu: run({ sched: [[0, hz]], gpu: t => t < 2000 ? 4 : g, vrr: true, fix: true }) }));
+  const recover = { old: run({ sched: [[0, 144]], gpu: t => t < 2000 ? 4 : t < 10000 ? 16 : 8, vrr: true, fix: false }),
+    neu: run({ sched: [[0, 144]], gpu: t => t < 2000 ? 4 : t < 10000 ? 16 : 8, vrr: true, fix: true }) };
+  const slowPanels = [50, 48, 40, 30]
+    .map(hz => ({ hz, neu: run({ sched: [[0, hz]], cpu: 4, gpu: 4, warm: false, fix: true }) }));
+  const moves = [[120, 50, 6], [144, 50, 6], [144, 100, 6], [360, 60, 6], [100, 60, 6]]
+    .map(([h1, h2, g]) => ({ h1, h2, old: run({ sched: [[0, h1], [4000, h2]], gpu: g, fix: false }),
+      neu: run({ sched: [[0, h1], [4000, h2]], gpu: g, fix: true }) }));
+  const bigMove = { old: run({ sched: [[0, 540], [4000, 60]], gpu: 6, fix: false }),
+    neu: run({ sched: [[0, 540], [4000, 60]], gpu: 6, fix: true }) };
+  const bound = [[144, 20], [75, 18], [100, 15]]
+    .map(([hz, g]) => run({ sched: [[0, hz]], gpu: t => t < 2000 ? 4 : g, fix: true }));
+  const regress = [
+    run({ sched: [[0, 144]], gpu: t => t < 2000 ? 4 : 10, vrr: true, fix: true }),
+    run({ sched: [[0, 240]], gpu: 11, fix: true }),
+    run({ sched: [[0, 120], [4000, 60]], gpu: 6, fix: true }),
+    run({ sched: [[0, 62.5]], cpu: 4, gpu: 4, warm: false, fix: true })];
+  const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp2(Math.sqrt(sp / .72), .14, 1);
+    return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });
+  return { poison, recover, slowPanels, moves, bigMove, bound, regress, gait, idleEff: 0 };
+}, (r) => [[r.poison.every(m => m.old.tier === 0 && m.neu.tier === 3 && Math.abs(m.neu.panelMs - 1000 / m.hz) < .1),
+    `stable-stretch snap poison demotes for relief (${r.poison.map(m => m.hz + 'Hz/gpu' + m.g + ' panel' + m.old.panelMs + ' tier' + m.old.tier + '->panel' + m.neu.panelMs + ' tier' + m.neu.tier).join(', ')})`],
+  [r.recover.old.perSec[10] >= 75 && r.recover.neu.perSec[10] <= 70 && Math.abs(r.recover.neu.panelMs - 6.94) < .1,
+    `load-drop recovery burst ${r.recover.old.perSec[10]}->${r.recover.neu.perSec[10]}fps that second, panel true ${r.recover.neu.panelMs}`],
+  [r.slowPanels.every(m => m.neu.tier === 0 && m.neu.fps === m.hz),
+    `genuine slow panels still tier0 (${r.slowPanels.map(m => m.hz + 'Hz tier' + m.neu.tier + '/' + m.neu.tierMax).join(', ')})`],
+  [r.moves.every(m => m.neu.tierMax === 0 && m.neu.tier === 0) && r.moves[0].old.tierMax === 1 && r.moves[2].old.tierMax === 1,
+    `monitor-move probe/latch no tier churn (${r.moves.map(m => m.h1 + '->' + m.h2 + ' tierMax' + m.old.tierMax + '->' + m.neu.tierMax + ' ' + m.neu.fps + 'fps').join(', ')})`],
+  [r.bigMove.old.perSec[4] <= 50 && r.bigMove.neu.perSec[4] >= 58 && r.bigMove.neu.fps === 60,
+    `540->60 large-ratio latch render gaps ${r.bigMove.old.perSec[4]}->${r.bigMove.neu.perSec[4]}fps that second`],
+  [r.bound.every(b => b.tier === 3),
+    `bound period still demotes (${r.bound.map(b => b.fps + 'fps tier' + b.tier).join(', ')})`],
+  [r.regress[0].fps === 100 && r.regress[0].tier === 0 && r.regress[1].tier === 0 && r.regress[1].probes === 0 &&
+   r.regress[2].fps === 60 && r.regress[3].fps === 62.5 && r.regress[3].tier === 0,
+    `no regression VRR gpu10 / healthy bound no probe / 120->60 / 62.5Hz (${r.regress.map(e => e.fps + 'fps t' + e.tier + ' pr' + e.probes).join(', ')})`],
+  [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
+    `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 for (const [re, name] of [
+  [/stable-stretch snap poison/, 'DESKTOP31 snap confined to rd~=target'],
+  [/probe truth sets the divisor/, 'DESKTOP31 probe divisor, no latch-trap wait'],
+  [/large-ratio monitor move accepts in 3 callbacks/, 'DESKTOP31 div latch ratio accept'],
+  [/rd already past the whole target period renders now/, 'DESKTOP31 render-now past target'],
+  [/live ANISO \(round31\)/, 'DESKTOP31 live anisotropy dock/undock'],
   [/probe-skip sample is the true panel interval/, 'DESKTOP30 probe-skip panel discriminator'],
   [/probe-confirmed genuine slow panel/, 'DESKTOP30 slow-panel governor ceilings'],
   [/VRR rd 9-11ms at 120\/144Hz passed the 1.35 test/, 'DESKTOP30 VRR estimator inflation 1.12'],

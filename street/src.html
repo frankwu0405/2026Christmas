@@ -166,7 +166,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
   P.parse = function (...a) { if (!this.__img) { this.__img = 1; this.register(p => { const l = new THREE.TextureLoader(p.options.manager); l.setCrossOrigin(p.options.crossOrigin); l.setRequestHeader(p.options.requestHeader); p.textureLoader = l; return { name: 'IMG_TEXTURES' }; }); } return parse.apply(this, a); }; }
 {
 const $ = id => document.getElementById(id); window.__beat('building the town'); const withTimeout=(p,ms,label)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(label+' timed out')),ms))]);
-const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy cap: 2 on phones, 4 desktop (was hard 4, poster 8)
+let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = new Set();   // anisotropy cap: 2 on phones, 4 desktop (was hard 4, poster 8); LIVE (round31): boot-only ANISO stranded a docked tablet at phone aniso 2 (grazing ground/poster blur on a desktop GPU) and an undocked one at 4 (phone GPU cost) while every other coarse cap went live round30 -- resize() re-aims the registered town canvas textures on pointer change, values unchanged
 /* One global GLB decode queue, concurrency 1 (parallel decode froze phones; ~12 timer chains used to
    run at once). Priority: Sydney 0, Frank 1, hero crew 2, crowd 3, near props 5, far props 6.
    Fetched bytes are cached/shared by URL (loadDyn reuses the instanced loaders' download); each
@@ -306,7 +306,7 @@ function support(x, z, y) {
 function edgeNear(x, z, y, mx, mz) { for (const d of [.9, .55]) if (surf(x + mx * d, z + mz * d, y, .3) === null) return d; return 0; }
 /* ---------- textures (painted on canvas) ---------- */
 const cv = (n, m = n) => { const c = document.createElement('canvas'); c.width = n; c.height = m; return c; };
-function toTex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; return t; }
+function toTex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; _anisoTex.add(t); return t; }   // registered for live ANISO on dock/undock (round31)
 function heightToNormal(c, str) {
   const N = c.width, src = c.getContext('2d').getImageData(0, 0, N, N).data, o = cv(N), g = o.getContext('2d'), im = g.createImageData(N, N), D = im.data;
   const h = (x, y) => src[((((y + N) % N) * N) + ((x + N) % N)) * 4] / 255;
@@ -4363,7 +4363,9 @@ addEventListener('keydown', e => { if (CINE_CAM.active &&
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on') && !tourCloseBlocked()) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); };   // credits must not unhold the tour crowd / reset lift+duck under a live sequence (tourCloseBlocked, tend parity)
 $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
-function resize() { const _dm = Math.min(devicePixelRatio || 1, _coarseMQ.matches ? 1.3 : 1.6);
+function resize() { const _an = _coarseMQ.matches ? 2 : 4;
+  if (_an !== ANISO) { ANISO = _an; for (const t of _anisoTex) { t.anisotropy = ANISO; t.needsUpdate = true; } }   // live ANISO (round31): dock/undock re-aims town canvas textures once, caps unchanged; loader textures read ANISO live at load
+  const _dm = Math.min(devicePixelRatio || 1, _coarseMQ.matches ? 1.3 : 1.6);
   if (Math.abs(_dm - DPR_MAX) > .01) { DPR_MAX = _dm; GOV.dpr = [DPR_MAX, Math.max(.85, DPR_MAX - .15), Math.max(.85, DPR_MAX - .3), .85];
     DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); }   // monitor move / zoom: tier DPRs follow the panel, caps unchanged
   camera.aspect = innerWidth / innerHeight;
@@ -4395,7 +4397,7 @@ if (_comfortMQ.addEventListener) _comfortMQ.addEventListener('change', e => { wi
     if (_f > 1) { CINE_CAM.retDur *= _f; CINE_CAM.returning *= _f; } } });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
 const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
-let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null, _probe = 0, _probeAt = -1e9, _slowConfirmUntil = -1, _govDistress = 0;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28); _probe/_probeAt/_slowConfirmUntil/_govDistress: probe-skip panel discriminator (round30, see frame)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
+let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null, _coarseSeen = null, _probe = 0, _probeAt = -1e9, _slowConfirmUntil = -1, _govDistress = 0;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28); _probe/_probeAt/_slowConfirmUntil/_govDistress: probe-skip panel discriminator (round30, see frame)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [], _zoneDir = { x: 0, z: 0 };   // pooled zone view dir (was a fresh object per frame)   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
@@ -4473,13 +4475,35 @@ function frame() {
          ~25 s is the price of telling panel from period). Healthy
          bound cadence (240Hz gpu11, ema == target) never distresses,
          never probes. */
-      if (_probe === 2) { _probe = 0; _probeRender = true; _panelMs = _rd; _slowCb = 0; _divWait = 19;   // probe-skip sample is the true panel interval (round30)
+      /* Round31 root (stable-stretch snap poison, the snap lottery):
+         a CONSTANT GPU load on VRR makes rd perfectly stable, so the
+         round27 stable-rd snap fired on the render PERIOD whenever it
+         landed in [.9x, ~1.3x] target and was not a near-multiple --
+         144Hz gpu17/18 snapped _panelMs to 17/18, target == ema, and
+         the governor held tier 0 at 59/56fps with no relief, while
+         165Hz gpu16 and 240Hz gpu15 (near-multiple, snap blocked)
+         demoted to tier 3 at the same ema; div1 panels poisoned the
+         same way (100Hz gpu16 / 75Hz gpu18 held tier 0 at 60% over
+         target). Recovery burst too: load drop after a poisoned snap
+         rendered 78fps for a second re-finding the panel. A period
+         ABOVE 1.05x target is bound/VRR stretch, never panel evidence
+         now: the snap is confined to rd ~= target (genuine refresh
+         drop 120->60 still snaps), and the probe-skip discriminates
+         the rest -- stable rd > 1.05x target under distress arms it
+         at slowCb 36 (genuine 100->60 / 120->50 panels confirm and
+         keep tier 0, VRR stretch probes back to the true panel and
+         demotes for relief). Probe truth also sets the divisor
+         directly: latch hysteresis guards estimator hover, not a
+         measured panel (144->100 trap escape no longer waits out
+         120 callbacks at 50fps once probed). */
+      if (_probe === 2) { _probe = 0; _probeRender = true; _panelMs = _rd; _slowCb = 0; _divWait = 0;
+        _div = clamp(Math.round((1000 / _panelMs) / 72), 1, 8);   // probe-skip sample is the true panel interval (round30); probe truth sets the divisor, no latch-trap wait (round31)
         if (_rd > 17) _slowConfirmUntil = _now + 25000; }
       else {
         if (_rd > _panelMs * 1.12) {
           if (Math.abs(_rd - _slowRd) < Math.max(.6, _slowRd * .04)) _slowCb++;
           else { _slowRd = _rd; _slowCb = 1; }
-          if (_slowCb >= 36 && !_nearMult && _rd >= _panelMs * _div * .9) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }   // period-multiple rd never snaps _panelMs to the period (round29); rd below .9x target is VRR stretch, not a slower panel -- snapping to it oscillated panel/div (144 VRR gpu10 cv .18, round30)
+          if (_slowCb >= 36 && !_nearMult && _rd >= _panelMs * _div * .9 && _rd <= _panelMs * _div * 1.05) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }   // period-multiple rd never snaps _panelMs to the period (round29); rd below .9x target is VRR stretch, not a slower panel -- snapping to it oscillated panel/div (144 VRR gpu10 cv .18, round30); rd above 1.05x target is stable bound/VRR period, not panel evidence -- snapping poisoned target == ema and held tier 0 with no relief (144 gpu17/18, 100 gpu16, round31)
         } else _slowCb = 0;
         if ((!_prevRender || _workMs <= _panelMs) && !(_prevRender && _rd > _panelMs * 1.12))   // valid panel sample (see above); post-render stretch is not one (round29 GPU-bound; 1.12 not 1.35, round30: VRR rd 9-11ms at 120/144Hz passed the 1.35 test, inflated _panelMs 6.94->8.17, killed render-now and held 51-59fps)
           _panelMs += (_rd - _panelMs) * (_rd < _panelMs ? .5 : .25);
@@ -4488,8 +4512,8 @@ function frame() {
   if (!_cadence || _rd >= 60 || (_probe === 2 && _rd > 0 && _rd <= 1.2)) _probe = 0;   // probe abandoned across rotate/tab-stall/sub-1.2ms panel: a stale probe must not snap _panelMs to an unrelated interval
   _rafLast = _now;
   { const _dpr = devicePixelRatio || 1;   // round28: monitor move / zoom / pointer change without a resize event (some browsers, same-CSS-size move) left DPR_MAX and governor tiers stale -- 2x-boot window rendered 1.6x pixels (2.56x area) on a 1x panel and the governor demoted pop instead; poll is two cheap reads per callback, resize() only on change
-    if ((_dprSeen && Math.abs(_dpr - _dprSeen) > .01) || (_fineSeen !== null && _fineMQ.matches !== _fineSeen)) resize();
-    _dprSeen = _dpr; _fineSeen = _fineMQ.matches; }
+    if ((_dprSeen && Math.abs(_dpr - _dprSeen) > .01) || (_fineSeen !== null && _fineMQ.matches !== _fineSeen) || (_coarseSeen !== null && _coarseMQ.matches !== _coarseSeen)) resize();   // coarse too (round31): a primary-pointer flip that leaves fine unchanged (touch laptop mouse unplug) never re-aimed DPR/ANISO/coarse caps
+    _dprSeen = _dpr; _fineSeen = _fineMQ.matches; _coarseSeen = _coarseMQ.matches; }
   if (_cadence) {
     /* Desktop sliding (Frank, 2026-12-20): the 60fps due-time cap renders
        uneven dt on 75/100/144Hz panels (26.7/13.3, 20/10, 20.8/13.9/13.9ms)
@@ -4511,18 +4535,19 @@ function frame() {
     const _want = clamp(Math.round((1000 / _panelMs) / 72), 1, 8);
     if (_panelSeen < 40) { _div = _want; _divWait = 0; }
     else if (_want !== _div) { const _hz = 1000 / _panelMs, _edge = _want > _div ? 72 * _div + 36 : 72 * _div - 36;
-      if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= 20) { _div = _want; _divWait = 0; } }
+      if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= (Math.abs(_want - _div) >= 2 ? 3 : 20)) { _div = _want; _divWait = 0; } }   // large-ratio monitor move accepts in 3 callbacks (round31): 540->60Hz sat div7 for 20 callbacks while skip-sample adapt inflated _panelMs, countdown elapsed shrank, renders gapped 50-117ms (45fps that second); VRR hover only ever disagrees by one divisor, hysteresis unchanged there
       else if (Math.abs(_rd - _panelMs) < _panelMs * .1) { if (++_divWait >= 120) { _div = _want; _divWait = 0; } }   // round29 latch trap: monitor move to a near-boundary panel (144->100Hz, 240->170) sat inside the 8% band forever at div2/div3 = 50/57fps, governor demoting; rd==panel sustained 120 callbacks is a genuine panel, not VRR hover, so accept the boot-consistent divisor
       else _divWait = 0; }
     else _divWait = 0;
     _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules
     if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
     _tickCd -= Math.max(1, Math.round((_rd || _panelMs) / _panelMs - .25));   // elapsed-panel countdown (round28 eaten-callback root above): a render that overran the panel interval already consumed the skip callback
-    if (_prevRender && _rd > _panelMs * 1.12 && _rd >= _targetMs * .72 && !_nearMult && _workMs < _rd * .65) _tickCd = Math.min(_tickCd, 0);   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it). Round30 band: stretch 1.12 + .72x target + work<.65rd (was 1.35/.65/.55, which estimator inflation defeated: 144 VRR gpu10 59->100fps, 165 gpu9 66fps tier3->111 tier0; .72 keeps small refresh drops 144->120/120->100 on the countdown, no 120fps burst)
+    if (_prevRender && _rd > _panelMs * 1.12 && (_rd >= _targetMs || (_rd >= _targetMs * .72 && !_nearMult && _workMs < _rd * .65))) _tickCd = Math.min(_tickCd, 0);   // rd already past the whole target period renders now even near-multiple/CPU-bound (round31): skipping adds a full panel past target, never evens dt   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it). Round30 band: stretch 1.12 + .72x target + work<.65rd (was 1.35/.65/.55, which estimator inflation defeated: 144 VRR gpu10 59->100fps, 165 gpu9 66fps tier3->111 tier0; .72 keeps small refresh drops 144->120/120->100 on the countdown, no 120fps burst)
     if (_probeRender) _tickCd = Math.min(_tickCd, 0);   // render on the probe-sample callback: the probe already cost one period, a countdown skip would double the hitch
     _govDistress = T > 5 && GOV.ema > (_now < _slowConfirmUntil ? _targetMs * 1.18 : Math.min(_targetMs * 1.18, 19.8)) ? _govDistress + 1 : 0;   // sustained governor distress arms the probe-skip (round30); brief ema overshoot on healthy bound cadence never reaches 45
-    if (_probe === 0 && _govDistress >= 45 && _now - _probeAt > 15000 &&
-        ((_slowCb >= 120 && _nearMult) || (_prevRender && GOV.ema > 19.8 && Math.abs(_rd - _panelMs) < _panelMs * .06))) {
+    if (_probe === 0 && _now - _probeAt > 15000 &&
+        ((_govDistress >= 45 && ((_slowCb >= 120 && _nearMult) || (_prevRender && GOV.ema > 19.8 && Math.abs(_rd - _panelMs) < _panelMs * .06) ||
+          (_slowCb >= 36 && _rd > _targetMs * 1.05))) || (_govDistress >= 15 && _want < _div))) {   // stable period above target arms the discriminator at slowCb 36 (round31 snap-poison guard: genuine slow panel vs VRR stretch); latch-trap want<div under distress probes at 15, before the governor demotes against the trap (144->100 tier1 churn)
       _probe = 2; _probeAt = _now; _tickCd = _div; _prevRender = false; return; }   // probe-skip: one dropped render, next rd is the true panel interval (round30; integer-ratio monitor move / genuine slow panel vs bound period)
     if (_tickCd > 0) { _prevRender = false; return; }
     _tickCd += _div; if (_tickCd <= 0) _tickCd = _div;   // bound debt rephases, never bursts back-to-back renders
