@@ -88,7 +88,7 @@ const REQUIRED = [
   [/const ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(sp \/ \.72\), \.14, 1\)/, 'proxy ampS = single-owner _impAmp STRICT sqrt fallback floor .14'],
   [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 8, dt \* 12\)/, 'STRICT gait amp slew up12/down8 (only owner)'],
   [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,/, 'proxy shoe at leg end'],
-  [/const turnEff = e\._turnEff = clamp\(\(dt > 0 \? dRy \/ dt : 0\) \* \.26 - \.02, 0, \.65\)/, 'STRICT turn shuffle eff .26w-.02'],
+  [/const turnEff = e\._turnEff = clamp\(Math\.abs\(e\._ryRate\) \* \.17 - \.02, 0, \.44\)/, 'sliding-gate turn shuffle eff .17w-.02 on signed yaw-rate low-pass (sole ~= pivot arc, wobble cancels)'],
   // Person.loco NPC branch + hero preservation
   [/const npc = !!this\.npcLoco/, 'Person.loco npc branch'],
   [/p\.npcLoco = true/, 'crew npcLoco set'],
@@ -123,7 +123,7 @@ const REQUIRED = [
   [/walkL: \.55, runL: 1\.24/, 'staff nat walkL=.55 sole runL=1.24'],
   // round19 same-kind walk-vs-slide state coverage
   [/let ampT = Math\.abs\(eff\) > \.0005 \? clamp\(Math\.sqrt\(Math\.abs\(eff\) \/ \.72\), \.14, 1\) : settling \? amp0 : \.14/, 'STRICT crowd amp floor .14 gate .0005'],
-  [/if \(shuffle > Math\.abs\(fwd\) && Math\.abs\(eff\) > \.0005\) ampT = Math\.min\(ampT, \.65\)/, 'STRICT pure shuffle amp cap .65'],
+  [/if \(shuffle > Math\.abs\(fwd\) && Math\.abs\(eff\) > \.0005\) ampT = Math\.min\(ampT, \.42\)/, 'sliding-gate pure shuffle amp cap .42 (loco parity, cadence kept at .17w)'],
   [/e\._dispStreak = dsp > \.002 && mv < dsp \* \.85/, 'STRICT23 dispEff streak gate .85 (60-80% under-report skated before)'],
   [/e\._dispStreak >= 1 && Math\.abs\(dispEff\) > Math\.abs\(eff\)/, 'STRICT dispEff override immediate streak>=1'],
   [/rate \* 2 \* dt \* \(\(window\.__act && __act\.skip && e\._shuffle\) \? 6 : 1\)/, 'fast-forward gait phase x6 full+proxy, ONE skip rule (slide2 integration)'],
@@ -132,7 +132,8 @@ const REQUIRED = [
   [/if \(typeof crowdPickT !== 'undefined'\) crowdPickT = 9/, 'governor tier repick same frame (slide2)'],
   [/e\.asideT <= 0\) \{   \/\/ aside mark was recomputed/, 'aside mark committed, no hero-chase heading flips (slide2)'],
   [/const ampRaw = clamp\(Math\.sqrt\(Math\.abs\(phaseSp\) \/ \.72\), \.15, 1\), amp = shuf > Math\.abs\(sp\) \? Math\.min\(ampRaw, \.42\) : ampRaw/, 'STRICT Person amp floor .15 + round22 shuffle cap .42'],
-  [/let eff = \(Math\.abs\(fwdEff\) > \.01 \? Math\.sign\(fwdEff\) : \(fwd < 0 \? -1 : 1\)\) \* Math\.hypot\(fwdEff, shuffle\)/, 'STRICT eff ground magnitude hypot'],
+  [/let eff = \(fwdEff < -\.01 && mv > \.02 && shuffle < Math\.abs\(fwdEff\) \? -1 : 1\) \* Math\.hypot\(fwdEff, shuffle\)/, 'sliding-gate eff sign: shuffle steps forward, only real backward travel reverses (no phase flip mid-turn)'],
+  [/const settleD = \(e\._effSign \|\| 1\) < 0/, 'sliding-gate settle continues last travel direction (no backward cancel)'],
   [/e\._eff = eff;/, 'gait eff stored for full walkSp + proxy bob (round19 merged)'],
   [/if \(this\.busy > 0 && !layered && Math\.abs\(phaseSp\) <= \.001\) return;/, 'STRICT Person busy gate .001'],
   [/if \(this\.held && !layered\) \{ if \(Math\.abs\(phaseSp\) <= \.001\) return;/, 'STRICT Person held gate .001'],
@@ -215,7 +216,7 @@ function crowdSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
     const settling = Math.abs(eff) <= 0.002 && amp0 >= 0.14 && Math.abs(settleD) > 0.02;
     if (settling) settleFrames++;
     let ampT = Math.abs(eff) > 0.0005 ? clamp(Math.sqrt(Math.abs(eff) / 0.72), 0.14, 1) : settling ? amp0 : 0.14;
-    if (turn > Math.abs(sp) && Math.abs(eff) > 0.002) ampT = Math.min(ampT, 0.65); // shuffle amp cap (slide2)
+    if (turn > Math.abs(sp) && Math.abs(eff) > 0.002) ampT = Math.min(ampT, 0.42); // shuffle amp cap (sliding-gate, loco parity)
     ampS = amp0 + clamp(ampT - amp0, -dt * 8, dt * 12);   // STRICT gait amp slew up12/down8, only amp owner
     if (Math.abs(eff) > 0.002 || settling || Math.abs(ampS - amp0) > 1e-4) {
       let rate;
@@ -892,18 +893,18 @@ scenario('STRICT invariant eff-magnitude/gates/creep-cadence', () => {
   const latOld = lat => clamp(Math.abs(lat) - .03, 0, .45) * .6;
   const latNew = lat => clamp(Math.abs(lat) - .01, 0, .55) * .8;
   const diagOld = Math.max(.5, latOld(.5)), diagNew = Math.hypot(.5, latNew(.5));
-  const turnOld = w => clamp(w * .20 - .05, 0, .55), turnNew = w => clamp(w * .26 - .02, 0, .65);
+  const turnOld = w => clamp(w * .20 - .05, 0, .55), turnPrev = w => clamp(w * .26 - .02, 0, .65), turnNew = w => clamp(w * .17 - .02, 0, .44); // sliding-gate: sole ~= pivot arc w*.17, cadence kept via amp cap .42
   const cycle = .55 * 1.7;
   const cadence = (sp, floor) => 2 * sp / (cycle * clamp(Math.sqrt(sp / .72), floor, 1));   // steps/s at creep
   return { strafe01Old: +latOld(.1).toFixed(3), strafe01New: +latNew(.1).toFixed(3),
     strafe05Old: +latOld(.5).toFixed(3), strafe05New: +latNew(.5).toFixed(3),
     diagOld: +diagOld.toFixed(3), diagNew: +diagNew.toFixed(3), diagGround: .707,
-    turn15Old: +turnOld(1.5).toFixed(3), turn15New: +turnNew(1.5).toFixed(3),
+    turn15Old: +turnOld(1.5).toFixed(3), turn15Prev: +turnPrev(1.5).toFixed(3), turn15New: +turnNew(1.5).toFixed(3), turnArc15: +(1.5*.17).toFixed(3), turnCadPrev: +(2*turnPrev(1.5)/(.55*Math.min(Math.sqrt(turnPrev(1.5)/.72),.65))).toFixed(2), turnCadNew: +(2*turnNew(1.5)/(.55*Math.min(Math.sqrt(turnNew(1.5)/.72),.42))).toFixed(2),
     creep02Old: +cadence(.02, .28).toFixed(3), creep02New: +cadence(.02, .14).toFixed(3),
     creep05Old: +cadence(.05, .28).toFixed(3), creep05New: +cadence(.05, .14).toFixed(3) };
 }, (r) => [[r.strafe01New > r.strafe01Old * 1.6 && r.strafe05New > r.strafe05Old * 1.4, `strafe eff .1: ${r.strafe01Old}->${r.strafe01New} .5: ${r.strafe05Old}->${r.strafe05New}`],
   [r.diagNew > .62 && r.diagOld <= .5, `diagonal eff old ${r.diagOld} new ${r.diagNew} ground ${r.diagGround}`],
-  [r.turn15New > r.turn15Old * 1.4, `turn eff w1.5 old ${r.turn15Old} new ${r.turn15New}`],
+  [Math.abs(r.turn15New / r.turnArc15 - 1) < .15 && r.turnCadNew > r.turnCadPrev * .8, `turn eff w1.5 prev ${r.turn15Prev} new ${r.turn15New} arc ${r.turnArc15} cadence ${r.turnCadPrev}->${r.turnCadNew} steps/s`],
   [r.creep02New > r.creep02Old * 1.6 && r.creep05New > r.creep05Old, `creep cadence .02: ${r.creep02Old}->${r.creep02New} steps/s .05: ${r.creep05Old}->${r.creep05New}`]]);
 
 // State-transition sliding (Frank 2026-12-20: stuck in previous/between
