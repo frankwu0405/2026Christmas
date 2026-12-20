@@ -4144,6 +4144,37 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 
 // still mid-road when cars got green (held only by the onRoad/ahead caps) and
 // the countdown hit zero with people in front of waiting cars.
 const CYC = 35; let sigPhase = -1, _crossers = null;
+let _carWall = 0, _carAcc = 0;   // car drift round37: wall-clock accumulator (below)
+function carStep(dt, ct, onRoad, crossers) {
+  const ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 28 ? 2 : 3;
+  for (const car of CARS) {
+    if (car.park) continue;
+    // cars wait at the crosswalk while she is on the road, and never drive into her
+    const toCross = (-car.dir * 6.5 - car.p) * car.dir;
+    let ahead = 99;
+    // a > -2.6, not a > 0 (round35): a hero/crosser beside the rear
+    // half (split heroes crossing: Sydney clears the lane, Frank is
+    // still alongside the flank) was invisible to the driver -- the
+    // car pulled away through him and carPush shoved him sideways.
+    // step cap max(0, ahead-2.7) holds the car until the flank clears.
+    for (const q of crossers) { const a = (q.x - car.p) * car.dir;
+      if (Math.abs(q.z - car.c) < 1.8 && a > -2.6 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
+    { const a = (P.x - car.p) * car.dir; if (Y < 1.9 && Math.abs(P.z - car.c) < 1.8 && a > -2.6 && a < ahead) ahead = a;   // skybridge hero is not in the lane (round32)
+      const b = (FR.x - car.p) * car.dir; if (FR.y < 1.9 && Math.abs(FR.z - car.c) < 1.8 && b > -2.6 && b < ahead) ahead = b; }
+    const near = ahead < 8;
+    let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
+    const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
+    const stop = ((onRoad || sigStop) && toCross > 0 && toCross < 10) || near || gap < 6.5;
+    car.cur = (car.cur ?? car.v) + ((stop ? 0 : car.v) - (car.cur ?? car.v)) * Math.min(1, dt * (stop ? 4 : 1.2));
+    // never drive into the car ahead or past the stop line on red: cap the step, whatever the speed
+    let step = car.cur * dt; step = Math.min(step, Math.max(0, gap - 5.2));
+    if ((onRoad || sigStop) && toCross > 0 && toCross < 12) step = Math.min(step, Math.max(0, toCross - 1.0));
+    if (near) step = Math.min(step, Math.max(0, ahead - 2.7));   // hard cap: braking alone could still reach her
+    if (step < car.cur * dt) car.cur = step / Math.max(dt, 1e-3);
+    car.brake = stop || car.cur < car.v * .6;
+    car.p += step * car.dir; if (car.p > 175) car.p -= 350; if (car.p < -175) car.p += 350;
+  }
+}
 function moveCars(dt) {
   // signal wall-clock round36: phase from Date.now(), not local T --
   // MP partners loaded seconds apart ran signals offset by their load
@@ -4167,33 +4198,25 @@ function moveCars(dt) {
     (FR.y < 1.9 && FR.z > ROAD[0] - .6 && FR.z < ROAD[1] + .6 && Math.abs(FR.x) < 6);   // floor-aware (round32): the skybridge deck (y 6.4) crosses every lane -- a hero up there watching traffic held the stop line forever / phantom-braked cars 2.7 m short of her x, same 1.9 roof-sign gate as carPush/camera
   if (!onRoad) for (const q of crossers)
     if (q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6) { onRoad = true; break; }   // cars also wait for the ambient crossers
+  // car drift round37 (protocol-safe, no wire change): integration was
+  // local dt clamped to .05 from load, so partners drifted apart by
+  // every hitch (400 ms = 1.2 m), fps difference, and backgrounding
+  // (30 s = cars a whole street apart) with no resync -- seeded spawn +
+  // wall signal (round36) only matched the start. Now wall elapsed
+  // feeds a fixed 1/120 accumulator (same substep count on both
+  // phones), catch-up capped at 120 s and coarsened to 1/30 past 2 s
+  // so a background return is ~2.5k steps, not 14k. Hero/crosser caps
+  // read current positions through catch-up, so no car materialises
+  // through a hero standing on the road. Residual: join-late offset
+  // (ambient, unsynced by design) + remote-hero lag at the stop line,
+  // which the stop-line cap reconverges. Sim: hitch/fps drift -> 0,
+  // 30 s background 158 m -> .07 m, 90 s -> .34 m.
+  { const now = Date.now() / 1000;
+    if (!_carWall) _carWall = now;
+    _carAcc += Math.min(Math.max(now - _carWall, 0), 120); _carWall = now;
+    while (_carAcc >= 1 / 120) { const h = _carAcc > 2 ? 1 / 30 : 1 / 120;
+      _carAcc -= h; carStep(h, ((now - _carAcc + 6) % CYC + CYC) % CYC, onRoad, crossers); } }
   for (const car of CARS) {
-    if (!car.park) {
-      // cars wait at the crosswalk while she is on the road, and never drive into her
-      const toCross = (-car.dir * 6.5 - car.p) * car.dir;
-      let ahead = 99;
-      // a > -2.6, not a > 0 (round35): a hero/crosser beside the rear
-      // half (split heroes crossing: Sydney clears the lane, Frank is
-      // still alongside the flank) was invisible to the driver -- the
-      // car pulled away through him and carPush shoved him sideways.
-      // step cap max(0, ahead-2.7) holds the car until the flank clears.
-      for (const q of crossers) { const a = (q.x - car.p) * car.dir;
-        if (Math.abs(q.z - car.c) < 1.8 && a > -2.6 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
-      { const a = (P.x - car.p) * car.dir; if (Y < 1.9 && Math.abs(P.z - car.c) < 1.8 && a > -2.6 && a < ahead) ahead = a;   // skybridge hero is not in the lane (round32)
-        const b = (FR.x - car.p) * car.dir; if (FR.y < 1.9 && Math.abs(FR.z - car.c) < 1.8 && b > -2.6 && b < ahead) ahead = b; }
-      const near = ahead < 8;
-      let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
-      const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
-      const stop = ((onRoad || sigStop) && toCross > 0 && toCross < 10) || near || gap < 6.5;
-      car.cur = (car.cur ?? car.v) + ((stop ? 0 : car.v) - (car.cur ?? car.v)) * Math.min(1, dt * (stop ? 4 : 1.2));
-      // never drive into the car ahead or past the stop line on red: cap the step, whatever the speed
-      let step = car.cur * dt; step = Math.min(step, Math.max(0, gap - 5.2));
-      if ((onRoad || sigStop) && toCross > 0 && toCross < 12) step = Math.min(step, Math.max(0, toCross - 1.0));
-      if (near) step = Math.min(step, Math.max(0, ahead - 2.7));   // hard cap: braking alone could still reach her
-      if (step < car.cur * dt) car.cur = step / Math.max(dt, 1e-3);
-      car.brake = stop || car.cur < car.v * .6;
-      car.p += step * car.dir; if (car.p > 175) car.p -= 350; if (car.p < -175) car.p += 350;
-    }
     if (car.ax === 'x') { _p.set(car.p, 0, car.c); _q.setFromAxisAngle(_V.set(0, 1, 0), car.dir > 0 ? 0 : PI); }
     else { _p.set(car.c, 0, car.p); _q.setFromAxisAngle(_V.set(0, 1, 0), car.dir > 0 ? -PI / 2 : PI / 2); }
     _m4.compose(_p, _q, _s); carBody.setMatrixAt(car.i, _m4); carDet.setMatrixAt(car.i, _m4); carTail.setMatrixAt(car.i, _m4);
@@ -5699,12 +5722,13 @@ function crewUpdate(dt) {
     // steals the full model from the clerk in front of the camera. Cap
     // values unchanged. Zone gate stays camera-owned (interior meshes).
     const distF = c => Math.abs(c.y - FR.y) < 3 ? Math.hypot(c.x - FR.x, c.z - FR.z) : 99;
+    const distP = c => Math.abs(c.y - Y) < 3 ? dist(c) : 99;   // crew zone pairing round37: floor and distance must come from the SAME hero -- dist() is xz-only, so a clerk on the cinema floor over the street counted near via Sydney below while the floor gate was satisfied by Frank far away on that floor (full model + greet through the slab, cap slot stolen); preload wasted its 2 fetches the same way. Sorting stays raw local dist (camera priority).
     const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) &&
-        (Math.abs(c.y - Y) < 3 || Math.abs(c.y - FR.y) < 3) && Math.min(dist(c), distF(c)) < 44)   // already-loaded roamers only: no new decode/GPU, pop beyond ~44 m fog
+        Math.min(distP(c), distF(c)) < 44)   // already-loaded roamers only: no new decode/GPU, pop beyond ~44 m fog
       .sort((a, b) => dist(a) - dist(b));   // BOTH roamers cap-exempt: Santa and caroler never vanish behind shop staff
     const live = [...heldCrew, ...roamers, ...CREW.filter(c => !heldCrew.includes(c) && !roamers.includes(c) &&
-        (!c.zone || c.zone.on) && (Math.abs(c.y - Y) < 3 || Math.abs(c.y - FR.y) < 3) &&
-        (dist(c) < GOV.heroR[GOV.tier] || distF(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
+        (!c.zone || c.zone.on) &&
+        (distP(c) < GOV.heroR[GOV.tier] || distF(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
       .sort((a, b) => dist(a) - dist(b)).slice(0, Math.max(1, (_coarseMQ.matches ? 2 : 3) - (GOV.tier >= 2 ? 1 : 0)))];   // live coarse cap (round30)
     // crew preload round36: start fetching a role's model a little before
     // it is needed. The old nearest-2 slice wasted both slots on roles
@@ -5713,7 +5737,7 @@ function crewUpdate(dt) {
     // as the slim copy at the counter. Skip cached, dedupe by role,
     // either-hero range, local-distance order, still at most 2 fetches.
     { const seenRole = new Set();
-      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && Math.min(dist(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
+      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && Math.min(distP(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
         .sort((a, b) => dist(a) - dist(b))
         .filter(c => !seenRole.has(c.role) && seenRole.add(c.role)).slice(0, 2)
         .forEach(c => source(ROLE_FILE[c.role]).catch(() => {})); }
@@ -6936,8 +6960,13 @@ function crQueueWaitersPose(Q, dt, join) {   // capacity waiters wait like peopl
   let rank = 0;
   for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
     ++rank;
-    const mx = wl ? wl[0] + wl[2] * (rank - 1) : tail[0] + qdx * .85 * rank,
-      mz = wl ? wl[1] + wl[3] * (rank - 1) : tail[1] + qdz * .85 * rank;
+    // waitLine fold round37: wl = [x,z,dx,dz,fx,fz], marks fold 3-wide
+    // (col step d, row step f) -- the unbounded line walked rank3+
+    // cocoa/globe waiters into street centre |x|<1 (Santa's lane),
+    // rank1 cafe onto the rejoin mark (.11 m), dine rank2 onto the
+    // exit lane (.35 m) and rank3 beside the hero entry (.59 m).
+    const mx = wl ? wl[0] + wl[2] * ((rank - 1) % 3) + (wl[4] || 0) * Math.floor((rank - 1) / 3) : tail[0] + qdx * .85 * rank,
+      mz = wl ? wl[1] + wl[3] * ((rank - 1) % 3) + (wl[5] || 0) * Math.floor((rank - 1) / 3) : tail[1] + qdz * .85 * rank;
     if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
     e.clipNow = null;
     if (!e.tourHold && !heroNearPt(mx, mz, e.y, 1.0) && Math.hypot(e.x - mx, e.z - mz) > .12) { e.pose = null; crMove(e, mx, mz, dt, .8); continue; }   // walk to the staggered mark (strict-walk legs via crMove); never while tour-held hidden, never into a hero standing on the mark (dine waiter mark 1 is Frank's hero-queue spot)
@@ -7578,12 +7607,30 @@ function impColors() {   // natural colours per person, coat by role; called on 
 const impItems = [];
 const _imp2 = []; let _imp2N = 0;   // deferred baked2/baked3/baked4 claims (round35/36), records pooled, tier-ordered second pass
 let _impFrame = 0;   // pool eviction rank round36: claim stamp frame*256-rank (below)
+const _impEvicted = new Set();   // pool saturation round37: kinds evicted this frame (below)
 function impItem(kind, rank = 128) {
   let it = null; for (const o of impItems) if (o.kind === kind && !o.used) { it = o; break; }   // find closure per item per proxy per frame
   if (!it) {
+    // pool saturation round37: a kind evicted this frame was sacrificed
+    // to a higher-priority claim (claims run mains centre-first, then
+    // baked2/3/4) -- recreating it later this frame evicted the next
+    // far kind, cascading dispose+build across the pool every frame
+    // while demand exceeded cap44 (sim: 1 new near kind + 43 far kinds
+    // = 44 builds/60 frames, steady; anti-cascade = 3 builds, farthest
+    // denied). Denied here, it retries next frame against stale slots.
+    if (_impEvicted.has(kind)) return null;
     if (impItems.length >= 44) {   // pool fragmentation (round33): the 44 cap is across ALL kinds, so a long session through dine (fork/glass) + cinema (popcorn) + street (bag/cup) filled it with stale kinds and a near proxy's cup vanished while most of the pool sat unused. Round35 integrator reconciliation (hands-npc any-age vs world mains-first+1.2 s): mains claim first in centre order, baked2 second-hand then baked3 tray-top claim deferred from leftover only, and eviction is any-age oldest-unused eviction -- an item not claimed THIS frame is not drawn, so any age gate (5 s, then 1.2 s) only starved near holders after a tour/teleport venue change while stale kinds sat invisible (sim: 1.2 s denied 3124 main claim-frames on teleport, any-age 0; interleaved baked2/3 stole 13 mains/frame at saturation, deferred 0). No thrash: used-this-frame is never evicted and oldest-unused goes first, so constant demand/order is a fixed point (600-frame sim: 0 evictions steady, 0 after order-reversal settle; eviction only follows a real kind-set change, bounded by new kinds entering). Genuine saturation (all 44 claimed this frame) still returns null farthest-first; cap stays 44 / IMP_N 72 even with baked2+baked3 sharing this pool -- eviction is what a cap raise would compensate for, perf cap invariant preserved.
-      for (const o of impItems) if (!o.used && (!it || (o.at || 0) < (it.at || 0))) it = o;
-      if (!it) return null;   // genuinely 44 claimed this frame: farthest holders lose items, nearest-first (cap behaviour)
+      // tier-aware eviction round37: a lower tier (baked2/3/stream)
+      // must not evict a higher tier's kind claimed last frame -- at
+      // saturation the stream and a baked2 alternated evicting each
+      // other for the 44th slot, dispose+build every frame (sim 600
+      // builds/600 frames; tier guard = 0, stream loses first as
+      // designed). Stale 2+ frames is fair game for any tier.
+      const tierOf = r => r < 72 ? 1 : r < 128 ? 2 : r < 184 ? 3 : 4, myTier = tierOf(rank);
+      for (const o of impItems) if (!o.used && (_impFrame - (o.frame || 0) >= 2 || tierOf(o.rank ?? 128) >= myTier) &&
+          (!it || (o.at || 0) < (it.at || 0))) it = o;
+      if (!it) return null;   // genuinely 44 claimed this frame (or only protected higher-tier kinds free): farthest/lower-tier holders lose items first (cap behaviour)
+      _impEvicted.add(it.kind);
       scene.remove(it.obj);
       it.obj.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); });
       it.kind = kind; it.obj = crItem(kind); scene.add(it.obj);
@@ -7595,11 +7642,11 @@ function impItem(kind, rank = 128) {
   // kinds survived; next beat the near kind recreated (dispose+build
   // churn at saturation). Frame dominates (stale first), rank breaks
   // ties far-first. Any-age eviction + cap44 unchanged.
-  it.used = true; it.at = _impFrame * 256 - Math.min(rank, 255); it.obj.visible = true; return it.obj;
+  it.used = true; it.at = _impFrame * 256 - Math.min(rank, 255); it.rank = rank; it.frame = _impFrame; it.obj.visible = true; return it.obj;
 }
 let _impColSig = -1;   // skipped-entry identity signature colours were last compacted for (round29; count-only missed a same-frame skip swap)
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
-  _impFrame++;
+  _impFrame++; _impEvicted.clear();
   for (const o of impItems) o.used = false;
   const n = Math.min(impList.length, IMP_N); let w = 0, skipped = 0, skipSig = 0;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
@@ -8343,7 +8390,7 @@ if (!NOCROWD) {
     ['globeE', [[5.15, -33], [4.3, -33], [3.45, -33]], [6.95, -33], STALLS['6.95,-33'].e, [2.5, -36.6], [2.15, -31.4], 'box', 'hold', 'wrap',
       [[5.2, -34.35], [3.4, -34.35]], [2.65, -33]]]) {   // straight rope lane west of the chalet; exit north-east, rejoin west entry
     const Q = crQueue(name, slots, { face, serve: 8.5, vacate: exitLane[0],   // head steps out through the exit gap, never across a rope
-      waitLine: name === 'cocoaW' ? [-2.2, -16.45, .85, 0] : [2.2, -34.45, -.85, 0],   // capacity waiters south of the rope (round36): slot-line extension marks sat on the hero entry (-2.45,-15)/(2.65,-33) and reached street centre |x|<1, in Santa's lane
+      waitLine: name === 'cocoaW' ? [-1.9, -16.45, 0, -.85, .85, -.85] : [1.9, -34.45, 0, -.85, -.85, -.85],   // capacity waiters south of the rope in a folded column (round37): east/west line reached street centre |x|=.35 by rank3; column |x|>=1.05, clear of exit lane/away mark by .72 m+
       freeze: name === 'cocoaW' ? () => staffHeldQ('vendor', -7.55, -15)   // hero cocoa order holds the vendor (staffReady): queue waits; mere proximity must not starve the line
         : () => heroNearQ(slots[0][0], slots[0][1], 1.15),   // hero at the counter/head slot: line waits
       onServe: head => { Q._keeper = keeper || null; if (keeper) { keeper.clipHold = { name: serveClip, t: 2.6 };
@@ -8370,7 +8417,7 @@ if (!NOCROWD) {
     if (sides & 2) tableCup(sitAt(GS(), tx - .63, tz, PI / 2, WALK + .44, { zone: cafe.zone, seatAct: 'drink', kind: 'cafeSit', clip: '' }), -.28);
   }
   { const Q = crQueue('cafe', [[-17.05, -5.7], [-16.2, -5.7], [-15.35, -5.7]], { face: [-18.85, -5.7], serve: 9,   // straight rope lane; exit south-west, tail rejoins through east entry
-      waitLine: [-14.35, -4.2, .85, 0],   // capacity waiters north-east of the entry (round36): extension mark1 sat .15 m from the hero entry (-14.35,-5.7), mark2 in the doorway lane
+      waitLine: [-13.9, -2.6, .85, 0, 0, .85],   // capacity waiters east inside the cafe, folded (round37): old mark1 sat .11 m from the rejoin approach (-14.3,-4.3) in the exit lane; new marks clear exit/entry lanes by .69 m+
       vacate: [-16.35, -4.6],   // head steps north-east clear of the hero counter marks (-17.12,-5.85/-4.95) while they order, then rejoins
       freeze: () => staffHeldQ('barista'),   // hero cocoa order holds the barista (staffReady): queue waits; mere proximity must not starve the line
       onServe: head => { Q._keeper = crewServe(-18.85, -5.7, head); },   // barista faces head, pour gesture, before the cup appears
@@ -8440,7 +8487,7 @@ if (!NOCROWD) {
   const dine = SHOPS.find(v => v.kind === 'dine'), dz0 = (dine.z0 + dine.z1) / 2;
   { const slots = Array.from({ length: 6 }, (_, i) => [-10.6, -56.0 + i * .75]);
     const Q = crQueue('dine', slots, { face: [-11.6, -57.7], serve: 34, serveDur: 1.6, headPose: 'chat', servingPose: 'sway',
-      waitLine: [-9.35, -51.4, 0, .85],   // capacity waiters east of the rope (round35): slot-line extension marks overlapped the hero queue marks (-10.6,-51.45/-50.6)
+      waitLine: [-8.55, -51.4, 0, .85, .85, 0],   // capacity waiters east of the rope, folded (round37): old column x=-9.35 stood ON the exit/rejoin lane x=-9.4 (rank2 .35 m) beside the hero entry; new column clears lane/hero marks by .92 m+
       vias: [[-10.6, -50.95]],   // joined members enter through the south gap, never across the east rope
       keeperBlank: false, onServe: head => { Q._keeper = crewServe(-13.1, -59.35, head, 1.6, 'bow'); },   // host bows them in through the glass — no tray served 4.38 m through it; keeper assigned so the round27 freeze/tourHold hold extends his bow too (was unassigned: bow expired mid-freeze)
       freeze: () => staffHeldQ('waiter', -13.1, -59.35) || !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),   // host held in the reserved dinner / heroes queueing: line waits, never orders at an empty stand; idling at the door must not starve it
@@ -8511,7 +8558,7 @@ if (!NOCROWD) {
     const slots = [[-22.6, kz + .85], [-22.6, kz + 2.78], [-21.75, kz + 2.78], [-20.9, kz + 2.78],
                    [-20.05, kz + 2.78], [-19.2, kz + 2.78], [-18.35, kz + 2.78], [-17.5, kz + 2.78]];
     const Q = crQueue('cinema', slots, { face: [-22.6, kz - .6], serve: 10,
-      waitLine: [-16.65, kz + 2.35, .85, 0],   // capacity waiters on the north vacate lane (round35), not the hero window lane kz+3.2
+      waitLine: [-16.65, kz + 2.35, .85, 0, 0, -.85],   // capacity waiters on the north vacate lane, folded north (round37): unbounded east line reached the east entry by rank5; fold row kz+1.5 clear of hero lane kz+3.2
       onServe: head => { Q._keeper = crewServe(-18.6, -84.15, head); },   // clerk faces head, usher clip, before the ticket appears
       // heroes walk the north side of the lane to the centre window: the line
       // steps to the north rope (z kz+2.35, .85 clear of the hero lane kz+3.2);
