@@ -96,6 +96,26 @@ def main():
     # while the fake-relay protocol test forwarded it.
     worker = (repo / "multiplayer/worker/party/server.ts").read_text(encoding="utf-8")
     check('msg.t === "midnight"' in worker, "worker: midnight forwarded by relay whitelist")
+    # Round15 invariants (glue has no harness; these pin the generated page):
+    # lockMove buttons exit-only together, runSeq gate is the explicit exit
+    # latch (not blanket lockMove), terminal convergence latch present,
+    # ticket put-back hidden together, set-down pick-up local-hand only.
+    for needle, why in [("__mpExitBtn", "lockMove state buttons filtered to exits together"),
+                        ("!window.__mpExitAllow", "runSeq together-gate uses explicit exit latch"),
+                        ("actPendingCancel", "terminal end/cancel/clear convergence latch"),
+                        ("!window.__MP_PEER && typeof DYN", "ticket put-back hidden together"),
+                        ("pickup:/.test(b.id", "set-down pick-up together into local hand only"),
+                        ("srv-old", "old-relay srv warning wired")]:
+        check(needle in mp, f"multiplayer round15: {why}", needle)
+    check('srv: "act2"' in worker and "evicted" in worker,
+          "worker: srv act2 + stale ghost eviction in source (deploy owed separately)")
+    for needle, why in [("q === DYN.boothStrip || q.userData.name === 'sushiPup'",
+                         "held strip/puppy fold into pocket record on save"),
+                        ("POCHA_META[name]) {   // set-down Pochacco catalog piece",
+                         "set-down catalog restore branch"),
+                        ("recloneWhenLoaded(item, name); } }",
+                         "pocket/set-down re-clone poll shared with purchases")]:
+        check(needle in src, f"street round15: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

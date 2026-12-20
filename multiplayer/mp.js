@@ -14,7 +14,7 @@
 //     the propose->ack->start barrier; both clients run the authored beat)
 //   ChristmasMP.onRemote = r => { /* interpolated {x,y,z,ry,speed,lean,role} */ };
 //   ChristmasMP.onEvent  = ev => { /* welcome|peer-join|peer-leave|peer-stale|
-//                                     emote|handhold|midnight|error|role-mismatch|build-mismatch */ };
+//                                     emote|handhold|midnight|error|role-mismatch|build-mismatch|srv-old */ };
 //   ChristmasMP.onStatus = (s, mp) => { /* connecting|connected|reconnecting|
 //                                         offline|terminal|suspended */ };
 //
@@ -46,7 +46,7 @@
     role: null, // assigned role, set on welcome; identity in the page is requestedRole until then
     room: sanitiseRoom(params.get('room')) || rand(6),
     build: window.__MP_BUILD || 'dev',
-    connected: false, peerPresent: false, terminal: null, peerBuild: null,
+    connected: false, peerPresent: false, terminal: null, peerBuild: null, srv: null,
     onRemote: null, onEvent: null, onStatus: null,
     _ws: null, _bc: null, _gen: 0, _inited: false,
     _lastSend: 0, _lastState: null, _lastSentKey: '', _seq: 0, _peerSeq: -1,
@@ -54,7 +54,7 @@
     _backoff: 500, _closed: false, _suspended: false, _server: null,
     _pendingEmote: null, _pendingHandhold: null, _lastEmoteAt: 0, _lastEmoteName: null,
     _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
-    _pendingAct: null, _lastActKey: '', _lastActAt: 0,
+    _pendingAct: null, _lastActKey: '', _lastActAt: 0, _roomFullTries: 0,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -160,6 +160,9 @@
         return;
       }
       MP.role = assigned;
+      MP._roomFullTries = 0;
+      MP.srv = typeof msg.srv === 'string' ? msg.srv : null;
+      if (MP.srv !== 'act2') emit({ t: 'srv-old', srv: MP.srv });   // pre-act2 relay drops unskip/ghost-eviction silently: glue warns, play continues
       // Welcome is authoritative: a partner who left while we were
       // disconnected must not stay "here" frozen at a stale spot.
       const peers = (Array.isArray(msg.peers) ? msg.peers : [])
@@ -176,9 +179,12 @@
         sendRaw({ t: 'emote', role: MP.role, name: MP._pendingEmote.name });
       }
       MP._pendingEmote = null;
-      if (MP._pendingHandhold !== null) {   // grab/let-go while disconnected: latest wins, no expiry —
-        sendRaw({ t: 'handhold', role: MP.role, on: MP._pendingHandhold });   // a lost let-go left the partner holding one-sided (state:false never releases)
-        MP._pendingHandhold = null;
+      if (MP._pendingHandhold !== null) {   // grab/let-go while disconnected: latest wins —
+        const ph = MP._pendingHandhold; MP._pendingHandhold = null;
+        // a stale GRAB must not land on a much later welcome (possibly a
+        // different partner); a let-go always converges, however old.
+        if (!ph.on || performance.now() - ph.at < 5000)   // even if welcome peers is empty: partner may be connected with no saved state yet, relay still broadcasts
+          sendRaw({ t: 'handhold', role: MP.role, on: ph.on });
       }
       if (MP._pendingAct) {   // terminal cancel/clear queued while down: partner must not stay locked in the beat —
         const p = MP._pendingAct; MP._pendingAct = null;   // but only if fresh and a partner is actually here: a stale clear must not kick a later hug
@@ -189,6 +195,18 @@
     }
     if (msg.t === 'error') {
       const code = ['room-full', 'role-taken'].includes(msg.code) ? msg.code : 'error';
+      if (code === 'room-full' && MP._roomFullTries < 3 && !MP._suspended) {
+        // Our own ghost socket may still hold the role (mobile TCP close
+        // lag on background return): retry a few times over ~6 s before
+        // going terminal. A genuine third person just waits those 6 s.
+        MP._roomFullTries++;
+        const gen = ++MP._gen;
+        try { if (MP._ws) MP._ws.close(); } catch (_) {}
+        MP._ws = null;
+        status('reconnecting');
+        setTimeout(() => { if (gen === MP._gen && !MP._closed && !MP._suspended) connectWs(); }, 2000);
+        return;
+      }
       if (code !== 'error') {
         MP.terminal = code;
         MP._closed = true; // terminal: no 500 ms reconnect loop against a full room
@@ -226,6 +244,7 @@
       if (msg.role && msg.role !== other()) return;
       const was = MP.peerPresent;
       MP._pendingAct = null;   // queued terminal was for the partner who just left: never land it on the next session
+      MP._pendingHandhold = null;   // same for a queued grab/let-go
       clearPeer();
       MP._mockReplied = false;
       status('connected');
@@ -296,7 +315,8 @@
     }
   };
   MP.setHandhold = (on) => {
-    if (!sendRaw({ t: 'handhold', role: MP.role, on: !!on })) MP._pendingHandhold = !!on; // flush on welcome
+    if (!sendRaw({ t: 'handhold', role: MP.role, on: !!on }))
+      MP._pendingHandhold = { on: !!on, at: performance.now() }; // flush on welcome (grab expires, let-go converges)
   };
   MP.sendMidnight = () => sendRaw({ t: 'midnight', role: MP.role });
   MP.sendAct = function (phase, id, nonce, reason) {
@@ -325,6 +345,7 @@
     if (MP.peerPresent && MP._lastRemoteAt && now - MP._lastRemoteAt > 4000 && !MP._staleFired) {
       MP._staleFired = true;
       MP._pendingAct = null;   // stale session's queued terminal dies with it
+      MP._pendingHandhold = null;
       clearPeer();
       status('connected');
       emit({ t: 'peer-stale', role: other() });
@@ -416,7 +437,7 @@
       MP._bc.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (_) { MP.invalid++; } };
       // Deferred so glue handlers (set right after init) see the welcome.
       setTimeout(() => {
-        handle({ t: 'welcome', role: MP.requestedRole, peers: [] });
+        handle({ t: 'welcome', role: MP.requestedRole, peers: [], srv: 'act2' });
         sendRaw({ t: 'peer-join', role: MP.role });
       }, 0);
       addEventListener('pagehide', () => sendRaw({ t: 'peer-leave', role: MP.role }));

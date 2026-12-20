@@ -28,7 +28,7 @@ untouched by this route** — everything here lives in `multiplayer/` plus
   --device`). The committed source is the deployed logic; the client also
   tolerates it as-is (see role flip below).
 - `test_mp.mjs` — two-client protocol test with a fake relay mirroring the
-  worker: `node multiplayer/test_mp.mjs` (35 checks). Mock mode for two tabs
+  worker: `node multiplayer/test_mp.mjs` (46 checks). Mock mode for two tabs
   on one device: append `&mock=1` (BroadcastChannel; cannot reproduce
   room-full/role-flip).
 
@@ -49,15 +49,21 @@ untouched by this route** — everything here lives in `multiplayer/` plus
   put-backs, checkout, guided tour, …) stays **solo-only while a partner is
   present**, gated with an honest note instead of desyncing. Waiting alone
   keeps the full AI-companion interactions; a sequence already running when
-  the partner joins may finish/stand up first.
-- The `act` channel needs the current worker deployed (`srv:"act1"` in
-  welcome/pong): an old relay silently drops unknown types, so redeploy the
-  worker before relying on shared moments.
+  the partner joins may finish, and a seated/queued/baking state joined
+  mid-way offers exits only (stand up / leave / done) — seated actions that
+  would pose the partner avatar hide until she stands. Partner
+  end/cancel/clear converges both sides, including through a noCancel step.
+- The `act` channel needs the current worker deployed (`srv:"act2"` in
+  welcome/pong; act2 = unskip + stale-ghost eviction): an old relay
+  silently drops unknown types, so redeploy the worker before relying on
+  shared moments. The client warns in the status bar on a pre-act2 relay
+  and keeps playing.
 - Music, memories, crowd/staff ambient life are per-client (not synced).
 - If the requested role is taken, the relay assigns the free role and the
   client reloads with the corrected `?role=` so the avatar matches. A third
-  person gets a terminal "room full" with a start-a-new-room button (no
-  reconnect loop).
+  person gets a terminal "room full" with a start-a-new-room button after
+  a few bounded retries (your own ghost socket may still hold the seat on
+  background return; the act2 relay also evicts a stale same-role seat).
 - Backgrounding the app closes the socket cleanly: the partner sees you
   leave (companion holds still 5 s, then AI-follow resumes with a status
   note) and you rejoin through `welcome` on return.
