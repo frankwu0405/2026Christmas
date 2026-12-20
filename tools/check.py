@@ -351,6 +351,13 @@ def main():
                         ("ticket/book in R hand: chat gestured with it, sway dangles it", "cinema ticket not waved in chat"),
                         ("standing sway/scan/listen: slim arms hang, item dangles at the thigh", "proxy holding dangle parity")]:
         check(needle in src, f"street round40: {why}", needle[:60])
+    # Round41 hands-npc invariants: clerk garment arm static in L,
+    # proxy arm pose rate-limit, proxy bow torso/head/shoulder pitch.
+    for needle, why in [("garment in L hand static, R folds/supports", "clerk fold/show garment not swung antiphase"),
+                        ("rate-limit pose/clip arm targets (round41)", "proxy arm pose changes no longer snap in one frame"),
+                        ("proxy bowed with arms back and torso/head bolt upright", "proxy bow torso/head pitch parity"),
+                        ("bow shoulders ride the pitched torso (round41)", "proxy bow shoulders/hands stay attached")]:
+        check(needle in src, f"street round41: {why}", needle[:60])
     # Round36 world invariants: crew preload/cap, other queue marks,
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),

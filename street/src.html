@@ -7765,11 +7765,15 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     // every part bobbed and standing proxies' shoes sank/floated +-1 cm
     // through the paving on the breath cycle (phone close-up at cap range)
     const put = impPut; _impCtx.e = e; _impCtx.i = i; _impCtx.h = h; _impCtx.bob = bob; _impCtx.sy = sy; _impCtx.cy = cy;   // syy, not sy: the scale param shadowed sin(ry), so shoe/leg fore-aft offset used lz*1 instead of lz*sin(ry) on every turned proxy
-    put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1.06, .78);
+    const _armDt = e._impArmT === undefined || T - e._impArmT > .25 ? 1 : Math.min(T - e._impArmT, .05); e._impArmT = T;   // proxy arm/bow rate-limit clock (round41): pose targets snapped in one frame while slim crossfades .35 s
+    const _bowTgt = e.pose === 'bow' ? .42 : 0;   // slim bow chest .42 + head .18: proxy bowed with arms back and torso/head bolt upright, unreadable as a bow (round41)
+    e._impBow = e._impBow === undefined || _armDt >= 1 ? _bowTgt : e._impBow + clamp(_bowTgt - e._impBow, -2.5 * _armDt, 2.5 * _armDt);
+    const _bow = e._impBow, _bowS = Math.sin(_bow), _bowC = Math.cos(_bow) - 1;   // rotate upper body about hipY+.05 so head/shoulders stay attached to the pitched torso
+    put(impParts.torso, i, 0, hipY + .11 + .06 * _bowC, .06 * _bowS, .06 * sitA + sp * .05 * (1 - sitA) + _bow, 1.06, .78);
     put(impParts.hem, i, 0, hipY + .035 - .02 * sitA, 0, .06 * sitA, 1, .8, 1, 1 - .5 * sitA);
-    put(impParts.head, i, 0, headY, 0, 0, .98, .98);
-    put(impParts.hair, i, 0, headY + .018, -.052, -.1, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
-    put(impParts.scarf, i, 0, hipY + .285, .01, 1.32, 1, 1);
+    put(impParts.head, i, 0, headY + .39 * _bowC, .39 * _bowS, _bow * 1.43, .98, .98);
+    put(impParts.hair, i, 0, headY + .018 + .408 * _bowC + .052 * _bowS, .408 * _bowS - .052 * (1 + _bowC), -.1 + _bow * 1.43, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
+    put(impParts.scarf, i, 0, hipY + .285 + .235 * _bowC - .01 * _bowS, .235 * _bowS + .01 * (1 + _bowC), 1.32 + _bow, 1, 1);
     /* Proxy arms by state (hands audit): sd0 is the person's RIGHT
        (lx=-.215 facing +z), sd1 the left. The old code waved/carried/
        chatted with sd1 -- the left -- so the item changed hands at the
@@ -7873,6 +7877,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'cinema' && clip === 'usher') { if (R) { rx = -1.25; inw = .3; asy = .95; } else { rx = -1.05 - osc * .08; inw = .05; asy = 1; } armSet = true; }   // programme R present static (slim R -.132,.517), L ushers out (slim L .258,.495)
       else if (e.m === 'vendor' && clip === 'sell') { rx = -1.05; inw = .5; asy = .92; armSet = true; }   // both hands present together (slim hands +-0.035,.488,.145), no antiphase swing of the suppressed gift
       else if (e.m === 'bobavendor' && clip === 'serve') { if (R) { rx = -1.0; inw = .35; asy = .95; } else { rx = -1.2; inw = .45; asy = .92; } armSet = true; }   // cup L presented (slim L .099,.487,.175), R supports
+      else if ((e.m === 'fashionclerk' && clip === 'fold') || (e.m === 'streetwearclerk' && clip === 'show')) { if (R) { rx = clip === 'fold' ? -1.05 + osc * .08 : -.9; inw = .42; asy = .92; } else { rx = -1.05; inw = .45; asy = .92; } armSet = true; }   // garment in L hand static, R folds/supports: generic work arm swung the garment antiphase in the L fist (round41, gift-wrap parity)
       else if (clip && _IMP_WORK_RE.test(clip))
         { rx = -1.2 + (R ? osc : -osc) * .15; inw = .38; asy = .92; armSet = true; }   // work gesture, both hands at the counter
       else if (clip && _IMP_BAG_RE.test(clip)) { if (R) { rx = -.08; inw = -.04; asy = 1; armSet = true; } }
@@ -7887,10 +7892,13 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         else if (baked === 'phone') { rx = -1.05; inw = .48; asy = .9; armSet = true; }
         else { rx = -.9; inw = .42; asy = .94; armSet = true; }
       }
-      const rz = inw * (R ? 1 : -1);
-      put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, rx, 1, 1, 1, asy, rz);
+      const _armSt = (e._impArm ??= [null, null])[sd] ??= [rx, inw, asy];   // rate-limit pose/clip arm targets (round41): chat->photo/clap/order->reach snapped up to 2.2 rad in one frame at cap range while slim blends .35 s; 8 rad/s keeps authored osc (clap inw 1.6, wave .3x9=2.7, strum 1.5 rad/s) and walk swing untouched, stale/first state snaps
+      if (_armDt < 1) { const _mx = 8 * _armDt * (window.__act && __act.skip && __act.run ? 6 : 1);   /* ⏭ seq beats run 6x: arm rate scales too or the copy lags every grab/reach beat */ rx = _armSt[0] + clamp(rx - _armSt[0], -_mx, _mx); inw = _armSt[1] + clamp(inw - _armSt[1], -_mx, _mx); asy = _armSt[2] + clamp(asy - _armSt[2], -2 * _armDt, 2 * _armDt); }
+      _armSt[0] = rx; _armSt[1] = inw; _armSt[2] = asy;
+      const rz = inw * (R ? 1 : -1), _shoY = shoY + .18 * _bowC, _shoZ = .18 * _bowS;   // bow shoulders ride the pitched torso (round41)
+      put(impParts.arm, i * 2 + sd, side * .215, _shoY, _shoZ, rx, 1, 1, 1, asy, rz);
       const dl = .307 * asy;   // capsule end: hand spot for the pooled item
-      handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = -dl * Math.cos(rz) * Math.sin(rx);
+      handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = _shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = _shoZ - dl * Math.cos(rz) * Math.sin(rx);
       put(impParts.hand, i * 2 + sd, handPos[sd][0], handPos[sd][1], handPos[sd][2], 0, 1, 1);   // skin hand at the sleeve end, follows the state-aimed arm (item hand == hand sphere)
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       /* seated two-segment legs (round27): thigh level hip->knee, shin knee->ankle,
