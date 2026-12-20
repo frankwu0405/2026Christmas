@@ -567,6 +567,18 @@ def main():
                         ("photo pair steps back in while the lens is still wide",
                          "round33 cinematic: photo-pair hold releases on the wide return leg, no landing pop")]:
         check(needle in src, f"street round33-cinematic: {why}", needle[:60])
+    # Round34 cinematic invariants: mouse capture during a shot, pinch
+    # re-forms with three held fingers, photo pair releases on comfort /
+    # early-skip return legs, title clears right-notch Skip pill.
+    for needle, why in [("mouse has no implicit capture",
+                         "round34 cinematic: mouse drag landing during a shot keeps pointermove over pills after landing"),
+                        ("three same-half fingers held through a shot",
+                         "round34 cinematic: pinch re-forms on landing with three held fingers, none dead"),
+                        ("comfort tree/arch excursion is damped inside 4.5 m",
+                         "round34 cinematic: photo-pair hold releases on comfort/early-skip return, no landing pop"),
+                        ("calc(84px + env(safe-area-inset-right))",
+                         "round34 cinematic: cine title clears Skip pill under a right landscape notch")]:
+        check(needle in src, f"street round34-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
