@@ -628,7 +628,7 @@ def main():
                          "inspect29 world: queue qDelay standstill zeroes av"),
                         ("const _seatXfer = { pickfork:",
                          "inspect29 world: seated transfer map hoisted, no per-diner per-frame literals"),
-                        ("snowMat.uniforms.cap.value = 14 * DPR; }   // cap follows resize/DPR",
+                        ("snowMat.uniforms.cap.value = 14 * DPR; }   // flake cap follows resize/DPR here too, not only governor tier changes",
                          "inspect29 world: snow flake cap follows resize/DPR, not only tier changes")]:
         check(needle in src, f"street round29: {why}", needle[:60])
     check(mpjs.count("MP._pendingEmote = null;") >= 3,
