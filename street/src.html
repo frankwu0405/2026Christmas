@@ -9069,6 +9069,21 @@ const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 /* --- Person extensions: forced emote, prop suppression, procedural pose layer --- */
 Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end pose; 'pingpong' = hold that keeps breathing (reverse/replay) instead of freezing; loop=true on non-loopable means hold
   const a = this.acts[n]; if (!a) return 0;
+  /* round32: clipStep/gesture procRelease before their clip, but every direct
+     emote bypassed both -- sitDown/standUp, toggleHandhold, escalator-hug
+     (only Frank was released), sidehug hold re-emote, carrybag/carryboth,
+     walkTo-end/cancel ACT.base, play()->hold, staffEmote/wClip. A live gesture
+     proc (procDur tail, dinner-chat hold, seated toast/warmhands, rail hold,
+     cancel residual) kept ticking its overlay over the clip arms until its
+     own expiry: FK hand dev .14-.46 vs clip alone, handhold palm gap
+     .047 -> .169 under a reach tail. Release centrally here, before the hold
+     early-return below (a re-emoted carryboth/sing hold kept the overlay
+     forever). idle/walk/run excluded: proc-over-idle is the designed beat
+     (procEmote emotes idle first, then sets the proc) and its env-out is the
+     settle. Carry proc untouched (procRelease no-ops on it; layered clips
+     already blank its pose, sit/handhold keep the cradle). Layered target
+     ends at base (round31), full-body target ends at rest/carry. */
+  if (!/^(idle|walk|run)$/.test(n)) procRelease(this, LAYER_CLIP.test(n));
   const ping = loop === 'pingpong';
   const hold = ping || loop === 'hold' || (loop === true && !LOOPABLE.test(n));
   const repeat = loop === true && !hold;
