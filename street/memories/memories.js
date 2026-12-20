@@ -285,22 +285,41 @@
   const FILMS = { thunderwu: { url: 'films/thunderwu.bin?v=2', title: '吳雷霆特攻隊', sub: 'THUNDERWU · 2 分鐘', size: 16221657 },
     hungergames: { url: 'films/hungergames.bin?v=1', title: '飢餓遊戲：草莓蛋糕', sub: 'HUNGER GAMES · 2 分鐘', size: 26315840 } };
   const EXTRA = { credits: { url: 'films/credits.bin?v=1', title: 'Credits', size: 2118007 } };   // the shared end-credits loop: not a ticket-window film
-  const filmURL = {}, filmP = {};
+  const filmURL = {}, filmP = {}, filmPct = {}, filmProg = {}, filmGen = {}, filmFetchGen = {};
+  // Decrypted blobs are big (16-26 MB): they live only for the visit.
+  // filmRelease revokes the URL and bumps the generation, so a prefetch
+  // that lands after stop/exit revokes itself instead of re-caching.
+  function filmRelease(k) { filmGen[k] = (filmGen[k] || 0) + 1;
+    if (filmURL[k]) { try { URL.revokeObjectURL(filmURL[k]); } catch (e) {} delete filmURL[k]; }
+    delete filmPct[k]; }
   function film(k, onProgress) {
-    if (filmURL[k]) return Promise.resolve(filmURL[k]);
+    // Progress listeners attach to the shared fetch: the ticket-window
+    // prefetch starts it with no listener, so a later caller (the seat's
+    // countdown %) must still hear every update, starting at the current %.
+    if (onProgress) { (filmProg[k] = filmProg[k] || new Set()).add(onProgress);
+      if (filmPct[k]) onProgress(filmPct[k]); }
+    const emit = x => { filmPct[k] = x; if (filmProg[k]) for (const cb of [...filmProg[k]]) cb(x); };
+    if (filmURL[k]) { emit(1); if (onProgress && filmProg[k]) filmProg[k].delete(onProgress); return Promise.resolve(filmURL[k]); }
     const f = FILMS[k] || EXTRA[k]; if (!f || !KEY) return Promise.reject(new Error('locked'));
-    return filmP[k] || (filmP[k] = (async () => {
+    if (filmP[k]) { if (filmFetchGen[k] !== (filmGen[k] || 0))   // released mid-fetch (stop during loading): this fetch will revoke itself, so a fresh play queues a fresh fetch behind it instead of inheriting a dead URL
+        return filmP[k].catch(() => {}).then(() => film(k, onProgress));
+      if (onProgress) filmP[k].finally(() => filmProg[k] && filmProg[k].delete(onProgress)); return filmP[k]; }
+    const gen = filmGen[k] || 0; filmFetchGen[k] = gen;
+    return filmP[k] = (async () => {
       const r = await fetch(new URL(f.url, new URL('.', HERE)).href); if (!r.ok) throw new Error('film ' + r.status);
       let buf;
       if (r.body && r.body.getReader) {
         const rd = r.body.getReader(), parts = []; let got = 0;
         for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
-          onProgress && onProgress(Math.min(.99, got / f.size)); }
+          emit(Math.min(.99, got / f.size)); }
         buf = new Uint8Array(got); let o = 0; for (const q of parts) { buf.set(q, o); o += q.length; }
       } else buf = new Uint8Array(await r.arrayBuffer());
       const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12) }, KEY, buf.subarray(12));
-      return filmURL[k] = URL.createObjectURL(new Blob([pt], { type: 'video/mp4' }));
-    })().finally(() => { filmP[k] = null; }));
+      const url = URL.createObjectURL(new Blob([pt], { type: 'video/mp4' }));
+      if ((filmGen[k] || 0) !== gen) { try { URL.revokeObjectURL(url); } catch (e) {} return url; }   // released mid-fetch: never re-cache the decrypted blob
+      emit(1);
+      return filmURL[k] = url;
+    })().finally(() => { filmP[k] = null; if (onProgress && filmProg[k]) filmProg[k].delete(onProgress); });
   }
   // full-screen player over the town; ✕ (or the end of the film) closes it and calls onClose
   function playFilm(k, onClose) {
@@ -311,7 +330,7 @@
       '<button aria-label="關閉" style="position:absolute;top:max(12px,env(safe-area-inset-top));right:14px;z-index:2;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font:700 20px ' + SANS.replace(/"/g, "'") + '">✕</button>';
     document.body.appendChild(v);
     let shut = false; const vid = document.createElement('video');
-    const close = () => { if (shut) return; shut = true; try { vid.pause(); } catch (e) {} v.remove(); onClose && onClose(); };
+    const close = () => { if (shut) return; shut = true; try { vid.pause(); } catch (e) {} vid.removeAttribute('src'); v.remove(); filmRelease(k); onClose && onClose(); };   // decrypted blob revoked on close, never held for the session
     v.querySelector('button').onclick = close;
     const pct = v.querySelector('b');
     film(k, x => { if (pct) pct.textContent = Math.round(x * 100) + '%'; }).then(url => {
@@ -489,7 +508,7 @@
   })();
 
   window.MEM = {
-    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => Object.keys(FILMS), filmReady: () => !!KEY, filmTitle: k => FILMS[k] && FILMS[k].title, filmSub: k => FILMS[k] && FILMS[k].sub, film, filmCached: k => filmURL[k] || null, playFilm,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => Object.keys(FILMS), filmReady: () => !!KEY, filmTitle: k => FILMS[k] && FILMS[k].title, filmSub: k => FILMS[k] && FILMS[k].sub, film, filmCached: k => filmURL[k] || null, filmRelease, playFilm,
     get relockVisible() { return !!relockBtn; }, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay

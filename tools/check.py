@@ -424,7 +424,12 @@ def main():
                         ("zm.film ? .45", "film/countdown/credits duck to silence"),
                         ("cine, film }", "zoneMix reports cinema/film for fade + wall gates"),
                         ("smooth(2.2, -1.6, z)", "no music before arch"),
-                        ("zoneMix", "zoneMix exposed via __sfx for golden table")]:
+                        ("zoneMix", "zoneMix exposed via __sfx for golden table"),
+                        ("wind = .03 + .124", "corridor wind matched at portal, no door-plane step"),
+                        ("filmRelease(C.k)", "decrypted film blob revoked on stop/exit"),
+                        ("FILM_PICK === film", "spent pick cannot replay on re-sit"),
+                        ("window.__MP_PEER) { cineStop()", "partner join stops film: no double audio"),
+                        ("the ambient show is always on sale", "locked vault never soft-locks ticket window")]:
         check(needle in src, f"music zone: {why}", needle)
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
