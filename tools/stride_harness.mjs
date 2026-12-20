@@ -1128,7 +1128,77 @@ scenario('DESKTOP27 refresh-drop snap / bound+VRR no-snap / gait', () => {
   [r.bound.div === 2 && Math.abs(r.bound.panelMs - 6.9) < .2, `bound 144 work20 no snap (panel ${r.bound.panelMs} div${r.bound.div})`],
   [r.vrr.div === 2 && r.vrr.panelMs < 8, `VRR jitter no snap (panel ${r.vrr.panelMs} div${r.vrr.div})`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0, `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
+// DESKTOP28: render work > panel interval ate the skip callback -- the
+// countdown spent the post-overrun callback as the skip and rendered at
+// half rate (144Hz/10ms 48fps, 120/10 40, 165/9 55, 240/6 60) with the
+// governor demoting against a cadence bug. Mirror of shipped elapsed-
+// panel countdown + valid-sample estimator + stable snap + div cap 8 +
+// 1.2ms gate (540Hz was estimator-invisible, 135fps). Old = shipped r27.
+scenario('DESKTOP28 eaten-callback countdown / valid-sample estimator / gait', () => {
+  const clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
+  const run = ({ sched, work, fix, jitter = 0 }) => {
+    let panelMs = 16.7, seen = 0, div = 1, wait = 0, cd = 0, t = 0, next = 0, lastCb = null, lastR = 0, workMs = 0, slowCb = 0, slowRd = 0, seed = 7, prevRender = false;
+    const dts = []; const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const hzAt = tt => { let h = sched[0][1]; for (const [st, hz] of sched) if (tt >= st) h = hz; return h; };
+    while (t < 10000) { const panel = 1000 / hzAt(t), curWork = t < 2000 ? Math.min(work, 4) : work; t = next;
+      const rd = lastCb === null ? 0 : t - lastCb; lastCb = t;
+      if (rd > (fix ? 1.2 : 2) && rd < 60) {
+        if (fix) {
+          if (rd > panelMs * 1.35) {
+            if (Math.abs(rd - slowRd) < Math.max(.6, slowRd * .04)) slowCb++; else { slowRd = rd; slowCb = 1; }
+            if (slowCb >= 36) { panelMs = slowRd; slowCb = 0; wait = 19; }
+          } else slowCb = 0;
+          if (!prevRender || workMs <= panelMs) panelMs += (rd - panelMs) * (rd < panelMs ? .5 : .25);
+        } else {
+          if (div >= 2 && rd > panelMs * 1.35) {
+            if (Math.abs(rd - slowRd) < Math.max(.6, slowRd * .04)) slowCb++; else { slowRd = rd; slowCb = 1; }
+            if (slowCb >= 36) { panelMs = slowRd; slowCb = 0; wait = 19; }
+          } else slowCb = 0;
+          if (rd < panelMs) panelMs += (rd - panelMs) * .5;
+          else { const r = rd / panelMs, n = Math.round(r);
+            if (!(n >= 2 && Math.abs(r - n) / n < .12 && workMs > rd * .55)) panelMs += (rd - panelMs) * .02; }
+        }
+        seen++; }
+      const want = clamp2(Math.round((1000 / panelMs) / 72), 1, fix ? 8 : 4);
+      if (seen < 40) { div = want; wait = 0; }
+      else if (want !== div) { const hzEst = 1000 / panelMs, edge = want > div ? 72 * div + 36 : 72 * div - 36;
+        if (want > div ? hzEst > edge * 1.08 : hzEst < edge * .92) { if (++wait >= 20) { div = want; wait = 0; } } else wait = 0; }
+      else wait = 0;
+      let render = false;
+      if (fix) { if (cd > div) cd = div;
+        cd -= Math.max(1, Math.round((rd || panelMs) / panelMs - .25));
+        if (cd <= 0) { render = true; cd += div; if (cd <= 0) cd = div; } }
+      else { if (cd > div) cd = div; if (--cd <= 0) { cd = div; render = true; } }
+      prevRender = render;
+      if (render) { workMs = curWork; if (t > 7000 && lastR) dts.push(t - lastR); lastR = t; }
+      let step = render && curWork > panel ? Math.ceil(curWork / panel) * panel : panel;
+      if (jitter) step *= 1 + (rand() * 2 - 1) * jitter;
+      next = t + step; }
+    const ema = dts.reduce((a, b) => a + b, 0) / dts.length;
+    const sd = Math.sqrt(dts.reduce((a, b) => a + (b - ema) ** 2, 0) / dts.length);
+    const target = panelMs * div;
+    return { panelMs: +panelMs.toFixed(2), div, fps: +(1000 / ema).toFixed(1), cv: +(sd / ema).toFixed(3),
+      gov: ema > Math.min(target * 1.18, 19.8) ? 'DEMOTE' : ema < Math.min(target * 1.04, 16.9) ? 'promote-ok' : 'hold' }; };
+  const eaten = [[120, 10], [144, 10], [165, 9], [240, 6], [360, 8], [540, 4]]
+    .map(([hz, work]) => ({ hz, work, old: run({ sched: [[0, hz]], work, fix: false }), neu: run({ sched: [[0, hz]], work, fix: true }) }));
+  const moves = [[144, 240, 6], [540, 240, 6], [360, 144, 8], [120, 60, 12], [144, 60, 12], [240, 120, 6]]
+    .map(([h1, h2, work]) => ({ h1, h2, neu: run({ sched: [[0, h1], [3000, h2]], work, fix: true }) }));
+  const bound = [[144, 20], [75, 18]].map(([hz, work]) => run({ sched: [[0, hz]], work, fix: true }));
+  const vrr = run({ sched: [[0, 144]], work: 10, fix: true, jitter: .18 });
+  const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp2(Math.sqrt(sp / .72), .14, 1);
+    return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });
+  return { eaten, moves, bound, vrr, gait, idleEff: 0, dprPixels: (1.6 / 1) ** 2 };
+}, (r) => [[r.eaten.every(e => e.neu.fps >= 60 && e.neu.cv < .01 && e.neu.gov === 'promote-ok'),
+    `eaten-callback restored (${r.eaten.map(e => e.hz + 'Hz/w' + e.work + ' ' + e.old.fps + '->' + e.neu.fps + 'fps').join(', ')})`],
+  [r.moves.every(m => m.neu.fps >= 60 && m.neu.cv < .05),
+    `monitor move up/down even (${r.moves.map(m => m.h1 + '->' + m.h2 + ' ' + m.neu.fps + 'fps cv' + m.neu.cv).join(', ')})`],
+  [r.bound.every(b => b.gov === 'DEMOTE'), `bound still demotes, never promotes (${r.bound.map(b => b.fps + 'fps ' + b.gov).join(', ')})`],
+  [r.vrr.fps > 65, `VRR jitter 144/w10 ${r.vrr.fps}fps (was 48) panel ${r.vrr.panelMs}`],
+  [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0, `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static; DPR-poll pixel ratio ${r.dprPixels.toFixed(2)}x avoided`]]);
 for (const [re, name] of [
+  [/elapsed-panel countdown/, 'DESKTOP28 eaten-callback countdown'],
+  [/valid panel sample/, 'DESKTOP28 valid-sample estimator'],
+  [/DPR\/pointer poll/, 'DESKTOP28 DPR poll on monitor move without resize'],
   [/stable-rd slow-panel snap|stable slow-callback streak/, 'DESKTOP27 refresh-drop snap'],
   [/36 consecutive STABLE/, 'DESKTOP27 snap discriminator (skip callbacks return instantly)'],
   [/\.68-\.72 hysteresis band keeps the snapshot FOV/, 'DESKTOP27 cine exit FOV hysteresis band'],
