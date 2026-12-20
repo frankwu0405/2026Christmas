@@ -994,6 +994,28 @@ def main():
         check(needle in src, f"street round34: {why}", needle[:60])
     check("MP._peerSeq >= 8 && s.seq <= 3" in mpjs,
           "mp round34: short/idle-session seq reset recovers, no stale kick on live partner")
+    # Round35 world invariants: wrapper roamer/tree/arch keepsake+bags MP
+    # parity, dine/cinema waiter waitLine, pool second-pass + eviction,
+    # car flank, wave split eligible/sticky hero.
+    for needle, why in [("keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)",
+                         "inspect35 world: roamer/tree/arch/couple/selfie/corner/wish pocket keepsakes inside seq"),
+                        ("waitLine: [-9.35, -51.4, 0, .85]",
+                         "inspect35 world: dine capacity waiters east of rope, off hero queue marks"),
+                        ("waitLine: [-16.65, kz + 2.35, .85, 0]",
+                         "inspect35 world: cinema capacity waiters on vacate lane, off hero window lane"),
+                        ("second-hand twin deferred to second pass (round35)",
+                         "inspect35 world: pool mains claim before second-hand items at cap44 saturation"),
+                        ("tray-top third piece deferred after baked2 (round35 integrator",
+                         "inspect35 integrator: baked3 claims after baked2, never steals mains at cap44"),
+                        ("Round35 integrator reconciliation (hands-npc any-age vs world mains-first+1.2 s)",
+                         "inspect35 integrator: pool mains-first + deferred baked2/3 + any-age oldest-unused, cap44/IMP72"),
+                        ("a > -2.6, not a > 0 (round35)",
+                         "inspect35 world: car holds for hero/crosser beside rear flank, split crossing"),
+                        ("eligible hero, not merely nearer (round35)",
+                         "inspect35 world: wave earned by farther facing hero, sticky reactHero target")]:
+        check(needle in src, f"street round35: {why}", needle[:60])
+    check("_regressRun >= 3" in mpjs and "dropped regressed state still proves" in mpjs,
+          "mp round35: reload first-seen seq>4 regressed-run reset + liveness, no stale kick")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

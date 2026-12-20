@@ -771,5 +771,31 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 24. round35: reload first-seen seq >4 (early states missed while our
+// socket reconnected / partner moved at 15 Hz): peerSeq 12, seq 5,6,7
+// matched neither round33/34 gate, dropped with _lastRemoteAt frozen
+// until the stale kick. A run of 3 increasing regressed seqs >=4 behind
+// is a new sender; dropped states refresh liveness meanwhile; a near
+// replay run (diff<4) still never rejoins.
+{
+  const a = makeClient({ role: 'frank', room: 'seqreset3' });
+  const b = makeClient({ role: 'sydney', room: 'seqreset3' });
+  await sleep(10);
+  for (let i = 0; i < 12; i++) b.MP.sendState(state(1, 20, 0), true);
+  await sleep(10);
+  const joins = a.events.filter((e) => e.t === 'peer-join').length;
+  a.MP._lastRemoteAt = 1;   // frozen long ago: dropped state must refresh it
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 5, x: -3, y: 0.2, z: 24, ry: 0, speed: 0 });
+  ok(a.MP._lastRemoteAt > 1 && a.events.filter((e) => e.t === 'peer-join').length === joins,
+     'regressed seq>4: dropped state refreshes liveness, no rejoin yet');
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 6, x: -3, y: 0.2, z: 24, ry: 0, speed: 0 });
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 7, x: -3, y: 0.2, z: 24, ry: 0, speed: 0 });
+  ok(a.MP.peerPresent && a.MP._peerSeq === 7 &&
+     a.events.filter((e) => e.t === 'peer-join').length === joins + 1 &&
+     !a.events.some((e) => e.t === 'peer-stale'),
+     'regressed run 5,6,7 recovers as rejoin, no stale kick');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
