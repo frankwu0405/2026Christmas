@@ -10042,6 +10042,16 @@ const POSES = {
   eatL: k => { const r = Math.sin(k * PI * 2) * .5 + .5;
     return [['upper_arm.L', .5 + r * .8, 0, .3 - r * .6], ['forearm.L', 1.0 + r * .2, 0, 0],
             ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0], ['head', .16 + .1 * r, 0, 0], ['chest', .1, 0, 0]]; },
+  /* round38 Free variants: the L poses above were the ONLY eat/drink route
+     for a left-hand item, so an empty right fist cradled invisible air
+     .28-.33 m from idle for the whole bite/sip (FK); R-side already had
+     the clip when the other hand was free. Eating arm identical. */
+  drinkLFree: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+    return [['upper_arm.L', .5 + r * .85, 0, .3 - r * .65], ['forearm.L', 1.0 + r * .25, 0, 0],
+            ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
+  eatLFree: k => { const r = Math.sin(k * PI * 2) * .5 + .5;
+    return [['upper_arm.L', .5 + r * .8, 0, .3 - r * .6], ['forearm.L', 1.0 + r * .2, 0, 0],
+            ['head', .16 + .1 * r, 0, 0], ['chest', .1, 0, 0]]; },
   drinkR: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);   // right-hand cup to the mouth, left hand cradles its prop (mirror of drinkL: the two-arm drink clip swung the plush/bag in the other hand)
     return [['upper_arm.R', .5 + r * .85, 0, -.3 + r * .65], ['forearm.R', 1.0 + r * .25, 0, 0],   // FK: rim/straw reach the mouth, not the cheek (adduct as it rises)
             ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
@@ -10075,13 +10085,11 @@ const POSES = {
   /* offering a bite/sip up to Frank's mouth: the plain reach held the food
      at his chest (hand 42 cm below his head bone, FK); offer lifts the
      hand to chin height while he leans down to it (shareBite/shareSip) */
-  offer: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
+  offer: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);   // round38: plain offer = other hand FREE (was byte-identical to offerHoldL: empty L fist cradled air .275 m from idle through the share)
     return [['upper_arm.R', .5 + 1.05 * r, 0, -.3 + .22 * r], ['forearm.R', .55 - .3 * r, 0, 0],
-            ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0],
             ['chest', .15 * r, 0, 0], ['head', .1 * r, 0, 0]]; },
   offerL: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
     return [['upper_arm.L', .5 + 1.05 * r, 0, .3 - .22 * r], ['forearm.L', .55 - .3 * r, 0, 0],
-            ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
             ['chest', .15 * r, 0, 0], ['head', .1 * r, 0, 0]]; },
   offerHoldL: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
     return [['upper_arm.R', .5 + 1.05 * r, 0, -.3 + .22 * r], ['forearm.R', .55 - .3 * r, 0, 0],
@@ -10241,6 +10249,7 @@ function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = 
   clearSuppress(prop);   // hand-to-hand transfer ends the giver's suppression; a later detach must not clear a permanent post suppression
   if (prop.userData.edible && (prop.userData.disposed || (!prop.userData.trash && person !== PEOPLE.sydney && person !== PEOPLE.frank))) resetEdible(prop);   // staff clearing trash must not refill it in their hand   // staff serving / fresh pickup after disposal = a fresh portion, never yesterday's trash
   prop.visible = !prop.userData.keepInvisible;   // a bagged shop item taken again must reappear (the notepad token never does: baked set is the visible one)
+  prop.userData.hideOnLand = false;   // re-grabbed mid set-down arc: the landing hide must not fire in the new hand (round38)
   ACT.held.set(prop, { person, side, off, ryOff, from: prop.position.clone(), fromRy: prop.rotation.y, t: 0,
     dur: clamp(prop.position.distanceTo(person.wrap.position) / 1.2, .37, .65) });   // arc from where it was, never snap into the hand; longer arcs take longer, no 2.7 m/s item flight
   if (suppress) { const who = person === PEOPLE.frank ? 'frank' : person === PEOPLE.sydney ? 'sydney' : null;
@@ -10275,6 +10284,16 @@ function detach(prop, at = null, ry = null) {
   if (ry !== null) prop.rotation.y = ry;
   applyCarry(held.person);
 }
+/* set down into somewhere it disappears (bag mouth, bin aperture, plate
+   stack): visible through the hand-led arc, hidden at touchdown by
+   heldTick; an instant detach (already there / far cleanup) hides now.
+   Replaces the 600-700 ms real-time hide timers, which lagged seconds
+   behind a ⏭ arc and popped late at 1x (round38). */
+function detachHide(prop, at = null, ry = null) {
+  prop.userData.hideOnLand = true;
+  const ok = detach(prop, at, ry);
+  if (!ACT.held.has(prop)) { prop.userData.hideOnLand = false; prop.visible = false; }
+  return ok; }
 function heldTick(dt = 1 / 60) {
   for (const [prop, h] of [...ACT.held]) { if (!h.person) continue;
     if (h.putting) { const u = Math.min(1, h.putting.t += dt * ((ACT.skip && ACT.run) ? 6 : 1) / (h.putting.dur || .34)), e = ease(u);
@@ -10282,7 +10301,9 @@ function heldTick(dt = 1 / 60) {
       prop.position.y += Math.sin(e * PI) * .035; prop.rotation.x *= 1 - e;   // tilt settles upright as it lands
       if (h.putting.ry !== null && h.putting.ry !== undefined)
         prop.rotation.y = h.putting.fromRy + angDiff(h.putting.fromRy, h.putting.ry) * e;
-      if (u >= 1) { prop.position.copy(h.putting.to); ACT.held.delete(prop); clearSuppress(prop); applyCarry(h.person); }
+      if (u >= 1) { prop.position.copy(h.putting.to); ACT.held.delete(prop); clearSuppress(prop);
+        if (prop.userData.hideOnLand) { prop.userData.hideOnLand = false; prop.visible = false; }   // round38: hide exactly at touchdown (bag mouth/bin/stack) -- the real-time 600-700 ms timers left it sitting visible after a ⏭ arc landed in ~.1 s, and popped it late at 1x
+        applyCarry(h.person); }
       continue; }
     h.person.wrap.updateMatrixWorld(true);
     h.person.handPos(h.side, _av);
@@ -11501,10 +11522,9 @@ function putInBag(prop) {   // from hand or pocket, into a bag that is actually 
       const mouth = bagMouth();
       if (ACT.held.has(prop)) { prop.userData.pocketOff = ACT.held.get(prop).off;
         prop.userData.pocketSuppress = prop.userData.suppress;
-        if (mouth) detach(prop, mouth, prop.rotation.y); else detach(prop); }   // arcs into the bag opening, settles, then hides (below)
+        if (mouth) detachHide(prop, mouth, prop.rotation.y); else detachHide(prop); }   // arcs into the bag opening, hides at touchdown (round38 hideOnLand, was a 700 ms timer)
       else if (mouth) prop.position.set(...mouth);   // from pocket: ends at the bag, not its stale pocketing spot
       if (!ACT.held.has(prop)) prop.visible = false;
-      else setTimeout(() => { if (prop.userData.inBag && !ACT.held.has(prop)) prop.visible = false; }, 700);
       prop.userData.pocketedIn = null; prop.userData.inBag = true;
       ACT.pocketList = ACT.pocketList.filter(q => q !== prop);
       (ACT.purchases ??= []); if (!ACT.purchases.includes(prop)) ACT.purchases.push(prop);
@@ -12108,7 +12128,7 @@ function edibleButtons(prop) { const e = prop.userData.edible, h = ACT.held.get(
       if (!ACT.held.has(prop) || prop.userData.trash) { refreshAct(); return; }
       const side = ACT.held.get(prop)?.side;
       const otherBusy = [...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE[who] && q !== prop);
-      runSeq([side === 'L' ? procStep(who, drink ? 'drinkL' : 'eatL', 2.4, true)
+      runSeq([side === 'L' ? procStep(who, drink ? (otherBusy ? 'drinkL' : 'drinkLFree') : (otherBusy ? 'eatL' : 'eatLFree'), 2.4, true)   // round38: empty R stays down, no cradle mime
                            : otherBusy ? procStep(who, drink ? 'drinkR' : 'eatR', 2.4, true)   // cup R + plush/bag L: cradle pose, never the two-arm clip swinging the other hand's prop
                            : clipStep(who, drink ? 'drink' : 'eat', 2.4),
         doStep(() => consumeEdible(prop, who))], () => refreshAct(),
@@ -12146,8 +12166,7 @@ function nearestBin(x, z, y) {   // same floor only, nearest by walkable path, a
   return best; }
 function disposeTrash(prop, b) {
   const ry = b.ry || 0;
-  detach(prop, [b.x + Math.sin(ry) * .30, b.y + .62, b.z + Math.cos(ry) * .30], ry);   // into the front aperture, not onto the lid centre
-  setTimeout(() => { if (prop.userData.disposed && !ACT.held.has(prop)) prop.visible = false; }, 650);   // hides after the drop arc settles
+  detachHide(prop, [b.x + Math.sin(ry) * .30, b.y + .62, b.z + Math.cos(ry) * .30], ry);   // into the front aperture, not onto the lid centre; hides at touchdown (round38, was a 650 ms timer)
   prop.userData.disposed = true;   // trash flag stays until restock/reset: no phantom food
   say2('丟好了 · Thrown away');
   setTimeout(() => { if (prop.userData.disposed && !ACT.held.has(prop)) {   // restock later, never an instant respawn at the counter
@@ -13187,7 +13206,7 @@ DYN.ticket.userData.holdingExtra = [{ label: '🎟️ Show Frank',
   fn: () => showSeq(DYN.ticket, 'showitem', 2.0) }];
 function pocketTicket(who = 'sydney') { DYN.ticket.userData.paidPending = false; const t = DYN.ticket;
   if (ACT.held.has(t)) { t.userData.pocketOff = ACT.held.get(t).off;
-    detach(t, [who === 'frank' ? FR.x : P.x, (who === 'frank' ? (FR.y ?? Y) : Y) + 1, who === 'frank' ? FR.z : P.z], 0); }
+    detach(t); }   // round38: instant pocket like pocketDo -- detach-to-centre hid the ticket instantly but left an invisible putting arc pinning the hand .62-.88 s; instant pin withdraws .28 s
   t.visible = false; t.userData.pocketed = true; t.userData.pocketedIn = who;   // holder's own pocket: a Frank-held ticket/stub never teleports into Sydney's pocket (round37)
   if (!ACT.pocketList.includes(t)) ACT.pocketList.push(t); }
 function unpocketTicket(side = freeHand(PEOPLE.sydney), who = 'sydney') { const t = DYN.ticket;
@@ -13199,7 +13218,7 @@ function unpocketTicket(side = freeHand(PEOPLE.sydney), who = 'sydney') { const 
   attach(t, PEOPLE[who], side, [0, -.06, .05]);
   return true; }
 function collectTicket() { const t = DYN.ticket;   // staff have gathered the stub: reset for the next sale, Sydney holds nothing
-  detach(t, [t.userData.home.x, t.userData.home.y, t.userData.home.z], t.userData.homeRy);
+  detach(t); t.position.copy(t.userData.home); t.rotation.y = t.userData.homeRy;   // round38: instant -- detach-home hid it instantly but an invisible putting arc (usher within 1.6 m of home) pinned his hand till touchdown
   t.visible = false; t.userData.pocketed = false; t.userData.pocketedIn = null;
   ACT.pocketList = ACT.pocketList.filter(q => q !== t);
   t.userData.scanned = false;
@@ -15383,7 +15402,7 @@ spot(-15.4, -42.6, WALK, 2.8, '🍰 Taste a sample', () => {
     doStep(() => { resetEdible(DYN.sample); attach(DYN.sample, PEOPLE.sydney, side, [0, -.02, .06], 0, 'prop_plate'); }),   // fresh sample from the stand
     wait(.45),
     par([side === 'L' || handBusy(PEOPLE.sydney, side === 'L' ? 'R' : 'L')
-      ? procStep('sydney', side === 'L' ? 'eatL' : 'eatR', 2.6, true)   // other hand holds a plush/cup: cradle pose, never the two-arm eat clip swinging it (edibleButtons parity)
+      ? procStep('sydney', side === 'L' ? (handBusy(PEOPLE.sydney, 'R') ? 'eatL' : 'eatLFree') : 'eatR', 2.6, true)   // other hand holds a plush/cup: cradle pose, never the two-arm eat clip swinging it (edibleButtons parity); round38 empty R stays down
       : clipStep('sydney', 'eat', 2.6), staffEmote(c, 'wave', 2.6)]),
     doStep(() => { consumeEdible(DYN.sample); say2('Mmm · 好吃'); ACT.staffHold.delete(c); }),
   ], finishHolding(DYN.sample, 'the sample plate'),
@@ -15617,9 +15636,9 @@ function sushiSeatedState(phase = {}) {
           () => refreshAct(),
           { label: 'sushi-take', checkpoint: true,
             cleanup: () => [doStep(() => { if (ACT.held.get(plate)?.person === PEOPLE.sydney && !SUSHI.hasPlate) {
-              detach(plate, sushiPlateSpot, 0); plate.visible = false; } })],
+              detachHide(plate, sushiPlateSpot, 0); } })],   // visible arc home, hides at touchdown (round38: was instant-hide + invisible arc pinning her hand)
             onCancel: () => { if (ACT.held.get(plate)?.person === PEOPLE.sydney && !SUSHI.hasPlate) {
-              detach(plate, sushiPlateSpot, 0); plate.visible = false; } refreshAct(); } }); } }] : []),
+              detachHide(plate, sushiPlateSpot, 0); } refreshAct(); } }); } }] : []),   // visible arc home, hides at touchdown (round38)
     ...(SUSHI.hasPlate && !plate.userData.trash ? [
       { info: true, label: '🍣 Eat（剩 ' + plate.userData.edible.portions + ' 口）', fn: () => eatPlate('sydney') },   // info: hands-full refusal keeps the drawer
       { info: true, label: '🙋 Ask Frank to eat', fn: () => eatPlate('frank') }] : []),
@@ -15630,8 +15649,7 @@ function sushiSeatedState(phase = {}) {
           doStep(() => attach(plate, PEOPLE.sydney, freeHand(PEOPLE.sydney) || side, [0, -.03, .07], 0, 'prop_plate')),
           wait(.4), procStep('sydney', pose, .45, true, .9),
           doStep(() => { if (ACT.held.get(plate)?.person !== PEOPLE.sydney) return;
-            detach(plate, sushiStackSpot, 0);
-            setTimeout(() => { if (!ACT.held.has(plate) && SUSHI.stacked > 0) plate.visible = false; }, 600);   // hides after it lands on the stack; the discs are the stack
+            detachHide(plate, sushiStackSpot, 0);   // hides at touchdown on the stack; the discs are the stack (round38, was a 600 ms timer)
             SUSHI.hasPlate = false; SUSHI.stacked++; sushiSyncStack();
             say2('疊好 ' + SUSHI.stacked + ' 盤 · ' + SUSHI.stacked + ' stacked' +
               (SUSHI.plates ? '，結帳 NT$' + SUSHI.plates * 40 : '')); })], () => refreshAct(),
