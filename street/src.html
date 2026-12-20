@@ -1481,9 +1481,9 @@ const DRESS = {
     counter(sh, 6.0, -3.0, 2.6, '#f4efe6', '#3f6f5a', 1.05, .8); register(sh, 6.0, 1.15); staff(sh, 6.9, 0, 'barista', '');   // register by Frank's pay mark; '' = no ambient pour at the sealing counter   // drink maker at the urns/sealer, not a gift-box vendor
     const TEA = TEA_MENU.map(d => d[2]);   // counter display cups in her drinks' colours
     for (let i = 0; i < 9; i++) { const x = X(XS + 5.75), z = zc - 2.6 + i * .45, c = TEA[i % TEA.length], top = TEA_MENU[i % TEA_MENU.length][3];
-      add('pane', cyl(.048, .04, .17, 10).translate(x, WALK + 1.16, z), '#fff'); add('trim', cyl(.043, .036, .13, 10).translate(x, WALK + 1.135, z), c);
-      if (top !== 'none') for (let k = 0; k < 3; k++) add('trim', sph(top === 'bean' ? .016 : .012, 5, 4).translate(x + R(-.02, .02), WALK + 1.09, z + R(-.02, .02)), top === 'bean' ? '#8a2f35' : '#2a1a12');   // clear teas show no pearls; 紅豆粉粿 shows red-bean chunks
-      add('trim', cyl(.006, .006, .12, 5).translate(x + .01, WALK + 1.29, z), i % 2 ? '#e8506a' : '#3f6f5a'); }
+      add('pane', cyl(.048, .04, .17, 10).translate(x, WALK + 1.195, z), '#fff'); add('trim', cyl(.043, .036, .13, 10).translate(x, WALK + 1.17, z), c);   // base on the counter top (h1.05 + top slab = WALK+1.11), not sunk 3.5 cm into it
+      if (top !== 'none') for (let k = 0; k < 3; k++) add('trim', sph(top === 'bean' ? .016 : .012, 5, 4).translate(x + R(-.02, .02), WALK + 1.125, z + R(-.02, .02)), top === 'bean' ? '#8a2f35' : '#2a1a12');   // clear teas show no pearls; 紅豆粉粿 shows red-bean chunks
+      add('trim', cyl(.006, .006, .12, 5).translate(x + .01, WALK + 1.325, z), i % 2 ? '#e8506a' : '#3f6f5a'); }
     { const x = X(XS + DEEP - .45); add('trim', box(.7, 1.0, len - 2.2).translate(x, WALK + .5, zc), '#f4efe6'); BLK.push([...[X(XS + DEEP - .8), X(XS + DEEP)].sort((a, b) => a - b), zc - len / 2 + 1, zc + len / 2 - 1, -1, 2]);
       for (let i = 0; i < 4; i++) { const z = zc - 2.4 + i * .9; add('metal', cyl(.17, .17, .55, 14).translate(x, WALK + 1.28, z), '#c9ccd2'); add('trim', cyl(.02, .02, .1, 6).rotateZ(PI / 2).translate(x + s * -.2, WALK + 1.12, z), '#2b2522'); }
       add('trim', box(.4, .45, .45).translate(x, WALK + 1.23, zc + 2.4), '#2a2a3a'); add('glow', box(.02, .08, .3).translate(x + s * -.21, WALK + 1.35, zc + 2.4), [.6, 1.4, .9]); }
@@ -9213,7 +9213,10 @@ function refreshAct() {
      of a pill stack blocking the view.
      Near the till the spot (Frank pays / Bags first / Hands full) already
      says it: suppress the duplicate Pay-at-the-till extra there. */
-  const nearTill = Math.abs(Y - WALK) < 2.2 && typeof TILLS !== 'undefined' && Object.values(TILLS).some(T => Math.hypot(P.x - T.syd[0], P.z - T.syd[1]) < 2.8);   // == till spot radius: the 2.8-3.4 annulus suppressed the pay extra before any till spot showed (no pay button at all)
+  const nearTill = Math.abs(Y - WALK) < 2.2 && typeof TILLS !== 'undefined' &&
+    typeof heldShopItems === 'function' &&
+    Object.entries(TILLS).some(([kind, T]) => Math.hypot(P.x - T.syd[0], P.z - T.syd[1]) < 2.8 &&
+      heldShopItems().some(it => (it.userData.till || 'plush') === kind));   // == till spot radius, and only THAT till's goods (tillOf default plush): another shop's item beside this till keeps its Pay extra (it names its own till) instead of vanishing with no till spot to replace it; the 2.8-3.4 annulus likewise keeps the extra
   const ranked = btns.filter(b => !(nearTill && /^💳 Pay at the till/.test(b.label)))   // prefix: the two-item extra carries a （左手） suffix and survived exact-match suppression beside Frank-pays
     .map((b, i) => ({ ...b, _i: i })).sort((a, b) => (a.prio - b.prio) || (a._i - b._i));
   if (!ranked.length) {   // nothing available: no tab at all, drawer closed for next time
@@ -12380,16 +12383,24 @@ function shopPickup(o) { SHOP_PICKUPS.push(o);
       (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))));
   spot(o.x, o.z, WALK, o.r, o.label, () => {
     const item = spawnShopItem(o.kind), meta = SHOP_META[o.kind];
-    const pocketOf = w => [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE[w] && isPocketable(q))?.[0];
-    const pocketFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && !frkBagSide() &&
-      (pocketOf('sydney') ? ['sydney', pocketOf('sydney')] : pocketOf('frank') ? ['frank', pocketOf('frank')] : null);   // 背背看 is pocket-exempt (held-extra label), so the wrapper never pockets the strip that frees the destination: do it inside, like chestnuts
-    const who = freeHand(PEOPLE.sydney) ? 'sydney' : freeHand(PEOPLE.frank) || frkBagSide() ? 'frank'
-      : pocketFirst ? pocketFirst[0] : 'frank';
+    /* pocketable-only avail must pocket inside THIS seq: the pickup labels
+       are pocket-exempt in the drawer (Show/Hug/Try/Pick/背背看), so the
+       wrapper auto-pocket never ran and the tap walked to the marks then
+       attach-refused into an occupied hand. Sydney's keepsake pockets and
+       she takes it herself (her label, her clip); Frank's pockets only
+       when she has no destination hand at all. MP keeps the old routing:
+       pocketable is not avail there, a free hand takes it. */
+    const pocketOf = who => !window.__MP_PEER && !freeHand(PEOPLE[who]) &&
+      [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE[who] && isPocketable(q))?.[0];
+    const sydPocket = pocketOf('sydney'), frkPocket = pocketOf('frank');
+    const pocketFirst = sydPocket || (!freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) &&
+      !frkBagSide() ? frkPocket : null);
+    const who = freeHand(PEOPLE.sydney) || sydPocket ? 'sydney' : 'frank';
     const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();
-    const side = freeHand(PEOPLE[who]) || (bagsFirst ? frkBagSide() : null) ||
-      (pocketFirst && ACT.held.get(pocketFirst[1])?.side) || 'R';   // the hand the bag/pocket frees, never the occupied one
+    const side = freeHand(PEOPLE[who]) ||
+      (pocketFirst ? ACT.held.get(pocketFirst)?.side : null) || frkBagSide() || 'R';   // bagsFirst/pocketFirst: the hand it frees, never the occupied one
     const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
-      q !== (pocketFirst && pocketFirst[1]) && !(bagsFirst && BAG_PROPS().includes(q)));
+      q !== pocketFirst && !(bagsFirst && BAG_PROPS().includes(q)));
     const reachPose = otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')
       : side === 'L' ? 'reachL' : (o.reach || 'reach');
     runSeq([
@@ -12402,7 +12413,7 @@ function shopPickup(o) { SHOP_PICKUPS.push(o);
       ...(bagsFirst ? [procStep('frank', 'pullchair', .5, false, 1.0),
         doStep(() => { if (setBagsDown()) { ACT.bagsAside = false; say2('Bags down here · 先放這裡'); }
           ACT.bagsWanted = true; })] : []),   // carry splice may have set them beside his legs already: keep its aside flag, wanted either way
-      ...(pocketFirst ? pocketSteps(pocketFirst[1]) : []),
+      ...(pocketFirst ? pocketSteps(pocketFirst) : []),   // keepsake away at the shelf, said out loud, item lands in the freed hand
       procStep(who, reachPose, o.reachDur || .45, false, (o.reachDur || .45) * 2),
       doStep(() => { if (!attach(item, PEOPLE[who], side, meta.off, 0, meta.suppress)) {
           if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),   // no show mime with an empty hand; cancel backstop removes the unheld instance
@@ -13095,11 +13106,19 @@ const wardrobeAvail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank)
     (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))));
 spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
   const item = spawnShopItem('wardrobeTop');
-  const who = freeHand(PEOPLE.sydney) ? 'sydney' : 'frank';
+  /* shopPickup parity: 試試這件上衣 is pocket-exempt in the drawer, so a
+     pocketable-only avail pockets inside this seq or attach refuses */
+  const pocketOf = who => !window.__MP_PEER && !freeHand(PEOPLE[who]) &&
+    [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE[who] && isPocketable(q))?.[0];
+  const sydPocket = pocketOf('sydney'), frkPocket = pocketOf('frank');
+  const pocketFirst = sydPocket || (!freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) &&
+    !frkBagSide() ? frkPocket : null);
+  const who = freeHand(PEOPLE.sydney) || sydPocket ? 'sydney' : 'frank';
   const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();
-  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
+  const side = freeHand(PEOPLE[who]) ||
+    (pocketFirst ? ACT.held.get(pocketFirst)?.side : null) || frkBagSide() || 'R';   // bagsFirst/pocketFirst: the hand it frees, never the occupied one
   const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
-    !(bagsFirst && BAG_PROPS().includes(q)));
+    q !== pocketFirst && !(bagsFirst && BAG_PROPS().includes(q)));
   const reachPose = otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
   runSeq([
     walkTo(who === 'sydney'
@@ -13111,6 +13130,7 @@ spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
     ...(bagsFirst ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { if (setBagsDown()) { ACT.bagsAside = false; say2('Bags down here · 先放這裡'); }
         ACT.bagsWanted = true; })] : []),   // carry splice may have set them beside his legs already: keep its aside flag
+    ...(pocketFirst ? pocketSteps(pocketFirst) : []),   // keepsake away at the rail, top lands in the freed hand
     procStep(who, reachPose, .45, false, .9),   // other hand cradles cocoa/plush, never clips through it
     doStep(() => { if (!attach(item, PEOPLE[who], side, SHOP_META.wardrobeTop.off, 0, 'prop_hanger')) {
         if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),
