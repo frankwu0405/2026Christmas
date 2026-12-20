@@ -358,6 +358,15 @@ def main():
                         ("proxy bowed with arms back and torso/head bolt upright", "proxy bow torso/head pitch parity"),
                         ("bow shoulders ride the pitched torso (round41)", "proxy bow shoulders/hands stay attached")]:
         check(needle in src, f"street round41: {why}", needle[:60])
+    # Round42 hands-npc invariants: proxy chest/head pitch + head yaw
+    # parity (scan/lookdown/reachLow/fold/counter/chair/dine/chat),
+    # waiter clip-bow pitch, FF-scaled pitch/head/yaw/asy rates.
+    for needle, why in [("Proxy chest/head pitch + head yaw parity (round42)", "proxy scan/lookdown/reachLow/dine head-chest beats not bolt-upright"),
+                        ("clip-bow waiter/host added round42", "waiter/host clip-bow torso/head pitch, not only pose-bow"),
+                        ("hair offset rotates by head-over-chest pitch", "proxy hair/head stay attached through pitch+yaw"),
+                        ("scan/point chest yaw swings the shoulder line", "proxy scan/point shoulders/hands/items follow chest yaw"),
+                        ("pitch/head/yaw/asy rates scale too", "FF seq pitch/head/yaw/asy rates scale x6 like arm rx/inw")]:
+        check(needle in src, f"street round42: {why}", needle[:60])
     # Round36 world invariants: crew preload/cap, other queue marks,
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
