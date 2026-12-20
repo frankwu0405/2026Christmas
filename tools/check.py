@@ -591,6 +591,28 @@ def main():
                         ("const frkCupLive = cupF && !phase.cupFTaken && !DYN.cafeCupF.userData.trash",
                          "cafe warm-hands trash cup not sipped")]:
         check(needle in src, f"street round30-venues: {why}", needle[:60])
+    # Round31 venues invariants: authored R take/put reaches cradle an
+    # L take-out (Etoile glass, hotpot chopsticks, baking tray/cookie,
+    # cinema door set-down), cafe cup-back/hand-back/set-down reach with
+    # the real free hand, cafe/cinema stand refuses instead of stranding
+    # a table/armrest item when landing hands are full.
+    for needle, why in [("const authoredReachPose = who => () => seatedReachPose(who, 'R')",
+                         "authored R reach cradle selector"),
+                        ("authoredReachPose('sydney'), .4, true, .95",
+                         "Etoile glass take/put cradle"),
+                        ("authoredReachPose('frank'), .4, true, .85",
+                         "hotpot chopstick take/put cradle"),
+                        ("authoredReachPose('sydney'), .5, false, 1.0",
+                         "baking tray/cookie take/put cradle"),
+                        ("authoredReachPose('frank'), .5, false, 1.0",
+                         "cinema door set-down/pick-up cradle"),
+                        ("other cup OR an L take-out cradles through the set-down reach",
+                         "cafe cup set-down cradle"),
+                        ("both hands take-outs mid-sit: her cup would strand on the table past the stand",
+                         "cafe stand cup-strand refusal"),
+                        ("two items + one free hand (take-out in the other) strands the second on the armrest",
+                         "cinema stand armrest-capacity refusal")]:
+        check(needle in src, f"street round31-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
