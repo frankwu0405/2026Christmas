@@ -343,6 +343,12 @@ def main():
                         ("pool saturation round37", "evicted kind not recreated same frame, no dispose/build cascade"),
                         ("tier-aware eviction round37", "stream/baked tiers cannot evict higher-tier kind claimed last frame")]:
         check(needle in src, f"street round37-world: {why}", needle[:60])
+    # Round38 world invariants: crew preload failure backoff, dine
+    # refill->clear upgrade at swap, bounded pool switch recreation.
+    for needle, why in [("crew preload backoff round38", "failing role file not re-fetched every pick; dead/retryAt respected"),
+                        ("dine refill-clear upgrade round38", "need upgraded to clear during refill fetch swaps as a clear, no empty-fork phases"),
+                        ("pool switch-recreate round38", "evicted kind recreates only against stale/previous-venue near victim, no cascade/stream break")]:
+        check(needle in src, f"street round38-world: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
