@@ -1033,6 +1033,14 @@ def main():
                         ("hard z=-63.5/-86 switch stepped the target .035<->.38",
                          "music upper cinema band z-edge blend")]:
         check(needle in src, f"street round39-venues: {why}", needle[:60])
+    # Round40 venues invariants: Étoile sip glass tilts in the HoldL
+    # cradle variant too (toast stays upright); film wind eases over the
+    # auditorium door shut interval instead of stepping at x=23.
+    for needle, why in [("sipGlassHoldL missed the exact-name tilt check (round40)",
+                         "Étoile sip tilt covers sipGlassHoldL cradle variant"),
+                        ("film wind stepped .0285->0 at the x=23 door plane (round40)",
+                         "music film wind door-plane continuity")]:
+        check(needle in src, f"street round40-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
