@@ -85,8 +85,8 @@ def classify(name, tris, role_objs):
     # usher 55 arm spikes, round-12 audit). Keep hem/cuff denser.
     if 'sleeve' in n and any(k in n for k in ('hem', 'cuff')):
         return (0.0, 1600, False, 0.0014)
-    if 'sleeve' in n:              return (0.0, 1800, False, float(os.environ.get('CROWD_SLEEVE_OFF', 0.0014)))  # was 560
-    if 'trouser_leg' in n:         return (0.0, 1500, False, 0.0010)
+    if 'sleeve' in n:              return (0.0, 1800, False, float(os.environ.get('CROWD_SLEEVE_OFF', 0.0020)))  # was 560
+    if 'trouser_leg' in n:         return (0.0, 1500, False, 0.0014)
     if 'trouser_hips' in n:        return (0.0, 900, False, 0.0014)
     if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 1400, False, 0.0012)  # apron fixed, shirt rotates
     main = ('jacket','blazer','hoodie','flannel','polo','shirt','tee','turtleneck',
@@ -96,7 +96,7 @@ def classify(name, tris, role_objs):
            for m in main):
         inner = any(k in base for k in ('shirt','tee','turtleneck')) and \
                 any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest','flannel','coat')) for o in role_objs)
-        return (0.5 if inner else 0.0, 1200 if inner else 2500, False, -0.0010 if inner else 0.0010)
+        return (0.5 if inner else 0.0, 1200 if inner else 2500, False, -0.0016 if inner else 0.0016)
     if 'apron' in n:               return (0.5, tris if tris<=300 else min(600,max(260,int(tris*0.4))), False, 0.0012)
     if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0012)
     if 'tie_' in n or 'bowtie' in n or 'neckerchief' in n or 'lanyard' in n:
@@ -418,6 +418,130 @@ def subdivide_simple(obj, levels=1):
     for o in bpy.context.scene.objects: o.select_set(o == obj)
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
+def underlayer(meshes, apron_pass=False):
+    """Round-22 arm-mesh root fix. Source outfit shells (sleeve/garment) are
+    modelled coincident with the UniversalBody arm and carry different skin
+    weights, so decimation + any pose makes the inner shell shred through
+    the outer one: skin panels down navy sleeves, white torn patches on
+    striped shirts, speckled forearms (Frank 2026-12-20). The 0.0028 total
+    offset gap is smaller than independent-decimation surface deviation.
+    Fix at the layering level, after decimate+offset, before join: a vert
+    whose outward normal ray hits another shell within 9mm with a roughly
+    parallel normal is COVERED -- shrink it further inward and repaint it
+    as a fixed dark underlayer (alpha 0.5, no hue rotation) so any residual
+    poke reads as shadow, never skin/tee. Exposed skin (short sleeves,
+    forearm below cuff) is not covered and is untouched; the parallel-normal
+    test rejects arm-against-torso false positives."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    def world_verts(o):
+        mw = o.matrix_world
+        return np.array([tuple(mw @ v.co) for v in o.data.vertices])
+    COVER = ('sleeve', 'jacket', 'blazer', 'flannel', 'hoodie', 'sweater',
+             'coat', 'vest', 'apron', 'trouser', 'uniform', 'polo', 'shirt',
+             'tee', 'turtleneck', 'striped_shirt')
+    coverers = []
+    for o in meshes:
+        n = o.name.lower()
+        if o.name in ('Frank', 'Hands', 'NeckCore') or n.startswith('prop_'):
+            continue
+        if not any(k in n for k in COVER) or any(
+                k in n for k in ('collar', 'cuff', 'hem', 'piping', 'placket',
+                                 'button', 'pocket', 'lapel', 'strap', 'yoke')):
+            continue
+        o.data.calc_loop_triangles()
+        if len(o.data.loop_triangles) < 200: continue
+        polys = [tuple(p.vertices) for p in o.data.polygons]
+        coverers.append((o, BVHTree.FromPolygons([tuple(v) for v in world_verts(o)], polys)))
+    total_cov = 0
+    for o in meshes:
+        n = o.name.lower()
+        # targets: the skin body, plus inner main garments worn under an
+        # outer shell (hipster tee under flannel, businessman shirt under
+        # blazer). Outer shells/trim are never darkened.
+        inner = n.split('.')[0] in ('shirt', 'tee', 'turtleneck')
+        if apron_pass:
+            # main garment under a bib/waist apron (barista/bobavendor
+            # sweater/polo shredding through the apron front)
+            if not any(k in n for k in ('sweater', 'shirt', 'tee', 'polo',
+                                        'flannel', 'hoodie', 'jacket')):
+                continue
+            if any(k in n for k in ('collar', 'cuff', 'hem', 'sleeve')):
+                continue
+        elif o.name != 'UniversalBody' and not inner:
+            continue
+        me = o.data
+        ca = me.color_attributes.active_color
+        if ca is None: continue
+        alpha = np.array([d.color[3] for d in ca.data])
+        target = np.ones(len(me.vertices), bool)  # UB + inner garments only (see above)
+        if not target.any(): continue
+        W = world_verts(o); N = vertex_normals(me)
+        # normals to world (uniform scale assumed; renormalise)
+        R = np.array(o.matrix_world)[:3, :3]
+        N = N @ R.T; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+        covered = np.zeros(len(me.vertices), bool)
+        for co, tree in coverers:
+            if co is o: continue
+            if apron_pass and 'apron' not in co.name.lower(): continue
+            for i in np.where(target & ~covered)[0]:
+                org = Vector(W[i] + N[i] * 0.0006)
+                loc, nor, idx, dist = tree.ray_cast(org, Vector(N[i]), 0.014)
+                if loc is not None and float(np.dot(nor, N[i])) > 0.45:
+                    covered[i] = True
+        if not covered.any(): continue
+        # dilate 2 rings with falloff so the shrink has no cliff edge
+        ev = np.empty(len(me.edges) * 2, np.int64)
+        me.edges.foreach_get('vertices', ev); edges = ev.reshape(-1, 2)
+        strength = covered.astype(float)
+        for _ in range(2):
+            nxt = strength.copy()
+            np.maximum.at(nxt, edges[:, 0], strength[edges[:, 1]] * 0.55)
+            np.maximum.at(nxt, edges[:, 1], strength[edges[:, 0]] * 0.55)
+            strength = nxt
+        shrink = 0.0050 if o.name == 'UniversalBody' else 0.0030
+        inv = o.matrix_world.inverted()
+        for i in np.where(strength > 0.01)[0]:
+            w = W[i] - N[i] * shrink * strength[i]
+            me.vertices[i].co = inv @ Vector(w)
+        for i in np.where(covered)[0]:
+            r, g, b, a = ca.data[i].color
+            ca.data[i].color = (r * 0.16 + 0.012, g * 0.16 + 0.011, b * 0.16 + 0.014, 0.5)
+        total_cov += int(covered.sum())
+        print(f'   underlayer {o.name}: {int(covered.sum())}/{len(me.vertices)} covered verts darkened+shrunk')
+    print(f'   underlayer total covered {total_cov}')
+
+def smooth_colors(joined, iterations=4, lam=0.45):
+    """Round-22 speckle fix: bake_colors samples pattern textures / painted
+    vcol per-vertex BEFORE collapse decimation, so surviving neighbours can
+    sit in different stripe bands -> speckled sleeves/forearms at phone
+    zoom. Laplacian-smooth hue-rotatable (alpha<0.25) vertex colours on the
+    joined mesh; shells share no edges so smoothing stays inside each shell,
+    fixed skin/face/underlayer (alpha>=0.25) never touched."""
+    me = joined.data
+    ca = me.color_attributes.active_color
+    if ca is None: return 0
+    C = np.array([tuple(d.color) for d in ca.data], float)
+    mask = C[:, 3] < 0.25
+    if not mask.any(): return 0
+    ev = np.empty(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get('vertices', ev); edges = ev.reshape(-1, 2)
+    keep = mask[edges[:, 0]] & mask[edges[:, 1]]
+    edges = edges[keep]
+    rgb = C[:, :3].copy()
+    for _ in range(iterations):
+        acc = np.zeros_like(rgb); cnt = np.zeros(len(rgb))
+        np.add.at(acc, edges[:, 0], rgb[edges[:, 1]])
+        np.add.at(acc, edges[:, 1], rgb[edges[:, 0]])
+        np.add.at(cnt, edges[:, 0], 1); np.add.at(cnt, edges[:, 1], 1)
+        mean = acc / np.maximum(cnt, 1)[:, None]
+        rgb[mask] += lam * (mean[mask] - rgb[mask])
+    for i in np.where(mask)[0]:
+        ca.data[i].color = (float(rgb[i, 0]), float(rgb[i, 1]), float(rgb[i, 2]), float(C[i, 3]))
+    print(f'   smooth_colors: {int(mask.sum())} verts, {iterations} iters')
+    return int(mask.sum())
+
+
 def build(role, out_dir):
     src = os.path.join(REPO, 'outfits/modeled', f'frank_{role}_3d.glb')
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -505,6 +629,8 @@ def build(role, out_dir):
         offset_verts(obj, off, ('hand.L', 'hand.R') if obj.name == 'UniversalBody' else ())
         total += tris
         report.append((obj.name, tris0, tris, alpha, bone))
+    underlayer(meshes)
+    underlayer(meshes, apron_pass=True)
     # one material; body joins into crowd_<role>, each prop group into its own
     # prop_<group> skinned mesh (same armature/material) for state toggling
     mat = bpy.data.materials.new('crowd'); mat.use_nodes = True
@@ -534,6 +660,7 @@ def build(role, out_dir):
         print(f'   bucket {name}: {len(objs)} objs, {len(joined.data.loop_triangles)} tris')
         return joined
     joined = join_bucket(buckets.pop('body'), f'crowd_{role}', smooth=True)
+    smooth_colors(joined)
     # post-join paint fixes (collapse decimation would wash these out if
     # painted per-object): fashionclerk blazer has no inner shirt, so the
     # dark body read as a black triangle chest hole -> cream shirt paint in
