@@ -918,10 +918,10 @@ def main():
     # above then plays each body's own half at the authored side).
     html = replace(
         html, "coupleBeat marks by identity",
-        "  walkTo({ syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),",
-        "  walkTo(window.__MP_ROLE === 'frank'   // MP solo: Frank player on the Frank mark, Sydney companion on hers\n"
-        "    ? { syd: [[x - d / 2, z, WALK]], frk: [[x + d / 2, z, WALK]], sydFace: PI / 2, frkFace: -PI / 2, cam: [.3, .2, 4.6] }\n"
-        "    : { syd: [[x + d / 2, z, WALK]], frk: [[x - d / 2, z, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),")
+        "  walkTo({ syd: [[x + d / 2, z - zOff, WALK]], frk: [[x - d / 2, z + zOff, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),",
+        "  walkTo(window.__MP_ROLE === 'frank'   // MP solo: Frank player on the Frank mark, Sydney companion on hers (zOff swaps with the marks)\n"
+        "    ? { syd: [[x - d / 2, z + zOff, WALK]], frk: [[x + d / 2, z - zOff, WALK]], sydFace: PI / 2, frkFace: -PI / 2, cam: [.3, .2, 4.6] }\n"
+        "    : { syd: [[x + d / 2, z - zOff, WALK]], frk: [[x - d / 2, z + zOff, WALK]], sydFace: -PI / 2, frkFace: PI / 2, cam: [.3, .2, 4.6] }),")
     for name, old, new in [
         ("tree hug marks by identity",
          "walkTo({ syd: [[-.32, -56.8, WALK]], frk: [[.32, -56.8, WALK]], sydFace: PI, frkFace: PI,",
