@@ -469,13 +469,32 @@ def main():
                          "Étoile toast R-authored glass attach gated"),
                         ("authoredHandsSay([['sydney', '*'], ['frank', '*']]) ? undefined : runSeq([   // seatedEat is two-arm",
                          "Étoile course eat two-arm gate"),
-                        ("authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // chopsticks land in R hands",
-                         "hotpot chopsticks R-authored attach gated"),
+                        ("chopsticks R + seatedEat steadying L",
+                         "hotpot chopsticks + steadying-hand gate (round28 widened to either hand)"),
                         ("trays land in R hands: refused attach teleported the tray",
                          "baking oven tray R-authored attach gated"),
-                        ("warm cookies land in R hands: a take-out there eats air",
-                         "baking warm-cookie R-authored attach gated, no phantom eat")]:
+                        ("warm cookies R + two-arm eat clip",
+                         "baking warm-cookie gate (round28 widened to either hand), no phantom eat")]:
         check(needle in src, f"street round27-venues: {why}", needle[:60])
+    # Round28 venues invariants: seatedEat/seatedDrink are R-arm authored,
+    # but café cup/treat, sushi tea and cinema armrest items land in L when
+    # a bag take-out owns R — mirrored L poses (take-out cradles) instead of
+    # raising the take-out to the mouth while the portion counts; both
+    # hands full refuses; two-arm warmhands/sushi-eat/hotpot/cookie gated.
+    for needle, why in [("seatedDrinkL: k =>", "mirrored left-hand seated sip pose exists"),
+                        ("seatedEatL: k =>", "mirrored left-hand seated eat pose exists, no baked fork"),
+                        ("const seatedTakeSide = who =>", "landing-hand truth after keepsakes pocket"),
+                        ("seatedPoseFor(true, side, who, prop)", "café sip pose follows the cup's landing hand"),
+                        ("seatedPoseFor(drink, side, who, treat.prop)", "café treat pose follows the treat's landing hand"),
+                        ("seatedPoseFor(true, sydTeaSide, 'sydney', sushiTeaCups.sydney)", "sushi tea pose follows the cup's landing hand"),
+                        ("seatedPoseFor(it.drink, side, 'sydney', it.q)", "cinema armrest pose follows the item's landing hand"),
+                        ("seatedPoseFor(it.drink, frkSide, 'frank', it.q)", "cinema Ask-Frank reach/attach/pose share one landing hand"),
+                        ("authoredHandsSay([[who, '*']])", "sushi eat fork+steadying hands gated against take-outs"),
+                        ("warmhands is two-arm: a bag take-out in either of her hands",
+                         "café warm-hands two-arm gate"),
+                        ("two-arm pose: a bag take-out taken out mid-sit",
+                         "picnic warm-hands two-arm gate")]:
+        check(needle in src, f"street round28-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
