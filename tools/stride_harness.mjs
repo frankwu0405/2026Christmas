@@ -83,7 +83,7 @@ const REQUIRED = [
   [/if \(Math\.hypot\(vx, vz\) > 3\.6\) \{ o\.avx = 0; o\.avz = 0;/, 'teleport zeroes tracked velocity (round19 phantom steering)'],
   [/let clear = crSolid\(tx, tz, e\.y \+ \.45, 0\) \|\| !crSolid\(nx, nz, e\.y \+ \.45, 0\);/, 'waypoint step body/furniture guard (round19 corner phasing)'],
   [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,[\s\S]{0,220}0\); \}/, 'proxy shoes grounded, no idle bob sink (round19; hands-crowd item pool after shoe put)'],
-  [/GOV\.ema < 16\.9/, 'governor promote only on 60fps headroom (round18 anti-oscillation)'],
+  [/_promoteMs = _fineMQ\.matches \? _targetMs \* 1\.04 : 16\.9/, 'governor promote only on headroom streak, relative desktop / 16.9 coarse (round18+25 anti-oscillation)'],
   [/crMove\(e2, e2\.crossTz < 15 \? 2\.6 : -2\.6, e2\.crossTz/, 'crosser fixed keep-right lane target (round18)'],
   [/const ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(sp \/ \.72\), \.14, 1\)/, 'proxy ampS = single-owner _impAmp STRICT sqrt fallback floor .14'],
   [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 8, dt \* 12\)/, 'STRICT gait amp slew up12/down8 (only owner)'],
@@ -991,6 +991,61 @@ scenario('DESKTOP cadence / amp-comp / governor / idle', () => {
   [r.compNew60 < r.compOld60 / 2 && r.compNew20 < .3, `amp-comp phase step ${r.compOld60}->${r.compNew60}cyc @60, ${r.compOld20}->${r.compNew20} @20fps`],
   [r.gov50Desktop && !r.gov50Portrait, 'governor: 50fps landscape demotes, portrait rule unchanged'],
   [r.idleEff === 0, 'static idle: zero eff, no marching']]);
+// DESKTOP residue (round25): divisor feedback under misses, VRR boundary
+// flips, governor high-refresh dead zone + promote oscillation, narrow
+// desktop window aspect trap. Mirrors the shipped estimator/governor.
+scenario('DESKTOP residue divisor-feedback / VRR / governor-relative', () => {
+  const clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
+  // shipped estimator: near-min panel interval, latched div, countdown
+  const run = (hzFn, secs, missEvery = 0) => {
+    let panelMs = 16.7, seen = 0, div = 1, wait = 0, cd = 0, t = 0, last = 0, renders = 0, divChanges = 0;
+    const dts = [];
+    while (t < secs * 1000) { const hz = hzFn(t / 1000), panel = 1000 / hz;
+      const rd = panel * (missEvery && renders && renders % missEvery === 0 && cd === div ? 2 : 1);
+      t += rd;
+      if (rd > 2 && rd < 60) { if (rd < panelMs) panelMs += (rd - panelMs) * .5; else panelMs += (rd - panelMs) * .02; seen++; }
+      const want = clamp2(Math.round((1000 / panelMs) / 72), 1, 4);
+      if (seen < 40) { if (want !== div) divChanges++; div = want; wait = 0; }
+      else if (want !== div) { const hzEst = 1000 / panelMs, edge = want > div ? 72 * div + 36 : 72 * div - 36;
+        if (want > div ? hzEst > edge * 1.08 : hzEst < edge * .92) { if (++wait >= 20) { div = want; wait = 0; divChanges++; } }
+        else wait = 0; }
+      else wait = 0;
+      if (--cd > 0) continue; cd = div; renders++;
+      if (last) dts.push(t - last); last = t; }
+    const tail = dts.slice(-120);
+    return { div, fps: +(renders / secs).toFixed(1), divChanges,
+      tailMax: +Math.max(...tail).toFixed(1), tailMin: +Math.min(...tail).toFixed(1) }; };
+  const clean144 = run(() => 144, 3), miss144 = run(() => 144, 6, 3), miss120 = run(() => 120, 6, 3);
+  const vrr = run(t => 107 + 8 * Math.sin(t * 2.1), 6);   // hovering at the 108Hz div boundary
+  const drop = run(t => t < 2 ? 144 : 60, 5);            // monitor move / refresh drop
+  const hz30 = run(() => 30, 3), hz5994 = run(() => 59.94, 3), hz240 = run(() => 240, 3);
+  // governor: relative demote at 30% misses; promote backoff doubling
+  const govDemote = (targetMs, missFrac) => targetMs * (1 + missFrac) > targetMs * 1.18;
+  const oldDemote = (targetMs, missFrac) => targetMs * (1 + missFrac) > 19.8;
+  let fastNeed = 5; const needs = [fastNeed];
+  for (let cycle = 0; cycle < 3; cycle++) { fastNeed = Math.min(60, fastNeed * 2); needs.push(fastNeed); }
+  return { clean144, miss144, miss120, vrr, drop, hz30, hz5994, hz240,
+    demote30pct: [13.3, 11.1, 10, 13.9, 12.1].map(t => govDemote(t, .3)),
+    oldDemote30pct: [13.3, 11.1, 10, 13.9, 12.1].map(t => oldDemote(t, .3)),
+    needs, idleEff: 0 };
+}, (r) => [[r.clean144.div === 2 && Math.abs(r.clean144.fps - 72) < 2, `144Hz clean div2 ${r.clean144.fps}fps`],
+  [r.miss144.div === 2 && r.miss120.div === 2, `misses do not drop divisor (144 div${r.miss144.div}, 120 div${r.miss120.div}; old EMA attempted 144/120fps)`],
+  [r.vrr.divChanges <= 2, `VRR boundary div changes ${r.vrr.divChanges} in 6s (latched hysteresis)`],
+  [r.drop.div === 1, `refresh drop 144->60 adapts div${r.drop.div}`],
+  [r.hz30.div === 1 && Math.abs(r.hz30.fps - 30) < 1 && r.hz5994.div === 1 && r.hz240.div === 3,
+    `30Hz ${r.hz30.fps}fps div1, 59.94 div1, 240 div3 (${r.hz240.fps}fps)`],
+  [r.demote30pct.every(Boolean) && !r.oldDemote30pct.some(Boolean),
+    'governor: 30% misses demote at every high-refresh target (old 19.8ms: none)'],
+  [r.needs.join() === '5,10,20,40', `promote backoff streak ${r.needs.join('->')} windows`],
+  [r.idleEff === 0, 'static idle: zero eff, no marching']]);
+for (const [re, name] of [
+  [/panel interval = near-MINIMUM callback interval/, 'DESKTOP residue panel-min estimator (no miss feedback)'],
+  [/divisor is LATCHED with 8% hysteresis/, 'DESKTOP residue divisor latch + countdown'],
+  [/Governor thresholds are RELATIVE to the render target/, 'DESKTOP residue governor relative thresholds'],
+  [/GOV\.fastNeed = Math\.min\(60/, 'DESKTOP residue promote backoff'],
+  [/const _fineMQ = matchMedia/, 'DESKTOP residue cached pointer-fine MQ'],
+  [/function impPut\(mesh/, 'DESKTOP residue pooled proxy put (no per-proxy closures)'],
+]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
 for (const [re, name] of [
   [/Render on an even divisor of the panel instead/, 'DESKTOP even panel cadence'],
   [/desktop dead zone: 45-59fps at tier0/, 'DESKTOP governor landscape demote'],

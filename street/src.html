@@ -4345,26 +4345,43 @@ addEventListener('resize', resize); resize();
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
-let _rafLast = 0, _rafDt = 16.7, _rafN = 0;   // desktop cadence: measured panel interval + callback count (see frame)
+let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7;   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
+const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [];   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
 let ctxLost = false;
 function frame() {
   requestAnimationFrame(frame);  // schedule first: one exception must never freeze the game permanently
   const _now = performance.now();
-  if (_rafLast) { const _rd = _now - _rafLast; if (_rd > 2 && _rd < 60) _rafDt += (_rd - _rafDt) * .08; }
-  _rafLast = _now; _rafN++;
-  if (matchMedia('(pointer:fine)').matches || innerWidth > innerHeight * 1.2) {
+  if (_rafLast) { const _rd = _now - _rafLast;
+    if (_rd > 2 && _rd < 60) {   // panel interval = near-MINIMUM callback interval: a missed vsync doubles _rd, and the old EMA read that as a slower panel -- sustained misses on 120/144/165Hz halved the estimated Hz, dropped the divisor, and the next light moment attempted 120/144/165fps (more load, more misses, judder feedback loop)
+      if (_rd < _panelMs) _panelMs += (_rd - _panelMs) * .5;   // fast down: startup / move to a faster panel
+      else _panelMs += (_rd - _panelMs) * .02;   // slow up: miss bursts barely move it; a real refresh drop / monitor move adapts in ~0.3-1 s
+      _panelSeen++; } }
+  _rafLast = _now;
+  if (_fineMQ.matches || innerWidth > innerHeight * 1.2) {
     /* Desktop sliding (Frank, 2026-12-20): the 60fps due-time cap renders
        uneven dt on 75/100/144Hz panels (26.7/13.3, 20/10, 20.8/13.9/13.9ms)
        -- body and legs both scale with dt so nothing skates in formula,
        but displayed foot-plant judders and reads as sliding across a wide
        screen. Render on an even divisor of the panel instead (75->75fps,
        100->100, 120->60, 144->72, 165->82.5): constant dt, governor still
-       demotes DPR/pop if the extra frames cost too much. */
-    const _div = clamp(Math.round((1000 / _rafDt) / 72), 1, 4);
-    if (_rafN % _div) return;
-  } else {
+       demotes DPR/pop if the extra frames cost too much.
+       Round25 residue: the divisor is LATCHED with 8% hysteresis past the
+       108Hz-style boundary sustained 20 callbacks (VRR hovering at the
+       boundary flipped div every few frames), and a countdown replaces
+       _rafN % div (a div change mid-count rendered back-to-back callbacks
+       then skipped, one uneven dt per flip). Startup (<40 samples) latches
+       immediately so a 144Hz panel does not open at 144fps. */
+    const _want = clamp(Math.round((1000 / _panelMs) / 72), 1, 4);
+    if (_panelSeen < 40) { _div = _want; _divWait = 0; }
+    else if (_want !== _div) { const _hz = 1000 / _panelMs, _edge = _want > _div ? 72 * _div + 36 : 72 * _div - 36;
+      if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= 20) { _div = _want; _divWait = 0; } }
+      else _divWait = 0; }
+    else _divWait = 0;
+    _targetMs = _panelMs * _div; if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
+    if (--_tickCd > 0) return; _tickCd = _div;
+  } else { _targetMs = 1000 / 60; _tickCd = 0;
     if (_now < _nextDue - 2) return;   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
     _nextDue = Math.max(_now, _nextDue + 1000 / 60);
   }
@@ -4551,8 +4568,27 @@ function frame() {
     if (T > 5) GOV.ema += (acc / frames * 1000 - GOV.ema) * (1 - Math.exp(-acc / .35));
     frames = 0; acc = 0;
     if (T > 5 && T - GOV.lastChange >= 3) {
-      if (GOV.ema > (innerWidth > innerHeight ? 19.8 : 22.2)) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }   // desktop dead zone: 45-59fps at tier0 (30 full models, wide DPR) never demoted under 22.2ms; landscape demotes at ~50fps, portrait phone rule unchanged
-      else if (GOV.ema < 16.9) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }   // promote only on real 60 fps headroom: 18.2 sat inside the demoted tier's comfort zone, so DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
+      /* Governor thresholds are RELATIVE to the render target on fine-pointer
+         (desktop) cadence. The flat 19.8ms landscape rule left a high-refresh
+         dead zone (desktop dead zone: 45-59fps at tier0 was the 60Hz case):
+         at 75/90/100/144/165Hz targets of 13.3/11.1/10/13.9/12.1ms, demotion
+         needed 49/78/98/43/63% missed vsyncs, so 30%-miss judder (alternating
+         13/27ms dt, foot-plant slide read) never demoted. 1.18x target =
+         ~18% misses at every panel rate; 60Hz is unchanged (19.7ms).
+         Promote at 1.04x target: vsync-locked ema == target carries no
+         headroom evidence, so a demote soon after a promote doubles the
+         required fast streak (5->10->20..60 windows) instead of cycling
+         DPR/pop resize+swap hitches every ~10 s; first promote and the
+         portrait/coarse phone rules (22.2/19.8/16.9) are unchanged. A
+         narrow desktop window is fine-pointer, not portrait-phone: it no
+         longer falls into the 22.2ms rule by aspect alone. */
+      if (GOV.tier === 0 || T - GOV.lastChange > 90) GOV.fastNeed = 5;
+      const _demoteMs = _fineMQ.matches ? _targetMs * 1.18 : (innerWidth > innerHeight ? 19.8 : 22.2);
+      const _promoteMs = _fineMQ.matches ? _targetMs * 1.04 : 16.9;
+      if (GOV.ema > _demoteMs) { GOV.fast = 0;
+        if (++GOV.slow >= 2 && GOV.tier < 3) { if (T - (GOV.lastPromote || -99) < 45) GOV.fastNeed = Math.min(60, (GOV.fastNeed || 5) * 2); applyTier(GOV.tier + 1); } }
+      else if (GOV.ema < _promoteMs) { GOV.slow = 0;
+        if (++GOV.fast >= (GOV.fastNeed || 5) && GOV.tier > 0) { GOV.lastPromote = T; applyTier(GOV.tier - 1); } }   // promote only on real headroom streak: DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
       else GOV.slow = GOV.fast = 0; } }
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true;
@@ -5695,7 +5731,7 @@ function crEnsureItem(e, kind) {   // lazy per-kind item, created the first time
 const setHolding = (e, v) => {   // true/false = legacy itemKind; a string names the exact item in hand
   e.holding = v === true ? (e.itemKind || true) : v || false;
   if (typeof e.holding === 'string') crEnsureItem(e, e.holding);
-  if (e.itemMeshes) for (const [kind, m] of Object.entries(e.itemMeshes)) m.visible = e.holding === kind;
+  if (e.itemMeshes) for (const kind in e.itemMeshes) e.itemMeshes[kind].visible = e.holding === kind;
   if (e.itemMesh) e.itemMesh.visible = !!e.holding && (!e.itemMeshes || e.itemMeshes[e.holding] === e.itemMesh); };
 /* baked crowd props by state (prop rule): the split prop_* mesh shows only in
    the state whose job/action requires it — never idle/walk/wave/queue/chat/
@@ -5848,7 +5884,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
       const pq = m.parent.getWorldQuaternion(_crQ2);
       m.quaternion.copy(pq.invert()).multiply(_crQ.setFromAxisAngle(_crY, e.ry));
       if (e.itemPitch) m.rotateX(e.itemPitch); } }   // diner fork/glass pitch: tip reaches the plate, bowl tilts at the lips
-  if (e.itemMeshes) for (const [kind, m] of Object.entries(e.itemMeshes)) m.visible = e.holding === kind || e._xfer === kind;   // hand<->table transfer cross-scales, never a visibility pop
+  if (e.itemMeshes) for (const kind in e.itemMeshes) e.itemMeshes[kind].visible = e.holding === kind || e._xfer === kind;   // hand<->table transfer cross-scales, never a visibility pop
 }
 /* ---------- crowd intelligence: routines, queues, reactions ----------
    Everyone has a believable loop: walk somewhere real, face the thing they are
@@ -6933,6 +6969,12 @@ const impParts = (() => {
 })();
 const _impFeet = [{}, {}], _impHandPos = [[0, 0, 0], [0, 0, 0]]; let _impPartList = null;   // pooled hand spots: [null,null] + 2 fresh arrays per proxy per frame was ~216 allocations/frame at IMP_N
 const _impM = new THREE.Matrix4(), _impQ = new THREE.Quaternion(), _impE = new THREE.Euler(), _impC = new THREE.Color(), _impS = new V3(), _impP = new V3();
+const _IMP_WORK_RE = /^(serve|sell|wrap|fold|show|stir|shake|pour|order|placefood|usher|refill|wine|present|receive|flowers|umbrella|opendoor|pullchair)$/, _IMP_BAG_RE = /^(carrybag|carryboth|bags_)/;
+const _impCtx = { e: null, i: 0, h: 1, bob: 0, sy: 0, cy: 1 };   // pooled proxy-placement ctx: the per-proxy put/set/cradle closures were ~216 allocations/frame, at 75-100fps desktop cadence ~20k/s of GC churn feeding missed vsyncs
+function impPut(mesh, idx, lx, ly, lz, rx, sx, sz, bobK = 1, syy = 1, rz = 0) { const c = _impCtx, e = c.e;
+  _impE.set(rx, e.ry, rz, 'YXZ'); _impQ.setFromEuler(_impE);
+  _impP.set(e.x + (lx * c.cy + lz * c.sy) * c.h, e.y + ly * c.h + c.bob * bobK, e.z + (-lx * c.sy + lz * c.cy) * c.h);
+  _impM.compose(_impP, _impQ, _impS.set(sx * c.h, syy * c.h, sz * c.h)); mesh.setMatrixAt(idx, _impM); }
 const IMP_COAT = { waiter:'#3d3d48', chef:'#f0ead8', cinema:'#9c2f3c', vendor:'#a86a38', barista:'#6a4a38',
   bartender:'#7c3c4c', bobavendor:'#2e8a80', businessman:'#3a4c74', fashionclerk:'#8c5a78', giftclerk:'#9c4640',
   hipster:'#9c7440', performer:'#5a6c8c', photographer:'#6e7c58', security:'#31456e', streetwearclerk:'#55555e', student:'#c98f34',
@@ -7022,10 +7064,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     // idle bob rides the upper body ONLY: bobK was accepted and ignored, so
     // every part bobbed and standing proxies' shoes sank/floated +-1 cm
     // through the paving on the breath cycle (phone close-up at cap range)
-    const put = (mesh, idx, lx, ly, lz, rx, sx, sz, bobK = 1, syy = 1, rz = 0) => {   // syy, not sy: the scale param shadowed sin(ry), so shoe/leg fore-aft offset used lz*1 instead of lz*sin(ry) on every turned proxy
-      _impE.set(rx, e.ry, rz, 'YXZ'); _impQ.setFromEuler(_impE);
-      _impP.set(e.x + (lx * cy + lz * sy) * h, e.y + ly * h + bob * bobK, e.z + (-lx * sy + lz * cy) * h);
-      _impM.compose(_impP, _impQ, _impS.set(sx * h, syy * h, sz * h)); mesh.setMatrixAt(idx, _impM); };
+    const put = impPut; _impCtx.e = e; _impCtx.i = i; _impCtx.h = h; _impCtx.bob = bob; _impCtx.sy = sy; _impCtx.cy = cy;   // syy, not sy: the scale param shadowed sin(ry), so shoe/leg fore-aft offset used lz*1 instead of lz*sin(ry) on every turned proxy
     put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1.06, .78);
     put(impParts.hem, i, 0, hipY + .035 - .02 * sitA, 0, .06 * sitA, 1, .8, 1, 1 - .5 * sitA);
     put(impParts.head, i, 0, headY, 0, 0, .98, .98);
@@ -7048,7 +7087,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     if (!e.holding && !(e.propBlankT > 0)) {   // propBlankT: just handed over -- the keeper's twin blanks on the proxy too (was: proxy keeper + customer held duplicates for 3.5 s); briefcase exempt below, crPropOn parity
       if (e.m === 'businessman' && e.seat === undefined)
         if (pose === 'lookdown' || clip === 'commute') baked = 'phone';
-        else if (!['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }
+        else if (pose !== 'photo' && pose !== 'cheer' && pose !== 'clap') { baked = 'briefcase'; bakedSide = 'L'; }
       else if (e.m === 'photographer') { baked = 'camera'; bakedSide = 'L'; }
       else if (e.m === 'santa') baked = 'bell';   // bell hangs below his R fist in hoho/idle/walk (full propBones.bell); proxy Santa swung empty hands
       else if (e.m === 'caroler') { baked = 'book'; bakedSide = 'L'; }   // songbook in both hands in sing/idle/walk (baked addons mesh); proxy caroler walked bookless
@@ -7069,53 +7108,52 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
     }
     if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
-        !['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
-    if (e.reactT > 0 && baked !== 'briefcase' && baked !== 'guitar' && baked !== 'book') baked = null;   // caroler book stays in the L hand through the wave, like the full addons mesh   // wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
+        pose !== 'photo' && pose !== 'cheer' && pose !== 'clap') { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
+    if (e.reactT > 0 && baked !== 'briefcase' && baked !== 'guitar' && baked !== 'book') baked = null;   // caroler book stays in the L hand through the wave, like the full addons mesh; wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
     const handPos = _impHandPos;
     for (let sd = 0; sd < 2; sd++) { const side = sd ? 1 : -1, ft = feet[sd], other = feet[1 - sd], R = sd === 0;
       const swing = -Math.asin(clamp(other.fwd / .37, -1, 1)) * 1.1;   // contralateral, shape-matched, no warp surge
       let rx = swing * (1 - sitA) - .55 * sitA, inw = .35 * sitA, asy = 1 - .08 * sitA, armSet = false;
-      const set = (a, b, c = 1) => { rx = a; inw = b; asy = c; armSet = true; };
-      const cradle = () => set(-.9, .42, .94);   // palm under cup/tray at the waist, elbow folded
-      if (e._trans) set(.42 * Math.sin(PI * sitA), -.05, .95);   // sit/stand: hands reach back to the seat edge
-      else if (e.reactT > 0 || clip === 'wave') { if (R) set(-2.7 + Math.sin(T * 9 + e.ph) * .3, -.32); }
-      else if (pose === 'cheer') set(-2.7, -.35 + (R ? 1 : -1) * Math.sin(T * 7 + e.ph) * .08);
-      else if (pose === 'photo') { if (R) set(-2.65, -.3); else set(-1.0, .45, .85); }
-      else if (pose === 'aimCam' || clip === 'shoot') set(-1.84, .53, .94);   // both hands up on the camera
-      else if (pose === 'hold') set(-.9, .62, .94);   // both hands meeting under the item
-      else if (pose === 'trayArm') { if (R) cradle(); }
-      else if (pose === 'trayArmL') { if (!R) cradle(); }   // tray palm-under in L
-      else if (pose === 'carryBoth') cradle();   // flashlight L + radio R, neither swings
-      else if (pose === 'reachLow') { if (R) set(-.62, .18); }   // hand down toward the ground case
+      // set/cradle inlined below (closures per arm per proxy were GC churn); cradle = palm under cup/tray at the waist, elbow folded
+      if (e._trans) { rx = .42 * Math.sin(PI * sitA); inw = -.05; asy = .95; armSet = true; }   // sit/stand: hands reach back to the seat edge
+      else if (e.reactT > 0 || clip === 'wave') { if (R) { rx = -2.7 + Math.sin(T * 9 + e.ph) * .3; inw = -.32; asy = 1; armSet = true; } }
+      else if (pose === 'cheer') { rx = -2.7; inw = -.35 + (R ? 1 : -1) * Math.sin(T * 7 + e.ph) * .08; asy = 1; armSet = true; }
+      else if (pose === 'photo') { if (R) { rx = -2.65; inw = -.3; asy = 1; armSet = true; } else { rx = -1.0; inw = .45; asy = .85; armSet = true; } }
+      else if (pose === 'aimCam' || clip === 'shoot') { rx = -1.84; inw = .53; asy = .94; armSet = true; }   // both hands up on the camera
+      else if (pose === 'hold') { rx = -.9; inw = .62; asy = .94; armSet = true; }   // both hands meeting under the item
+      else if (pose === 'trayArm') { if (R) { rx = -.9; inw = .42; asy = .94; armSet = true; } }
+      else if (pose === 'trayArmL') { if (!R) { rx = -.9; inw = .42; asy = .94; armSet = true; } }   // tray palm-under in L
+      else if (pose === 'carryBoth') { rx = -.9; inw = .42; asy = .94; armSet = true; }   // flashlight L + radio R, neither swings
+      else if (pose === 'reachLow') { if (R) { rx = -.62; inw = .18; asy = 1; armSet = true; } }   // hand down toward the ground case
       else if (pose === 'sipArm' || pose === 'eatArm' || clip === 'sip' || clip === 'coffee' ||
-               (pose === 'dine' && ['lift', 'bite', 'sipLift', 'sipHold'].includes(mealPh))) { if (R) set(-2.38, .68, .86); }   // cup/fork/glass to the mouth
-      else if (pose === 'dine') { if (R) set(['scoop', 'pickfork', 'putfork', 'glassReach', 'glassBack'].includes(mealPh) ? -1.35 : -1.0, .45, .95); }   // hand on the plate/glass, or resting with the fork
-      else if (e.holding && pose !== 'reach' && pose !== 'reachLow' && pose !== 'order') { if (R) cradle(); }   // item in hand beats chat/clap/scan mime
-      else if (pose === 'clap') set(-1.24, .67 + Math.sin(T * 10 + e.ph) * .16, .97);   // hands meet at the chest and open
-      else if (pose === 'chat') { if (R) set(-1.1 + osc * .18, .5, .9); }   // speaker gestures, listener lap/hang
-      else if (pose === 'lookdown' || clip === 'commute') { if (R) set(-1.05, .48, .9); }
-      else if (pose === 'lookdownL') { if (!R) set(-1.05, .48, .9); }
-      else if (pose === 'reach') { if (R) set(-1.35, .25); }
-      else if (pose === 'order') { if (R) set(-1.25 + osc * .12, .3); }
-      else if (pose === 'point') { if (R) set(-1.5, .15); }
-      else if (pose === 'showArm') { if (R) set(-1.45, .2); else set(-.9, .35, .9); }
-      else if (pose === 'showArmL') { if (!R) set(-1.15, .4, .94); else set(-.9, .35, .9); }
-      else if (pose === 'counter' || pose === 'foldArm') set(-1.18, .4 + (pose === 'foldArm' ? (R ? 1 : -1) * osc * .08 : 0), .94);
-      else if (pose === 'radio' || clip === 'patrol') { if (R) set(-2.3, .55, .88); }
-      else if (pose === 'backpack') set(.38, -.08, .95);
-      else if (pose === 'bow') set(.22, -.05, .95);
-      else if (clip === 'strum') { if (R) set(-1.05 + Math.sin(T * 7 + e.ph) * .22, .5, .9); else set(-1.65, .25, .9); }
-      else if (clip && /^(serve|sell|wrap|fold|show|stir|shake|pour|order|placefood|usher|refill|wine|present|receive|flowers|umbrella|opendoor|pullchair)$/.test(clip))
-        set(-1.2 + (R ? osc : -osc) * .15, .38, .92);   // work gesture, both hands at the counter
-      else if (clip && /^(carrybag|carryboth|bags_)/.test(clip)) { if (R) set(-.08, -.04); }
-      if (!armSet && baked === 'book') set(-1.02, .48, .92);   // songbook up in both hands, sing/idle/walk alike (wave: R armSet raised, L keeps the book)
+               (pose === 'dine' && (mealPh === 'lift' || mealPh === 'bite' || mealPh === 'sipLift' || mealPh === 'sipHold'))) { if (R) { rx = -2.38; inw = .68; asy = .86; armSet = true; } }   // cup/fork/glass to the mouth
+      else if (pose === 'dine') { if (R) { rx = (mealPh === 'scoop' || mealPh === 'pickfork' || mealPh === 'putfork' || mealPh === 'glassReach' || mealPh === 'glassBack') ? -1.35 : -1.0; inw = .45; asy = .95; armSet = true; } }   // hand on the plate/glass, or resting with the fork
+      else if (e.holding && pose !== 'reach' && pose !== 'reachLow' && pose !== 'order') { if (R) { rx = -.9; inw = .42; asy = .94; armSet = true; } }   // item in hand beats chat/clap/scan mime
+      else if (pose === 'clap') { rx = -1.24; inw = .67 + Math.sin(T * 10 + e.ph) * .16; asy = .97; armSet = true; }   // hands meet at the chest and open
+      else if (pose === 'chat') { if (R) { rx = -1.1 + osc * .18; inw = .5; asy = .9; armSet = true; } }   // speaker gestures, listener lap/hang
+      else if (pose === 'lookdown' || clip === 'commute') { if (R) { rx = -1.05; inw = .48; asy = .9; armSet = true; } }
+      else if (pose === 'lookdownL') { if (!R) { rx = -1.05; inw = .48; asy = .9; armSet = true; } }
+      else if (pose === 'reach') { if (R) { rx = -1.35; inw = .25; asy = 1; armSet = true; } }
+      else if (pose === 'order') { if (R) { rx = -1.25 + osc * .12; inw = .3; asy = 1; armSet = true; } }
+      else if (pose === 'point') { if (R) { rx = -1.5; inw = .15; asy = 1; armSet = true; } }
+      else if (pose === 'showArm') { if (R) { rx = -1.45; inw = .2; asy = 1; armSet = true; } else { rx = -.9; inw = .35; asy = .9; armSet = true; } }
+      else if (pose === 'showArmL') { if (!R) { rx = -1.15; inw = .4; asy = .94; armSet = true; } else { rx = -.9; inw = .35; asy = .9; armSet = true; } }
+      else if (pose === 'counter' || pose === 'foldArm') { rx = -1.18; inw = .4 + (pose === 'foldArm' ? (R ? 1 : -1) * osc * .08 : 0); asy = .94; armSet = true; }
+      else if (pose === 'radio' || clip === 'patrol') { if (R) { rx = -2.3; inw = .55; asy = .88; armSet = true; } }
+      else if (pose === 'backpack') { rx = .38; inw = -.08; asy = .95; armSet = true; }
+      else if (pose === 'bow') { rx = .22; inw = -.05; asy = .95; armSet = true; }
+      else if (clip === 'strum') { if (R) { rx = -1.05 + Math.sin(T * 7 + e.ph) * .22; inw = .5; asy = .9; armSet = true; } else { rx = -1.65; inw = .25; asy = .9; armSet = true; } }
+      else if (clip && _IMP_WORK_RE.test(clip))
+        { rx = -1.2 + (R ? osc : -osc) * .15; inw = .38; asy = .92; armSet = true; }   // work gesture, both hands at the counter
+      else if (clip && _IMP_BAG_RE.test(clip)) { if (R) { rx = -.08; inw = -.04; asy = 1; armSet = true; } }
+      if (!armSet && baked === 'book') { rx = -1.02; inw = .48; asy = .92; armSet = true; }   // songbook up in both hands, sing/idle/walk alike (wave: R armSet raised, L keeps the book)
       else if (!armSet && baked && (bakedSide === 'R') === R) {
-        if (baked === 'briefcase' || baked === 'bell' || pose === 'scan' || (!clip && !pose)) set(-.08, -.05);   // stiff at the side, never swinging: briefcase, Santa bell, and the idle/scan staff prop dangling at the thigh like the slim/full model (proxy cradled it at the waist, swap popped it 20 cm)
-        else if (baked === 'camera' || baked === 'garment') set(-1.2, .42, .93);
-        else if (baked === 'torch') set(-1.25, .3, .95);   // flashlight arm forward, lens ahead, not swinging at the hip
-        else if (baked === 'guitar') set(-1.5, .3, .9);
-        else if (baked === 'phone') set(-1.05, .48, .9);
-        else cradle();
+        if (baked === 'briefcase' || baked === 'bell' || pose === 'scan' || (!clip && !pose)) { rx = -.08; inw = -.05; asy = 1; armSet = true; }   // stiff at the side, never swinging: briefcase, Santa bell, and the idle/scan staff prop dangling at the thigh like the slim/full model (proxy cradled it at the waist, swap popped it 20 cm)
+        else if (baked === 'camera' || baked === 'garment') { rx = -1.2; inw = .42; asy = .93; armSet = true; }
+        else if (baked === 'torch') { rx = -1.25; inw = .3; asy = .95; armSet = true; }   // flashlight arm forward, lens ahead, not swinging at the hip
+        else if (baked === 'guitar') { rx = -1.5; inw = .3; asy = .9; armSet = true; }
+        else if (baked === 'phone') { rx = -1.05; inw = .48; asy = .9; armSet = true; }
+        else { rx = -.9; inw = .42; asy = .94; armSet = true; }
       }
       const rz = inw * (R ? 1 : -1);
       put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, rx, 1, 1, 1, asy, rz);
@@ -7211,7 +7249,7 @@ function crowdTick(dt) {
     if (e.clipHold && e.holdX !== undefined) crFacePt(e, e.holdX, e.holdZ, dt, 2.4);   // serving: face the customer
     else crTurn(e, e.homeRy, dt, 1.4);
     const cyc = (e.t + e.ph * 5) % 12;
-    const dineStaff = ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(e.post);
+    const dineStaff = e.post === 'potChef' || e.post === 'passChef' || e.post === 'bartender' || e.post === 'hostWaiter' || e.post === 'hallWaiter';   // no array alloc per standing person per frame
     const nearSomeone = (Math.abs(Y - e.y) < 2.5 && Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z)) < (dineStaff ? 11 : 4.5)) || !!e.clipHold;   // not for a hero a floor above; restaurant staff work while the room is occupied
     e.clipNow = e.clip && (e.mode === 'work' ? cyc < (dineStaff ? 8.5 : 7.5) && nearSomeone : cyc > 8 && cyc < 11) ? e.clip : null;   // work gestures need a customer/hero near, else idle/chat/scan
     e.pose = e.clipNow || e.clipHold ? null
@@ -7434,7 +7472,7 @@ function crowdTick(dt) {
     if (e._renderF !== undefined && e._renderF < f - 1) {   // back inside the cap: proxy phase/amp are ground truth, _wph went stale off-cap
       e._wph = ((e._impPh ?? e.ph * 3) / 2) % 1; e._ampS = e._impAmp; }
     e._renderF = f;
-    if (e.itemMeshes) for (const [kind, m] of Object.entries(e.itemMeshes)) m.visible = e.holding === kind;   // not frustum-gated: no stale item on re-entry
+    if (e.itemMeshes) for (const kind in e.itemMeshes) e.itemMeshes[kind].visible = e.holding === kind;   // not frustum-gated: no stale item on re-entry
     crowdPlace(e);
     // stride rate from FORWARD ground speed over the real leg-scale cycle
     // (.466 model units x skeleton scale k; hat/hair bbox models stride
