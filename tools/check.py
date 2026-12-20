@@ -491,6 +491,28 @@ def main():
         check(needle in src, f"street round27: {why}", needle[:60])
     check("a rejoin that evicted its own ghost sends peer-join with NO peer-leave" in mpjs,
           "mp round27: ghost-eviction rejoin still emits peer-join for glue convergence")
+    # Round28 world invariants: serving-head qin cancel, dine keeper hold,
+    # sit hero-hold gait, expired-save resurrection, proxy recolour churn,
+    # queue waiter scan, governor counters, MP pending social.
+    for needle, why in [("Q._serving === e",
+                         "inspect28 world: serving head taken inside cancels serve, next member never shifted"),
+                        ("keeperBlank: false, onServe: head => { Q._keeper = crewServe(-13.1, -59.35",
+                         "inspect28 world: dine host keeper assigned for freeze hold, no prop blank on bow"),
+                        ("stale moving/av cycled the gait march-in-place for the whole hold (round28)",
+                         "inspect28 world: sit/stand hero-on-mark hold zeroes moving/av"),
+                        ("expired blob must not resurrect pos/music/mem into a fresh save",
+                         "inspect28 world: 12h expiry applies to save carry-over, not only restore"),
+                        ("skipped !== _impColSkip",
+                         "inspect28 world: proxy recolour once per skip-count change, not every frame"),
+                        ("const _qTgt = [0, 0], _qWaitScratch = []",
+                         "inspect28 world: queue capacity waiters one pooled CROWD scan per queue"),
+                        ("GOV.slow = Math.min(2, GOV.slow + 1)",
+                         "inspect28 world: governor slow/fast counters bounded at tier limits"),
+                        ("['winter', 'midnight'].includes(s.ticketPocket.show)",
+                         "inspect28 world: restored ticket show whitelisted")]:
+        check(needle in src, f"street round28: {why}", needle[:60])
+    check("function flushPendingSocial()" in mpjs,
+          "mp round28: pending emote/handhold flush only on present partner, kept through empty welcome")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

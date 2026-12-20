@@ -4641,9 +4641,9 @@ function frame() {
       const _demoteMs = _relGov ? Math.min(_targetMs * 1.18, 19.8) : (innerWidth > innerHeight ? 19.8 : 22.2);
       const _promoteMs = _relGov ? Math.min(_targetMs * 1.04, 16.9) : 16.9;
       if (GOV.ema > _demoteMs) { GOV.fast = 0;
-        if (++GOV.slow >= 2 && GOV.tier < 3) { if (T - (GOV.lastPromote || -99) < 45) GOV.fastNeed = Math.min(60, (GOV.fastNeed || 5) * 2); applyTier(GOV.tier + 1); } }
+        if ((GOV.slow = Math.min(2, GOV.slow + 1)) >= 2 && GOV.tier < 3) { if (T - (GOV.lastPromote || -99) < 45) GOV.fastNeed = Math.min(60, (GOV.fastNeed || 5) * 2); applyTier(GOV.tier + 1); } }   // counter capped: at tier 3 slow grew unboundedly window after window
       else if (GOV.ema < _promoteMs) { GOV.slow = 0;
-        if (++GOV.fast >= (GOV.fastNeed || 5) && GOV.tier > 0) { GOV.lastPromote = T; applyTier(GOV.tier - 1); } }   // promote only on real headroom streak: DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
+        if ((GOV.fast = Math.min(GOV.fastNeed || 5, GOV.fast + 1)) >= (GOV.fastNeed || 5) && GOV.tier > 0) { GOV.lastPromote = T; applyTier(GOV.tier - 1); } }   // promote only on real headroom streak: DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
       else GOV.slow = GOV.fast = 0; } }
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true;
@@ -6395,7 +6395,7 @@ function crSeqTick(e, dt) {
       // hero standing on the mark at transition start: hold, don't glide into them
       if (Math.abs(Y - e.y) < 2.5 &&
           (Math.hypot(P.x - mx, P.z - mz) < ((sit ? e.sitAmt < .05 : e.sitAmt > .95) ? .7 : .5) ||
-           Math.hypot(FR.x - mx, FR.z - mz) < ((sit ? e.sitAmt < .05 : e.sitAmt > .95) ? .7 : .5))) { e.st -= dt; break; }   // hero on the mark holds the transition (mid-glide too: never sit/stand through them); a floor above does not
+           Math.hypot(FR.x - mx, FR.z - mz) < ((sit ? e.sitAmt < .05 : e.sitAmt > .95) ? .7 : .5))) { e.st -= dt; e.moving = 0; e.avx = 0; e.avz = 0; break; }   // hero on the mark holds the transition (mid-glide too: never sit/stand through them); a floor above does not; stale moving/av cycled the gait march-in-place for the whole hold (round28)
       if (e.st <= dt + 1e-9 || !e._trans) e._trans = { x: e.x, z: e.z, amt: e.sitAmt };
       // two phases, never an idle glide: travel to the seat front facing the
       // walk (feet stepping, measured moving drives the walk clip), then turn
@@ -6473,7 +6473,7 @@ function crRejoin(Q, e, jx, jz) {   // walk to the tail approach point, then tak
 }
 function crSegFree(e, x0, z0, x1, z1) { const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / .34));
   for (let i = 1; i < n; i++) if (crSolid(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, e.y + .45, 0)) return false; return true; }
-const _qTgt = [0, 0];   // pooled: a fresh [sx,sz] per queue member per frame was ~25 arrays/frame of GC churn (crMove never retains it)
+const _qTgt = [0, 0], _qWaitScratch = [];   // pooled capacity-waiter list: crQueueTick scanned all CROWD 3x per queue per frame (~3150 iterations) to find/pose waiters   // pooled: a fresh [sx,sz] per queue member per frame was ~25 arrays/frame of GC churn (crMove never retains it)
 function crQueueTarget(Q, e, sx, sz, i) {
   if (!Q.vias || crSegFree(e, e.x, e.z, sx, sz)) { e.qViaI = 0; _qTgt[0] = sx; _qTgt[1] = sz; return _qTgt; }
   // authored via chain, sticky: head for each gap in turn until the slot is reachable
@@ -6506,19 +6506,22 @@ function crQueueTick(dt) {
           if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 1.5); e.homeRy = e.ry; }); }
       continue; }
     // anyone taken inside by the hero interaction leaves the line for good (for now)
-    for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null; }
-    { let waiter = null; for (const e of CROWD) if (e.qWait === Q && (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0))) waiter = e;
+    for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null;
+      if (Q.phase === 'serving' && Q._serving === e) { Q.phase = 'wait'; Q.phaseT = 0; Q._serving = null; Q.timer = Q.serve * R(.8, 1.3); } }   // serving head called inside during the freeze: cancel the serve, never shift+leave-seq the NEXT member when phaseT lands this tick (round28)
+    { _qWaitScratch.length = 0; let waiter = null;
+      for (const e of CROWD) if (e.qWait === Q) { _qWaitScratch.push(e); if (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0)) waiter = e; }   // one CROWD scan per queue, not three (round28 perf)
       if (waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
-      for (const e of CROWD) if (e.qWait === Q && e.reactT > 0 && !e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; }   // waving capacity waiter: same av rule, pose owned by the wave
-      for (const e of CROWD) if (e.qWait === Q && e.reactT <= 0) { e.moving = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
+      for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
+        if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
+        e.moving = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
         const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
         e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
     const head = Q.members[0];
     if (Q.phase === 'serving') {   // order -> make -> handover: server reacts first, item lands in the head's extended hand
       Q.phaseT -= dt;
       if (head && Q.phaseT <= 0) {
-        Q.phase = 'wait';
-        if (Q._keeper) Q._keeper.propBlankT = 3.5;   // item lands in the head's hand now: keeper's baked twin goes away
+        Q.phase = 'wait'; Q._serving = null;
+        if (Q._keeper && Q.keeperBlank !== false) Q._keeper.propBlankT = 3.5;   // item lands in the head's hand now: keeper's baked twin goes away (dine bow hands over nothing: keeperBlank false, host props stay)
         Q.members.shift(); head.qState = 'leaving'; head.noProbe = false; head.qname = null;   // leaving: probe + separation back on
         Q.timer = Q.serve * R(.8, 1.3);
         crSeq(head, Q.leave(head), false);
@@ -6528,7 +6531,7 @@ function crQueueTick(dt) {
       Q.timer -= dt;
       if (head && Q.timer <= 0 &&
           Math.hypot(head.x - Q.slots[0][0], head.z - Q.slots[0][1]) < (Q.timer < -14 ? .4 : .18)) {   // grace .4: item must not appear in hand .65 m short of the counter
-        Q.phase = 'serving'; Q.phaseT = Q.serveDur;
+        Q.phase = 'serving'; Q.phaseT = Q.serveDur; Q._serving = head;   // identity for the qin-cancel above: head index alone shifts the wrong body after a splice
         if (Q.onServe) Q.onServe(head);   // server reacts NOW, head still here
       }
     }
@@ -7113,11 +7116,12 @@ function impItem(kind) {
     it = { kind, obj: crItem(kind), used: false }; scene.add(it.obj); impItems.push(it); }
   it.used = true; it.obj.visible = true; return it.obj;
 }
+let _impColSkip = -1;   // skipped-entry count colours were last compacted for (round28)
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
   for (const o of impItems) o.used = false;
-  const n = Math.min(impList.length, IMP_N); let w = 0, skipped = false;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
+  const n = Math.min(impList.length, IMP_N); let w = 0, skipped = 0;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
-    if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped = true; continue; }
+    if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped++; continue; }
     const i = w++;
     // seated is a seat + sitAmt, never a mode name (busker audience mode 'aud' STANDS;
     // it plank-sat in mid-air). Blend by sitAmt through sit/stand travel.
@@ -7281,7 +7285,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : e._itemK ?? 1);
         obj.scale.setScalar(Math.max(.001, ks)); } } }
   for (const o of impItems) if (!o.used) o.obj.visible = false;
-  if (skipped) impColors();   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker
+  if (skipped !== _impColSkip) { _impColSkip = skipped; if (skipped) impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; count signature: skip count only grows between picks, so recolouring every frame until the next pick was pure buffer-upload churn (round28)
   impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
   impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shin.count = impParts.shoe.count = w * 2;
   for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
@@ -7550,7 +7554,7 @@ function crowdTick(dt) {
       Math.hypot(e.x - cx, e.z - cz) < impR)   // no Y gate: elevated routes still see people; seated proxies sit on real chairs
       .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length).concat(roamProxy);   // IMP_N total unchanged: roamers reserve slots inside the cap
     for (const e of CROWD) e._imp = false; for (const c of CREW) c._imp = false; for (const e of impList) e._imp = true;   // crDrawn flag + next pick's hysteresis (roamers are CREW, flag harmless)
-    impColors();
+    impColors(); _impColSkip = impList.reduce((a, e) => a + (((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) ? 1 : 0), 0);   // colours already compacted for this skip set
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     const _preModels = new Set();
     CROWD.filter(e => !e.obj && !e.loading && !e.tourHold && !CSRC[e.m] && T >= (CSRC_FAIL[e.m] || 0) &&
@@ -7878,7 +7882,7 @@ if (!NOCROWD) {
   { const slots = Array.from({ length: 6 }, (_, i) => [-10.6, -56.0 + i * .75]);
     const Q = crQueue('dine', slots, { face: [-11.6, -57.7], serve: 34, serveDur: 1.6, headPose: 'chat', servingPose: 'sway',
       vias: [[-10.6, -50.95]],   // joined members enter through the south gap, never across the east rope
-      onServe: head => crewServe(-13.1, -59.35, head, 1.6, 'bow'),   // host bows them in through the glass — no tray served 4.38 m through it
+      keeperBlank: false, onServe: head => { Q._keeper = crewServe(-13.1, -59.35, head, 1.6, 'bow'); },   // host bows them in through the glass — no tray served 4.38 m through it; keeper assigned so the round27 freeze/tourHold hold extends his bow too (was unassigned: bow expired mid-freeze)
       freeze: () => staffHeldQ('waiter', -13.1, -59.35) || !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),   // host held in the reserved dinner / heroes queueing: line waits, never orders at an empty stand; idling at the door must not starve it
       // called in: reservation checked face-to-face at the podium (.88 m to
       // the geometry host mark), then seated at the southernmost remaining
@@ -17130,6 +17134,7 @@ const restingEdible = prop => {   // paid edible resting on the café table / ci
   return null; };
 const saveState = () => { if (!XT_PERSIST) return; try {
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}   // one corrupt blob must not kill saving forever
+  if (!(Number.isFinite(prev.t) && prev.t <= Date.now() + 300e3 && Date.now() - prev.t < 12 * 3600e3)) prev = {};   // expired blob must not resurrect pos/music/mem into a fresh save (12 h expiry was restore-only: music/mem/pos carried forever, round28)
   const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock && !CINE_CAM.active;
   localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: Date.now(),
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
@@ -17240,7 +17245,7 @@ if (XT_PERSIST) {
       const supH = Array.isArray(s.pos) && s.pos.length >= 6 && s.pos.every(Number.isFinite)   // short/corrupt pos: yaw undefined would NaN the camera
         ? support(s.pos[0], s.pos[2], s.pos[1]) ?? surf(s.pos[0], s.pos[2], s.pos[1]) : null;   // authored counter marks sit inside the .3 m collider ring support() rejects: surf() still proves real ground there (walk-out rescue owns leaving), so refresh at a till returns to the till, not the gate
       if (supH !== null)   // clamped pitch/zoom + support height: a corrupt/huge saved zoom must not hang the camera march
-        window.__town.place(s.pos[0], s.pos[2], s.pos[3], clamp(s.pos[4] ?? .16, -.38, .9),
+        window.__town.place(s.pos[0], s.pos[2], Math.atan2(Math.sin(s.pos[3]), Math.cos(s.pos[3])), clamp(s.pos[4] ?? .16, -.38, .9),   // yaw normalised: a corrupt huge finite yaw loses trig precision in camera/face
           supH, null, clamp(s.pos[5] ?? 6.2, 1, 15));
       const recloneWhenLoaded = (item, name) => {   // GLB template not in yet: the spawn cloned empty — re-clone its children once it lands (purchases / pocket ornament / set-down share this; an invisible clone with a live button must not last the session)
         if (item.userData.loaded !== false) return;
@@ -17298,7 +17303,7 @@ if (XT_PERSIST) {
         DYN.ticket.visible = false; DYN.ticket.userData.pocketed = true;
         DYN.ticket.userData.pocketedIn = s.ticketPocket.who === 'frank' ? 'frank' : 'sydney';
         DYN.ticket.userData.scanned = !!s.ticketPocket.scanned;
-        DYN.ticket.userData.show = s.ticketPocket.show || null;
+        DYN.ticket.userData.show = ['winter', 'midnight'].includes(s.ticketPocket.show) ? s.ticketPocket.show : null;   // corrupt show object/string must not ride into film logic
         if (!ACT.pocketList.includes(DYN.ticket)) ACT.pocketList.push(DYN.ticket);
         if (!DYN.ticket.userData.scanned) DYN.ticket.userData.putBack = ticketPutBack(); }
       const restoreHand = (holder, side) => {   // four hands: holder's side, holder's other, then the partner's free hand — a resting cup+treat+bouquet all returning to Sydney must not lose the third to her two hands
@@ -17362,7 +17367,7 @@ if (XT_PERSIST) {
         if (owned) { item.userData.owned = true; item.userData.putBack = null; }
         ACT.setDownList.push(item); recloneWhenLoaded(item, name); }
       if (s.sushi && typeof s.sushi === 'object') {   // unpaid plates, stack, gacha credit survive a refresh
-        const su = s.sushi, num = v => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+        const su = s.sushi, num = v => Number.isFinite(v) ? Math.min(999, Math.max(0, Math.floor(v))) : 0;   // corrupt 1e9 plates/credit must not mint a lifetime of gacha
         SUSHI.plates = num(su.plates); SUSHI.credit = num(su.credit);
         SUSHI.stacked = num(su.stacked); SUSHI.pups = num(su.pups);
         SUSHI.hasPlate = !!su.hasPlate; sushiSyncStack();
