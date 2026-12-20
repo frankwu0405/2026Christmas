@@ -1110,6 +1110,16 @@ def main():
                         ("Frank empty-L fork hand hands off too",
                          "Frank L-fork forkState hand-off")]:
         check(needle in src, f"street round41-venues: {why}", needle[:60])
+    # Round42 venues invariants: the R fork hand is gated like Frank's L
+    # (round41) -- a held café treat / cinema concession / hotpot
+    # chopsticks in the R eating fist keeps no fork through the item,
+    # plate-on-table courses (empty R) keep it, successor decay stops
+    # if an item lands in the fork hand.
+    for needle, why in [("the R fork hand was never gated the same way",
+                         "fork only in empty R eating hand"),
+                        ("treat/chopsticks in the R eating fist never had a fork to shrink",
+                         "forkState R hand-off gated on empty R")]:
+        check(needle in src, f"street round42-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
