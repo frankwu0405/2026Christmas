@@ -5054,9 +5054,15 @@ function source(f) { if (!SRC[f]) { SRC[f] = loadGLB('chars/' + f + '.glb', PRIO
     // FILE here (shared promise): preload respects it role-wide, dead
     // after 3 like round38; ensureCrew/live retry + hero loadHero keep
     // their own member/hero backoff and a success clears this.
+    // crew preload revival round41: dead was Infinity, so a transient
+    // outage (tunnel/CDN blip, 3 fails in ~7 s) killed preload for the
+    // whole session -- the role only ever fetched again at the counter
+    // via ensureCrew, slim-copy pop-in every approach. Revive at 120 s:
+    // bounded 1 fetch/2 min/role (sim 7 fetches/600 s vs 3 dead-forever),
+    // success still clears the count.
     SRC[f].catch(() => { delete SRC[f];
       const n = SRC_FAIL[f + 'n'] = (SRC_FAIL[f + 'n'] || 0) + 1;
-      SRC_FAIL[f] = n >= 3 ? Infinity : T + 2 ** n; }); } return SRC[f]; }   // a timed-out load must not poison every retry
+      SRC_FAIL[f] = n >= 3 ? T + 120 : T + 2 ** n; }); } return SRC[f]; }   // a timed-out load must not poison every retry
 const LOOPABLE = /^(idle|walk|run|play|handhold_.+|bags_.+)$/;   // only these clips are authored to loop; other emotes clamp on end pose
 /* walk stance phase-warp: FK of the shipped clip shows the planted foot's
    fore-aft speed oscillating 0.62x-1.32x of ground speed inside every step
@@ -8206,11 +8212,19 @@ function crowdTick(dt) {
     // NOT expanded further: must overflow negates the governor pop tier, so
     // centre people beyond 9 m win slots by reallocation (centre reserve
     // below), never by raising the full-model count (crash priority).
-    const nearHero = e => Math.abs(e.y - Y) < 2.5 &&
-      (heroD(e) < mustR || (COARSE && heroD(e) < 9 && aheadOf(e) > .45));
+    // crowd nearHero per-hero floor round41: round40 paired heroD per
+    // hero, but nearHero/prefetch still gated on the LOCAL floor alone --
+    // a person touching Frank on his floor while Sydney was a floor away
+    // (split heroes on stairs/terrace, MP remote at a counter) never
+    // must-drew and never prefetched, proxy at touching distance beside
+    // a full-model hero. heroD already returns 99 off both floors, so
+    // the local-Y gate only deleted the Frank-floor case; r40's
+    // under-terrace exclusion is unchanged (sim: Frank-touching must
+    // 0->1, under-terrace must/prefetch still 0, same-floor identical).
+    const nearHero = e => heroD(e) < mustR || (COARSE && heroD(e) < 9 && aheadOf(e) > .45);
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
-      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && Math.abs(e.y - Y) < 3)) &&
+      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && (Math.abs(e.y - Y) < 3 || Math.abs(e.y - FR.y) < 3))) &&   // crewCopy zone exception either-hero floor too (round41)
       (viewOf(e)._fwd >= 0 || nearHero(e) || e.clipHold))   // behind-camera bodies held full slots against today's centre; they still render as proxies
       .map(e => (e._pickScore = e.d - bonus(e), e)).sort((a, b) => a._pickScore - b._pickScore);   // bonus() in the comparator ran ~2x per comparison (~3,000 calls/pick incl. dine-room tests); score once
     const movingCopy = e => e.kind === 'crewCopy' && e.crew && ((e.moving || 0) > .01 || Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .05);   // a walking slim copy (hero loading/capped) must be rendered+animated, never capped into a frozen visible statue
@@ -8247,7 +8261,7 @@ function crowdTick(dt) {
     const pick3Set = new Set(pick3);   // round36 allocation: includes() inside the crowdLive loop was O(cap^2) per pick
     for (const e of crowdLive) if (!pick3Set.has(e)) { e.on = false; e._live = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick3) { e.on = true; e._live = true; if (e.obj) e.obj.visible = true;
-      else if (!e.loading && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue
+      else if (!e.loading && !e._makeDead && T >= (e._makeRetryAt || 0) && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue; _makeDead/_makeRetryAt = build-failure bound (round41, MAKEQ below)
         crowdSrc(e.m).then(s => { MAKEQ.push([e, s]); })   // fail/success recorded once per model in crowdSrc (round39)
           .catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; }); } }
     crowdLive = pick3;
@@ -8269,7 +8283,7 @@ function crowdTick(dt) {
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     const _preModels = new Set();
     CROWD.filter(e => !e.obj && !e.loading && !e.tourHold && !CSRC[e.m] && T >= (CSRC_FAIL[e.m] || 0) &&
-        Math.abs(e.y - Y) < 3 && (heroD(e) < 10 || (viewOf(e)._dlCam < 30 && e._fwd > 0 && Math.abs(e._ndcX) < 1.2)))
+        (Math.abs(e.y - Y) < 3 || Math.abs(e.y - FR.y) < 3) && (heroD(e) < 10 || (viewOf(e)._dlCam < 30 && e._fwd > 0 && Math.abs(e._ndcX) < 1.2)))   // prefetch either-hero floor (round41): Frank-floor models warm before he reaches them
       .sort((a, b) => (a._dlCam - 20 * (a._centreW || 0)) - (b._dlCam - 20 * (b._centreW || 0)))
       .filter(e => !_preModels.has(e.m) && _preModels.add(e.m))   // per-MODEL not per-person: two people in one outfit wasted both slots; cached models need no warming
       .slice(0, GOV.tier === 0 ? 3 : 2).forEach(e => { e.prefetched = true;   // centre-first distinct models she is walking toward; decode queue serial/prio unchanged, ceiling is the same 16 cached sources   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
@@ -8277,7 +8291,18 @@ function crowdTick(dt) {
   if (MAKEQ.length > 1) MAKEQ.sort((a, b) => (a[0]._makePri ?? 2) - (b[0]._makePri ?? 2) || (a[0]._pickScore || 0) - (b[0]._pickScore || 0));   // sort closure every frame even with an empty queue
   for (let built = 0; MAKEQ.length && built < 2;) { const [e, s] = MAKEQ.shift();
     if (!e.on) { e.loading = false; continue; }   // stale (demoted/behind since pick): building a hidden model ate the frame slot a centre person needed; clear loading or they stay proxy forever
-    const _mkT = performance.now(); crowdMake(e, s); built++;
+    // MAKEQ build guard round41: a crowdMake throw (clone/material on a
+    // corrupt cached source) escaped crowdTick, skipped impTick/render
+    // work that frame, and latched e.loading -- the person stayed proxy
+    // forever with no retry and no bound. Retry once after 5 s, then
+    // proxy-only for that person (realistic proxy, stability first);
+    // success clears loading like every other loader path.
+    const _mkT = performance.now();
+    try { crowdMake(e, s); e.loading = false; }
+    catch (err) { e.loading = false; e._makeFails = (e._makeFails || 0) + 1;
+      if (e._makeFails >= 2) e._makeDead = true; else e._makeRetryAt = T + 5;
+      console.warn('crowd make', e.m, err.message); }
+    built++;
     // Round26: flat 19ms let a 2nd model build land mid-judder on 75-165Hz targets (ema 18 = 30-60% misses); relative gate, phone 19 unchanged
     if (!(GOV.tier <= 1 && GOV.ema < (_relGov ? Math.min(_targetMs * 1.1, 19) : 19) && performance.now() - _mkT < 3)) break; }   // 2nd build only with real headroom (tier/EMA/first-build cost); weak tiers keep 1/frame. Before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
   impTick();
