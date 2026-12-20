@@ -61,7 +61,7 @@ const REQUIRED = [
   [/if \(Math\.abs\(fa\) > \.05\)/, 'lateral heading clamp .05 rad (round16: 7%->5% saturated lateral slide)'],
   [/e\.crew\.p\.phase !== e\._crewPh/, 'slim-copy phase sync gated on crew phase advancing (frozen crew phase must not freeze copy feet)'],
   [/if \(c\.p\) crewLoco\(c, locoSpSigned\(c\), dt\);   \/\/ loco even while capped out/, 'homeWalk loco runs capped-out (copy phase advances)'],
-  [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, \.55\)/, 'clip-owned pivot cap .55 concurrent residual (proxy shuffle via clipLegs)'],
+  [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, \.35\)/, 'clip-owned pivot cap .35 concurrent residual (proxy shuffle via clipLegs)'],
   [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 2\.6/, 'crew gesture/sing pivot cap .55 concurrent residual'],
   [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
   [/const arcRate = clamp\(1\.35 \/ Math\.max\(e\.vel \|\| 0, \.75\), 1\.05, 1\.8\)/, 'round20 arc-yaw cap 1.8 (was 1.5/vel cap3: veer sweep .27-.51 m/s)'],
@@ -106,7 +106,7 @@ const REQUIRED = [
   [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
   // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
-  [/npc && this\._locoSettle && this\.cur !== 'loco'/, 'Person loco settle path under gesture/sing/idle (slide2-crew)'],
+  [/npc && !layered && this\._locoSettle && this\.cur !== 'loco'/, 'Person loco settle-under non-layered gesture (slide2-crew+action-legs)'],
   [/const latEff = clamp\(Math\.abs\(lat\) - \.03, 0, \.45\) \* \.6;\n    if \(latEff > Math\.abs\(sp\)\)/, 'crewLoco lateral step unified .03/.6 (slide2 integration)'],
   [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
@@ -130,8 +130,8 @@ const REQUIRED = [
   [/const amp = clamp\(Math\.sqrt\(Math\.abs\(phaseSp\) \/ \.72\), \.34, 1\)/, 'Person sqrt amp heroes+NPC (hero creep legs visible)'],
   [/let eff = Math\.abs\(fwd\) >= shuffle \? \(e\._trans && fwd < 0 \? fwd \* \(1 - sitA\) : fwd\)/, 'sit travel forward full, back-in suppressed, shuffle fallback (round19 merged)'],
   [/e\._eff = eff;/, 'gait eff stored for full walkSp + proxy bob (round19 merged)'],
-  [/if \(this\.busy > 0 && Math\.abs\(phaseSp\) <= \.12\) return;/, 'Person busy gesture cancels when body translates heroes+NPC'],
-  [/if \(this\.held\) \{ if \(Math\.abs\(phaseSp\) < \.02\) return;/, 'Person held creep threshold .02 heroes+NPC'],
+  [/if \(this\.busy > 0 && !layered && Math\.abs\(phaseSp\) <= \.12\) return;/, 'Person non-layered busy cancels when body translates heroes+NPC'],
+  [/if \(this\.held && !layered\) \{ if \(Math\.abs\(phaseSp\) < \.02\) return;/, 'Person held creep threshold .02 heroes+NPC'],
   [/function heroStride\(p, dx, dz, dt, faceV/, 'hero measured-displacement stride feed (signed+lat+turn)'],
   [/const capTot = d > 3 \? 4\.3 : d > 1\.6 \? 3\.9 : 3\.45/, 'Frank follow TOTAL speed cap (was feedforward+catch=7.5)'],
   [/s\.dur = Math\.max\(dur, ang \/ 2\.6\)/, 'hero turnTo angle-scaled duration + pivot shuffle'],
@@ -142,6 +142,13 @@ const REQUIRED = [
   // round20 still-slides deep trace
   [/c\.p\.turnSp = clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.20 - \.05, 0, \.55\)/, 'crew turn shuffle ONE rule .20w-.05 (slide2)'],
   [/const amp0 = Math\.abs\(phaseSp\) > \.02 \?/, 'loco-entry amp0 creep gate .02 walk/run split (slide2)'],
+  [/const LAYER_CLIP = \/\^\(wave\|bow\|clap/, 'action-clip layering whitelist (Frank wave/carry/serve upper-body, loco legs)'],
+  [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\|shin\|foot\)/, 'layered clips strip hips/leg tracks at load (constant leg tracks replaced loco)'],
+  [/const layered = LAYER_CLIP\.test\(this\.cur \|\| ''\)/, 'loco layered gate: busy/held action no longer early-returns legs'],
+  [/lw = Math\.abs\(phaseSp\) > \.14 \? 3 : 6/, 'layered action weight 3 cruise / 6 standing vs loco upper sum 1'],
+  [/e\._dispSp = Math\.min\(dsp, 1\.6\)/, 'measured-displacement walk trigger (concurrent 339762c kept)'],
+  [/c\.copy\.obj\.visible = \(!on \|\| !c\.p\) && !!c\.copy\._live/, 'crewCopy single-owner _live cap (concurrent 339762c kept)'],
+  // round20 still-slides deep trace
   [/__act\.skip && e\._shuffle\) \? 6 : 1/, 'round20 skip queue-shuffle gait phase x6 (proxy+full)'],
   [/end\(\) \{ c\.moving = 0; c\.vel = 0; c\.avx = 0; c\.avz = 0; if \(c\.p\) crewLoco\(c, 0, \.016\); \}/, 'round20 staffWalk end settle-step not idle fade-drag'],
 ];
