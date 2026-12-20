@@ -7778,13 +7778,57 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     // through the paving on the breath cycle (phone close-up at cap range)
     const put = impPut; _impCtx.e = e; _impCtx.i = i; _impCtx.h = h; _impCtx.bob = bob; _impCtx.sy = sy; _impCtx.cy = cy;   // syy, not sy: the scale param shadowed sin(ry), so shoe/leg fore-aft offset used lz*1 instead of lz*sin(ry) on every turned proxy
     const _armDt = e._impArmT === undefined || T - e._impArmT > .25 ? 1 : Math.min(T - e._impArmT, .05); e._impArmT = T;   // proxy arm/bow rate-limit clock (round41): pose targets snapped in one frame while slim crossfades .35 s
-    const _bowTgt = e.pose === 'bow' ? .42 : 0;   // slim bow chest .42 + head .18: proxy bowed with arms back and torso/head bolt upright, unreadable as a bow (round41)
-    e._impBow = e._impBow === undefined || _armDt >= 1 ? _bowTgt : e._impBow + clamp(_bowTgt - e._impBow, -2.5 * _armDt, 2.5 * _armDt);
+    const _impFF = window.__act && __act.skip && __act.run ? 6 : 1;   // ⏭ seq beats run 6x: pitch/head/yaw/asy rates scale too or the copy lags every bow/reach beat (round42; arm rx/inw already did, round41)
+    /* Proxy chest/head pitch + head yaw parity (round42): round41 pitched
+       only pose-'bow', so every other slim CR_POSE head/chest beat read
+       bolt-upright at proxy -- waiter/host clip-'bow' (arms forward, torso
+       upright), queue/staff scan (head yaw +-0.68, hair fixed forward),
+       businessman/photographer lookdown (head .48 over the phone/camera),
+       coin reachLow (chest .30/head .64), passChef foldArm, cinema-window
+       counter, chairArm, dine lean/head, chat/listen/sway/clap/cheer nod.
+       Targets are the slim CR_POSE/DINE_ARM angles verbatim (chest P, head
+       total H, head yaw Y); idle/walk targets are 0, silhouette untouched. */
+    const _p0 = e.pose, _c0 = (e.clipHold && e.clipHold.name) || e.clipNow || null;
+    let _pT = 0, _hT = 0, _yT = 0, _cyT = 0;   // _cyT: chest yaw (scan/point), shoulders ride it below
+    if (_p0 === 'bow' || _c0 === 'bow') { _pT = .42; _hT = .60; }   // slim bow chest .42 + head .18: proxy bowed with arms back and torso/head bolt upright, unreadable as a bow (round41; clip-bow waiter/host added round42)
+    else if (e._trans) { _pT = .18 * Math.sin(PI * sitA); _hT = _pT; }   // sit/stand chest hinge like slim crowdPose, not a robot glide
+    else if (_p0 === 'scan') { _hT = .04; _yT = Math.sin(T * .85 + e.ph) * .68; _cyT = _yT * .235; }
+    else if (_p0 === 'lookdown' || _p0 === 'lookdownL' || _c0 === 'commute') { _pT = .08; _hT = .48; }
+    else if (_p0 === 'reachLow') { _pT = .30; _hT = .64; }
+    else if (_p0 === 'foldArm') { _pT = .14; _hT = .44; }
+    else if (_p0 === 'chairArm') { _pT = .14; _hT = .34; }
+    else if (_p0 === 'counter') { _pT = .08; _hT = .18; }
+    else if (_p0 === 'backpack') { _pT = .12; _hT = .28; }
+    else if (_p0 === 'dine' && e.meal && e.meal.arm) { _pT = e.meal.arm.lean; _hT = e.meal.arm.lean + e.meal.arm.head; _yT = e.meal.arm.headY || 0; }
+    else if (_p0 === 'chat') _hT = .07 + Math.sin(T * 2.1 + e.ph) * .05;
+    else if (_p0 === 'listen') { _pT = .05; _hT = .10 + Math.max(0, Math.sin(T * 2.3 + e.ph)) * .07; }
+    else if (_p0 === 'sway') _hT = -.05;
+    else if (_p0 === 'clap') _hT = -.08;
+    else if (_p0 === 'cheer') _hT = -.14;
+    else if (_p0 === 'aimCam' || _c0 === 'shoot') _hT = -.05;
+    else if (_p0 === 'radio') { _hT = .14; _yT = .18; }
+    else if (_p0 === 'sipArm') _hT = -.10;
+    else if (_p0 === 'eatArm') _hT = .12;
+    else if (_p0 === 'hold') { _hT = .24; _yT = Math.sin(T * .8 + e.ph) * .22; }
+    else if (_p0 === 'order' || _p0 === 'orderHoldL') _hT = .10 + Math.max(0, Math.sin(T * 2.2)) * .10;
+    else if (_p0 === 'reach' || _p0 === 'fetchTray' || _p0 === 'reachHoldL') { _pT = .10; _hT = .26; }
+    else if (_p0 === 'scanArm' || _p0 === 'scanArmHoldL') { _pT = .10; _hT = .22; }
+    else if (_p0 === 'holdReachArm' || _p0 === 'holdReachArmHoldL') { _pT = .10; _hT = .28; }
+    else if (_p0 === 'point' || _p0 === 'showwayArm' || _p0 === 'pointHoldL') { _hT = -.06; _cyT = -.12; }
+    else if (_p0 === 'showArm' || _p0 === 'showArmL' || _p0 === 'showArmLHoldR') _yT = Math.sin(T * .7 + e.ph) * .18;
+    else if (_p0 === 'pourArm') { _pT = .08; _hT = .22; }
+    else if (_p0 === 'trayArm' || _p0 === 'trayArmL' || _p0 === 'carryBoth' || _p0 === 'carryR' || _p0 === 'carryL' || _p0 === 'carryPair') _hT = .06;
+    const _pRate = 2.5 * _armDt * _impFF;   // entry/exit travel like the slim .35 s pose blend; authored osc rates (scan yaw .58, chat nod .11, dine chew .53) stay under the cap, stale/first snaps
+    e._impBow = e._impBow === undefined || _armDt >= 1 ? _pT : e._impBow + clamp(_pT - e._impBow, -_pRate, _pRate);
+    e._impHead = e._impHead === undefined || _armDt >= 1 ? _hT : e._impHead + clamp(_hT - e._impHead, -_pRate, _pRate);
+    e._impYaw = e._impYaw === undefined || _armDt >= 1 ? _yT : e._impYaw + clamp(_yT - e._impYaw, -_pRate, _pRate);
+    e._impChYaw = e._impChYaw === undefined || _armDt >= 1 ? _cyT : e._impChYaw + clamp(_cyT - e._impChYaw, -_pRate, _pRate);
     const _bow = e._impBow, _bowS = Math.sin(_bow), _bowC = Math.cos(_bow) - 1;   // rotate upper body about hipY+.05 so head/shoulders stay attached to the pitched torso
+    const _hd = e._impHead - _bow, _hairY = .018 * Math.cos(_hd) + .052 * Math.sin(_hd), _hairZ = .018 * Math.sin(_hd) - .052 * Math.cos(_hd);   // hair offset rotates by head-over-chest pitch, then yaw swings it round the head centre (scan face direction reads at cap range)
     put(impParts.torso, i, 0, hipY + .11 + .06 * _bowC, .06 * _bowS, .06 * sitA + sp * .05 * (1 - sitA) + _bow, 1.06, .78);
     put(impParts.hem, i, 0, hipY + .035 - .02 * sitA, 0, .06 * sitA, 1, .8, 1, 1 - .5 * sitA);
-    put(impParts.head, i, 0, headY + .39 * _bowC, .39 * _bowS, _bow * 1.43, .98, .98);
-    put(impParts.hair, i, 0, headY + .018 + .408 * _bowC + .052 * _bowS, .408 * _bowS - .052 * (1 + _bowC), -.1 + _bow * 1.43, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
+    put(impParts.head, i, 0, headY + .39 * _bowC, .39 * _bowS, e._impHead, .98, .98);
+    put(impParts.hair, i, _hairZ * Math.sin(e._impYaw), headY + .39 * _bowC + _hairY, .39 * _bowS + _hairZ * Math.cos(e._impYaw), -.1 + e._impHead, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
     put(impParts.scarf, i, 0, hipY + .285 + .235 * _bowC - .01 * _bowS, .235 * _bowS + .01 * (1 + _bowC), 1.32 + _bow, 1, 1);
     /* Proxy arms by state (hands audit): sd0 is the person's RIGHT
        (lx=-.215 facing +z), sd1 the left. The old code waved/carried/
@@ -7905,12 +7949,12 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         else { rx = -.9; inw = .42; asy = .94; armSet = true; }
       }
       const _armSt = (e._impArm ??= [null, null])[sd] ??= [rx, inw, asy];   // rate-limit pose/clip arm targets (round41): chat->photo/clap/order->reach snapped up to 2.2 rad in one frame at cap range while slim blends .35 s; 8 rad/s keeps authored osc (clap inw 1.6, wave .3x9=2.7, strum 1.5 rad/s) and walk swing untouched, stale/first state snaps
-      if (_armDt < 1) { const _mx = 8 * _armDt * (window.__act && __act.skip && __act.run ? 6 : 1);   /* ⏭ seq beats run 6x: arm rate scales too or the copy lags every grab/reach beat */ rx = _armSt[0] + clamp(rx - _armSt[0], -_mx, _mx); inw = _armSt[1] + clamp(inw - _armSt[1], -_mx, _mx); asy = _armSt[2] + clamp(asy - _armSt[2], -2 * _armDt, 2 * _armDt); }
+      if (_armDt < 1) { const _mx = 8 * _armDt * (window.__act && __act.skip && __act.run ? 6 : 1);   /* ⏭ seq beats run 6x: arm rate scales too or the copy lags every grab/reach beat */ rx = _armSt[0] + clamp(rx - _armSt[0], -_mx, _mx); inw = _armSt[1] + clamp(inw - _armSt[1], -_mx, _mx); asy = _armSt[2] + clamp(asy - _armSt[2], -2 * _armDt * _impFF, 2 * _armDt * _impFF); }
       _armSt[0] = rx; _armSt[1] = inw; _armSt[2] = asy;
-      const rz = inw * (R ? 1 : -1), _shoY = shoY + .18 * _bowC, _shoZ = .18 * _bowS;   // bow shoulders ride the pitched torso (round41)
-      put(impParts.arm, i * 2 + sd, side * .215, _shoY, _shoZ, rx, 1, 1, 1, asy, rz);
+      const rz = inw * (R ? 1 : -1), _shoY = shoY + .18 * _bowC, _shoZ = .18 * _bowS, _shoX = side * .215 * Math.cos(e._impChYaw);   // bow shoulders ride the pitched torso (round41); scan/point chest yaw swings the shoulder line, hands/items follow (round42)
+      put(impParts.arm, i * 2 + sd, _shoX, _shoY, _shoZ - side * .215 * Math.sin(e._impChYaw), rx, 1, 1, 1, asy, rz);
       const dl = .307 * asy;   // capsule end: hand spot for the pooled item
-      handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = _shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = _shoZ - dl * Math.cos(rz) * Math.sin(rx);
+      handPos[sd][0] = _shoX + dl * Math.sin(rz); handPos[sd][1] = _shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = _shoZ - side * .215 * Math.sin(e._impChYaw) - dl * Math.cos(rz) * Math.sin(rx);
       put(impParts.hand, i * 2 + sd, handPos[sd][0], handPos[sd][1], handPos[sd][2], 0, 1, 1);   // skin hand at the sleeve end, follows the state-aimed arm (item hand == hand sphere)
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       /* seated two-segment legs (round27): thigh level hip->knee, shin knee->ankle,
