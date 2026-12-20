@@ -5141,12 +5141,14 @@ const CREW = STAFF.map((e, i) => ({ id: e[3] + i, x: e[0], z: e[1], hx: e[0], hz
   h: 1.70 + (((e[0] * 7 + e[1] * 13) % 1) + 1) % 1 * .14 }));   // deterministic 1.70-1.84: crew are not all exactly 1.78, hero and slim copy agree
 CREW.push({ x: 0, z: -30, ry: 0, role: 'santa', h: 1.84, y: WALK, zone: null, p: null, loading: false, next: 6, hi: -99, vel: 0, moving: 0, k: -10, turnUsed: 0, path: [[-2.85, -4], [-2.85, -36], [2.85, -36], [2.85, -4]], seg: 0, sp: .88 },   // .88 on a .86 m cycle = 2.05 steps/s; 1.05 scurried at 2.45   // lane inset from the boba queue tails (-3.5,-15)/(3.65,-33): the old +-3.6 lane ran through both tail slots
   { x: -5.4, z: -47, ry: 0, role: 'caroler', h: 1.66, y: WALK, zone: null, p: null, loading: false, next: 2, hi: -99, vel: 0, moving: 0, k: -11, turnUsed: 0, ring: [0, -47, 5.6], a: PI, sp: .45 });
+for (const c of CREW) if (c.path || c.ring) { c.m = c.role; c.crew = c; c.ph = c.role === 'santa' ? 1.7 : 4.1; }   // roamers are proxy-eligible while their hero model loads / beyond the 44 m full cap: m/ph feed impColors/impTick, crew=self makes the loaded-model skip/blob guards work unchanged
 const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 0;
 /* one loader for every crew path (ambient, staffAt, staffReady): failure resets loading and backs
    off, so the next time she nears the counter the hero model really is fetched again */
 function ensureCrew(c) { if (c.p || c.loading || T < (c.retryAt || 0)) return; c.loading = true;
   person(c.role, c.h || 1.78).then(p => { c.p = p; c.loading = false; c.dead = false; c.fails = 0; p.role = c.role; p.post = c.post; p.npcLoco = true;   // NPC stride fixes (creep/reverse/turn-shuffle/amp-comp) never touch the heroes
       if (c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // swap-in at the slim copy's stride phase (shared _impPh: _wph goes stale while the copy is a proxy), not a random foot pop
+      else if (c._impPh !== undefined) p.phase = (((c._impPh / 2) % 1) + 1) % 1;   // roamer proxy -> hero swap at the proxy stride phase
       if (c.role === 'caroler' && typeof DYN !== 'undefined' && DYN.carolBook && !ACT.held.has(DYN.carolBook))
         attach(DYN.carolBook, p, 'L', [.14, -.06, .16], 0);   // her own songbook, home = her hand, never detach
       if (c.post === 'popcorn' || c.post === 'popcornCart') suppressCount(p.propOff, '*', 1);   // counted: attach/detach '*' must not clear the permanent post suppression
@@ -5207,6 +5209,9 @@ function crewUpdate(dt) {
           c.hi = T; c.look = 4; c.p.gesture('hoho'); say(c.hiText || ROLE_HI[c.role], 2.6, -1);
           if (window.__act && __act.met) __act.met[c.role] = true; } }
       if (c.p && (!held || c.p._locoSettle)) crewLoco(c, locoSpSigned(c), dt);   // always (action-legs layered legs + crew settle-under); non-layered busy loco returns itself
+      if (c.p && c.p.phase !== undefined) { c._impPh = c.p.phase * 2; c._impAmp = clamp(c.p.locoW ? c.p.locoW.walk : .28, .05, 1); }   // proxy phase mirrors the hero loco while capped out beyond 44 m
+      else if (!c.p) { const amp = clamp(Math.sqrt(Math.abs(mv) / .72), .28, 1); c._impAmp = amp;
+        c._impPh = (c._impPh || 0) + Math.abs(mv) / (.55 * crK(c) * amp) * 2 * dt; }   // loading roamer proxy strides at ground speed, never frozen-split
     }
     if (c.homeWalk && !(window.__act && window.__act.staffHold && window.__act.staffHold.has(c))) {
       // ambient return to post (scan usher): heroes are already free; she walks her lane home
@@ -5235,7 +5240,7 @@ function crewUpdate(dt) {
     // greet only when the gesture can actually fire (busy gesture = bubble with no wave + 14 s
     // cooldown burned), roughly facing her (turn first via look, greet next frames), and not
     // while a sequence holds staff (staffHold leak fix)
-    if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && dist < 3.0 && T - c.hi > 14 && c.p.busy <= 0 && (c.moving || 0) < .03) {   // roamer on a queue slot translating: no mid-stride gesture fade-drag
+    if (!staged && !serving && !tourOn() && !(window.__act && (window.__act.run || (window.__act.staffHold && window.__act.staffHold.size))) && Math.abs(c.y - Y) < 2.5 && dist < 3.0 && T - c.hi > 14 && c.p.busy <= 0 && (c.moving || 0) < .03) {   // floor gate: xz distance alone greeted/waved through the slab at heroes a storey away (roamer near-turn already had it)   // roamer on a queue slot translating: no mid-stride gesture fade-drag
       if (Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
       else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role]
             : ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(c.post) ? (c.post === 'passChef' ? 'bow' : c.clip ?? ROLE_CLIP[c.role]) : 'wave');   // restaurant staff greet from their job: no shaker/pan/tray vanishing for a wave
@@ -5245,9 +5250,15 @@ function crewUpdate(dt) {
       const dinePost = ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(c.post);
       c.next = dinePost ? R(3.5, 6.5) : R(6, 12);
       if (serving && c.post === 'passChef') procEmote(c.p, 2.2, POSES.pullchair, 'pullchair');   // plating/garnishing at the pass, hands over the dishes
+<<<<<<< HEAD
       else if (!serving && c.clip !== '' && dist < (dinePost ? 10 : 4.5)) c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
     if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk && !__act.run.heroWalk))
       crewLoco(c, 0, dt);   // staged between walk beats / under layered clip / after any clip: settle+shuffle, never pivot on clip legs or freeze split (loco gates non-layered busy/held itself; only his OWN lane is excluded: staffWalk/leadFollow drive loco(sp) in actTick. Hero walkTo must NOT exclude him -- waiter holding Sydney's/Frank's chair through the side-lane entry/exit froze at the waiterSlide ease-out split, walk weight .59-.75, for the whole ~2 s hero walk)
+=======
+      else if (!serving && c.clip !== '' && Math.abs(c.y - Y) < 2.5 && dist < (dinePost ? 10 : 4.5)) c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // same floor gate for the ambient work gesture; restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
+    if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk))
+      crewLoco(c, 0, dt);   // staged between walk beats / under layered clip / after any clip: settle+shuffle, never pivot on clip legs or freeze split (loco gates non-layered busy/held itself; isWalk excluded: his own lane drives loco(sp) in actTick)
+>>>>>>> origin/inspect22-npcworld
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
   }
 }
@@ -5535,12 +5546,12 @@ function crPropOn(e, group, want) {
     case 'student': return (want === 'sip' || (e.kind === 'student' && e.seq && e.sitAmt < .5)) && !e.holding && e.seatAct !== 'drink';   // the bench student carries his cup between window/bench (seated: bench cup + sip hand, one cup only); seated drinkers hold the crItem cup instead
     case 'hipster': return (want === 'coffee' || (e.kind === 'hipster' && e.seq && e.sitAmt < .5)) && !e.holding && e.seatAct !== 'drink';   // cafe hipster carries his cup in/out; seated it waits on the table
     case 'streetwearclerk': return want === 'show' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // wardrobe floor clerk carries the piece he is presenting between marks: it must not vanish for the walk and regrow on arrival
-    case 'fashionclerk': return want === 'fold';
+    case 'fashionclerk': return want === 'fold' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // floor clerk carries the stack between marks like the streetwear clerk: fold-only made it vanish for the walk and regrow on arrival
     case 'barista': return want === 'pour' || e.pose === 'showArm';
     case 'bobavendor': return want === 'serve' || e.pose === 'showArm';
     case 'chef': return want === 'stir' || e.pose === 'foldArm' || e.pose === 'chat' || e.pose === 'scan';   // pan/spoon stay in hand between stirs   // pan/spoon in hand while stirring or plating
     case 'bartender': return want === 'shake' || e.pose === 'chat' || e.pose === 'scan';   // shaker stays in hand between shakes, never vanishes mid-service
-    case 'giftclerk': return want === 'wrap' || e.pose === 'showArm';
+    case 'giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan' || e.pose === 'chat';   // stall keeper holds the piece between customers (chef pan / bartender shaker already stay): wrap-only vanished it for every scan/chat beat and regrew it on the next wrap; propBlankT still blanks the handed-over twin
     case 'vendor': return want === 'sell' && !!e.giftPost && e.post !== 'popcornCart';
     case 'cinema': return want === 'usher' && e.post !== 'popcorn';
     default: return false;
@@ -6621,11 +6632,11 @@ function crSeatTick(e, dt) {
   // back on the table (static cup reappears) for chat/sway; popcorn stays in
   // the lap of holders only, and only holders mime the hand-dip
   if (e.seatAct === 'drink') { e.pose = cyc < 3 ? 'sipArm' : cyc < 7 ? 'chat' : 'sway';
-    setHolding(e, cyc < 3 ? 'cup' : false); if (e.tableCup) e.tableCup.visible = cyc >= 3 && e.on && (!e.zone || e.zone.on); }   // no floating cup when the room is zoned off or the sitter is cap-hidden
+    setHolding(e, cyc < 3 ? 'cup' : false); if (e.tableCup) e.tableCup.visible = cyc >= 3 && crDrawn(e) && (!e.zone || e.zone.on); }   // no floating cup when the room is zoned off or the sitter is undrawn; a seated PROXY keeps her cup (e.on alone stripped every cap-overflow table)
   else if (e.seatAct === 'eat') { const m = dineMealTick(e, dt);   // real meal: scoop/lift/bite/chew/chat/sip, portions shrink
     e.pose = m.poseName; e.itemPitch = m.holding ? m.pitch : 0;
     setHolding(e, m.holding || false);
-    const vis = e.on && (!e.zone || e.zone.on);
+    const vis = crDrawn(e) && (!e.zone || e.zone.on);   // proxy diners keep plate/food/glass/fork: 33 diners vs cap 14 meant most tables went bare at the full->proxy swap
     if (e.tableFork) e.tableFork.visible = m.holding !== 'fork' && vis;   // fork on the plate rim while chatting/sipping
     if (e.tableGlass) e.tableGlass.visible = m.holding !== 'glass' && vis;
     if (e.tableFood) { m.foodScale = clamp((m.foodScale === undefined ? 1 : m.foodScale) + clamp((m.cleared ? 0 : 1) - (m.foodScale === undefined ? 1 : m.foodScale), -dt * 2.2, dt * 2.2), 0, 1);
@@ -6655,12 +6666,15 @@ function crSeatTick(e, dt) {
       if (hand) { const bs = hand.userData.baseScale || 1; hand.scale.setScalar(bs * Math.max(.001, handK)); }
       if (table) { table.scale.setScalar(Math.max(.001, tableK)); table.visible = tableK > .02 && vis; } } }
   else if (e.seatAct === 'sushi') {   // belt diner: reach for a plate, eat from the counter plate, chat — plate/tea stay on the counter, nothing held
-    e.pose = cyc < 2 ? 'reach' : cyc < 5 ? 'eatArm' : cyc < 8 ? 'chat' : 'sway'; setHolding(e, false); }
+    e.pose = cyc < 2 ? 'reach' : cyc < 5 ? 'eatArm' : cyc < 8 ? 'chat' : 'sway'; setHolding(e, false);
+    const vis = crDrawn(e) && (!e.zone || e.zone.on);   // gated here every frame, not only in the full-model render loop (proxy/undrawn state went stale)
+    if (e.tablePlate) e.tablePlate.visible = vis; if (e.tableCup) e.tableCup.visible = vis; }
   else if (e.seatAct === 'watch') { const holder = e.k % 5 < 3;
     e.pose = holder && cyc < 1.6 ? 'eatArm' : null; setHolding(e, holder ? 'popcorn' : false); }
   else { e.pose = cyc < 5 ? 'chat' : 'sway'; if (e.holding) setHolding(e, false); }
 }
-const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9, crSim = false; const crowdCam = new V3(1e9, 0, 0);
+const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9, crowdPickYaw = 0, crSim = false; const crowdCam = new V3(1e9, 0, 0);
+const crDrawn = e => (e.on && e.obj) || impList.includes(e);   // visible as full model OR proxy (loading full keeps its proxy, so impList membership alone covers that leg)
 /* Low-detail distant people: crowd beyond the full-model cap used to vanish in plain
    sight, then stood in as rainbow-tinted silhouettes (Frank: creative but weird).
    Now pooled 3D proxy people -- skin head, hair cap, muted winter coat, trousers,
@@ -6705,7 +6719,7 @@ function impColors() {   // natural colours per person, coat by role; called on 
     const i = w++; let hsh = 0; for (const ch of e.m) hsh = (hsh * 31 + ch.charCodeAt(0)) | 0;
     hsh = Math.abs(hsh + Math.round(e.ph * 97));
     impParts.head.setColorAt(i, _impC.set(IMP_SKIN[hsh % IMP_SKIN.length]));
-    impParts.hair.setColorAt(i, _impC.set(e.m === 'chef' ? '#f2eee6' : e.m === 'security' ? '#26324e' :
+    impParts.hair.setColorAt(i, _impC.set(e.m === 'chef' || e.m === 'santa' ? '#f2eee6' : e.m === 'security' ? '#26324e' : e.m === 'caroler' ? '#3a2a22' :
       e.m === 'cinema' ? '#7a2430' : IMP_HAIR[hsh % IMP_HAIR.length]));
     _impC.set(IMP_COAT[e.m] || IMP_GUEST[hsh % IMP_GUEST.length]).multiplyScalar(.92 + (hsh % 5) * .04);
     impParts.torso.setColorAt(i, _impC);
@@ -6812,6 +6826,7 @@ function crowdTick(dt) {
     e.poseAmt = clamp(e.poseAmt + (e.pose ? dt * 3.2 : -dt * 3.2), 0, 1);
     if (e.clipHold && (e.clipHold.t -= dt) <= 0) e.clipHold = null;
     if (e.propBlankT > 0) e.propBlankT -= dt;
+    if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && crDrawn(e) && e.clipNow !== 'sip' && e.clipNow !== 'coffee' && (!e.zone || e.zone.on);   // seq bench/cafe cup follows the drawn body (full or proxy), not only the full-model render loop
     if (e.qState === 'inside' && (e.insideT -= dt) <= 0 && QUEUES.dine) {
       e.qin = 0; e.qState = 'leaving';
       crSeq(e, [['go', -11.5, -57.7, .9], ['go', -10.6, -56.9, .95], ['go', -9.4, -56.9, 1.0], ['go', -9.4, -50.9, 1.05],
@@ -6942,7 +6957,7 @@ function crowdTick(dt) {
       e.x += shX * shK; e.z += shZ * shK; e._gx += shX * shK; e._gz += shZ * shK; } }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
-  if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
+  if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6 || Math.abs(angDiff(yaw, crowdPickYaw)) > .5) { crowdPickT = 0; crowdCam.copy(camera.position); crowdPickYaw = yaw; const cx = camera.position.x, cz = camera.position.z;   // fast yaw flick: the .3 s pick left the new view's people neither full nor proxy (invisible-solid) while the old view stayed drawn
     // sequence/director actors get draw priority (serving clerk, queue, photo,
     // performer/audience, chat, anyone holding an item or waving) and anyone
     // already drawn gets hysteresis, so the cap boundary does not blink people
@@ -7005,15 +7020,16 @@ function crowdTick(dt) {
     const impScore = e => { const dx = e.x - cx, dz = e.z - cz, dl = Math.hypot(dx, dz) || 1;
       const ahead = (dx * camFx + dz * camFz) / dl;
       return dl - (ahead > 0 ? ahead * ahead * 16 : ahead * 12); };
+    const roamProxy = CREW.filter(c => (c.path || c.ring) && !(c.on && c.p) && Math.hypot(c.x - cx, c.z - cz) < impR);   // Santa/caroler while loading or beyond the 44 m full cap: they were invisible-solid (hash includes them, no slim copy exists)
     impList = CROWD.filter(e => (!e.on || !e.obj) && !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&   // loading full model (e.on, no obj yet) keeps its proxy: excluded, a must-draw person was invisible-solid until MAKEQ/decode landed, then popped in close-up
-      (!e.zone || e.zone.on || (e.kind === 'crewCopy' && Math.hypot(e.x - cx, e.z - cz) < 30)) &&
+      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && Math.hypot(e.x - cx, e.z - cz) < 30)) &&   // nearHero zone exception mirrors the full pick: cap-overflow must-draw people in a zoned-off room got NEITHER full nor proxy (invisible-solid at touching distance)
       Math.hypot(e.x - cx, e.z - cz) < impR)   // no Y gate: elevated routes still see people; seated proxies sit on real chairs
-      .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N);
+      .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length).concat(roamProxy);   // IMP_N total unchanged: roamers reserve slots inside the cap
     impColors();
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     CROWD.filter(e => !e.obj && !e.loading && !e.prefetched && !e.tourHold && heroD(e) < 18 && Math.abs(e.y - Y) < 3)
       .sort((a, b) => heroD(a) - heroD(b)).slice(0, 2).forEach(e => { e.prefetched = true;   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
-        crowdSrc(e.m).catch(() => { CSRC_FAIL[e.m] = T + 30; }); }); }
+        crowdSrc(e.m).catch(() => { CSRC_FAIL[e.m] = T + Math.min(30, 2 ** (CSRC_FAIL[e.m + 'n'] = (CSRC_FAIL[e.m + 'n'] || 0) + 1)); }); }); }   // same exponential backoff as the pick loader: a flat 30 s prefetch failure blocked must-draw loading for half a minute (proxy-only at touching distance)
   for (let i = 0; i < 1 && MAKEQ.length; i++) { const [e, s] = MAKEQ.shift(); crowdMake(e, s); }   // before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
   impTick();
   camera.updateMatrixWorld();   // matrixWorldInverse was last frame's: edge walkers mixer-skipped a frame while body moved (frozen legs at screen edge)
@@ -7080,9 +7096,9 @@ function crowdTick(dt) {
       if (want === 'walk') setWalk(); else decayAmp();
     }
     // prop visibility before the frustum skip, so it is right on re-entry
-    if (e.tablePlate) e.tablePlate.visible = e.on && (!e.zone || e.zone.on);
-    if (e.tableCup && e.seatAct === 'sushi') e.tableCup.visible = e.on && (!e.zone || e.zone.on);
-    if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && e.on && e.wantClip !== 'sip' && e.wantClip !== 'coffee' && (!e.zone || e.zone.on);   // seated seq drinkers: cup on table/bench during chat/backpack, in hand while sipping, never left behind on the walk
+    if (e.tablePlate) e.tablePlate.visible = crDrawn(e) && (!e.zone || e.zone.on);
+    if (e.tableCup && e.seatAct === 'sushi') e.tableCup.visible = crDrawn(e) && (!e.zone || e.zone.on);
+    if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && crDrawn(e) && e.wantClip !== 'sip' && e.wantClip !== 'coffee' && (!e.zone || e.zone.on);   // seated seq drinkers: cup on table/bench during chat/backpack, in hand while sipping, never left behind on the walk
     if (e.propNodes) for (const n of e.propNodes) n.visible = crPropOn(e, n.name.slice(5), e.wantClip || 'idle');
     if (e.m === 'waiter') crWaiterSnap(e, e.wantClip || 'idle');   // snap on re-entry too, not only after the mixer (no stale tray)
     if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.9))) {   // 1.9 sphere: edge walkers entering frame already live; beyond it root placed every frame, mixer skipped = frozen legs sliding into view, so walkers still update
@@ -8007,7 +8023,7 @@ const SFX = (() => {
       setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3) * carouZone, .3);
       const now = ac.currentTime;
       if (cd < 15 && carouZone > 0 && now > bellAt) { bellAt = now + .62;   // bell follows the wash's wall gate: it used to ring at full level inside the east shops while the carousel wash was muffled
-        musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14)); }
+        musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14) * carouZone); }   // bell level follows the wash's wall factor, not only its zero gate (full-level bell inside east shops)
     }
     // Footsteps from actual travelled distance — but never while the escalator belt
     // or the carousel horse is moving her (that used to crunch on every ride)
