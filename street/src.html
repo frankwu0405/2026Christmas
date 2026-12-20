@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220aj';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220ak';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -1382,7 +1382,7 @@ const DRESS = {
     counter(sh, 5.4, u0, u1 + .6, '#fbeef0', '#f4efe6', 1.0, .9);   // north end z-40.8: cookie-box checkout slots (z-41.45/-40.95) clear the register (z-41.9), display box and domes
     for (let u = u0 + .5; u < u1 - 1.0; u += 1.1) { const x = X(XS + 5.4), z = zc + u;
       add('metal', sph(.16, 10, 6).scale(1, .55, 1).translate(x, WALK + 1.1, z), '#d8dde2'); add('trim', cyl(.025, .025, .36, 6).rotateX(PI / 2).translate(x, WALK + 1.05, z + .4), '#c8a070'); }
-    register(sh, 5.4, u1 - .5); staff(sh, 6.4, u1 - 1.1, 'chef');   // teacher at the register end of her counter (till/sample/class greet all reach her; she walks the lane south to teach)
+    register(sh, 5.4, u1 - .5); staff(sh, 6.4, u1 - 1.1, 'chef', '');   // teacher at the register end of her counter (till/sample/class greet all reach her; she walks the lane south to teach); '' = no ambient stir, she was miming a pan at the till
     priceBoard(sh, 4.9, u1 - 1.35, '烘焙教室 BAKING', [['雙人餅乾 Cookies', 'NT$880'], ['蛋糕 Cake', '兩人一顆'], ['圍裙 Apron', '借你']]);
     for (const u of [-3.6, -2.2]) { const x = X(XS + DEEP - .45), z = zc + u;   // wall ovens
       add('metal', box(.7, .85, 1.1).translate(x, WALK + 1.25, z), '#b8bec6'); add('glow', box(.02, .42, .72).translate(x - s * .36, WALK + 1.2, z), [1.6, .9, .45]); light(x, WALK + 1.2, z, [1, .6, .3], .5, 2.4, 'led'); }
@@ -5193,8 +5193,9 @@ function ensureCrew(c) { if (c.p || c.loading || T < (c.retryAt || 0)) return; c
   person(c.role, c.h || 1.78).then(p => { c.p = p; c.loading = false; c.dead = false; c.fails = 0; p.role = c.role; p.post = c.post; p.npcLoco = true;   // NPC stride fixes (creep/reverse/turn-shuffle/amp-comp) never touch the heroes
       if (c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // swap-in at the slim copy's stride phase (shared _impPh: _wph goes stale while the copy is a proxy), not a random foot pop
       else if (c._impPh !== undefined) p.phase = (((c._impPh / 2) % 1) + 1) % 1;   // roamer proxy -> hero swap at the proxy stride phase
-      if (c.role === 'caroler' && typeof DYN !== 'undefined' && DYN.carolBook && !ACT.held.has(DYN.carolBook))
-        attach(DYN.carolBook, p, 'L', [.14, -.06, .16], 0);   // her own songbook, home = her hand, never detach
+      // no DYN songbook attach: the baked book is part of her addons mesh in
+      // every clip, so a second flat book floated at her hip in front of it
+      // and the held entry forced a carry-cradle overlay on her idle/walk
       if (c.post === 'popcorn' || c.post === 'popcornCart') suppressCount(p.propOff, '*', 1);   // counted: attach/detach '*' must not clear the permanent post suppression
       scene.add(p.wrap); p.wrap.visible = !!c.on; crewSwapReset(c); })   // fresh model at copy phase+amp, no stale enforcer/turn state
     .catch(e => { c.loading = false; c.fails = (c.fails || 0) + 1;
@@ -8353,6 +8354,7 @@ const _personUpdate = Person.prototype.update;
    popcorn), so it stays hidden; waiter sets are clip scale-keyed and only
    suppressed while a DYN prop replaces them. */
 const STAFF_PROP_CLIP = { barista: 'pour', chef: 'stir', gift: 'wrap', cinema: 'usher', vendor: null, bartender: 'shake' };   // vendor gift never matches his posts (cocoa/bakery/choc/books/popcorn)
+const BARISTA_MUG = ['prop_mug', 'prop_cocoa', 'prop_marshmallow', 'prop_marshmallow.001', 'prop_marshmallow.002', 'prop_steam'];   // baked mug side of the pour; prop_pitcher is her hand prop and stays
 const WAITER_SETS = { order: ['prop_notepad', 'prop_pen'], placefood: ['prop_plate', 'prop_tray'],
   refill: ['prop_pot', 'prop_stream_coffee', 'prop_stream_wine', 'prop_tray'],
   wine: ['prop_bottle', 'prop_glass', 'prop_stream_wine', 'prop_tray'], serve: ['prop_tray'] };
@@ -8395,9 +8397,16 @@ Person.prototype.update = function (dt) {
     const dynInHand = [...ACT.held.values()].some(h => h.person === this);
     const _dp = (typeof DYN !== 'undefined') && DYN[{barista:'cafeCup',gift:'giftBox',cinema:'ticket'}[this.role]];
     const dynNear = _dp && this.wrap && _dp.position.distanceTo(this.wrap.position) < 2.2;
-    const on = !dynInHand && !dynNear && !this.proc && STAFF_PROP_CLIP[this.role] === this.cur && !this.propOff.has('*');
+    // cafe pour: the sequence suppresses the baked mug set only, so the
+    // pitcher stays in her hand over the DYN cup (was '*' = empty-hand mime)
+    const mugSuppressed = this.role === 'barista' && this.propOff.has('prop_mug');
+    const on = !dynInHand && (!dynNear || mugSuppressed) && !this.proc && STAFF_PROP_CLIP[this.role] === this.cur && !this.propOff.has('*');
     const sAct = this.acts && this.acts[this.cur], sRamp = sAct ? clamp(Math.min(sAct.time / .28, (sAct.getClip().duration - sAct.time) / .28), 0, 1) : 1;
-    for (const g of this.propGroups) { g.visible = on && !this.propOff.has(g.name);
+    // scene duplicate at the post: potChef stirs the real stew pot (baked
+    // pan was a second vessel, a black slab in his L hand); the bartender's
+    // coupe already waits filled on the bar (baked one = two coupes)
+    const postHide = this.post === 'potChef' ? /^prop_pan$/ : this.role === 'bartender' ? /^prop_coupe/ : null;
+    for (const g of this.propGroups) { g.visible = on && !this.propOff.has(g.name) && !(postHide && postHide.test(g.name));
       if (g.visible) g.scale.setScalar(Math.max(.001, sRamp)); }   // shaker/pan scale in with the work gesture, never snap
   }
   if (this.hhAmt > .01 && /^handhold_/.test(this.cur || '')) {
@@ -8538,6 +8547,9 @@ const POSES = {
      hero steps in / out): same angles as pullchair's peak, no sin envelope
      dropping the hands off the back mid-entry. Driven via procHold. */
   holdchair: k => [['upper_arm.R', .75, 0, -.25], ['forearm.R', .35, 0, 0], ['upper_arm.L', .75, 0, .25], ['forearm.L', .35, 0, 0], ['chest', .14, 0, 0], ['head', .2, 0, 0]],
+  /* sustained one-hand hold-out (card reader offered while Frank taps):
+     reach's sin envelope dropped the hand back to the hip mid-tap */
+  holdReach: k => [['upper_arm.R', .8, 0, -.18], ['forearm.R', .3, 0, 0], ['head', .18, 0, 0], ['chest', .1, 0, 0]],
   /* Frank takes a bite/sip from what Sydney is holding: lean in, hands stay
      cradling whatever he already carries (never a second invisible prop) */
   shareBite: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
@@ -8662,8 +8674,6 @@ function heldTick(dt = 1 / 60) {
         prop.rotation.y = h.putting.fromRy + angDiff(h.putting.fromRy, h.putting.ry) * e;
       if (u >= 1) { prop.position.copy(h.putting.to); ACT.held.delete(prop); clearSuppress(prop); applyCarry(); }
       continue; }
-    if (prop === DYN.carolBook)   // cradled up for sing, lowered for wave/greet/bow: offset only, never a pop
-      h.off[1] += ((h.person.cur === 'sing' ? -.06 : -.24) - h.off[1]) * .08;
     h.person.wrap.updateMatrixWorld(true);
     h.person.handPos(h.side, _av);
     const f = h.person === PEOPLE.frank ? FR.face : h.person === PEOPLE.sydney ? face : h.person.wrap.rotation.y;
@@ -8677,6 +8687,9 @@ function heldTick(dt = 1 / 60) {
       const pouring = h.person.cur === 'wine' || h.person.cur === 'refill';
       h.tilt = (h.tilt || 0) + ((pouring ? .85 : 0) - (h.tilt || 0)) * .14;
       prop.rotation.order = 'YXZ'; prop.rotation.x = h.tilt;
+      if (!(h.t < 1)) { const g = .16;   // pivot at the grip (local y .16), not the base: base-pivot swung the body ~.18 m out of his hand at full pour
+        prop.position.x -= g * Math.sin(h.tilt) * s; prop.position.y += g * (1 - Math.cos(h.tilt));
+        prop.position.z -= g * Math.sin(h.tilt) * c; }
       // the stream is drawn bottle-mouth -> glass rim every frame, so it can
       // never float beside either; it starts/stops with the tilt
       if (typeof WINE_STREAM !== 'undefined' && WINE_STREAM) {
@@ -8693,7 +8706,10 @@ function heldTick(dt = 1 / 60) {
     if (typeof DYN !== 'undefined' && (prop === DYN.glassS || prop === DYN.glassF)) {
       const sipping = h.person.proc && h.person.proc.name === 'sipGlass';
       h.gTilt = (h.gTilt || 0) + ((sipping ? -.48 : 0) - (h.gTilt || 0)) * .12;   // bowl tilts back to the lips on a sip, upright for the toast
-      prop.rotation.order = 'YXZ'; prop.rotation.x = h.gTilt; }
+      prop.rotation.order = 'YXZ'; prop.rotation.x = h.gTilt;
+      if (!(h.t < 1)) { const g = .06;   // pivot at the stem grip, same base-pivot drift as the bottle, smaller
+        prop.position.x -= g * Math.sin(h.gTilt) * s; prop.position.y += g * (1 - Math.cos(h.gTilt));
+        prop.position.z -= g * Math.sin(h.gTilt) * c; } }
   }
 }
 
@@ -10353,9 +10369,9 @@ function checkoutSeq(item, till = null, opts = {}) {
       ...(collItems.length ? [   // clerk gathers the whole collection onto the counter in three batches, exact models
         doStep(() => say2('全部各一件，我幫妳拿來 · One of everything — gathering them all')),
         ...[['plush', '七款玩偶 · all seven plush'], ['cloth', 'T恤和連帽衫 · tees and hoodies'], ['small', '托特包和帽子 · totes and caps']]
-          .flatMap(([grp, cap]) => [staffPose(c, 'reach', .9),
+          .flatMap(([grp, cap]) => [staffPose(c, 'pullchair', .45, .9),   // both hands set the batch down; it appears at the hands' peak, not after they drop
             doStep(() => { for (const it of collItems.filter(q => q.userData.collGroup === grp)) it.visible = true;
-              say2(cap); }), wait(.35)]),
+              say2(cap); }), wait(.45)]),
         staffPose(c, 'scan', 1.1),
         doStep(() => say2('嗶嗶嗶 · Beep beep beep — ' + items.length + ' 件 · ' + items.length + ' pieces'))]
       : items.flatMap(it => [staffPose(c, 'scan', .8),
@@ -10366,11 +10382,11 @@ function checkoutSeq(item, till = null, opts = {}) {
       doStep(() => { setBagsDown([T.bagsAt[0], T.bagsAt[1], WALK]); ACT.bagsAside = true; })] : []),   // beside his south leg, not behind him (east); aside-flag so ✕ re-arms the bags watch
     ...(items.length ? [doStep(() => say2('一共 NT$' + total.toLocaleString('en-US') + (wrapFee ? '（含包裝）' : '') + ' · Frank 請客'))] : []),
     doStep(() => { paid = true; ACT.pendingPaid = items.slice(); if (window.__xtSave) __xtSave(); }),   // ✕ during/after the tap: items come back unpaid, so the refund is said out loud (onCancel); pendingPaid lets a refresh in the bagging window keep what Frank paid for
-    par([clipStep('frank', 'payphone', 2.2), staffPose(c, 'reach', 2.2)]),
+    par([clipStep('frank', 'payphone', 2.2), staffPose(c, 'holdReach', 2.2)]),
     /* clerk bags the exact thing (never a default-model swap: the held model
        goes into the bag) and hands the bag to Frank, who carries it.
        Things only — food/drink consumables never come through the till. */
-    ...(items.length ? [staffPose(c, 'reach', .9),
+    ...(items.length ? [staffPose(c, 'pullchair', .45, .9),   // two hands into the bag; items vanish + bag lands at the hands' peak
       doStep(() => { ACT.pendingPaid = null; for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.inBag = true; it.userData.putBack = null; it.userData.collection = false;
           it.traverse(o => { if (o.userData.hanger) o.visible = false; });   // clerk bags the hoodie off its hanger
           (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
@@ -11368,13 +11384,13 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
     staffWalk(c, [[-18.85, -2.75]]), staffFace(c, -18.28, -2.7, .4),
     restockStep(DYN.cafeCup),   // binned/set-down cup restocks at the machine, never arcs in from the bin
     doStep(() => say2('Making it fresh · 現做中')),
-    doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // counted: DYN cup at the machine is the cup, no baked twin during pour; released after place below
+    doStep(() => { if (c.p) for (const n of BARISTA_MUG) suppressCount(c.p.propOff, n, 1); }),   // counted: DYN cup at the machine is the cup, no baked mug twin during pour; pitcher stays in hand; released after place below
     staffClip('barista', -18.85, -2.75, 'pour', 2.0),   // full 2.0 s clip, was cut at 1.6
     ...staffFetch(c, DYN.cafeCup, 'R', [0, -.06, .04]),
     staffWalk(c, [[-18.7, -5.85]]), staffFace(c, -17.12, -5.85, .4),
     doStep(() => say2('Careful, it is hot · 小心燙')),
     ...staffPlace(c, DYN.cafeCup, [-18.0, WALK + 1.06, -5.85]),   // counter centre: .7 m from the barista, not .9
-    doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', -1); }),   // pour suppression released; heroTake adds her own
+    doStep(() => { if (c.p) for (const n of BARISTA_MUG) suppressCount(c.p.propOff, n, -1); }),   // pour suppression released; heroTake adds her own
     ...heroTake('sydney', DYN.cafeCup, sydSide, [0, -.02, .05], 'prop_cup'),
     doStep(() => say2(frankCup ? 'One for Sydney · Sydney 的'
       : ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank ? 'Frank 已經有一杯了 · Frank already has his'
@@ -11387,13 +11403,13 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
         ...staffPlace(c, DYN.cafeCupF, [-18.28, WALK + 1.06, -2.35])] : []),
       staffWalk(c, [[-18.85, -2.5]]), staffFace(c, -18.28, -2.35, .4),
       restockStep(DYN.cafeCupF),
-      doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // same baked-twin suppression as Sydney's pour
+      doStep(() => { if (c.p) for (const n of BARISTA_MUG) suppressCount(c.p.propOff, n, 1); }),   // same baked-mug suppression as Sydney's pour, pitcher in hand
       staffClip('barista', -18.85, -2.5, 'pour', 2.0),
       ...staffFetch(c, DYN.cafeCupF, 'R', [0, -.06, .04]),
       staffWalk(c, [[-18.7, -4.95]]), staffFace(c, -17.12, -4.95, .4),
       doStep(() => say2('And one for Frank · Frank 的')),
       ...staffPlace(c, DYN.cafeCupF, [-18.0, WALK + 1.06, -4.95]),
-      doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', -1); }),
+      doStep(() => { if (c.p) for (const n of BARISTA_MUG) suppressCount(c.p.propOff, n, -1); }),
       ...heroTake('frank', DYN.cafeCupF, 'R', [0, -.02, .05], 'prop_cup')] : []),
     ...bagsAttachNowSteps(hadBags),   // back in his hands at the counter, not wherever the tap happened
     ...(frankCup && hadBags ? [doStep(() => {   // cup + one bag: carry overlay owns both arms, not the one-bag clip (tea parity)
@@ -12638,7 +12654,7 @@ function rsvSeatedState() {
       ...(billAtTable ? [] : [wPut(c, DYN.bill, [-26.12, TOP, -45.3], -PI / 2)]),   // Frank's south-west cloth, oriented to him: the old spot was exactly his dessert plate, folder through the plate
       doStep(() => say2('The bill, Frank — NT$2,880 · Frank，帳單 NT$2,880')),
       ...pocketHeldSteps('frank'),   // keepsake in his scan hand tucks away: Frank taps NT$2,880 with a real free hand, never through a keepsake fist
-      par([staffPose(c, 'reach', 2.3), procStep('frank', 'scan', 2.3, true)]),   // reader held out, Frank taps his phone
+      par([staffPose(c, 'holdReach', 2.3), procStep('frank', 'scan', 2.3, true)]),   // reader held out, Frank taps his phone
       doStep(() => { RSV.paid = true; say2('Tap · 嗶，謝謝'); }),   // latch at the tap, before bill/reader return to the bar
       wGrab(c, DYN.bill, 'L', [0, -.05, .05], 'prop_tray'),
       staffWalk(c, [APP, ...TO_BAR_BILL], 1.55), staffFace(c, -18.15, -54.75, .45),   // no bartender shake at the bill/reader
@@ -13386,7 +13402,7 @@ spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
     doStep(() => say2(n + ' 盤，一共 NT$' + total + ' · ' + n + ' plates')),
     ...pay.steps,
     doStep(() => { tapped = true; ACT.sushiPaidPending = n; if (window.__xtSave) __xtSave(); }),   // ✕ during/after the tap: refund said out loud, plates stay unpaid; a refresh in the tap window must not charge Frank twice
-    par([procStep('frank', pay.side === 'L' ? 'scanL' : 'scan', 2.0, true), staffPose(c, 'reach', 2.0)]),   // Frank taps with the freed hand, never Sydney, never the cocoa hand
+    par([procStep('frank', pay.side === 'L' ? 'scanL' : 'scan', 2.0, true), staffPose(c, 'holdReach', 2.0)]),   // Frank taps with the freed hand, never Sydney, never the cocoa hand
     doStep(() => { applied = true; ACT.sushiPaidPending = 0; SUSHI.credit += n; SUSHI.plates = 0; SUSHI.stacked = 0; sushiSyncStack();   // chef clears the stack
       say2('Frank 請客 · Frank pays NT$' + total + ' 嗶，謝謝' + (SUSHI.credit >= 5 ? ' · 可以轉扭蛋了！' : ' · 扭蛋進度 ' + SUSHI.credit + '/5'));
       ACT.staffHold.delete(c); }),
@@ -13802,6 +13818,7 @@ for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
         ...staffPlace(c, prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z])] : []),
       staffWalk(c, [[18.4, laneZ]]), staffFace(c, 19.05, prop.userData.home.z, .4),
       restockStep(prop),   // binned OR set down across town: fresh cup restocks inside the sealer, never arcs in
+      staffPose(c, 'pullchair', .55, 1.1),   // two-hand seal press on the machine before the cup comes off it
       doStep(() => { applyTeaLook(prop, drink); resetEdible(prop);   // correct drink BEFORE the carry, never the previous order's look
         prop.userData.label = (prop === DYN.teaCupF ? "Frank's " : '') + name; }),
       ...staffFetch(c, prop, 'R', [0, -.08, .05])]; };   // sealed cup off the machine, carried — not spawned in her hand
@@ -14194,7 +14211,7 @@ function hotpotSeatedState(phase = {}) {
       staffReady(c),
       ...chefToTable(c), staffFace(c, 14.66, -71.2, .45),
       doStep(() => say2('一共 NT$880 · NT$880 in total')),
-      par([staffPose(c, 'reach', 2.0), procStep('frank', 'scan', 2.0, true)]),   // Frank taps, chef holds the reader out
+      par([staffPose(c, 'holdReach', 2.0), procStep('frank', 'scan', 2.0, true)]),   // Frank taps, chef holds the reader out
       doStep(() => { HP.paid = true; HP.stage = 'done'; say2('Frank 請客 · Frank pays NT$880 嗶，謝謝'); }),
       staffEmote(c, 'bow', 1.4),
       staffWalk(c, LANE_BACK, 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c),
@@ -14308,7 +14325,7 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
       doStep(() => { setBagsDown([-5.42, -13.65, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),
     clipStep('frank', 'payphone', 2.0),
     doStep(() => { paid = true; servePaidLatch(DYN.vendorCup, 'sydney', sydSide, [0, -.02, .05], 'prop_cup'); say2('Frank 請客 · Pouring · 倒熱可可中'); }),
-    staffEmote(c, 'sell', 1.6),
+    staffPose(c, 'pullchair', .8, 1.6),   // both hands working the urn tap: sell was an empty gift cradle (baked gift never shows at vendor posts)
     restockStep(DYN.vendorCup),   // binned/set-down cup restocks on the cart counter, never arcs in from the bin
     staffWalk(c, [[-7.25, -15.3]], 1.1), staffFace(c, -5.42, -15.3, .4),   // step to the counter: cup is .7 m away, not 1.43
     ...staffFetch(c, DYN.vendorCup, 'R', [0, -.06, .04]),
@@ -14399,7 +14416,7 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets · Frank pays', () => {
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown([-19.55, -81.55, CF]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),   // bags beside Frank's legs so his hands are free to pay
     walkTo({ frk: [[-19.15, -82.45, CF]], frkFace: PI }),   // Frank steps up to the reader himself — Sydney never pays
-    par([clipStep('frank', 'payphone', 2.0), staffPose(c, 'reach', 2.0)]),   // Frank taps his phone on the reader, clerk holds it out
+    par([clipStep('frank', 'payphone', 2.0), staffPose(c, 'holdReach', 2.0)]),   // Frank taps his phone on the reader, clerk holds it out
     doStep(() => { paid = true; DYN.ticket.userData.paidPending = true; if (window.__xtSave) __xtSave(); say2('Frank 付好了 · Frank paid NT$640 嗶'); }),   // paidPending: a refresh before pocketing keeps the tickets, Frank never pays twice
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // counted: DYN ticket is the ticket, no baked twin; released below
     staffClip('cinema', -18.6, -84.15, 'usher', 1.2),
@@ -14464,6 +14481,7 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
       say2('Staff collect the tickets · 工作人員收票'); }),   // baked ticket off while the DYN ticket is in her hand, even mid-usher-clip
     wait(.85),   // hold the collected tickets up a beat: the collection itself must be seen, not blink past
     staffEmote(c, 'usher', 1.2),   // the usher herself, not nearest-cinema-to-her-post (that is the seller once she has led them to the door)
+    staffPose(c, 'pullchair', .55, 1.0),   // both hands to the ticket for the tear (usher clip alone is one hand + palm-out)
     doStep(() => say2('Tearing the stub · 撕下票根')),
     par([staffPose(c, 'reach', .45, .9),
       ...(takeSide ? [procStep(holderWho, holderReach, .45, false, .9)] : [])]),   // stub return reach, other hand cradling
@@ -14647,6 +14665,7 @@ function buyPopcorn() {   // concessions menu item (below), not its own proximit
     restockStep(DYN.popcorn),   // binned/set-down bucket restocks in the kettle, never arcs in from the bin
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2),      // behind-counter lane to the kettle, clear of the usher's post and the kettle body (.75 m south of it)
     staffFace(c, 20.65, ZM + 1.9),
+    staffPose(c, 'pullchair', .55, 1.1),   // both hands scoop/fill the bucket in the kettle before it comes out
     staffPose(c, 'reach', .45, .9),
     doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .05], 0, '*'); }),   // fresh bucket from the kettle, hand at the rim, at reach peak
     wait(.45),
@@ -14748,6 +14767,7 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
       servePaidLatch(DYN.cola, colaDest.who, colaDest.side, [0, -.06, .05]); say2('Frank 請客 · Frank pays NT$140 嗶'); }),
     restockStep(DYN.popcorn), restockStep(DYN.cola),
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2), staffFace(c, 20.65, ZM + 1.9),
+    staffPose(c, 'pullchair', .55, 1.1),   // scoop/fill in the kettle, combo too
     staffPose(c, 'reach', .45, .9),
     doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .05], 0, '*'); }),
     wait(.45),
