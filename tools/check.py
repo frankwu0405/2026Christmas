@@ -866,6 +866,24 @@ def main():
         check(needle in src, f"street round32: {why}", needle[:60])
     check("Stuck-CONNECTING watchdog (round32)" in mpjs and "_connectAt" in mpjs,
           "mp round32: wedged readyState-0 socket recycled by tick after 10 s")
+    # Round33 world invariants: per-hero floor twins (go-skip / sit-stand
+    # mark / clerk + standing nearSomeone), proxy item pool fragmentation
+    # eviction, MP seq-reset recovery without peer-join.
+    for needle, why in [("const heroNearPt = (x, z, y, r)",
+                         "inspect33 world: per-hero floor helper, no Y-gated min(P,FR)"),
+                        ("heroNearPt(s[1], s[2], e.y, 1.1)",
+                         "inspect33 world: go-skip counts Frank camping the mark on-floor"),
+                        ("heroNearPt(mx, mz, e.y,",
+                         "inspect33 world: sit/stand never glides into Frank on the seat mark"),
+                        ("heroNearPt(e.x, e.z, e.y, 4.5)",
+                         "inspect33 world: clerk gesture needs a hero on the clerk floor"),
+                        ("heroNearPt(e.x, e.z, e.y, dineStaff ? 11 : 4.5)",
+                         "inspect33 world: dine/standing staff work for the hero on their floor"),
+                        ("pool fragmentation (round33)",
+                         "inspect33 world: stale-kind proxy items evicted, 44 cap unchanged")]:
+        check(needle in src, f"street round33: {why}", needle[:60])
+    check("Seq-reset recovery (round33)" in mpjs and "pushed === 'reset'" in mpjs,
+          "mp round33: partner reload + lost peer-join recovers without stale kick")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
