@@ -1071,6 +1071,17 @@ def main():
                         ("film wind stepped .0285->0 at the x=23 door plane (round40)",
                          "music film wind door-plane continuity")]:
         check(needle in src, f"street round40-venues: {why}", needle[:60])
+    # Round41 venues invariants: Frank's root fork rides his empty L
+    # fork hand (sushi/popcorn bucket in R, seatedEatLHoldR), with the
+    # successor decay following hand.L; treat-in-L and Sydney L-eat
+    # stay forkless.
+    for needle, why in [("Frank's root fork also rides his empty L fork hand",
+                         "Frank L-fork visibility seatedEatLHoldR"),
+                        ("L-bite successor follows hand.L, not hand.R",
+                         "Frank L-fork successor follow hand"),
+                        ("Frank empty-L fork hand hands off too",
+                         "Frank L-fork forkState hand-off")]:
+        check(needle in src, f"street round41-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
