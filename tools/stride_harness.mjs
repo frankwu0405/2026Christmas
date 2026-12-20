@@ -49,7 +49,13 @@ const REQUIRED = [
   [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, 1\.0\)/, 'clip-owned-legs pivot turn cap 1.0 rad/s'],
   [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.9 : 2\.6/, 'crew gesture/sing pivot cap .9 rad/s'],
   [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
-  [/crTurn\(e, want, dt, 3\.0\)/, 'crMove turn rate 3.0'],
+  [/const arcRate = clamp\(1\.5 \/ Math\.max\(e\.vel \|\| 0, \.5\), 1\.2, 3\.0\)/, 'crMove arc-yaw cap velocity-scaled (round17: 3.0 rad/s swept planted feet .51 m/s at cruise)'],
+  [/crTurn\(e, want, dt, arcRate\)/, 'crMove main turn arc-capped'],
+  [/crTurn\(e, Math\.atan2\(dx, dz\), dt, arcRate\)/, 'crMove waypoint turn arc-capped'],
+  [/\(!e\.on \|\| !e\.obj\) && !e\.tourHold/, 'loading full model keeps proxy (no invisible-solid pop-in)'],
+  [/want === 'walk' \? \.06 : e\.cur === 'walk' \? \.12/, 'clip->walk fade .06 (excursion dilution drag halved)'],
+  [/this\.acts\[this\.cur\]\.fadeOut\(\.1\)/, 'Person gesture->loco fade .1'],
+  [/crMove\(e, w\.leg\[0\], w\.leg\[1\], dt, 1\.05, w\.legs\.length \? \.3 : \.09\)/, 'dine waiter aisle nodes flow arr .3, final mark .09'],
   // proxy gait
   [/const feet = \[0, 1\]\.map/, 'proxy stance-linear feet'],
   [/const ampS = e\._impAmp \?\? clamp\(sp \/ \.72, \.18, 1\)/, 'proxy ampS = single-owner _impAmp (turn shuffle visible, no rest collapse)'],
@@ -310,6 +316,41 @@ scenario('slim-copy frozen crew phase (round16 gate)', () => {
 }, (r) => [[Math.abs(r.oldAdvance) < 0.05, 'old reset should net ~0 (bug mirror)'],
            [r.newAdvance > 5, `gated copy phase advance ${r.newAdvance} over 6 m lane`],
            [r.latFrac05 < 0.051, 'lateral clamp fraction']]);
+
+// round17: arc-yaw planted-foot sweep. Root yaw omega sweeps the planted
+// foot sideways at omega*r (r~.17 m shoe offset); old flat 3.0 rad/s at
+// cruise = .51 m/s sweep, 43 deg yaw inside one .25 s stance. Velocity-
+// scaled cap 1.5/vel: ~1.6 rad/s at .95 m/s, rising as cos(diff) slows a
+// turn-first start. Mirror heading/speed/step-direction-clamp dynamics.
+scenario('arc-yaw cap (round17)', () => {
+  const sim = (capFn, err0, sp = 0.95, dt = 1 / 60) => {
+    let ry = 0, vel = sp, t = 0, lat = 0, maxOm = 0, x = 0, z = 0;
+    for (let f = 0; f < 600; f++) { t += dt; const diff = err0 - ry;
+      const step = clamp(diff, -capFn(vel) * dt, capFn(vel) * dt); ry += step;
+      maxOm = Math.max(maxOm, Math.abs(step) / dt);
+      vel += clamp(sp * clamp(.25 + .75 * Math.cos(diff), .1, 1) - vel, -2.6 * dt, dt);
+      const a = ry + clamp(err0 - ry, -.05, .05);
+      x += Math.sin(a) * vel * dt; z += Math.cos(a) * vel * dt;
+      lat += Math.abs(Math.sin(clamp(err0 - ry, -.05, .05))) * vel * dt;
+      if (Math.abs(err0 - ry) < .01 && f > 10) break; }
+    return { t, lat, maxOm, sweepSp: maxOm * .17 }; };
+  const cap = v => clamp(1.5 / Math.max(v, .5), 1.2, 3.0);
+  const old66 = sim(() => 3.0, 1.15), new66 = sim(cap, 1.15), new23 = sim(cap, .4);
+  const corner = capFn => { let ry = 0, vel = .95, x = 0, z = 0, over = 0, dt = 1 / 60;
+    for (let f = 0; f < 900; f++) { const want = Math.atan2(20 - x, -z);
+      const diff = ((want - ry + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      ry += clamp(diff, -capFn(vel) * dt, capFn(vel) * dt);
+      vel += clamp(.95 * clamp(.25 + .75 * Math.cos(diff), .1, 1) - vel, -2.6 * dt, dt);
+      const a = ry + clamp(diff, -.05, .05); x += Math.sin(a) * vel * dt; z += Math.cos(a) * vel * dt;
+      over = Math.max(over, Math.abs(z)); if (x > 19) break; } return over; };
+  return { oldSweep: +old66.sweepSp.toFixed(2), newSweep: +(cap(.95) * .17).toFixed(2), maxOm66: +new66.maxOm.toFixed(2),   // cruise sweep at .95 m/s; maxOm66 rises only as cos(diff) slows the turn-first start
+    align66Old: +old66.t.toFixed(2), align66New: +new66.t.toFixed(2),
+    lat66New: +new66.lat.toFixed(3), align23New: +new23.t.toFixed(2),
+    cornerOld: +corner(() => 3).toFixed(2), cornerNew: +corner(cap).toFixed(2) };
+}, (r) => [[r.newSweep < .3, `cruise planted sweep ${r.newSweep} m/s (old ${r.oldSweep})`],
+  [r.align66New < .85, `66deg align ${r.align66New}s (old ${r.align66Old})`],
+  [r.lat66New < .04, `lateral during align ${r.lat66New} m`],
+  [r.cornerNew < .45, `corner overshoot ${r.cornerNew} m (old ${r.cornerOld})`]]);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
