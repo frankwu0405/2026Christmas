@@ -9177,7 +9177,8 @@ const SFX = (() => {
       car *= 1 + (Math.exp(-depth / 2.4) - 1) * row;
       wind *= 1 + ((1 + (.28 - 1) * at) * Math.exp(-depth / 6) - 1) * row; // deep rooms lose the arcade wind too
     }
-    if (y < 3 && z < -78) music *= 1 - .45 * smooth(-78, -86, z);   // north plaza / tree corner: .55 bed eased in over 8 m (was a one-step halving at z=-82)
+    const plaza = y < 3 && z < -78 ? 1 - .45 * smooth(-78, -86, z) : 1;
+    music *= plaza;   // north plaza / tree corner: .55 bed eased in over 8 m (was a one-step halving at z=-82)
     if (y < 3 && z < -104) { const corner = smooth(-104, -116, z);   // their corner: street speakers far away, wind up — gradients, not steps at z=-110
       music *= 1 - .82 * corner; cutoff = Math.min(cutoff, 10000 + (2400 - 10000) * corner);
       wind += (.9 - wind) * corner; }
@@ -9195,12 +9196,14 @@ const SFX = (() => {
       cine = true;
       const d = -XS - x; // metres west of the street portal
       const cw = smooth(-86, -84.5, z) * smooth(-63.5, -65, z);   // corridor z-edges blend to the plaza/shop targets (round33: hard z=-86 switch stepped the music target .34->.21 at x=-15 walking south out of the corridor band)
-      music = music + (arch * (.055 + .785 * Math.exp(-d / 3.4)) - music) * cw; // .84/6800 Hz at the portal = the arcade curve outside, no step in
+      music = music + (arch * (.055 + .785 * Math.exp(-d / 3.4)) * (1 - (1 - plaza) * Math.exp(-d / 3.4)) - music) * cw; // .84*plaza/6800 Hz at the portal = the plaza curve outside (round39 numeric probe: corridor omitted the plaza factor, target stepped .84->.50 in 5 cm crossing x=-XS at z=-84.5); plaza weight decays with depth so the .055 atrium bed is unchanged
       cutoff = cutoff + (900 + 5900 * Math.exp(-d / 3.6) - cutoff) * cw;
       car = car + (Math.exp(-d / 2.4) - car) * cw;
       wind = wind + (.03 + .124 * Math.exp(-d / 3.2) - wind) * cw;   // .154 at the portal = the arcade wind just outside (was .55: a 3.5x target step at the door plane)
     }
-    if (y > 3 && z < -63.5 && z > -86) { // bridge / ticket / theatre level
+    if (y > 3 && z < -62 && z > -87.5) { // bridge / ticket / theatre level, blended across its z walls (round39 numeric probe: hard z=-63.5/-86 switch stepped the target .035<->.38 and cutoff 620<->3800 Hz in 5 cm at the auditorium-side walls; blend over 1.5 m outside, interior values unchanged)
+      const wz = smooth(-87.5, -86, z) * smooth(-62, -63.5, z);
+      const outM = music * .38, outC = Math.min(cutoff, 3800), outCar = car * .25, outWind = wind;
       if (x > 11.4) { // foyer easing into the auditorium (door plane x=23)
         cine = true; film = CINE_PLAY.state !== 'off';
         const into = smooth(11.65, 23, x);
@@ -9228,8 +9231,10 @@ const SFX = (() => {
         cutoff = 880 + 1020 * Math.exp(-d / 8);
         car = .18 * Math.exp(-d / 2); wind = .025 + .325 * Math.exp(-d / 2.5);
       }
-    }
-    if (y > 3 && !(z < -63.5 && z > -86)) { music *= .38; cutoff = Math.min(cutoff, 3800); car *= .25; }
+      music = outM + (music - outM) * wz; cutoff = outC + (cutoff - outC) * wz;
+      car = outCar + (car - outCar) * wz; wind = outWind + (wind - outWind) * wz;
+      if (wz <= .5) { cine = false; film = false; } }
+    else if (y > 3) { music *= .38; cutoff = Math.min(cutoff, 3800); car *= .25; }
     // Cars belong to the road south of the arch and fade deep into town.
     car *= z > 2.2 ? 1 : Math.exp(-(2.2 - z) / 17);
     return { music: clamp01(music), cutoff, car: clamp01(car), wind, cine, film };
@@ -13181,8 +13186,8 @@ const heroDests = n => { const dests = [];
    pockets; else bags go beside his legs. Null only when both his hands hold
    non-bag, non-pocketable things — then the menu/till refuses naming Frank,
    never Sydney paying instead. */
-const destReachPose = (who, side) => [...ACT.held.entries()].some(([q, h]) =>
-    h.person === PEOPLE[who] && !isPocketable(q) && !BAG_PROPS().includes(q))   // concessions take: other hand's cocoa/plush cradles (keepsake pockets / bags aside inside the seq)
+const destReachPose = (who, side) => () => [...ACT.held.entries()].some(([q, h]) =>
+    h.person === PEOPLE[who] && !isPocketable(q) && !BAG_PROPS().includes(q))   // concessions take: other hand's cocoa/plush cradles (keepsake pockets / bags aside inside the seq); resolved at step start (round39): combo built both takes before the popcorn landed, so a same-person combo's cola reach was plain and dropped the popcorn arm to the thigh
   ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
 const frankCanPay = () => !!freeHand(PEOPLE.frank) ||
   [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank &&
