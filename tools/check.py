@@ -409,6 +409,26 @@ def main():
                         ("filmTitleNow", "re-sit mid-film caption names the film on screen, not Winter Night"),
                         ("✕ after the dismount walk: ride completed, credit spent", "carousel get-off cleanup spends NT$100 credit + saves")]:
         check(needle in src, f"street round26-venues: {why}", needle[:60])
+    # Round27 venues invariants: authored-hand beats (Étoile menu/toast/
+    # sip/course-eat, hotpot chopsticks, baking roll/decorate/oven/warm
+    # cookie) refuse up front when a non-pocketable take-out sits in the
+    # authored hand, instead of attach() refusing mid-beat and the beat
+    # miming holding air / teleporting the tray / phantom-eating.
+    for needle, why in [("const authoredHandsSay = pairs =>",
+                         "authored-hand blocker helper names the held thing, remedy rows stay"),
+                        ("authoredHandsSay([['sydney', 'R'], ['frank', 'L']])",
+                         "Étoile menu R/L attach gated against bag take-outs"),
+                        ("authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // glasses land in R hands",
+                         "Étoile toast R-authored glass attach gated"),
+                        ("authoredHandsSay([['sydney', '*'], ['frank', '*']]) ? undefined : runSeq([   // seatedEat is two-arm",
+                         "Étoile course eat two-arm gate"),
+                        ("authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // chopsticks land in R hands",
+                         "hotpot chopsticks R-authored attach gated"),
+                        ("trays land in R hands: refused attach teleported the tray",
+                         "baking oven tray R-authored attach gated"),
+                        ("warm cookies land in R hands: a take-out there eats air",
+                         "baking warm-cookie R-authored attach gated, no phantom eat")]:
+        check(needle in src, f"street round27-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
