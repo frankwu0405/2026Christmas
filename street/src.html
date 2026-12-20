@@ -5791,7 +5791,13 @@ function crewUpdate(dt) {
       // because preload failures recorded nothing. Respect dead/retryAt
       // and record the failure on the crew member like ensureCrew does
       // (sim: 361 fetches/60 s -> 5). Still at most 2 fetches per pick.
-      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && !c.dead && T >= (c.retryAt || 0) &&
+      // crew preload dead revival round42: ensureCrew sets c.dead after 3
+      // fails and only its own success clears it, so the !c.dead gate here
+      // defeated round41's 120 s source revival for single-member roles --
+      // preload stayed dead all session even after the outage cleared.
+      // A dead member may preload again once the file backoff has elapsed
+      // (both gates below still apply, so at most 1 fetch/120 s/role).
+      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && (!c.dead || T >= (SRC_FAIL[ROLE_FILE[c.role]] || 0)) && T >= (c.retryAt || 0) &&
           T >= (SRC_FAIL[ROLE_FILE[c.role]] || 0) &&   // role-wide file backoff (round39): a same-role colleague must not rotate past the picked member's backoff
           Math.min(distP(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
         .sort((a, b) => dist(a) - dist(b))
@@ -6230,7 +6236,7 @@ function crWaiterSnap(e, want) { if (!e.propBones) return; const allow = new Set
   for (const [n, b] of Object.entries(e.propBones)) b.scale.setScalar(allow.has(n) ? (/stream/.test(n) ? Math.max(.001, _sk) : 1) : 0); }   // snap, don't blend: no tray growing/shrinking through a crossfade
 function crowdMake(e, s) {
   const root = SKU.clone(s.g.scene), k = e.h / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k; e._k = k;
-  const mat = crowdMat(e.hue, e.val); e.propNodes = []; e.propBones = {};
+  const mat = crowdMat(e.hue, e.val); e._crMat = mat; e.propNodes = []; e.propBones = {};   // _crMat: MAKEQ partial-build cleanup round42 disposes/unregisters it
   root.traverse(o => { if (o.isMesh) { o.material = mat; if (/^prop_/.test(o.name || '')) e.propNodes.push(o); }
     if (o.isBone && /^prop_/.test(o.name || '')) e.propBones[o.name] = o; });   // split prop meshes + waiter prop joints
   /* Slim merged prop_prop split (round34): barista mug L/pitcher R, bartender
@@ -6295,7 +6301,9 @@ function crowdMake(e, s) {
       m.frustumCulled = o.frustumCulled; m.bind(o.skeleton, o.bindMatrix); return m; };
     const bodyM = mk(body, o.name), topM = mk(topIdx, 'prop_traytop');
     o.parent.add(bodyM, topM); o.parent.remove(o); e.propNodes.push(topM); });
-  e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj); addBlink(root, 'frank');
+  e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj);
+  { const _bn = BLINKERS.length; addBlink(root, 'frank');
+    e._blinker = BLINKERS.length > _bn ? BLINKERS[BLINKERS.length - 1] : null; }   // partial-build cleanup removes exactly this entry (round42)
   e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 31, 30) : /^(idle|strum)$/.test(c.name) ? c : new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => !/^(hips|thigh|shin|foot)[._]/.test(t.name))));   // round21: action overlay strips leg/hip tracks, walk/idle base owns legs (see crowdPlay)
   e.b = {}; for (const n of [...SIT_BONES, 'head', 'chest', 'spine', 'neck', 'handL', 'handR']) e.b[n] = root.getObjectByName(n);
   e.cur = null; e.act = null; crowdPlay(e, 'idle'); if (e.acts.idle) { e.acts.idle.time = 0; e.mixer.update(0); }
@@ -8312,7 +8320,7 @@ function crowdTick(dt) {
     const pick3Set = new Set(pick3);   // round36 allocation: includes() inside the crowdLive loop was O(cap^2) per pick
     for (const e of crowdLive) if (!pick3Set.has(e)) { e.on = false; e._live = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick3) { e.on = true; e._live = true; if (e.obj) e.obj.visible = true;
-      else if (!e.loading && !e._makeDead && T >= (e._makeRetryAt || 0) && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue; _makeDead/_makeRetryAt = build-failure bound (round41, MAKEQ below)
+      else if (!e.loading && T >= (e._makeRetryAt || 0) && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue; _makeRetryAt = build-failure bound (round41, 120 s revival round42, MAKEQ below)
         crowdSrc(e.m).then(s => { MAKEQ.push([e, s]); })   // fail/success recorded once per model in crowdSrc (round39)
           .catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; }); } }
     crowdLive = pick3;
@@ -8348,10 +8356,33 @@ function crowdTick(dt) {
     // forever with no retry and no bound. Retry once after 5 s, then
     // proxy-only for that person (realistic proxy, stability first);
     // success clears loading like every other loader path.
+    // MAKEQ partial-build cleanup round42: crowdMake assigns e.obj and
+    // scene.add()s it mid-build, so a throw after that point (addBlink/
+    // mixer/acts/crowdPlay/crSeatPose) left a truthy obj at the origin
+    // with e.acts/e.mixer possibly undefined -- the pick loader's
+    // else-if never retried, impList excluded the person (e.on && e.obj),
+    // and the render loop threw on e.acts[want] EVERY frame, skipping
+    // renderer.render (frozen last image, rAF alive). Tear the partial
+    // build down whole (obj out of scene, unique material unregistered/
+    // disposed, blinker entry removed, build fields cleared; shared
+    // clone geometries untouched) so the proxy covers and the bounded
+    // retry can really run. Second failure revives after 120 s like the
+    // crew preload (round41) instead of proxy-only for the session: a
+    // transient build fault (context loss mid-clone) must not grey one
+    // person all night; a corrupt source costs 2 tries/2 min, bounded.
     const _mkT = performance.now();
-    try { crowdMake(e, s); e.loading = false; }
-    catch (err) { e.loading = false; e._makeFails = (e._makeFails || 0) + 1;
-      if (e._makeFails >= 2) e._makeDead = true; else e._makeRetryAt = T + 5;
+    try { crowdMake(e, s); e.loading = false; e._makeFails = 0; e._makeRetryAt = 0; }
+    catch (err) { e.loading = false;
+      if (e.obj) { scene.remove(e.obj); e.obj = null; }
+      if (e._crMat) { CFACE_MATS.delete(e._crMat); e._crMat.dispose(); e._crMat = null; }
+      if (e._blinker) { const _bi = BLINKERS.indexOf(e._blinker);
+        if (_bi >= 0) BLINKERS.splice(_bi, 1); e._blinker = null; }
+      e.mixer = null; e.acts = null; e.b = null; e.cur = null; e.act = null;
+      e.propNodes = []; e.propBones = {}; e.qBase = null; e.qArm = null;
+      e.itemMeshes = {}; e.itemMesh = null; e._poseBase = null;
+      e._makeFails = (e._makeFails || 0) + 1;
+      if (e._makeFails >= 2) { e._makeFails = 0; e._makeRetryAt = T + 120; }
+      else e._makeRetryAt = T + 5;
       console.warn('crowd make', e.m, err.message); }
     built++;
     // Round26: flat 19ms let a 2nd model build land mid-judder on 75-165Hz targets (ema 18 = 30-60% misses); relative gate, phone 19 unchanged

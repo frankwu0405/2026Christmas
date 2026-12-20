@@ -412,6 +412,11 @@ def main():
                         ("crew preload revival round41", "transient outage no longer kills role preload for the session, 120 s bounded revival"),
                         ("MAKEQ build guard round41", "crowdMake throw cannot escape tick or latch loading, 2 bounded retries then proxy-only")]:
         check(needle in src, f"street round41-world: {why}", needle[:60])
+    # Round42 world invariants: MAKEQ partial-build teardown + 120 s
+    # revival, crew preload dead-latch revival.
+    for needle, why in [("MAKEQ partial-build cleanup round42", "mid-build throw leaves no origin body / per-frame render throw, proxy covers, bounded retry really runs"),
+                        ("crew preload dead revival round42", "ensureCrew c.dead latch no longer defeats the 120 s preload revival")]:
+        check(needle in src, f"street round42-world: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
