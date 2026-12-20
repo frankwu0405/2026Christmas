@@ -7870,7 +7870,7 @@ function crowdTick(dt) {
   for (const e of CROWD) { e.t += dt;
     if (e.tourHold) { e.moving = 0; e.avx = 0; e.avz = 0; e._px = e.x; e._pz = e.z; continue; }   // hidden actors neither move nor block while held; stale av/_px made neighbours steer round a phantom for ~0.5 s after unhold
     e.poseAmt = clamp(e.poseAmt + (e.pose ? dt * 3.2 : -dt * 3.2), 0, 1);
-    if (e.clipHold && (e.clipHold.t -= dt) <= 0) e.clipHold = null;
+    if (e.clipHold && (e.clipHold.t -= dt * ((e.clipHold.seq && typeof ACT !== 'undefined' && ACT.skip && ACT.run) ? 6 : 1)) <= 0) e.clipHold = null;   // round37: seq clipHold ran real-time under ⏭ -- slim copy poured/reached seconds into the next beats while the full model had moved on
     if (e.propBlankT > 0) e.propBlankT -= dt;
     if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && crDrawn(e) && e.clipNow !== 'sip' && e.clipNow !== 'coffee' && (!e.zone || e.zone.on);   // seq bench/cafe cup follows the drawn body (full or proxy), not only the full-model render loop
     if (e.qState === 'inside' && (e.insideT -= dt) <= 0 && QUEUES.dine) {
@@ -10128,8 +10128,13 @@ const CARRY = { R: () => [['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0]]
                 L: () => [['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0]],
                 both: () => [['upper_arm.R', .35, 0, -.35], ['forearm.R', .55, 0, 0],
                               ['upper_arm.L', .35, 0, .35], ['forearm.L', .55, 0, 0]] };
-function applyCarry() { const persons = [PEOPLE.sydney, PEOPLE.frank,
-    ...[...ACT.held.values()].map(h => h.person)].filter((p, i, a) => p && a.indexOf(p) === i);
+const captureChainPin = (p, side, rel) => { if (!p || !p.bone) return;   // round37: one capture for putting (rel null, hold till landing) and instant pocket/transfer/far-cleanup (rel 0, .28 s withdraw -- same withdraw as a landed arc, no extra stick)
+  const bones = {};
+  for (const bone of ['spine', 'chest', 'shoulder.' + side, 'upper_arm.' + side, 'forearm.' + side, 'hand.' + side]) {
+    const b = p.bone(bone); if (b) bones[bone] = b.quaternion.clone(); }
+  if (Object.keys(bones).length) (p._putPin ??= {})[side] = { bones, rel }; };
+function applyCarry(extra = null) { const persons = [PEOPLE.sydney, PEOPLE.frank, extra,
+    ...[...ACT.held.values()].map(h => h.person)].filter((p, i, a) => p && a.indexOf(p) === i);   // round37: extra = giver/detacher -- a staff holder who just lost the prop is in neither heroes nor current holders, so their carry cradle never converted to release/putting and stuck empty (waiter tray hidden by the live proc)
   for (const p of persons) { if (!p) continue;
   const sides = [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side);   // waiter/staff carry too: plates cradled level in bent arms, never welded to swinging hands
   const putSides = [...ACT.held.values()].filter(h => h.person === p && h.putting).map(h => h.side);
@@ -10170,6 +10175,8 @@ function clearSuppress(prop) {   // end this prop's suppression exactly once (tr
 function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = null) {
   if (!person) return false;
   for (const [q, h] of ACT.held) if (q !== prop && h.person === person && h.side === side && !h.putting) { ACT.log.push(['attach-refused', prop.userData.name || '?', side]); return false; }   // one prop per hand, never two in one fist (a prop being set down has left the hand)
+  const prev = ACT.held.get(prop);
+  if (prev && (prev.person !== person || prev.side !== side)) captureChainPin(prev.person, prev.side, 0);   // round37 transfer: giver chain withdraws .28 s from the meeting pose (was: reach env-out only for heroes in a proc; a staff/carry/clip giver snapped or stuck cradled while the prop arced to the receiver)
   clearSuppress(prop);   // hand-to-hand transfer ends the giver's suppression; a later detach must not clear a permanent post suppression
   if (prop.userData.edible && (prop.userData.disposed || (!prop.userData.trash && person !== PEOPLE.sydney && person !== PEOPLE.frank))) resetEdible(prop);   // staff clearing trash must not refill it in their hand   // staff serving / fresh pickup after disposal = a fresh portion, never yesterday's trash
   prop.visible = !prop.userData.keepInvisible;   // a bagged shop item taken again must reappear (the notepad token never does: baked set is the visible one)
@@ -10181,7 +10188,7 @@ function attach(prop, person, side, off = [0, -.04, .03], ryOff = 0, suppress = 
     else if (person.propOff) for (const n of list) suppressCount(person.propOff, n, 1);   // staff: baked duplicate off while the DYN prop is in hand
     prop.userData.suppress = list; prop.userData.suppressPerson = who ? null : person; prop.userData.suppressWho = who; }
   if (person === PEOPLE.sydney || person === PEOPLE.frank) servePaidClear(prop);   // hero hand owns it now: heldEdible record, no latch duplicate
-  applyCarry(); return true;
+  applyCarry(prev && prev.person); return true;
 }
 const PROP_CLIPS = new Set(['showclothes','holdplush','tryhat','showitem','receive','present','receiveflowers','flowers','eat','drink']);
 function detach(prop, at = null, ry = null) {
@@ -10196,19 +10203,16 @@ function detach(prop, at = null, ry = null) {
         for (const bone of ['upper_arm.' + held.side, 'forearm.' + held.side])
           if (p._procAngles[bone]) frozen[bone] = p._procAngles[bone].slice();
         if (Object.keys(frozen).length) (p._putHold ??= {})[held.side] = frozen; }
-      if (p.bone) {   // round36: pin the placing chain's LOCAL quaternions at detach, always -- round35's angle freeze captured nothing under a layered clip (carry pose [], eat/drink/show hand travelled .11-.34 m during the arc, clip->idle fade .22-.49 m; applyCarry putting is blocked under LAYER_CLIP) or with no fresh proc, and even with fresh angles the chest/spine/shoulder/hand were unfrozen (toast lean env-out moved the hand .19-.24 m, reach .05 m). The tick holds the pin while putting, then blends out .28 s (same withdraw as the round35 rebase, no extra stick)
-        const bones = {};
-        for (const bone of ['spine', 'chest', 'shoulder.' + held.side, 'upper_arm.' + held.side, 'forearm.' + held.side, 'hand.' + held.side]) {
-          const b = p.bone(bone); if (b) bones[bone] = b.quaternion.clone(); }
-        if (Object.keys(bones).length) (p._putPin ??= {})[held.side] = { bones, rel: null }; }
-      applyCarry(); return true; } }
+      captureChainPin(p, held.side, null);   // round36 pin (see captureChainPin): layered/no-fresh detach hand travel .11-.34 m, clip fade .22-.49 m, toast torso .19-.24 m -- held till landing, .28 s withdraw
+      applyCarry(p); return true; } }
+  captureChainPin(held.person, held.side, 0);   // round37 instant detach (pocket no-at, d<=.04 already-at-spot, d>=1.6 far cleanup/force-cancel home, re-detach mid-arc): chain withdraws .28 s from where the hand actually is -- was no pin at all, so a layered PROP_CLIP emote-idle fade pulled the hand .22-.49 m in .22 s and a staff cancel proc-teardown snapped the overlay off in one frame
   ACT.held.delete(prop);
   if (held && (held.person === PEOPLE.sydney || held.person === PEOPLE.frank) && PROP_CLIPS.has(held.person.cur)) {
     held.person.busy = 0; held.person.base = 'idle'; held.person.emote('idle', true); }   // put-back/purchase mid-show/hug: baked dress/plush must not stay attached
   clearSuppress(prop);
   if (at) prop.position.set(...at);
   if (ry !== null) prop.rotation.y = ry;
-  applyCarry();
+  applyCarry(held.person);
 }
 function heldTick(dt = 1 / 60) {
   for (const [prop, h] of [...ACT.held]) { if (!h.person) continue;
@@ -10217,7 +10221,7 @@ function heldTick(dt = 1 / 60) {
       prop.position.y += Math.sin(e * PI) * .035; prop.rotation.x *= 1 - e;   // tilt settles upright as it lands
       if (h.putting.ry !== null && h.putting.ry !== undefined)
         prop.rotation.y = h.putting.fromRy + angDiff(h.putting.fromRy, h.putting.ry) * e;
-      if (u >= 1) { prop.position.copy(h.putting.to); ACT.held.delete(prop); clearSuppress(prop); applyCarry(); }
+      if (u >= 1) { prop.position.copy(h.putting.to); ACT.held.delete(prop); clearSuppress(prop); applyCarry(h.person); }
       continue; }
     h.person.wrap.updateMatrixWorld(true);
     h.person.handPos(h.side, _av);
@@ -10346,9 +10350,9 @@ function finishCheckpointCancel(cur) {   // registry cleanup, then done(true): s
     if (staff.some(c => c.p === h.person) && prop.userData.home)
       detach(prop, [prop.userData.home.x, prop.userData.home.y, prop.userData.home.z], prop.userData.homeRy);
   for (const inst of spawned) if (!ACT.held.has(inst) && !inst.userData.owned) scene.remove(inst);
-  for (const c of staff) { if (c.copy && c.copy.clipHold && c.copy.clipHold.pose === 'chairArm') c.copy.clipHold = null;   // force-cancel mid chair-hold: slim copy must not keep both hands on an invisible chair back for the 10 s holdChair sync (round33)
+  for (const c of staff) { if (c.copy && c.copy.clipHold && !opts.keepStaffHold) c.copy.clipHold = null;   // round37: every seq clipHold, not just chairArm -- slim copy must not keep both hands on an invisible chair back for the 10 s holdChair sync, nor keep pouring/reaching/serving empty-handed up to 2.2 s after ✕ while the full model idled/walked home (poseAmt slew + clip fade settle it, no snap)
     if (!opts.keepStaffHold) ACT.staffHold.delete(c);
-    if (c.p) { if (c.p.proc && !c.p.proc.carry) { procRestore(c.p); c.p.proc = null; }
+    if (c.p) { if (!opts.keepStaffHold) procRelease(c.p);   // round37: was procRestore+proc=null, snapping a reach/scan/holdchair overlay off in one frame (heroes already procRelease); carry no-ops, gesture decays .38 s
       c.p.busy = 0;   // finite busy counts real seconds: ambient gesture must not stay blocked after ✕
       if (!opts.keepStaffHold && c.p.cur !== 'idle') c.p.emote('idle', true); }   // keepStaffHold: farewell wave tail must not be cut
     if (opts.homeStaff !== false && !c.path && !c.ring && c.hx !== undefined && !c.homeWalk &&
@@ -10398,9 +10402,9 @@ function cancelSeq(force = false) {   // default-deny: unregistered sequences ar
   ACT.skip = false; SFX.clearPending();   // cancelled beat's queued SFX must not fire over the next sequence
   if (ACT.bagsWatch) { clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; }   // re-armed below if bags are aside
   if (s && s.end) { try { s.end(true); } catch (e) { ACT.log.push(['cancel-end', String(e)]); } }   // cancelled flag: transfers/stand-up/facing must not fire
-  for (const c of staff) { if (c.copy && c.copy.clipHold && c.copy.clipHold.pose === 'chairArm') c.copy.clipHold = null;   // chairArm copy sync outlived the abort (round33, checkpoint parity)
+  for (const c of staff) { if (c.copy && c.copy.clipHold) c.copy.clipHold = null;   // chairArm copy sync outlived the abort (round33, checkpoint parity); round37: all seq clipHolds end with the abort
     ACT.staffHold.delete(c);   // only this sequence's staff: pre-existing holds survive
-    if (c.p) { if (c.p.proc && !c.p.proc.carry) { procRestore(c.p); c.p.proc = null; } c.p.busy = 0; } }
+    if (c.p) { procRelease(c.p); c.p.busy = 0; } }   // round37: decay, never snap the overlay off
   resetClipScales();   // after proc teardown, covers seqStaff via CREW
   for (const inst of spawned) if (!ACT.held.has(inst) && !inst.userData.owned) scene.remove(inst);
   for (const p of [PEOPLE.sydney, PEOPLE.frank]) { if (!p) continue;
@@ -11086,7 +11090,7 @@ function staffAtPost(post) {   // by post tag, so a moved post cannot retarget a
    the Etoile waiter poured wine/refill with empty hands (slim GLB has no
    refill/wine/showway clip; pose fallback + prop set carry it). crewServe
    clipHold is the established mechanism (round28). */
-const copySync = (c, clip, pose, dur) => { if (c && c.copy) c.copy.clipHold = { name: clip, pose, t: dur + .3, dur: dur + .3, cd: clip === 'refill' || clip === 'wine' ? 2 : dur + .3 }; };   // cd: pour envelope reads elapsed/full-clip (2.0 s), t tail keeps the pose (round36)
+const copySync = (c, clip, pose, dur) => { if (c && c.copy) c.copy.clipHold = { name: clip, pose, seq: true, t: dur + .3, dur: dur + .3, cd: clip === 'refill' || clip === 'wine' ? 2 : dur + .3 }; };   // seq: ⏭ scales this hold with the steps (round37); ambient keeper/operator holds stay real-time   // cd: pour envelope reads elapsed/full-clip (2.0 s), t tail keeps the pose (round36)
 const staffClip = (role, x, z, clip, dur = .1) => { const c = staffAt(role, x, z);
   return step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, clip, null, Math.max(dur, 1.2)); if (c && c.p) c.p.emote(clip); }); };
 const STAFF_POSE_CR = { reach: 'reach', reachL: 'showArmL', scan: 'scanArm', pullchair: 'chairArm', holdReach: 'holdReachArm', holdchair: 'chairArm' };   // scan/holdReach = full POSES angles verbatim, not order/reach approximations (round31)   // chairArm = full holdchair angles static; foldArm kneaded on the chair back (round30)
