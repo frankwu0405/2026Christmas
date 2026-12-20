@@ -7666,7 +7666,10 @@ if (CROWD.length) crHashBuild(1 / 60);   // hash ready before the first frame's 
    Deck the Halls (festive) -> Carol of the Bells -> Miniature Overture.
    Silent south of the arch (the playlist only starts once she reaches it),
    full on the street, muffled/faded by depth inside shops and the
-   restaurant, and completely silent in the ticket lobby and theatre.
+   restaurant. Around the cinema it eases down slowly through the first
+   floor, ticket lobby and sky bridge to a quiet muffled bed in the foyer
+   and idle auditorium, and back up just as slowly on the way out; while a
+   film, its countdown or the credits run, the auditorium is silent.
    In the Étoile hall the street playlist pauses outright while the seated
    pianist plays “Talking to the Moon” (Arr. for Piano) from a hidden
    youtube-nocookie embed; proximity to PIANO_SEAT sets its volume, and any
@@ -7676,7 +7679,7 @@ const SFX = (() => {
   let ac = null, master, musicBus, musicFilter, musicPan, ambBus, sfxBus;
   let carGain, carPan, carFilter, windGain, escGain, carouGain;
   let muted = false; try { muted = localStorage.getItem('christmas-town-muted') === '1'; } catch (_) {}
-  let lastZoneAt = 0, stepAcc = 0, lastPos = null, bellAt = 0;
+  let lastZoneAt = 0, stepAcc = 0, lastPos = null, bellAt = 0, musicSlowUntil = 0; // cinema fade linger: slow time constants outlast the doorway
   const clamp01 = v => Math.max(0, Math.min(1, v));
   const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
   const mf = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -8100,23 +8103,52 @@ const SFX = (() => {
     }
     if (z <= -82 && y < 3) music *= .55; // north plaza / tree corner, arcade muffle now applies there too
     if (z < -110 && y < 3) { music *= .18; cutoff = Math.min(cutoff, 2400); wind = .9; }   // their corner: street speakers far away, wind up
-    // Cinema corridor fades to silence; ticket lobby + theatre are fully silent.
-    if (x < -XS && z < -63.5 && z > -86) { // widened: the atrium south strip used to leak faint music
-      const into = clamp01((-XS - x) / 6.5), fade = smooth(0, .35, into);
-      music *= (1 - into) * (1 - .62 * fade); // .38 factor fades in, no -7 dB lurch at the portal
-      cutoff = Math.min(cutoff, 6800 + ((2600 - into * 1900) - 6800) * fade);
-      car *= (1 - into) * (1 - .75 * fade); wind *= 1 + (.12 - 1) * fade;
-      if (x < -18 || y > 3) { music = 0; car = 0; wind = .025; }
+    /* Cinema complex (Frank: leaving the theatre, the street music comes back
+       slowly, muffled and quiet, through ticket / first floor / sky bridge —
+       no hard cuts at any doorway). Every target below is a continuous spatial
+       gradient matched at the door planes, and tick() pairs it with seconds-
+       scale time constants, so crossing a threshold only ever eases the level.
+       Auditorium idle .035/620 Hz, foyer .16->.035, bridge .15 at the doors
+       swelling to .36 mid-span, ticket lobby .15->.055, first floor corridor
+       .84 at the portal (the arcade level) easing to a .055 atrium bed.
+       A running film, countdown or credits take the auditorium to silence. */
+    let cine = false, film = false;
+    if (y < 3 && x < -XS && z < -63.5 && z > -86) { // ground: corridor + first-floor atrium
+      cine = true;
+      const d = -XS - x; // metres west of the street portal
+      music = arch * (.055 + .785 * Math.exp(-d / 3.4)); // .84/6800 Hz at the portal = the arcade curve outside, no step in
+      cutoff = 900 + 5900 * Math.exp(-d / 3.6);
+      car = Math.exp(-d / 2.4); wind = .03 + .52 * Math.exp(-d / 3.2);
     }
     if (y > 3 && z < -63.5 && z > -86) { // bridge / ticket / theatre level
-      if (x > 11.4) { music = 0; car = 0; wind = CINE_PLAY.state !== 'off' ? 0 : .025; } // theatre proper (door plane), terrace stays open-air; film playing: only the film is heard
-      else if (x > -11.55) { music = arch * .24; cutoff = 3600; car *= .18; wind = .35; } // bridge + east terrace
-      else { music = 0; car = 0; wind = .025; } // ticket lobby, step on the bridge side of its door
+      if (x > 11.4) { // foyer easing into the auditorium (door plane x=23)
+        cine = true; film = CINE_PLAY.state !== 'off';
+        const into = smooth(11.65, 23, x);
+        music = arch * (.16 + (.035 - .16) * into);
+        cutoff = 1900 + (620 - 1900) * into;
+        if (film) { const shut = smooth(22.4, 23.4, x); // countdown/film/credits: only the film is heard
+          music *= 1 - shut; cutoff += (500 - cutoff) * shut; }
+        car = .18 * Math.exp(-(x - 11.65) / 2);
+        wind = film && x >= 23 ? 0 : .025 + .325 * Math.exp(-(x - 11.65) / 2.5);
+      } else if (x > -11.55) { // sky bridge, blending out to the open east terrace
+        const bump = Math.max(0, 1 - (x / 11.65) ** 2); // 0 at both doors, 1 mid-span
+        const off = smooth(0, 7, Math.max(-76.5 - z, z + 72.5, 0)); // metres off the bridge band
+        cine = off < 1;
+        const bm = .15 + .21 * bump, bc = 1900 + 1900 * bump;
+        music = arch * (bm + (.38 - bm) * off); cutoff = bc + (3800 - bc) * off;
+        car = .18 + .07 * off; wind = .35 + .2 * off;
+      } else { // ticket lobby + atrium balcony, quieter the deeper west
+        cine = true;
+        const d = -11.65 - x; // metres west of the bridge door
+        music = arch * (.055 + .095 * Math.exp(-d / 9));
+        cutoff = 880 + 1020 * Math.exp(-d / 8);
+        car = .18 * Math.exp(-d / 2); wind = .025 + .325 * Math.exp(-d / 2.5);
+      }
     }
     if (y > 3 && !(z < -63.5 && z > -86)) { music *= .38; cutoff = Math.min(cutoff, 3800); car *= .25; }
     // Cars belong to the road south of the arch and fade deep into town.
     car *= z > 2.2 ? 1 : Math.exp(-(2.2 - z) / 17);
-    return { music: clamp01(music), cutoff, car: clamp01(car), wind };
+    return { music: clamp01(music), cutoff, car: clamp01(car), wind, cine, film };
   }
   function setParam(param, value, tc = .22) { if (param) param.setTargetAtTime(value, ac.currentTime, tc); }
   function tick(dt) {
@@ -8131,8 +8163,17 @@ const SFX = (() => {
       playlistTick();
       if (duckUntil && performance.now() > duckUntil) { duckUntil = 0; duckTgt = duckRestore ?? nightBed; duckRestore = null; }
       duckCur += (duckTgt - duckCur) * .25;
-      setParam(musicBus.gain, pianoStreetPaused ? 0 : zm.music * .92 * duckCur, .28);
-      setParam(musicFilter.frequency, zm.cutoff, .28);
+      /* Cinema fades run on seconds-scale time constants (gain tc 1.6 s,
+         muffle tc 1.9 s: ~95% of the way in 5 s), lingering 7 s past the last
+         cinema tick so the street level eases back up after the doorway
+         instead of snapping on at the portal. A running film ducks faster
+         (tc .45) so the countdown pips and film sit in silence, and the
+         piano pause keeps its own fast tc — neither fights the slow fade. */
+      if (zm.cine) musicSlowUntil = wall + 7;
+      const slow = wall < musicSlowUntil;
+      setParam(musicBus.gain, pianoStreetPaused ? 0 : zm.music * .92 * duckCur,
+        pianoStreetPaused ? .12 : zm.film ? .45 : slow ? 1.6 : .28);
+      setParam(musicFilter.frequency, zm.cutoff, zm.film ? .6 : slow ? 1.9 : .28);
       // camera-relative pan: right vector is (cos yaw, -sin yaw); street speakers sit at x=0
       const rx = Math.cos(yaw), rz = -Math.sin(yaw);
       if (musicPan.pan) setParam(musicPan.pan,
@@ -8153,14 +8194,14 @@ const SFX = (() => {
       setParam(carFilter.frequency, 330 + Math.min(520, spd1 * 48), .25);
       if (carPan.pan && carVol > 0) setParam(carPan.pan,
         Math.max(-.85, Math.min(.85, (pan1 * v1 + pan2 * v2) / carVol)), .12);
-      setParam(windGain.gain, zm.wind * .035, .4);
+      setParam(windGain.gain, zm.wind * .035, slow ? 1.2 : .4); // wind eases with the music at cinema doors
       const escD = Math.min(Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -81.2 - P.z),
                             Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -67.8 - P.z));
       const onEsc = P.x > -44.5 && P.x < -28.8 && (Math.abs(P.z + 81.2) < 1.4 || Math.abs(P.z + 67.8) < 1.4);
-      const escWall = zm.music === 0 && P.x > -11.5 ? 0 : P.x < -18 ? 1 : P.x < -11.5 ? .5 : .18;
+      const escWall = zm.cine && P.x > 11.4 ? 0 : P.x < -18 ? 1 : P.x < -11.5 ? .5 : .18; // foyer/auditorium: no escalator hum through the walls (music is quiet there now, not zero, so gate on the zone)
       setParam(escGain.gain, (onEsc ? .055 : .035 * Math.exp(-escD / 5)) * escWall, .18);
       const cd = Math.hypot(P.x, P.z + 47);
-      const carouZone = zm.music === 0 ? 0 : Math.abs(P.x) > XS ? .35 : 1; // no wash through shop/theatre walls
+      const carouZone = zm.cine ? 0 : Math.abs(P.x) > XS ? .35 : 1; // no wash through cinema walls (quiet muffled music there is not a wall opening)
       setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3) * carouZone, .3);
       const now = ac.currentTime;
       if (cd < 15 && carouZone > 0 && now > bellAt) { bellAt = now + .62;   // bell follows the wash's wall gate: it used to ring at full level inside the east shops while the carousel wash was muffled
