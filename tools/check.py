@@ -229,6 +229,35 @@ def main():
                         ("Math.exp(-cd / 14) * carouZone",
                          "carousel bell follows shop wall factor")]:
         check(needle in src, f"street round22: {why}", needle[:60])
+    # Round23 npcworld invariants: hero tangential anti-phase against
+    # furniture-pinned bodies, proxy boundary hysteresis, barista/boba/
+    # cinema prop carry, loading-roamer proxy settle, queue join FIFO,
+    # tour-hold blob, waiter graph hoist, car tail colour on change.
+    for needle, why in [("ring point inside a counter/wall clearance",
+                         "Sydney slides tangentially, never phases through pinned NPC"),
+                        ("ring inside furniture: tangential slide only",
+                         "Frank follow never ends a step inside someone"),
+                        ("proxy hysteresis (full pick has e.on bonus)",
+                         "72-proxy boundary does not blink people in/out"),
+                        ("jug/cup stays in hand between pours",
+                         "barista prop carried between beats"),
+                        ("cup stays in hand between serves",
+                         "bobavendor prop carried between beats"),
+                        ("programme/torch in hand at the counter between serves",
+                         "cinema prop carried between serves"),
+                        ("parked near her while loading: settle-step to passing",
+                         "loading Santa/caroler proxy not frozen mid-straddle"),
+                        ("duplicate join (leave-seq fn + capacity loop)",
+                         "queue member cannot occupy two slots"),
+                        ("earliest waiter joins (CROWD order let a later arrival jump the tail)",
+                         "queue capacity freed FIFO"),
+                        ("blobTick drew a contact shadow for the hidden held actor",
+                         "tour-held actor leaves no shadow"),
+                        ("dineWaiterTick rebuilt the graph + adjacency for 4 waiters every frame",
+                         "waiter aisle graph built once"),
+                        ("rewriting + re-uploading the colour buffer every frame for 21 cars",
+                         "car tail colour only on level change")]:
+        check(needle in src, f"street round23: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
@@ -240,6 +269,16 @@ def main():
           "mp.js round22: unbounded ry normalised + huge seq rejected (no freeze/poison)")
     check("Math.atan2(Math.sin(msg.ry), Math.cos(msg.ry))" in worker,
           "worker round22: ry normalised before broadcast (rides next deploy, srv stays act3)")
+    # Round23 invariants: fed photo strip survives refresh mid-booth,
+    # corrupt set-down bounds/grip, MP actRun refusal + late-start guard.
+    for needle, why in [("ACT.stripFed = stripHolder", "fed old photo strip latched + saved (refresh mid-booth keeps keepsake)"),
+                        ("Math.abs(x) > 200 || Math.abs(z) > 200", "corrupt set-down position bounds rejected"),
+                        ("item.userData.setDownOff = sdOffOk", "set-down restore keeps recorded pick-up grip"),
+                        ("s.purchases.slice(0, 64)", "corrupt restore arrays capped")]:
+        check(needle in src, f"street round23: {why}", needle[:60])
+    bmp = (repo / "tools/build_multiplayer.py").read_text(encoding="utf-8")
+    check("sc.ACT.state === stateBefore" in bmp and "late/duplicate start" in bmp,
+          "mp glue round23: actRun refusal vs pre-existing holding state + late-start suppress guard")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
