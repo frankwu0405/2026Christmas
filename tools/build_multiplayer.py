@@ -284,8 +284,9 @@ GLUE = r'''
     var sc = scene(), spot = actSpot(key); if (!sc || !spot) return false;
     actActive = { key: key, nonce: nonce, started: performance.now(), sawRun: false };
     window.__mpActAllow = nonce;
-    try { sc.pocketNow(); sc.bagsAsideNow(); spot._mpOrig(); } finally { window.__mpActAllow = null; }
+    try { sc.pocketNow(); sc.bagsCarryNow(); spot._mpOrig(); } finally { window.__mpActAllow = null; }   // bags carried to the beat mark, aside beside his legs there (runSeq splice), not dropped at the tap spot
     if (!sc.ACT.run && !sc.ACT.state) {   // fn refused locally (gate inside): do not strand the partner
+      sc.bagsCarryOff();   // no sequence consumed the carry: bags stay in hand, no stale splice later
       actActive = null; suppressAct(key, nonce); MP.sendAct('end', key, nonce); return false;
     }
     return true;
@@ -1016,6 +1017,8 @@ window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSk
   get lean() { return PV.lean; }, say: say2,
   forceRefresh() { actShown = ''; refreshAct(); },
   bagsAsideNow() { if (frkBagsOnly()) { setBagsDown(); ACT.bagsAside = true; watchBagsPickup(); } },   // bags beside the companion for a handhold; watch defers through the hold, partner-return attach together
+  bagsCarryNow() { if (frkBagsOnly()) ACT.bagsCarry = true; },   // shared beat: runSeq splices the aside after the walk to the mark
+  bagsCarryOff() { ACT.bagsCarry = false; },
   keepsakeHands() { return [...ACT.held.entries()].every(([q, h]) =>
       (h.person !== PEOPLE.sydney && h.person !== PEOPLE.frank) || isPocketable(q) || BAG_PROPS().includes(q)); },   // every occupied hero hand is pocketable or a bag: pocketNow + bagsAsideNow free all four
   pocketNow() { let n = 0; for (const [prop, h] of [...ACT.held])   // together-mode keepsake exit: pocket instantly, said out loud (pocketDo caption); solo uses the reach sequence
