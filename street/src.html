@@ -5267,6 +5267,13 @@ function frankTick(dt) {
       if ((h = support(nx, nz, FR.y)) !== null) { FR.x = nx; FR.z = nz; FR.y = h; }
       else if ((h = support(nx, FR.z, FR.y)) !== null) { FR.x = nx; FR.y = h; }
       else if ((h = support(FR.x, nz, FR.y)) !== null) { FR.z = nz; FR.y = h; }
+      if (typeof CROWD !== 'undefined') crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, e => { if (e.hero || e.tourHold) return;   // tour-return walk had NO body boundary (follow/handhold both ring at .57): Frank phased through whoever stood on the lane to his mark
+        const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
+        if (ed > .01 && ed < .57) { const px = e.x + ex / ed * .57, pz = e.z + ez / ed * .57;
+          if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; }
+          else { const mvx = FR.x - _tox, mvz = FR.z - _toz, inw = mvx * ex / ed + mvz * ez / ed;   // ring inside furniture: tangential slide only, never end the step inside someone
+            if (inw < 0) { const tx2 = _tox + mvx - inw * ex / ed, tz2 = _toz + mvz - inw * ez / ed;
+              if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = _tox; FR.z = _toz; } } } } });
       FR.face += clamp(angDiff(FR.face, Math.atan2(ux, uz)) * Math.min(1, dt * 10), -2.6 * dt, 2.6 * dt); }
     else FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 4), -2.6 * dt, 2.6 * dt);   // capped pivot (see handhold align)
     FR.sp = dt > 0 ? Math.hypot(FR.x - _tox, FR.z - _toz) / dt : 0;
@@ -6025,7 +6032,7 @@ function crSolid(x, z, y, p) {
   return false;
 }
 /* NPC-AWARENESS-BEGIN -------------------------------------------------------
-   People are solid to each other. A spatial hash (1.6 m cells, rebuilt once
+   People are solid to each other. A spatial hash (1.8 m cells, rebuilt once
    per crowd tick, ~200 entries) gives every mover its neighbours in O(1)
    buckets instead of scanning the whole crowd. Steering is predictive:
    closest-approach over the next ~0.95 s against each neighbour's tracked
@@ -6041,7 +6048,7 @@ function crSolid(x, z, y, p) {
    Authored marks beside a stationary person (chat/photo/queue spacing)
    relax the personal-space radius to the mark itself, never below body
    width, so routines still settle exactly where they were staged. */
-const CR_CELL = 1.6, CR_HASH = new Map(); let CR_FRAME = 0;
+const CR_CELL = 1.8, CR_HASH = new Map(); let CR_FRAME = 0;   // cell >= crMove's 1.75 m threat radius: at 1.6 a body 1.61-1.75 m away across a cell edge sat two cells over, invisible to predictive steering until it was already close (hard ring was never missed)
 const CR_HEROES = [{ x: P.x, z: P.z, y: Y, avx: 0, avz: 0, hero: 1, k: -1 },
                    { x: FR.x, z: FR.z, y: FR.y, avx: 0, avz: 0, hero: 1, k: -2 }];
 function crVelTrack(o, dt) { if (o._shuffle) { o._px = o.x; o._pz = o.z; o._pdt = dt; return; }   // act-driven shuffle sets exact avx; EMA overwrote it and stride lagged accel (crewCopy exemption, same bug)
@@ -6069,7 +6076,7 @@ function crHashBuild(dt = 1 / 60, crewOnly = false) {
   CR_HEROES[1].x = FR.x; CR_HEROES[1].z = FR.z; CR_HEROES[1].y = FR.y;
   for (const h of CR_HEROES) crVelTrack(h, dt);
 }
-function crNeighbors(e, cb) {   // 3x3 cells cover >= 1.6 m in every direction; heroes always checked
+function crNeighbors(e, cb) {   // 3x3 cells cover >= 1.8 m in every direction; heroes always checked
   const gx = Math.floor(e.x / CR_CELL), gz = Math.floor(e.z / CR_CELL);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const a = CR_HASH.get((gx + i + 512) * 2048 + (gz + j + 512)); if (!a) continue;
@@ -6418,13 +6425,14 @@ function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
     if (Q.members.some(e => e.tourHold)) continue;   // held line freezes in place: no invisible shuffle into the tour mark
     if (Q.freeze && Q.freeze()) {   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
-      if (!(window.__act && window.__act.state && window.__act.state.kind === 'queue'))
-        Q.members.forEach((e, i) => { const vt = (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots)
+      { const heroQ = !!(window.__act && window.__act.state && window.__act.state.kind === 'queue');
+        Q.members.forEach((e, i) => { if (e._shuffle) return; if (e.reactT > 0) { e.moving = 0; e.avx = 0; e.avz = 0; return; }   // waving member: no sway pose over the wave, no vacate glide   // hero shuffle step owns movers this frame (actTick ran first); everyone else still waits like a person -- skipping the whole line in hero-queue state left a mid-shuffle member's moving/av stale, marching in place until the first Shuffle tap
+          const vt = heroQ ? null : (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots); heroes in the lane: no vacate through them
           if (vt && Math.hypot(e.x - vt[0], e.z - vt[1]) > .09) { e.pose = null; e.clipNow = null; crMove(e, vt[0], vt[1], dt, .85); return; }
-          e.moving = 0; e.clipNow = null;
+          e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;
           e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan';   // waiting, not gesturing at the back of a head
           const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;   // head faces the counter, the line faces forward
-          if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 1.5); e.homeRy = e.ry; });
+          if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 1.5); e.homeRy = e.ry; }); }
       continue; }
     // anyone taken inside by the hero interaction leaves the line for good (for now)
     for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null; }
@@ -7213,7 +7221,7 @@ function crowdTick(dt) {
   crHashBuild(dt); crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
   // everyone's loop keeps running whether drawn or not, so nobody freezes mid-gesture off-screen
   for (const e of CROWD) { e.t += dt;
-    if (e.tourHold) { e.moving = 0; continue; }   // hidden actors neither move nor block while held
+    if (e.tourHold) { e.moving = 0; e.avx = 0; e.avz = 0; e._px = e.x; e._pz = e.z; continue; }   // hidden actors neither move nor block while held; stale av/_px made neighbours steer round a phantom for ~0.5 s after unhold
     e.poseAmt = clamp(e.poseAmt + (e.pose ? dt * 3.2 : -dt * 3.2), 0, 1);
     if (e.clipHold && (e.clipHold.t -= dt) <= 0) e.clipHold = null;
     if (e.propBlankT > 0) e.propBlankT -= dt;
@@ -9678,7 +9686,7 @@ function cineCamStep(id) {
    restored pre-gate spot because the latch is set on finish/skip. */
 function cineCamFrame(dt) {
   if (CINE_CAM.active && CINE_CAM.standalone) {
-    if (memLock || (window.__act && __act.run)) { cineCamEnd('interrupted'); return; }
+    if (memLock || (window.__act && __act.run)) { cineCamMarkOpeningSeen(); cineCamEnd('interrupted'); return; }   // interrupted is still this session's opening: unlatched, backing south and re-crossing replayed it, breaking once-per-session (refresh MID-shot still replays: no interrupt fired)
     if (CINE_CAM.returning > 0) {
       CINE_CAM.returning -= dt;
       if (CINE_CAM.returning <= 0) { cineCamMarkOpeningSeen(); cineCamEnd('skip'); }

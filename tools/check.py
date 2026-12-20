@@ -331,7 +331,17 @@ def main():
                         ("Governor thresholds are RELATIVE to the render target",
                          "round25 desktop residue: high-refresh governor dead zone + promote backoff"),
                         ("function impPut(mesh",
-                         "round25 desktop residue: pooled proxy placement, no per-proxy closures")]:
+                         "round25 desktop residue: pooled proxy placement, no per-proxy closures"),
+                        ("hero shuffle step owns movers this frame",
+                         "inspect25 world: hero-queue freeze drives waiting members, no stale march-in-place"),
+                        ("const CR_CELL = 1.8",
+                         "inspect25 world: hash cell covers 1.75m threat radius, no predictive-steering blind band"),
+                        ("tour-return walk had NO body boundary",
+                         "inspect25 world: Frank tour-return rings round crowd like follow/handhold"),
+                        ("cineCamMarkOpeningSeen(); cineCamEnd('interrupted')",
+                         "inspect25 world: interrupted opening still latches once-per-session"),
+                        ("const _fineMQ = matchMedia('(pointer:fine)')",
+                         "inspect25 world+desktop: pointer:fine MQL cached (_fineMQ), no per-RAF allocation")]:
         check(needle in src, f"street round25: {why}", needle[:60])
     # Round25 venues invariants: music targets are gradients at every
     # venue threshold (shop depth, north plaza, corner, carousel door),
