@@ -5065,8 +5065,9 @@ function crewUpdate(dt) {
       c.next = dinePost ? R(3.5, 6.5) : R(6, 12);
       if (serving && c.post === 'passChef') procEmote(c.p, 2.2, POSES.pullchair, 'pullchair');   // plating/garnishing at the pass, hands over the dishes
       else if (!serving && c.clip !== '' && dist < (dinePost ? 10 : 4.5)) c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
-    if (staged && c.p.cur === 'loco' && c.p.busy <= 0 && !c.p.held && (c.moving || 0) < .03 &&
-        !(window.__act && __act.run && __act.run.isWalk)) crewLoco(c, 0, dt);   // staged between walk beats: decay stride weights to idle, never freeze mid-stride blend
+    if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk) &&
+        ((c.p.cur === 'loco' && c.p.busy <= 0 && !c.p.held) || LAYER_CLIP.test(c.p.cur || '')))
+      crewLoco(c, 0, dt);   // staged between walk beats AND under a layered clip (waiter serve/placefood/pour/order/bow/showway): decay/settle stride weights to idle under the upper body — layered clips have no leg tracks, so without this the loco blend froze at its last walk weight/phase and he served with legs split mid-stride for the whole clip
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
   }
 }
@@ -11408,7 +11409,10 @@ const wClip = (c, clip, dur) => step(dur, () => {}, () => { ACT.staffHold.add(c)
    pose starts, prop changes hands at .4 s near peak, arm settles after —
    never a grab/put with hands already down at the end of a .9 s pose. */
 const wTransfer = (c, fn, pose) => { let t = 0, done = false; return { dur: .8,
-  start() { t = 0; done = false; if (c && c.p) procEmote(c.p, .8, POSES[pose]); },
+  start() { t = 0; done = false; if (c && c.p) {
+      if (c.p.busy > 0 && LAYER_CLIP.test(c.p.cur || '')) {   // serve/placefood step (1.3/1.4 s) ends before its 2 s clip (busy 1.8): fade the clip out or the reach proc double-bends arms already posed by it (tray set already hides under proc)
+        c.p.acts[c.p.cur].fadeOut(.2); c.p.cur = 'loco'; c.p.busy = 0; }
+      procEmote(c.p, .8, POSES[pose]); } },
   update(k, dt) { t += dt; if (!done && t >= .4) { done = true; fn(); } },
   end(cancelled) { if (!done && !cancelled) fn(); } }; };   // ✕ mid-transfer must not attach/detach, then cleanup return a different prop
 const wGrab = (c, prop, side, off = [0, -.05, .05], suppress = null) =>
