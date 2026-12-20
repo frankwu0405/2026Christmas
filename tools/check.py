@@ -420,7 +420,9 @@ def main():
     golden["playlist"] = [p[1] for p in pl]
     golden["memories"] = {"v": mv.group(1) if mv else None,
                           "sha": hashlib.sha256(mem.encode()).hexdigest()[:12]}
-    for needle, why in [("music = 0; car = 0", "cinema/lobby silence"),
+    for needle, why in [("musicSlowUntil = wall + 7", "cinema music slow fade linger"),
+                        ("zm.film ? .45", "film/countdown/credits duck to silence"),
+                        ("cine, film }", "zoneMix reports cinema/film for fade + wall gates"),
                         ("smooth(2.2, -1.6, z)", "no music before arch"),
                         ("zoneMix", "zoneMix exposed via __sfx for golden table")]:
         check(needle in src, f"music zone: {why}", needle)
