@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220n';  // round18 integration (above npcworld m; memories.js unchanged, no --memories)
+const BUILD = '20261220o';  // round18 integration (above npcworld m; memories.js unchanged, no --memories)
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4585,7 +4585,7 @@ class Person {
   loco(sp, dt, nat, baseIdle) {
     const npc = !!this.npcLoco;   // crew/Santa/caroler only: heroes keep the exact old formulas below
     if (this.busy > 0 || !this.acts.walk) { this.turnSp = 0; return; }
-    if (this.held) { if ((npc ? Math.abs(sp) : sp) < .05 && !(npc && this.turnSp > .05)) { this.turnSp = 0; return; } this.held = null; }   // caroler sing pose glided below .14 on resume
+    if (this.held) { if ((npc ? Math.abs(sp) : sp) < .02 && !(npc && this.turnSp > .05)) { this.turnSp = 0; return; } this.held = null; }   // .02: sustained blocked/brake creep at .04 glided indefinitely in the hold pose, never clearing held   // caroler sing pose glided below .14 on resume
     if (!npc && sp < .14 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }
     if (npc && Math.abs(sp) < .14 && !(this.turnSp > .05) && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); this.turnSp = 0; return; }
     // NPC turn-in-place shuffle: pivoting on planted feet skates at
@@ -4596,7 +4596,7 @@ class Person {
       if (tEff > Math.abs(sp)) sp = tEff; this.turnSp = 0; }
     if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.1);   // .22 diluted loco excursion 1/(1+f) through every gesture->lane start (planted-foot drag); .1 halves it, arms still crossfade
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
-      this.cur = 'loco'; this.base = 'idle'; this.locoW = { idle: 1, walk: 0, run: 0 }; }
+      this.cur = 'loco'; this.base = 'idle'; const amp0 = npc && Math.abs(sp) > .14 ? clamp(Math.abs(sp) / .72, .18, 1) : 0; this.locoW = { idle: 1 - amp0, walk: amp0, run: 0 }; }   // swap-in/gesture->lane at cruise: phase was synced but walk weight ramped from 0, diluted excursion dragged the planted foot
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     const wRun = this.acts.run && sp > 0 ? sm((sp - VWALK) / 1.2) : 0;   // signed sp: NPC reverse steps (waiter chair pull) never blend run
     // stride amplitude scales with speed and the cycle length scales with it:
@@ -4919,9 +4919,9 @@ function crewUpdate(dt) {
       if (on && !c._wasOn && c.p && c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) {
         c.p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // hero returns at the copy's phase at ANY speed: standing copy settled to passing while the crew phase stayed split, swap popped feet apart then settle-stepped
         c.ry = c.copy.ry; }   // and at the copy's facing: copy eased home while capped out, crew ry stayed at lane-arrival angle (swap facing snap)
+      if (on !== c._wasOn || (on && !c.p && !c._copyRepick)) { crowdPickT = 9; c._copyRepick = on && !c.p; }   // hero on/off/loading flips who renders the copy: force a crowd repick next tick instead of resurrecting a capped copy here (visible but outside crowdLive = frozen pose, mixer/placement never run, proxy suppressed = statue-slide; same-kind loaded staff walked, loading staff glided)
       c._wasOn = on; c.on = on; if (c.p) c.p.wrap.visible = on;
-      if (c.copy && c.copy.obj) { if (!on && !c.copy.on) c.copy.on = true;   // hero just left: copy stands now, not after the next crowd pick (host vanished up to .3 s)
-        c.copy.obj.visible = (!on || !c.p) && !!c.copy.on; } }   // copy flips same tick, stands until hero loaded: no duplicate/vanished host
+      if (c.copy && c.copy.obj) c.copy.obj.visible = (!on || !c.p) && !!c.copy._live; }   // single owner: crowd pick alone sets copy.on/_live/visible; until repick the striding proxy covers the copy
   }
   for (const c of CREW) {
     // the two who roam the carnival
@@ -4953,7 +4953,7 @@ function crewUpdate(dt) {
     if (c.homeWalk && !(window.__act && window.__act.staffHold && window.__act.staffHold.has(c))) {
       // ambient return to post (scan usher): heroes are already free; she walks her lane home
       const [tx, tz] = c.homeWalk[0];
-      if (c.p && c.on && !c._hw) { c._hw = true; c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }
+      if (c.p && !c._hw) { c._hw = true; c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }   // no c.on gate: capped-out start skipped the busy/held clear and loco early-returned while crMove translated the body
       c.turnUsed = 0;   // crew turn budget resets per slice like the crowd's, or a returning usher glides sideways
       if (crMove(c, tx, tz, dt, 1.05 * clamp((c.h || 1.76) / 1.76, .82, 1.05), .07)) c.homeWalk.shift();
       if (c.p) crewLoco(c, locoSpSigned(c), dt);   // loco even while capped out: phase must advance or the visible slim copy (synced from crew phase) glides frozen-legged the whole lane home
@@ -5592,7 +5592,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
       if (!wait) crNeighbors(e, o => { const od = Math.hypot(nx - o.x, nz - o.z);
         if (od < .52 && od < Math.hypot(e.x - o.x, e.z - o.z) - .001 &&
             (o.hero || Math.hypot(tx - o.x, tz - o.z) >= .52)) wait = true; });   // hero on the mark: wait, never step into them (authored mark beside a person still settles)
-      if (wait) { e.moving = 0; e.vel = Math.max(0, (e.vel || 0) - dt * 2.6); e._acc = 0; return false; }
+      if (wait) { e.moving = 0; e.avx = 0; e.avz = 0; e.vel = Math.max(0, (e.vel || 0) - dt * 2.6); e._acc = 0; return false; }   // stale av held the walk clip split-legged while waiting on the mark
       e.x = nx; e.z = nz; e.moving = stepLen / Math.max(dt, 1e-4);
       e.avx = dx / d * e.moving; e.avz = dz / d * e.moving;
       if (d - stepLen > .001) return false;
@@ -6382,7 +6382,7 @@ const IMP_HAIR = ['#2a201c', '#3a2a22', '#17130f', '#5a4632', '#6e6e6e'];
 const IMP_TROU = ['#2c3242', '#3a3a40', '#4a3a30', '#26303a', '#51463c'];
 function impColors() {   // natural colours per person, coat by role; called on each crowd pick + any frame impTick skips a stale entry
   let w = 0;
-  for (const e of impList) { if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // MUST match impTick's write-index compaction: colours were written at impList index while matrices compacted past a just-loaded model, so everyone after the skip wore the previous person's coat/skin/hair (chef-white hair on a guest) until the next pick
+  for (const e of impList) { if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // MUST match impTick's write-index compaction: colours were written at impList index while matrices compacted past a just-loaded model, so everyone after the skip wore the previous person's coat/skin/hair (chef-white hair on a guest) until the next pick
     const i = w++; let hsh = 0; for (const ch of e.m) hsh = (hsh * 31 + ch.charCodeAt(0)) | 0;
     hsh = Math.abs(hsh + Math.round(e.ph * 97));
     impParts.head.setColorAt(i, _impC.set(IMP_SKIN[hsh % IMP_SKIN.length]));
@@ -6398,7 +6398,7 @@ function impColors() {   // natural colours per person, coat by role; called on 
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
   const n = Math.min(impList.length, IMP_N); let w = 0, skipped = false;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
-    if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped = true; continue; }
+    if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped = true; continue; }
     const i = w++;
     // seated is a seat + sitAmt, never a mode name (busker audience mode 'aud' STANDS;
     // it plank-sat in mid-air). Blend by sitAmt through sit/stand travel.
@@ -6525,7 +6525,19 @@ function crowdTick(dt) {
     const sitA = clamp(e.sitAmt ?? (e.seat !== undefined ? 1 : 0), 0, 1);
     const turnEff = e._turnEff = clamp((dt > 0 ? dRy / dt : 0) * .16 - .06, 0, .55) * (1 - clamp(Math.abs(fwd) / .3, 0, 1)) * (1 - sitA);
     const turnG = (!e.clipNow && !e.clipHold && sitA < .5) ? turnEff : 0;   // a work/serving clip owns the legs: no shuffle phase under it (matches full-model turnSp gate)
-    const eff = Math.abs(fwd) >= turnG ? fwd * (e._trans ? 1 - sitA : 1) : turnG;
+    // measured displacement is ground truth for the walk trigger: some
+    // per-instance states translate the body while moving/av say 0 (stale
+    // av, translator forgot moving, copy sync, boundary projection), so
+    // same-kind instances walked or slid by state. Derive eff from where
+    // the body actually went last frame; teleport guard, seated/back-in exempt.
+    let dispEff = 0; e._dispSp = 0;
+    if (e._gx !== undefined && dt > 0 && !e.tourHold) { const dx = e.x - e._gx, dz = e.z - e._gz, dsp = Math.hypot(dx, dz) / dt;
+      if (dsp > .02 && dsp < 3.6) { e._dispSp = Math.min(dsp, 1.6);
+        const df = (dx * Math.sin(e.ry) + dz * Math.cos(e.ry)) / dt;
+        dispEff = (df < -.02 ? -1 : 1) * Math.min(Math.max(Math.abs(df), dsp * .85), 1.6); } }
+    e._gx = e.x; e._gz = e.z;
+    let eff = Math.abs(fwd) >= turnG ? fwd * (e._trans ? 1 - sitA : 1) : turnG;
+    if (!e._trans && sitA < .5 && Math.abs(dispEff) > Math.abs(eff)) eff = dispEff;
     // stop-settle: stopped with feet split, hold amp and step the phase to
     // the nearest passing point (feet meet) at <=.35 m/s-equivalent, then
     // decay amp at centre. Without it the full model idle-faded dragging
@@ -6579,7 +6591,8 @@ function crowdTick(dt) {
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
       (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && Math.abs(e.y - Y) < 3)))
       .map(e => (e._pickScore = e.d - bonus(e), e)).sort((a, b) => a._pickScore - b._pickScore);   // bonus() in the comparator ran ~2x per comparison (~3,000 calls/pick incl. dine-room tests); score once
-    const must = pick2.filter(nearHero).sort((a, b) => heroD(a) - heroD(b));
+    const movingCopy = e => e.kind === 'crewCopy' && e.crew && ((e.moving || 0) > .01 || Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .05);   // a walking slim copy (hero loading/capped) must be rendered+animated, never capped into a frozen visible statue
+    const must = pick2.filter(e => nearHero(e) || movingCopy(e)).sort((a, b) => heroD(a) - heroD(b));
     const cap = Math.max(6, Math.round(CR_MAX * GOV.pop[GOV.tier]), must.length);   // cap overflows only for the must-draw set
     // reserve only hosts Sydney could actually be served by (near her, not just near camera);
     // far hosts fill leftover slots last, after all real crowd
@@ -6591,8 +6604,8 @@ function crowdTick(dt) {
     const rest = pick2.filter(e => !hostSet.has(e) && !mustSet.has(e));   // includes() inside filter was O(n^2) per pick
     const pick3 = [...must, ...hosts, ...rest.filter(e => e.kind !== 'crewCopy'),
                    ...rest.filter(e => e.kind === 'crewCopy')].slice(0, cap);
-    for (const e of crowdLive) if (!pick3.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
-    for (const e of pick3) { e.on = true; if (e.obj) e.obj.visible = true;
+    for (const e of crowdLive) if (!pick3.includes(e)) { e.on = false; e._live = false; if (e.obj) e.obj.visible = false; }
+    for (const e of pick3) { e.on = true; e._live = true; if (e.obj) e.obj.visible = true;
       else if (!e.loading && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue
         crowdSrc(e.m).then(s => { delete CSRC_FAIL[e.m]; delete CSRC_FAIL[e.m + 'n']; MAKEQ.push([e, s]); })
           .catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; delete CSRC[e.m];
@@ -6659,7 +6672,7 @@ function crowdTick(dt) {
       if (e.acts.idle) { e.acts.idle.enabled = true; if (!e.acts.idle.isRunning()) e.acts.idle.play();
         e.acts.walk.weight = e._ampS; e.acts.walk.stopFading();   // direct weight: crowdPlay restores 1 on the next clip change
         e.acts.idle.weight = 1 - e._ampS; e.acts.idle.stopFading(); } };
-    const groundSp = Math.hypot(e.avx || 0, e.avz || 0) || Math.abs(walkSp);
+    const groundSp = Math.max(Math.min(Math.hypot(e.avx || 0, e.avz || 0), Math.max(e.moving || 0, Math.abs(walkSp))), e._dispSp || 0) || Math.abs(walkSp);   // stale av held walk split-legged at standstill; measured displacement (gait loop) triggers walk even if a translator forgot moving/av
     const walking = groundSp > .02 || (e.cur === 'walk' && groundSp > .012) || Math.abs(walkSp) > .02 || e._settling;   // lateral/backward translation, turn shuffle and the stop-settle step must animate too; queue creep hysteresis
     const decayAmp = () => { e._ampS = e._impAmp; };   // amp memory is the gait loop's _impAmp (decays there after the settle step); just mirror it for swap-in
     if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
@@ -6681,7 +6694,8 @@ function crowdTick(dt) {
     if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && e.on && e.wantClip !== 'sip' && e.wantClip !== 'coffee' && (!e.zone || e.zone.on);   // seated seq drinkers: cup on table/bench during chat/backpack, in hand while sipping, never left behind on the walk
     if (e.propNodes) for (const n of e.propNodes) n.visible = crPropOn(e, n.name.slice(5), e.wantClip || 'idle');
     if (e.m === 'waiter') crWaiterSnap(e, e.wantClip || 'idle');   // snap on re-entry too, not only after the mixer (no stale tray)
-    if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.6))) continue;
+    if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.6))) {   // edge-of-screen walker: root placed every frame, mixer skipped = frozen legs sliding into view
+      if (e.wantClip === 'walk') { e.mixer.update(Math.min(e.acc, .6)); e.acc = 0; crowdPose(e); } continue; }
     const r = (e._poseFade?.length || (e.poseAmt > 0 && e.poseAmt < 1) ||
         groundSp > .02 || e.wantClip === 'walk') ? 1   // never throttle a pose blend or a MOVING person: body glided every frame while far legs stepped at 10-15 Hz (11-16 cm foot jumps)
       : (e.d < 9 ? 1 : e.d < 18 ? 2 : 3) * (e.sitAmt > .5 ? 2 : 1);
@@ -13703,7 +13717,7 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     walkTo({ syd: [[20.95, -66.35, CF]], frk: [[20.95, -67.3, CF]],
       sydFace: PI / 2, frkFace: PI / 2 }),
     doStep(() => say2('Enjoy the film · 觀影愉快')),
-    doStep(() => { c.homeWalk = [[22.25, -70], [20.65, -71.0], [20.35, -70.8]]; ACT.staffHold.delete(c); }),   // heroes free now; she walks the offset return lane home ambiently
+    doStep(() => { c.homeWalk = [[22.25, -70], [20.65, -71.0], [20.35, -70.8]]; c._hw = false; ACT.staffHold.delete(c); }),   // heroes free now; she walks the offset return lane home ambiently
   ], () => refreshAct(),
   { label: 'scan', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => {
@@ -13773,7 +13787,7 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
           ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.visible = true; }
         say2('Staff collect the stub · 工作人員回收票根'); }),
       wait(.45),
-      doStep(() => { collectTicket(); usher.homeWalk = [[20.6, -68.8], [20.65, -71.0], [20.35, -70.8]];
+      doStep(() => { collectTicket(); usher.homeWalk = [[20.6, -68.8], [20.65, -71.0], [20.35, -70.8]]; usher._hw = false;
         ACT.staffHold.delete(usher); say2('Thank you · 謝謝光臨'); }),
     ]) : []),   // exit: staff gather the stub; Sydney never carries it out in hand, re-entry buys/scans fresh
   ], () => refreshAct(), { label: sydIn ? 'door-out' : 'door-in', cancel: doorCancel(heldR, sydIn) });
@@ -14831,8 +14845,8 @@ function blobTick() {
   if (PEOPLE.sydney) put(P.x, Y, P.z, face); else if (player.visible) put(P.x, Y, P.z, face);
   if (PEOPLE.frank && FR.p) put(FR.x, FR.y, FR.z, FR.face);
   for (const c of CREW) if (c.on && c.p) put(c.x, c.y, c.z, c.ry);
-  for (const e of CROWD) if (e.on && e.obj) put(e.x, e.y, e.z, e.ry, e.sitAmt > .5 ? .72 : 1);   // seated: smaller/softer, still on the floor
-  for (const e of impList) { if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // stale impList entry whose full model just landed already got its blob above: double-dark shadow until the next pick
+  for (const e of CROWD) if (e._live && e.obj) put(e.x, e.y, e.z, e.ry, e.sitAmt > .5 ? .72 : 1);   // seated: smaller/softer, still on the floor
+  for (const e of impList) { if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // stale impList entry whose full model just landed already got its blob above: double-dark shadow until the next pick
     put(e.x, e.y, e.z, e.ry, e.seat !== undefined ? .72 : 1); }   // proxies grounded too: no shadow read as floating grey ghosts
   BLOBS.count = n; BLOBS.instanceMatrix.needsUpdate = true;
 }
