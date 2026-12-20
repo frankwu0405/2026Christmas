@@ -651,6 +651,14 @@ def main():
                         ("bag beside his legs, never pointed through",
                          "round35 cinematic: tower bag aside before point, reattach after")]:
         check(needle in src, f"street round35-cinematic: {why}", needle[:60])
+    # Round36 cinematic invariants: an open action drawer must not paint
+    # over the standalone opening (its visibility:visible out-specified
+    # the body.cine #act hide); drawer state preserved, CSS only.
+    for needle, why in [("body.cine #act #actDrawer{visibility:hidden}",
+                         "round36 cinematic: open action drawer hidden under the letterbox"),
+                        ("walking into the gate with the sheet open left it painted over the opening",
+                         "round36 cinematic: drawer-over-opening root recorded")]:
+        check(needle in src, f"street round36-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
