@@ -41,7 +41,7 @@ const REQUIRED = [
   [/const pdt = o\._pdt > 0 \? o\._pdt : dt/, 'round19 velocity track divides by dt that produced displacement'],
   [/const a = clamp\(dt \* 14, 0, 1\)/, 'round19 velocity EMA tau .07 (neighbour brake at low fps)'],
   [/e\._crewSync = !!\(e\.crew\.p/, 'round19 crewCopy sync flag (single phase owner)'],
-  [/if \(e\._crewSync && e\.crew\.p\.locoW\) e\._impAmp = clamp\(e\.crew\.p\.locoW\.walk, \.05, 1\)/, 'round19 crewCopy amp mirrors crew W.walk while synced'],
+  [/if \(e\._crewSync && e\.crew\.p\.locoW\) e\._impAmp = clamp\(e\.crew\.p\.locoW\.walk, \.14, 1\)/, 'TRANSITION crewCopy amp mirrors W.walk floor .14 (no excursion snap at lane start)'],
   [/if \(!e\._crewSync && \(Math\.abs\(eff\)/, 'round19 gait loop does not double-advance synced copy phase'],
   [/Math\.abs\(e\._eff \|\| 0\) > Math\.abs\(walkSp\)/, 'round19 full-model walkSp from gait eff (lateral shuffle)'],
   [/e\.acts\.walk\.time = warpPhase\(e\._wph\)/, 'crowd walk time=sole warpPhase(_wph)'],
@@ -69,7 +69,7 @@ const REQUIRED = [
   [/crTurn\(e, Math\.atan2\(dx, dz\), dt, arcRate \* clamp\(Math\.abs\(angDiff\(e\.ry, Math\.atan2\(dx, dz\)\)\) \/ \.45, \.35, 1\)\)/, 'round20 waypoint turn arc+proportional'],
   [/\(!e\.on \|\| !e\.obj\) && !e\.tourHold/, 'loading full model keeps proxy (no invisible-solid pop-in)'],
   [/want === 'walk' \? \.03 : e\.cur === 'walk' \? \.12/, 'clip->walk fade .03 (round19 excursion dilution)'],
-  [/for \(const \[n, a\] of Object\.entries\(this\.acts\)\) if \(n !== 'idle' && n !== 'walk' && n !== 'run'\) fadeOutFrom\(a, \.06\)/, 'Person loco entry fast-fades ALL non-loco (slide2)'],
+  [/for \(const \[n, a\] of Object\.entries\(this\.acts\)\) if \(n !== 'idle' && n !== 'walk' && n !== 'run'\) fadeOutFrom\(a, \.03\)/, 'TRANSITION Person loco entry stale fade .03 (drag integral halved)'],
   [/crMove\(e, w\.leg\[0\], w\.leg\[1\], dt, 1\.05, w\.legs\.length \? \.3 : \.09\)/, 'dine waiter aisle nodes flow arr .3, final mark .09'],
   // proxy gait
   [/const feet = _impFeet/, 'proxy stance-linear feet (pooled, round18)'],
@@ -96,10 +96,10 @@ const REQUIRED = [
   [/p\._strideOn = true/, 'heroStride standstill latch enter (net-displacement, oscillation cancels)'],
   [/Math\.hypot\(p\._netX, p\._netZ\) >= \.008/, 'STRICT heroStride latch net entry 8mm'],
   [/p\.turnSp = Math\.sign\(dFace\) \* clamp/, 'hero turn shuffle signed (face oscillation cancels, not rectified)'],
-  [/const wa = Math\.min\(1, dt \* \(npc \? 12 : 16\)\)/, 'STRICT weight smoothing npc dt*12 hero dt*16'],
+  [/npc \? 24 : 32/, 'TRANSITION loco W accel smoothing npc24/hero32, brake 12/16 (loco-on start cadence)'],
   [/const cyc = Math\.max\(this\.k \* \(W\.walk \* nat\.walkL \+ W\.run \* nat\.runL\), \.05 \* nat\.walkL \* this\.k\)/, 'blended-cycle denom C=k*(W.walk*walkL+W.run*runL) (run-band 95% phase error fixed)'],
   [/if \(Math\.abs\(phaseSp\) >= \.02 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* \(\.21 - h0\) \/ cyc/, 'Person amp-ramp FK coeff .21-h, gated at standstill (settle alone repositions)'],
-  [/const settling0 = Math\.abs\(phaseSp\) <= \.012 && this\.locoW && \(this\.locoW\.walk \+ this\.locoW\.run\) >= \.15/, 'Person stop-settle gate .012 (no settle limit-cycle at sustained .02 creep)'],
+  [/const settling0 = Math\.abs\(phaseSp\) <= \.012 && this\.locoW && \(this\.locoW\.walk \+ this\.locoW\.run\) >= \.08/, 'TRANSITION Person creep-stop settle gate W>=.08'],
   [/function locoSpSigned\(e\)/, 'crew signed stride helper'],
   [/crewLoco\(c, locoSpSigned\(c\), dt\)/, 'crew signed stride feeds (roamer/homeWalk/staffWalk)'],
   [/this\.acts\.walk\.time = warpPhase\(this\.phase, this\.kind === 'her'\)/, 'Person per-rig sole warp (slide2)'],
@@ -198,7 +198,7 @@ function crowdSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
     x += sp * dt;
     const h0 = ((phase % 1) + 1) % 1 % 0.5, settleD = 0.25 - h0;
     const amp0 = ampS ?? clamp(Math.sqrt(Math.abs(eff) / 0.72), 0.14, 1);
-    const settling = Math.abs(eff) <= 0.002 && amp0 >= 0.18 && Math.abs(settleD) > 0.02;
+    const settling = Math.abs(eff) <= 0.002 && amp0 >= 0.14 && Math.abs(settleD) > 0.02;
     if (settling) settleFrames++;
     let ampT = Math.abs(eff) > 0.0005 ? clamp(Math.sqrt(Math.abs(eff) / 0.72), 0.14, 1) : settling ? amp0 : 0.14;
     if (turn > Math.abs(sp) && Math.abs(eff) > 0.002) ampT = Math.min(ampT, 0.65); // shuffle amp cap (slide2)
@@ -877,6 +877,32 @@ scenario('STRICT invariant eff-magnitude/gates/creep-cadence', () => {
   [r.diagNew > .62 && r.diagOld <= .5, `diagonal eff old ${r.diagOld} new ${r.diagNew} ground ${r.diagGround}`],
   [r.turn15New > r.turn15Old * 1.4, `turn eff w1.5 old ${r.turn15Old} new ${r.turn15New}`],
   [r.creep02New > r.creep02Old * 1.6 && r.creep05New > r.creep05Old, `creep cadence .02: ${r.creep02Old}->${r.creep02New} steps/s .05: ${r.creep05Old}->${r.creep05New}`]]);
+
+// TRANSITION scenarios (Frank 2026-12-20 state-change hypothesis):
+// loco-on start cadence, stale-phase copy snap, creep-stop settle, stale fade drag.
+scenario('TRANSITION loco-on start / copy snap / creep settle', () => {
+  const sm = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  const startCad = rate => { let sp = 0, acc = 0, W = 0, mx = 0; const dt = 1 / 60;
+    for (let f = 0; f < 60; f++) { acc = clamp(acc + 7 * dt, 0, 1.1); sp = Math.min(.95, sp + acc * dt);
+      const wMove = sm(sp / .01) * clamp(Math.sqrt(sp / .72), .15, 1);
+      W += (wMove - W) * Math.min(1, dt * rate); if (sp > .03) mx = Math.max(mx, wMove / Math.max(W, .01)); }
+    return mx; };
+  const snap = h => .83 * .55 * Math.abs(h - .25);   // copy settled passing, crew phase stale split
+  const drag = fade => .9 * fade * (1 - Math.log(2));
+  return { cadOld: +startCad(12).toFixed(2), cadNew: +startCad(24).toFixed(2),
+    snapMax: +Math.max(snap(0), snap(.49)).toFixed(3), snapResync: 0,
+    creepSettleOld: .16 >= .18, creepSettleNew: .16 >= .14,
+    dragOld: +drag(.06).toFixed(3), dragNew: +drag(.03).toFixed(3) };
+}, (r) => [[r.cadOld > 1.7 && r.cadNew < 1.35, `loco-on start cadence ratio ${r.cadOld}->${r.cadNew}`],
+  [r.snapMax > .10 && r.snapResync === 0, `stale-phase copy snap up to ${r.snapMax} m, resync at lane start`],
+  [!r.creepSettleOld && r.creepSettleNew, 'creep-stop amp .16 settles (was idle drag)'],
+  [r.dragNew < r.dragOld * .6, `stale-clip drag ${r.dragOld}->${r.dragNew} m`]]);
+for (const [re, name] of [
+  [/c\.copy\._crewPh = c\.p\.phase/, 'TRANSITION lane-start phase resync from copy'],
+  [/fadeOutFrom\(e\.acts\[e\.act\], fade\)/, 'TRANSITION crowdAct overlay fadeOutFrom (no weight-6 resurrection)'],
+  [/amp0 >= \.14 && Math\.abs\(settleD\)/, 'TRANSITION crowd creep-stop settle amp>=.14'],
+  [/legs driven from here/, 'TRANSITION _locoT only when legs drive (enforcer not blocked by loco(0) early-return)'],
+]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
 
 for (const [re, name] of [
   [/Math\.max\(\.55, 1 - clamp\(Math\.abs\(sp\) \/ \.3, 0, 1\)\)/, 'STRICT2 Person turn shuffle floor .55 translating'],

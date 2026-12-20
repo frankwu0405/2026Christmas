@@ -4667,7 +4667,7 @@ class Person {
      travel .433u over ~35% of the cycle = 1.24u / 1.16u — the old runL 1.53 m
      cycled 44% too fast); metres = units x this.k, so a 1.66 m caroler and a
      hat-shrunk Santa stride at their real leg length, not a fixed .83 m. */
-  loco(sp, dt, nat, baseIdle) { this._locoNat = nat; this._locoBase = baseIdle; this._locoT = (typeof T !== 'undefined' ? T : 0);
+  loco(sp, dt, nat, baseIdle) { this._locoNat = nat; this._locoBase = baseIdle;   // TRANSITION _locoT set only where legs actually drive (below): entry assignment let a loco(0) early-return (busy/held/base) block the universal enforcer when another translator moved the body later the same frame = frozen-leg glide
     const npc = !!this.npcLoco;   // crew/Santa/caroler: dt*7 weight tau below; heroes dt*11
     // signed sp = measured forward displacement/dt (feeders); latSp/turnSp
     // are the sideways/pivot components of the same displacement.
@@ -4687,7 +4687,7 @@ class Person {
       this.play(baseIdle);   // bags carry resumes at ANY speed: a wave/eat gesture clears held+base, and the old sp<.14 gate left Frank following at cruise with bags swinging on plain walk arms until he slowed (layered carry owns arms, loco legs, at cruise too)
     const layered = LAYER_CLIP.test(this.cur || '') && this.base !== 'sit' &&
       (this.busy > 0 || !!this.held || this.base === this.cur);
-    if (!layered && this._locoSettle && this.cur !== 'loco' && this.acts.walk && this.locoW) {
+    if (!layered && this._locoSettle && this.cur !== 'loco' && this.acts.walk && this.locoW) { this._locoT = (typeof T !== 'undefined' ? T : 0);
       // settle-under-gesture (crew, see fadeLoco): gesture/sing/idle clip owns
       // the arms, walk action finishes the last step underneath it, driven by
       // the same measured phaseSp (creep/turn/lateral) as normal loco.
@@ -4713,9 +4713,10 @@ class Person {
     if (!this.acts.walk) return;
     if (this.held && !layered) { if (Math.abs(phaseSp) <= .001) return; this.held = null; }   // STRICT held gate .02->.005
     const h0 = (((this.phase || 0) % .5) + .5) % .5, settleD = .25 - h0;
-    const settling0 = Math.abs(phaseSp) <= .012 && this.locoW && (this.locoW.walk + this.locoW.run) >= .15 && Math.abs(settleD) > .02;
+    const settling0 = Math.abs(phaseSp) <= .012 && this.locoW && (this.locoW.walk + this.locoW.run) >= .08 && Math.abs(settleD) > .02;   // TRANSITION creep-stop W .08-.15 never settled, idle/base fade dragged split foot ~1.5-3 cm
     if (!layered && Math.abs(phaseSp) <= .001 && !settling0 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }   // STRICT: carry/base clip owned legs below .14 NPC/.04 hero while root crept -- base only at true standstill, loco legs under it otherwise
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+    this._locoT = (typeof T !== 'undefined' ? T : 0);   // legs driven from here (see entry note)
     const wRun = this.acts.run && sp > 0 ? sm((sp - VWALK) / 1.2) : 0;   // signed sp: reverse steps never blend run; run only past VWALK (stick last 15%)
     if (layered) {   // action clip stays cur (prop gating/busy tail read it); loco blend runs underneath
       if (!this._locoOn) { this._locoOn = true;
@@ -4724,7 +4725,7 @@ class Person {
         this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; } }   // preserve arrival split only while settling (re-seed = foot pop); else seed=wMove
       const la = this.acts[this.cur], lw = Math.abs(phaseSp) > .14 ? 3 : 6;   // cruise: walk arm-swing breathes through; standing: action owns arms
       if (la) la.weight += clamp(lw - la.weight, -dt * 8, dt * 8); }
-    else if (this.cur !== 'loco') { for (const [n, a] of Object.entries(this.acts)) if (n !== 'idle' && n !== 'walk' && n !== 'run') fadeOutFrom(a, .06);   // stale-clip fast-fade (anim): previous transition's clip diluted loco excursion up to .3 s
+    else if (this.cur !== 'loco') { for (const [n, a] of Object.entries(this.acts)) if (n !== 'idle' && n !== 'walk' && n !== 'run') fadeOutFrom(a, .03);   // stale-clip fast-fade (anim): previous transition's clip diluted loco excursion up to .3 s; TRANSITION .06->.03 halves planted-drag integral (2.0->1.2 cm at .9 m/s, crowd parity)
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this._locoOn = true; this.cur = 'loco'; this.base = 'idle';
       if (!settling0) { const amp0 = (npc ? sm(Math.abs(phaseSp) / .01) : sm((Math.abs(phaseSp) - .01) / .02)) * (shuf > Math.abs(sp) ? Math.min(clamp(Math.sqrt(Math.abs(phaseSp) / .72), .15, 1), .42) : clamp(Math.sqrt(Math.abs(phaseSp) / .72), .15, 1));   // STRICT seed = steady wMove + round22 shuffle cap
@@ -4751,7 +4752,7 @@ class Person {
     // temporal weight smoothing: an abrupt stop (Santa greeting, leadFollow
     // lane end, blocked staff) used to snap walk->idle in one frame with the
     // legs frozen mid-stride; phase still advances only with ground speed
-    const wa = Math.min(1, dt * (npc ? 12 : 16)), W = this.locoW || Wt, cyc0 = this.k * (W.walk * nat.walkL + W.run * nat.runL);   // STRICT weight tau npc12/hero16 (phase denom uses smoothed W, planted exact)
+    const wa = Math.min(1, dt * ((Wt.walk + Wt.run > (this.locoW ? this.locoW.walk + this.locoW.run : 0)) ? (npc ? 24 : 32) : (npc ? 12 : 16))), W = this.locoW || Wt, cyc0 = this.k * (W.walk * nat.walkL + W.run * nat.runL);   // TRANSITION accel wa: W lagged wMove 2x on loco-on starts (standing crewLoco(0) kept cur=loco, no entry seed) = 1.9x cadence tiny-excursion shuffle-start; brake tau 12/16 unchanged
     for (const n of ['idle', 'walk', 'run']) W[n] += (Wt[n] - W[n]) * wa;
     // phase rate from the SMOOTHED walk weight (the excursion actually on
     // screen), not instant amp: instant amp made feet lag the body 0.5x on
@@ -5216,7 +5217,8 @@ function crewUpdate(dt) {
     if (c.homeWalk && !(window.__act && window.__act.staffHold && window.__act.staffHold.has(c))) {
       // ambient return to post (scan usher): heroes are already free; she walks her lane home
       const [tx, tz] = c.homeWalk[0];
-      if (c.p && !c._hw) { c._hw = true; c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }   // no c.on gate: capped-out start skipped the busy/held clear and loco early-returned while crMove translated the body
+      if (c.p && !c._hw) { c._hw = true; if (c.copy && c.copy._impPh !== undefined) { c.p.phase = (((c.copy._impPh / 2) % 1) + 1) % 1; c.copy._crewPh = c.p.phase; }   // TRANSITION: capped copy gait settled/shuffled while crew phase froze split; lane start sync snapped copy feet up to ~11 cm
+      c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }   // no c.on gate: capped-out start skipped the busy/held clear and loco early-returned while crMove translated the body
       c.turnUsed = 0;   // crew turn budget resets per slice like the crowd's, or a returning usher glides sideways
       if (crMove(c, tx, tz, dt, 1.05 * clamp((c.h || 1.76) / 1.76, .82, 1.05), .07)) c.homeWalk.shift();
       if (c.p) crewLoco(c, locoSpSigned(c), dt);   // loco even while capped out: phase must advance or the visible slim copy (synced from crew phase) glides frozen-legged the whole lane home
@@ -5503,10 +5505,10 @@ function crowdPlay(e, n, fade = .4) { if (!e.acts[n]) return;
   a.weight = 1; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }   // weight=1: setWalk left idle at 1-ampS (0 at cruise) -> bind pose on every stop
 function crowdAct(e, n, fade = .3) {   // set/clear the action overlay; base walk/idle untouched
   if (n && n !== 'strum' && e.acts[n]) { crowdPlay(e, n, fade); return; }
-  if (e.act && e.acts[e.act]) e.acts[e.act].fadeOut(fade);
+  if (e.act && e.acts[e.act]) fadeOutFrom(e.acts[e.act], fade);   // TRANSITION plain fadeOut resurrects a still-fading-in overlay to full weight 6 (arm pop at action->walk)
   e.act = null;
   if (n === 'strum' && e.acts.strum && e.cur !== 'strum') {   // strum keeps its foot-tap legs: full-body, body parked (perf), walking cancels it as before
-    if (e.cur) e.acts[e.cur].fadeOut(fade);
+    if (e.cur) fadeOutFrom(e.acts[e.cur], fade);   // TRANSITION strum entry: same resurrection, full-body legs diluted walk/idle
     const a = e.acts.strum; a.reset().setLoop(THREE.LoopRepeat, Infinity);
     a.clampWhenFinished = false; a.weight = 1; a.fadeIn(fade).play(); e.cur = 'strum'; } }
 const CR_ITEM_OFF = { fork: [0, -.02, .06], glass: [0, -.1, .05], coin: [0, -.03, .07], cup: [0, -.04, .05], tray: [0, -.03, .12] };
@@ -6909,7 +6911,7 @@ function crowdTick(dt) {
     const h0 = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1 % .5, settleD = .25 - h0;
     const amp0 = e._impAmp ?? clamp(Math.sqrt(Math.abs(eff) / .72), .14, 1);
     const settling = e._settling = Math.abs(eff) <= .002 && !e.tourHold && sitA < .5 &&   // .005 settled (stepped to passing) over a sustained .003-.005 creep
-      !e._crewSync && amp0 >= .18 && Math.abs(settleD) > .02;   // clipLegs gate removed (round20+crew/anim): settle before work/seq clip, want=walk, clip starts at passing
+      !e._crewSync && amp0 >= .14 && Math.abs(settleD) > .02;   // TRANSITION creep-stop amp .14-.18 never settled: idle fade dragged split foot up to 3.7 cm   // clipLegs gate removed (round20+crew/anim): settle before work/seq clip, want=walk, clip starts at passing
     let ampT = Math.abs(eff) > .0005 ? clamp(Math.sqrt(Math.abs(eff) / .72), .14, 1) : settling ? amp0 : .14;   // STRICT amp floor DOWN .28->.14: raised floor froze creep in a +-7cm straddle stepping every ~6s; small amp = visible shuffle cadence, planted match preserved (phase denom = same amp)   // STRICT amp floor .28->.4: creep excursion +-8cm read as frozen straddle glide   // sqrt amp (see Person.loco); floor .28 not .34: creep excursion +-8 cm at .3 steps/s read as frozen straddle glide
     if (shuffle > Math.abs(fwd) && Math.abs(eff) > .0005) ampT = Math.min(ampT, .65);   // STRICT shuffle amp cap .42->.65   // pure turn/lateral shuffle: small steps, fast cadence (amp .6-.73 at eff .26-.39 was one slow scissor per 124-142 deg of pivot)
     // crewCopy phase synced from the crew Person this frame: that loco
@@ -6919,7 +6921,7 @@ function crowdTick(dt) {
     // amp on a different clock (amp/W.walk hit .66-1.83 on lane starts =
     // planted skate). Mirror W.walk (now sqrt-amp based); gait loop
     // resumes when crew loco stops advancing (gesture/standing capped out).
-    if (e._crewSync && e.crew.p.locoW) e._impAmp = clamp(e.crew.p.locoW.walk, .05, 1);
+    if (e._crewSync && e.crew.p.locoW) e._impAmp = clamp(e.crew.p.locoW.walk, .14, 1);   // TRANSITION floor .05 snapped copy excursion below crowd amp floor .14 at lane start (shoe pop inward)
     else e._impAmp = amp0 + clamp(ampT - amp0, -dt * 8, dt * 12);   // STRICT amp slew 12/8   // STRICT amp slew up8/down3: legs reach full excursion within ~.1s of first translation   // round20 asymmetric slew: amp lagged sqrt target on accel (small excursion, high cadence start); down-slew stays 2/s for stop-settle
     if (!e._crewSync && (Math.abs(eff) > .0005 || settling || Math.abs(e._impAmp - amp0) > 1e-4) && !e.tourHold) {
       let rate;
@@ -9072,7 +9074,8 @@ function staffWalk(c, pts, speed = 1.05) { speed = Math.min(speed, 1.05) * clamp
     start() { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false; c.on = true;   // stale ambient homeWalk must not resume from wherever a sequence leaves him
       applyCarry();   // held plates/bottle cradle level for the walk, arms pinned not swinging
       c.vel = 0; c.moving = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.turnUsed = 0; c.avHx = undefined;   // no stale detour/turn budget from a cancelled lane
-      if (c.p) { c.p.wrap.visible = true; c.p.busy = 0; c.p.held = null; }   // walk clip itself is loco(c.moving) in update: feet match ground speed, blocked staff stop marching
+      if (c.p) { c.p.wrap.visible = true; if (c.copy && c.copy._impPh !== undefined) { c.p.phase = (((c.copy._impPh / 2) % 1) + 1) % 1; c.copy._crewPh = c.p.phase; }   // TRANSITION: same stale-phase copy snap as homeWalk (copy gait ran while crew phase froze)
+        c.p.busy = 0; c.p.held = null; }   // walk clip itself is loco(c.moving) in update: feet match ground speed, blocked staff stop marching
       const P = typeof pts === 'function' ? pts() : pts;   // lazy lane: cleanup routes from his real spot at step start
       w = { pts: P, i: 0, best: 1e9, noProg: 0, bestI: -1, retries: 0 }; let [x, z] = [c.x, c.z], L = 0;
       for (const [tx, tz] of P) { L += Math.hypot(tx - x, tz - z); x = tx; z = tz; }
