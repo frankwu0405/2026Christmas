@@ -5075,7 +5075,8 @@ function tourBlocked() {   // never teleport out of a seated/riding/hug state, m
   if (__act.state && __act.state.lockMove) { say('先站起來再逛 · Stand up first, then tour'); return true; }
   return false; }
 let tourGen = 0, tourPendingPrev = -1;   // index she actually reached, while a fade is in flight
-function tourGo(i) { if (tourBusy || !tourOn()) return;   // keyboard/AT focus on a hidden card button must not teleport with no tour UI const gen = ++tourGen, prevI = tourI;
+function tourGo(i) { if (tourBusy || !tourOn()) return;   // keyboard/AT focus on a hidden card button must not teleport with no tour UI
+  const gen = ++tourGen, prevI = tourI;
   if (tourBusy || tourBlocked()) return;
   tourPendingPrev = prevI;
   tourI = clamp(i, 0, TOUR.length - 1);   // no modulo wrap: the last Next finishes instead
@@ -13178,6 +13179,8 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
   const stripPocketed = !!stripPocketedIn;
   const stripInSlot = !held0 && !stripPocketed && DYN.boothStrip.visible && !DYN.boothStrip.userData.inBag &&
     Math.abs(DYN.boothStrip.position.x - 17.28) < .3 && Math.abs(DYN.boothStrip.position.z + 8.38) < .3;   // a printed strip left in the slot: re-shooting must not destroy it on ✕ either
+  const stripOnWall = !held0 && !stripPocketed && DYN.boothStrip.visible && !DYN.boothStrip.userData.inBag &&
+    Math.abs(DYN.boothStrip.position.x - 14.9) < .3 && Math.abs(DYN.boothStrip.position.z + 9.2) < .3;   // hung by the strip wall (put-back): same protection — boothReset must not silently eat the keepsake
   const restoreOld = () => {   // ✕ before the new photo exists: the old keepsake goes back exactly where it was — cancelling never destroys it
     if (printed || !fedOld || ACT.held.has(DYN.boothStrip) ||
         DYN.boothStrip.userData.pocketedIn || DYN.boothStrip.userData.inBag) return;
@@ -13189,6 +13192,9 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
     if (stripInSlot) { DYN.boothStrip.visible = true;   // back out of the slot, take-strip spot below offers it again
       DYN.boothStrip.position.set(17.28, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0);
       say2('拍貼還在機器裡 · The strip is still in the slot'); refreshAct(); return; }
+    if (stripOnWall) { DYN.boothStrip.visible = true;   // back on the wall exactly where she hung it
+      DYN.boothStrip.position.set(14.9, WALK + .68, -9.2); DYN.boothStrip.rotation.set(0, 0, 0);
+      say2('拍貼還掛在牆上 · The strip is still hanging on the wall'); refreshAct(); return; }
     const who = stripHolder || 'sydney';
     const side = !handBusy(PEOPLE[who], stripSide || 'R') ? (stripSide || 'R') : freeHand(PEOPLE[who]);
     if (side && attach(DYN.boothStrip, PEOPLE[who], side, stripOff || [0, -.12, .06], 0, stripSuppress || 'prop_gift')) {
@@ -13198,8 +13204,9 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
       if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip);
       say2('舊的拍貼放口袋 · Old strip in the pocket'); refreshAct(); } };
   runSeq([
-  doStep(() => { boothReset(); if (stripInSlot) { fedOld = true;
-      say2('舊的會換成新的 · The new strip replaces the old one in the slot'); } }),
+  doStep(() => { boothReset(); if (stripInSlot || stripOnWall) { fedOld = true;
+      say2(stripOnWall ? '牆上那張會換成新的 · The new strip replaces the one on the wall'
+        : '舊的會換成新的 · The new strip replaces the old one in the slot'); } }),
   walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera
   ...(stripSide ? [procStep(stripHolder, stripSide === 'L' ? 'reachL' : 'reach', .5, false, 1.0),
     doStep(() => { if (ACT.held.get(DYN.boothStrip)?.person !== PEOPLE[stripHolder]) return;
@@ -14840,6 +14847,10 @@ const saveState = () => { if (!XT_PERSIST) return; try {
           Math.abs(DYN.boothStrip.position.x - 17.28) < .3 && Math.abs(DYN.boothStrip.position.z + 8.38) < .3
         ? [['boothStrip', 'sydney']] : [])],
     stripBag: !!DYN.boothStrip.userData.inBag,
+    stripWall: DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
+      !DYN.boothStrip.userData.inBag && Math.abs(DYN.boothStrip.position.x - 14.9) < .3 &&
+      Math.abs(DYN.boothStrip.position.z + 9.2) < .3,   // hung by the strip wall: refresh keeps it hanging, not vanished
+    ornHung: !!hungOrnament.item,   // paid ornament left hanging on the planter rim: purchases record excludes it (not in-bag/held), this record owns it — exactly one copy
     sushi: { plates: ACT.sushiPaidPending ? 0 : SUSHI.plates,   // paid in the tap window: plates settled, gacha credit earned
       credit: SUSHI.credit + (ACT.sushiPaidPending || 0),
       stacked: ACT.sushiPaidPending ? 0 : SUSHI.stacked, pups: SUSHI.pups,
@@ -14908,7 +14919,7 @@ if (XT_PERSIST) {
           clearInterval(iv); item.clear();
           for (const ch of [...tpl.children]) item.add(ch.clone(true));
           item.traverse(o => { o.visible = true; });
-          item.visible = ACT.held.has(item) || ACT.setDownList.includes(item);   // in a hand / set down: visible; in bag/pocket: stays hidden
+          item.visible = ACT.held.has(item) || ACT.setDownList.includes(item) || hungOrnament.item === item;   // in a hand / set down / hung on the rim: visible; in bag/pocket: stays hidden
           item.userData.loaded = true; refreshAct(); }, 1000); };
       for (const name of Array.isArray(s.purchases) ? s.purchases : []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
         if (name === 'sushiPup') { const pup = makeSushiPup();
@@ -14942,6 +14953,15 @@ if (XT_PERSIST) {
       if (s.stripBag && !DYN.boothStrip.userData.pocketedIn) {   // strip in the bag survives refresh, inspectable
         DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = true;
         (ACT.purchases ??= []); if (!ACT.purchases.includes(DYN.boothStrip)) ACT.purchases.push(DYN.boothStrip); }
+      if (s.stripWall && !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag) {
+        DYN.boothStrip.visible = true;   // back on the wall where she hung it
+        DYN.boothStrip.position.set(14.9, WALK + .68, -9.2); DYN.boothStrip.rotation.set(0, 0, 0); }
+      if (s.ornHung && !hungOrnament.item) {   // paid ornament back on the planter rim, take-down spot live again
+        const item = spawnShopItem('ornament');
+        ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
+        item.position.set(.32, WALK + .53, -58.22); item.rotation.y = 0; item.visible = true;
+        item.userData.owned = true; item.userData.inBag = false; item.userData.putBack = null;
+        hungOrnament.item = item; (ACT.purchases ??= []).push(item); recloneWhenLoaded(item, 'ornament'); }
       if (s.ticketPocket && typeof s.ticketPocket === 'object') {   // ticket/stub stays pocketed across refresh
         DYN.ticket.visible = false; DYN.ticket.userData.pocketed = true;
         DYN.ticket.userData.pocketedIn = s.ticketPocket.who === 'frank' ? 'frank' : 'sydney';

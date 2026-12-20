@@ -149,6 +149,18 @@ def main():
           "multiplayer round17: simultaneous-propose nonce tie has a winner")
     check("welcome into an empty room must not drop it" in mpjs,
           "mp.js round17: queued terminal kept through empty-room welcome")
+    # Round18 invariants: tourGo gen/prevI declaration must not sit inside
+    # the round17 guard comment (that made every tour tap throw), hung
+    # ornament/strip survive refresh, MP ack/start cannot double-run.
+    for needle, why in [("\n  const gen = ++tourGen, prevI = tourI;", "tourGo gen/prevI declared, not commented out"),
+                        ("ornHung: !!hungOrnament.item", "hung paid ornament survives refresh"),
+                        ("stripWall:", "hung photo strip survives refresh"),
+                        ("stripOnWall", "booth re-shoot protects the wall strip")]:
+        check(needle in src, f"street round18: {why}", needle[:60])
+    check("actPending.nonce !== ev.nonce || actActive || actArmed" in mp,
+          "multiplayer round18: stale ack cannot double-run a beat")
+    check("!actActive && !actPending && actFree(sc)" in mp,
+          "multiplayer round18: start fallback never overrides a pending propose")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

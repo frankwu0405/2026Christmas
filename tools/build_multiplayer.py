@@ -389,7 +389,7 @@ GLUE = r'''
       sc.say('Together 💛 ' + spot.label.replace(/^\S+\s/, ''));
       setTimeout(function () { if (actArmed && actArmed.nonce === ev.nonce) actArmed = null; }, 4000);
     } else if (ev.phase === 'ack') {
-      if (!actPending || actPending.nonce !== ev.nonce) return;
+      if (!actPending || actPending.nonce !== ev.nonce || actActive || actArmed) return;   // a stale ack must not start a second beat over a live/armed one (actRun would overwrite actActive)
       var key = actPending.key; actPending = null;
       MP.sendAct('start', key, ev.nonce);
       actRun(key, ev.nonce);
@@ -403,7 +403,8 @@ GLUE = r'''
       }
     } else if (ev.phase === 'start') {
       if (actArmed && actArmed.nonce === ev.nonce) { actArmed = null; actRun(ev.id, ev.nonce); }
-      else if (!actActive && actFree(sc) && spot && actNear(sc, spot)) actRun(ev.id, ev.nonce);   // ack raced our timeout: still join
+      else if (!actActive && !actPending && actFree(sc) && spot && actNear(sc, spot) &&
+          !(spot.when && !spot.when())) actRun(ev.id, ev.nonce);   // ack raced our timeout: still join — but never over our own pending propose, and never a beat whose gate has closed
     } else if (ev.phase === 'cancel' || ev.phase === 'end' || ev.phase === 'clear') {
       // Terminal convergence, nonce-matched only: a terminal for a solo
       // hug, an echo, or a stale queued clear must not kick a new hold.
