@@ -341,6 +341,16 @@ def main():
                         ("R support only under the garment stack", "staff reachL empty R support mime off"),
                         ("guitar neck-up only while strumming", "performer chat/wave guitar dangles at thigh")]:
         check(needle in src, f"street round39: {why}", needle[:60])
+    # Round40 hands-npc invariants: bar-stool toe clear of bar face +
+    # damped high-seat pendulum, radio torch dangle, ticket sway not chat,
+    # standing holding sway/scan/listen dangle parity.
+    for needle, why in [("root back on the disc (centre -17.75)", "bar-stool toe clear of bar face"),
+                        ("bar stool .82: no seatAct, full pendulum speared toes", "slim high-seat pendulum damped"),
+                        ("high-seat (bar stool) pendulum damped like slim (round40)", "proxy high-seat pendulum damped"),
+                        ("radio: L torch dangles like slim idle arm", "security radio torch proxy parity"),
+                        ("ticket/book in R hand: chat gestured with it, sway dangles it", "cinema ticket not waved in chat"),
+                        ("standing sway/scan/listen: slim arms hang, item dangles at the thigh", "proxy holding dangle parity")]:
+        check(needle in src, f"street round40: {why}", needle[:60])
     # Round36 world invariants: crew preload/cap, other queue marks,
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
