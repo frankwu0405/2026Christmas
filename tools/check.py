@@ -664,7 +664,7 @@ def main():
                          "round31 cinematic: Escape during a shot does not focus the hidden drawer tab"),
                         ("actTabEl.onclick = () => { if (CINE_CAM.active) return;",
                          "round31 cinematic: hidden drawer tab cannot open under the letterbox"),
-                        ("if (e.button > 0) return;",
+                        ("if (e.button > 0 || e.ctrlKey || e.metaKey || e.altKey) return;",
                          "round31 cinematic: right/middle click is not a skip tap"),
                         ("e.ctrlKey || e.metaKey || e.altKey",
                          "round31 cinematic: browser-command keys do not skip/cancel a shot"),
@@ -741,9 +741,19 @@ def main():
                          "round38 cinematic: opening pends until Frank is beside her, no solo grand hold"),
                         ("intimate start + grand hold framed her solo",
                          "round38 cinematic: Frank-far opening root recorded"),
-                        ("canvas.addEventListener('contextmenu', e => { if (CINE_CAM.active) e.preventDefault(); })",
+                        ("addEventListener('contextmenu', e => { if (CINE_CAM.active) e.preventDefault(); })",
                          "round38 cinematic: right-click/long-press menu cannot cover a shot, normal play unchanged")]:
         check(needle in src, f"street round38-cinematic: {why}", needle[:60])
+    # Round39 cinematic invariants: the context-menu guard covers the
+    # visible Skip/seqctl pills too (document-level, still cine-gated),
+    # and a modifier left-click is not a skip tap.
+    for needle, why in [("Skip pill and seqctl ⏭/✕ pills are the only visible controls",
+                         "round39 cinematic: context menu on a cine pill cannot cover a shot"),
+                        ("if (e.button > 0 || e.ctrlKey || e.metaKey || e.altKey) return;",
+                         "round39 cinematic: modifier click does not skip the opening"),
+                        ("modifier left-click is a browser/OS command",
+                         "round39 cinematic: modifier-click root recorded")]:
+        check(needle in src, f"street round39-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
