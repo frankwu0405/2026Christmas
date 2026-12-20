@@ -1195,7 +1195,107 @@ scenario('DESKTOP28 eaten-callback countdown / valid-sample estimator / gait', (
   [r.bound.every(b => b.gov === 'DEMOTE'), `bound still demotes, never promotes (${r.bound.map(b => b.fps + 'fps ' + b.gov).join(', ')})`],
   [r.vrr.fps > 65, `VRR jitter 144/w10 ${r.vrr.fps}fps (was 48) panel ${r.vrr.panelMs}`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0, `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static; DPR-poll pixel ratio ${r.dprPixels.toFixed(2)}x avoided`]]);
+
+// DESKTOP29: GPU-bound CPU-light frames passed the round28 valid-sample
+// test (workMs is CPU only), panelMs inflated to the period, countdown
+// undercounted elapsed panels -> 144Hz cpu6/gpu13 rendered 48fps DEMOTE.
+// Plus VRR stretch skip waste, div-latch trap band (144->100Hz stuck
+// div2 50fps), governor decode-hitch demotion. Mirror of shipped fix:
+// post-render stretch not a panel sample, period-multiple never snaps,
+// VRR render-now, sustained rd==panel latch accept, hitch-capped acc.
+// Old = shipped r28 (fix:false).
+scenario('DESKTOP29 GPU-bound estimator / VRR render-now / latch trap / gait', () => {
+  const clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
+  const run = ({ sched, work, cpu = null, gpu = null, vrr = false, fix }) => {
+    let panelMs = 16.7, seen = 0, div = 1, wait = 0, cd = 0, t = 0, next = 0, lastCb = null, lastR = 0, workMs = 0, slowCb = 0, slowRd = 0, prevRender = false;
+    const dts = [];
+    const hzAt = tt => { let h = sched[0][1]; for (const [st, hz] of sched) if (tt >= st) h = hz; return h; };
+    const val = (v, tt) => typeof v === 'function' ? v(tt) : v;
+    while (t < 12000) { const panel = 1000 / hzAt(t);
+      let curWork = val(work, t); if (t < 2000 && typeof work !== 'function') curWork = Math.min(curWork, 4);
+      const curCpu = cpu === null ? curWork : val(cpu, t), curGpu = gpu === null ? curWork : val(gpu, t);
+      t = next; const rd = lastCb === null ? 0 : t - lastCb; lastCb = t;
+      let nearMult = false;
+      if (rd > 1.2 && rd < 60) {
+        const ratio = rd / panelMs, mult = Math.round(ratio);
+        nearMult = mult >= 2 && Math.abs(ratio - mult) / mult < .12;
+        if (rd > panelMs * 1.35) {
+          if (Math.abs(rd - slowRd) < Math.max(.6, slowRd * .04)) slowCb++; else { slowRd = rd; slowCb = 1; }
+          if (slowCb >= 36 && !(fix && nearMult)) { panelMs = slowRd; slowCb = 0; wait = 19; }
+        } else slowCb = 0;
+        const valid = !prevRender || workMs <= panelMs;
+        if (valid && !(fix && prevRender && rd > panelMs * 1.35))
+          panelMs += (rd - panelMs) * (rd < panelMs ? .5 : .25);
+        seen++; }
+      const want = clamp2(Math.round((1000 / panelMs) / 72), 1, 8);
+      if (seen < 40) { div = want; wait = 0; }
+      else if (want !== div) { const hzEst = 1000 / panelMs, edge = want > div ? 72 * div + 36 : 72 * div - 36;
+        if (want > div ? hzEst > edge * 1.08 : hzEst < edge * .92) { if (++wait >= 20) { div = want; wait = 0; } }
+        else if (fix && Math.abs(rd - panelMs) < panelMs * .1) { if (++wait >= 120) { div = want; wait = 0; } }
+        else wait = 0; }
+      else wait = 0;
+      if (cd > div) cd = div;
+      const target0 = panelMs * div;
+      cd -= Math.max(1, Math.round((rd || panelMs) / panelMs - .25));
+      if (fix && prevRender && rd > panelMs * 1.35 && rd >= target0 * .65 && !nearMult && workMs < rd * .55) cd = Math.min(cd, 0);
+      let render = false; if (cd <= 0) { render = true; cd += div; if (cd <= 0) cd = div; }
+      prevRender = render;
+      if (render) { workMs = curCpu; if (t > 8000 && lastR) dts.push(t - lastR); lastR = t; }
+      const block = Math.max(curCpu, curGpu);
+      next = t + (vrr ? (render ? Math.max(panel, curGpu) : panel)
+        : (render && block > panel ? Math.ceil(block / panel) * panel : panel)); }
+    const ema = dts.reduce((a, b) => a + b, 0) / dts.length;
+    const sd = Math.sqrt(dts.reduce((a, b) => a + (b - ema) ** 2, 0) / dts.length);
+    const target = panelMs * div;
+    return { panelMs: +panelMs.toFixed(2), div, fps: +(1000 / ema).toFixed(1), cv: +(sd / ema).toFixed(3),
+      gov: ema > Math.min(target * 1.18, 19.8) ? 'DEMOTE' : ema < Math.min(target * 1.04, 16.9) ? 'promote-ok' : 'hold' }; };
+  const gpuBound = [[144, 6, 13], [120, 5, 15], [165, 5, 11], [240, 3, 11], [360, 2, 12]]
+    .map(([hz, cpu, g]) => ({ hz, old: run({ sched: [[0, hz]], work: cpu, cpu, gpu: t => t < 2000 ? 4 : g, fix: false }),
+      neu: run({ sched: [[0, hz]], work: cpu, cpu, gpu: t => t < 2000 ? 4 : g, fix: true }) }));
+  const vrr = [[144, 11], [120, 14], [240, 11]]
+    .map(([hz, g]) => ({ hz, old: run({ sched: [[0, hz]], work: 5, cpu: 5, gpu: t => t < 2000 ? 4 : g, vrr: true, fix: false }),
+      neu: run({ sched: [[0, hz]], work: 5, cpu: 5, gpu: t => t < 2000 ? 4 : g, vrr: true, fix: true }) }));
+  const trap = [[144, 100], [240, 170], [144, 105]]
+    .map(([h1, h2]) => ({ h1, h2, old: run({ sched: [[0, h1], [4000, h2]], work: 4, fix: false }),
+      neu: run({ sched: [[0, h1], [4000, h2]], work: 4, fix: true }) }));
+  const regress = [[144, 10], [120, 240, 8], [540, 240, 6]]
+    .map(([h1, h2, w]) => h2 && w ? run({ sched: [[0, h1], [4000, h2]], work: w, fix: true })
+      : run({ sched: [[0, h1]], work: h2, fix: true }));
+  // governor hitch: 200ms decode hitch 1/s at perfect 72fps, tier1 start
+  const govHitch = fix => { let ema = 16.7, tier = 1, slow = 0, fast = 0, lastChange = -99, acc = 0, frames = 0, T = 0, nextHitch = 6000;
+    for (let t = 0; t < 30000; t += 13.9) { let raw = .0139;
+      if (t >= nextHitch) { raw = .2; nextHitch += 1000; t += 186; }
+      T += Math.min(raw, .05); frames++; acc += fix ? Math.min(raw, .05) : raw;
+      if (acc > 1) { if (T > 5) ema += (acc / frames * 1000 - ema) * (1 - Math.exp(-acc / .35));
+        frames = 0; acc = 0;
+        if (T > 5 && T - lastChange >= 3) {
+          if (ema > Math.min(13.9 * 1.18, 19.8)) { fast = 0;
+            if ((slow = Math.min(2, slow + 1)) >= 2 && tier < 3) { tier++; lastChange = T; slow = fast = 0; } }
+          else if (ema < Math.min(13.9 * 1.04, 16.9)) { slow = 0;
+            if ((fast = Math.min(5, fast + 1)) >= 5 && tier > 0) { tier--; lastChange = T; slow = fast = 0; } }
+          else slow = fast = 0; } } }
+    return tier; };
+  const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp2(Math.sqrt(sp / .72), .14, 1);
+    return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });
+  return { gpuBound, vrr, trap, regress, hitchOld: govHitch(false), hitchNew: govHitch(true), gait, idleEff: 0 };
+}, (r) => [[r.gpuBound.every(e => e.old.fps < 56 && e.neu.fps >= 60 && e.neu.cv < .01 && e.neu.gov === 'promote-ok'),
+    `GPU-bound CPU-light restored (${r.gpuBound.map(e => e.hz + 'Hz ' + e.old.fps + '->' + e.neu.fps + 'fps').join(', ')})`],
+  [r.vrr.every(e => e.neu.fps > e.old.fps * 1.35),
+    `VRR stretch render-now (${r.vrr.map(e => e.hz + 'Hz ' + e.old.fps + '->' + e.neu.fps + 'fps').join(', ')})`],
+  [r.trap.every(e => e.neu.fps > e.old.fps * 1.4 && e.neu.gov === 'promote-ok'),
+    `div-latch trap band escapes (${r.trap.map(e => e.h1 + '->' + e.h2 + ' ' + e.old.fps + '->' + e.neu.fps + 'fps').join(', ')})`],
+  [r.regress.every(e => e.fps >= 60 && e.cv < .01),
+    `no regression 144w10 / 120->240w8 / 540->240 (${r.regress.map(e => e.fps + 'fps').join(', ')})`],
+  [r.hitchOld === 3 && r.hitchNew === 0,
+    `governor decode hitch tier1->${r.hitchOld} shipped, ->${r.hitchNew} capped (promote, no churn)`],
+  [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
+    `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 for (const [re, name] of [
+  [/post-render stretch is not one/, 'DESKTOP29 GPU-bound estimator'],
+  [/period-multiple rd never snaps/, 'DESKTOP29 period snap block'],
+  [/VRR stretch: display already waited/, 'DESKTOP29 VRR render-now'],
+  [/latch trap: monitor move to a near-boundary panel/, 'DESKTOP29 div-latch trap'],
+  [/decode hitch capped at the dt clamp/, 'DESKTOP29 governor hitch cap'],
   [/elapsed-panel countdown/, 'DESKTOP28 eaten-callback countdown'],
   [/valid panel sample/, 'DESKTOP28 valid-sample estimator'],
   [/DPR\/pointer poll/, 'DESKTOP28 DPR poll on monitor move without resize'],

@@ -4358,7 +4358,7 @@ function resize() { const _dm = Math.min(devicePixelRatio || 1, matchMedia('(poi
     DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); }   // monitor move / zoom: tier DPRs follow the panel, caps unchanged
   camera.aspect = innerWidth / innerHeight;
   if (!CINE_CAM.active) camera.fov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : camera.fov;   // portrait wider FOV, .68-.72 hysteresis: drag-resize across .7 snapped 62<->68 (whole-frame lurch reads as slide)
-  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; }
+  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; snowMat.uniforms.cap.value = 14 * DPR; }   // flake cap follows DPR here too: monitor-move DPR poll called resize() but cap stayed at boot DPR until a tier change (round29)
 let _resizePend = false;
 addEventListener('resize', () => { if (_resizePend) return; _resizePend = true;   // coalesce drag-resize storm: setSize reallocates the drawing buffer per event (dozens/s of hitches); one apply per rAF, applyTier/cine still call resize() directly
   requestAnimationFrame(() => { _resizePend = false; resize(); }); }); resize();
@@ -4385,7 +4385,7 @@ function frame() {
   requestAnimationFrame(frame);  // schedule first: one exception must never freeze the game permanently
   const _now = performance.now();
   const _cadence = _fineMQ.matches || innerWidth > innerHeight * 1.2;
-  let _rd = 0;
+  let _rd = 0, _nearMult = false;   // _nearMult: rd is a near-multiple of _panelMs (render period, round29)
   if (_rafLast && _cadence) { _rd = _now - _rafLast;
     if (_rd > 1.2 && _rd < 60) {   // 1.2, not 2: a 540Hz panel (rd 1.85) was invisible to the estimator and rendered 135fps at div2 (round28 sim); panel interval = near-MINIMUM callback interval: a missed vsync doubles _rd, and the old EMA read that as a slower panel -- sustained misses on 120/144/165Hz halved the estimated Hz, dropped the divisor, and the next light moment attempted 120/144/165fps (more load, more misses, judder feedback loop)
       /* Round28 root (the desktop slide that survived rounds 25-27):
@@ -4415,13 +4415,29 @@ function frame() {
          ceilings still demote a bound frame interval, never promote it.
          VRR stretch is unstable and resets the streak. Estimator frozen
          off-cadence (portrait phone cap): _panelMs must not snap to the
-         60fps cap interval and then open at 120fps on rotate. */
+         60fps cap interval and then open at 120fps on rotate.
+         Round29 root (GPU-bound, CPU-light): _workMs is CPU only, so a
+         GPU/presentation-bound frame (144Hz cpu6/gpu13) passed the
+         work<=panel valid test, _panelMs inflated toward the 13.9ms
+         period, the countdown then undercounted elapsed panels
+         (rd/panelEst shrank) and rendered 48fps with the governor
+         DEMOTING (120/gpu15: 40fps, 165/gpu11: 55, 240/gpu11: 53,
+         360/gpu12: 45; sim round29). A post-render callback arriving
+         >1.35x panel is never a panel sample now (eaten callback /
+         VRR stretch / refresh drop are indistinguishable there; the
+         stable snap below owns the genuine drop, prev-skip samples
+         still adapt). And a stable rd that is a near-multiple of
+         _panelMs is the render PERIOD, not a slower panel: snapping
+         _panelMs to it (round28) made recovery burst at full panel
+         rate when load dropped; period-multiple rd never snaps. */
+      { const _ratio = _rd / _panelMs, _mult = Math.round(_ratio);
+        _nearMult = _mult >= 2 && Math.abs(_ratio - _mult) / _mult < .12; }
       if (_rd > _panelMs * 1.35) {
         if (Math.abs(_rd - _slowRd) < Math.max(.6, _slowRd * .04)) _slowCb++;
         else { _slowRd = _rd; _slowCb = 1; }
-        if (_slowCb >= 36) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }
+        if (_slowCb >= 36 && !_nearMult) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }   // period-multiple rd never snaps _panelMs to the period (round29)
       } else _slowCb = 0;
-      if (!_prevRender || _workMs <= _panelMs)   // valid panel sample (see above)
+      if ((!_prevRender || _workMs <= _panelMs) && !(_prevRender && _rd > _panelMs * 1.35))   // valid panel sample (see above); post-render stretch is not one (round29 GPU-bound)
         _panelMs += (_rd - _panelMs) * (_rd < _panelMs ? .5 : .25);
       _panelSeen++; } }
   _rafLast = _now;
@@ -4450,11 +4466,13 @@ function frame() {
     if (_panelSeen < 40) { _div = _want; _divWait = 0; }
     else if (_want !== _div) { const _hz = 1000 / _panelMs, _edge = _want > _div ? 72 * _div + 36 : 72 * _div - 36;
       if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= 20) { _div = _want; _divWait = 0; } }
+      else if (Math.abs(_rd - _panelMs) < _panelMs * .1) { if (++_divWait >= 120) { _div = _want; _divWait = 0; } }   // round29 latch trap: monitor move to a near-boundary panel (144->100Hz, 240->170) sat inside the 8% band forever at div2/div3 = 50/57fps, governor demoting; rd==panel sustained 120 callbacks is a genuine panel, not VRR hover, so accept the boot-consistent divisor
       else _divWait = 0; }
     else _divWait = 0;
     _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules
     if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
     _tickCd -= Math.max(1, Math.round((_rd || _panelMs) / _panelMs - .25));   // elapsed-panel countdown (round28 eaten-callback root above): a render that overran the panel interval already consumed the skip callback
+    if (_prevRender && _rd > _panelMs * 1.35 && _rd >= _targetMs * .65 && !_nearMult && _workMs < _rd * .55) _tickCd = Math.min(_tickCd, 0);   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it), work>=.55rd is refresh-up estimator starvation (120->240 w8 plain-render burst 116fps)
     if (_tickCd > 0) { _prevRender = false; return; }
     _tickCd += _div; if (_tickCd <= 0) _tickCd = _div;   // bound debt rephases, never bursts back-to-back renders
   } else { _targetMs = 1000 / 60; _tickCd = 0; _relGov = _fineMQ.matches;
@@ -4635,7 +4653,7 @@ function frame() {
     const d = CINE_PLAY.dim; if (d > 0) { renderer.toneMappingExposure *= 1 - .72 * d; scene.environmentIntensity *= 1 - .8 * d; hemi.intensity *= 1 - .75 * d; } }   // film on the auditorium screen: house lights down (the screen itself is not tone-mapped while it plays)
   renderer.render(scene, camera); _workMs = performance.now() - _now;   // CPU frame cost for the panel estimator's miss discriminator (skip callbacks return before here, keeping the last render's cost)
   if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
-  frames++; acc += raw;
+  frames++; acc += Math.min(raw, .05);   // round29: decode hitch capped at the dt clamp (comment above always said >100ms hitches ignored, code counted them: one 200ms hitch/s demoted tier1->3 at perfect 72fps cadence, pop/DPR churn; sustained bound still reads ema50 and demotes)
   if (raw > .5) { frames = 0; acc = 0; GOV.slow = GOV.fast = 0; }   // tab return / long stall: the window is not a frame-time sample, never demote for it
   if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps';
     // windowed frame time, NOT per-frame EMA: the 60 fps cap quantises a
