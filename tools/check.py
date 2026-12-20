@@ -303,6 +303,18 @@ def main():
                         ("blocked/stopped mid-leg want went idle and torch+radio vanished", "slim security carryBoth props"),
                         ("capture only from the neutral standing arm with tray on", "hall tray pin target guard")]:
         check(needle in src, f"street round35: {why}", needle[:60])
+    # Round36 hands-npc invariants: proxy pour stream fourth piece, slim
+    # waiter traytop split, bare serve/hall tray, carried-tray top state,
+    # businessman commute phone, chat L dangle, pour pitch/envelope timing.
+    for needle, why in [("fourth piece: stream only mid-pour, deferred after baked3", "proxy pour stream tier-4, saturation loses stream first"),
+                        ("Slim waiter tray-top split (round36)", "slim cup/coffee/pastry refill only, not serve/wine/hall"),
+                        ("serve/hall tray bare full/slim", "proxy serve/hall traybare parity"),
+                        ("carried-tray state mirrors slim", "hall bare / dine cleared tray at proxy"),
+                        ("pose==='lookdown' here was unreachable", "proxy businessman commute phone through photo/cheer/clap"),
+                        ("chat R-only: L prop dangles", "proxy chat L cup/pan/box/garment/tray dangle parity"),
+                        ("pot/bottle tilts into/out of the pour", "proxy pour pitch envelope, no tilted pop"),
+                        ("elapsed / full 2.0 s clip", "slim/proxy stream window matches full .72-1.48 s")]:
+        check(needle in src, f"street round36: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
