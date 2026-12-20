@@ -4568,21 +4568,42 @@ const LOOPABLE = /^(idle|walk|run|play|handhold_.+|bags_.+)$/;   // only these c
    (no flat stance), so a correct AVERAGE timeScale still skates +-35%.
    Knots map stride phase -> clip time (first half-cycle, mirrored) to
    linearise stance-foot travel; re-derive if the walk clip is re-authored. */
-const WALK_WARP = [[0,0],[.062,.117],[.125,.175],[.188,.223],[.25,.269],[.312,.313],[.375,.358],[.438,.412],[.5,.5]];   // SOLE-derived (was ankle): linearises planted-sole travel, RMS skate 23-42% -> 3-12%
-const _warpSlopes = WALK_WARP.map((pt, i, a) => {   // PCHIP tangents: piecewise-linear warp halved/doubled foot velocity at knots
-  const d = j => (a[j + 1][1] - a[j][1]) / (a[j + 1][0] - a[j][0]);
-  if (i === 0) return d(0); if (i === a.length - 1) return d(i - 1);
-  const d0 = d(i - 1), d1 = d(i); return d0 * d1 <= 0 ? 0 : 2 / (1 / d0 + 1 / d1); });
-const warpPhase = p => { p = ((p % 1) + 1) % 1; const h = p % .5, base = p - h;
-  for (let i = 1; i < WALK_WARP.length; i++) if (h <= WALK_WARP[i][0]) {
-    const [p0, t0] = WALK_WARP[i - 1], [p1, t1] = WALK_WARP[i], u = (h - p0) / (p1 - p0), dx = p1 - p0;
-    const u2 = u * u, u3 = u2 * u;
-    return base + (2 * u3 - 3 * u2 + 1) * t0 + (u3 - 2 * u2 + u) * dx * _warpSlopes[i - 1]
-      + (-2 * u3 + 3 * u2) * t1 + (u3 - u2) * dx * _warpSlopes[i]; } return p; };
+/* Full-cycle sole-centre knots (FK of shipped GLBs, 2026-12-20 slide2):
+   the old 9-knot half-cycle MIRRORED warp assumed L/R symmetry the clip
+   does not have -- right-foot toe-off skated +26% of ground speed while
+   left was -7%. Dense per-rig knots inverted from planted sole-centre
+   travel: centre RMS skate 14.6% -> 9.0% of ground speed, p5/p95
+   -27/+13% -> -9/+9%. Run had NO warp (stance ratio +83% heel-strike to
+   -33% toe-off); RUN_WARP slope-inverted the same way (RMS 38% -> 12%).
+   Residual at stance edges is keyframe discontinuity in the clip itself. */
+const WALK_WARP = [[0,0],[.025,.069],[.05,.1027],[.075,.129],[.1,.152],[.125,.1732],[.15,.1924],[.175,.2113],[.2,.2299],[.225,.2479],[.25,.2659],[.275,.284],[.3,.3023],[.325,.3211],[.35,.3404],[.375,.3605],[.4,.3823],[.425,.4055],[.45,.4313],[.475,.4613],[.5,.5],[.525,.5686],[.55,.6022],[.575,.6282],[.6,.6513],[.625,.6726],[.65,.6919],[.675,.7109],[.7,.7297],[.725,.7476],[.75,.7653],[.775,.7823],[.8,.7994],[.825,.8161],[.85,.8329],[.875,.8506],[.9,.8689],[.925,.8895],[.95,.9131],[.975,.9425],[1,1]];
+const WALK_WARP_HER = [[0,0],[.025,.0699],[.05,.1039],[.075,.1305],[.1,.1534],[.125,.1746],[.15,.1942],[.175,.213],[.2,.2314],[.225,.2495],[.25,.2676],[.275,.2856],[.3,.3038],[.325,.3221],[.35,.3411],[.375,.3612],[.4,.3828],[.425,.4058],[.45,.4312],[.475,.4613],[.5,.5],[.525,.5693],[.55,.6032],[.575,.6296],[.6,.6525],[.625,.6738],[.65,.6934],[.675,.7125],[.7,.7312],[.725,.7492],[.75,.7671],[.775,.7841],[.8,.801],[.825,.8174],[.85,.834],[.875,.8518],[.9,.8702],[.925,.8906],[.95,.9141],[.975,.9433],[1,1]];
+const RUN_WARP = [[0,0],[.025,.0798],[.05,.1138],[.075,.141],[.1,.165],[.125,.1858],[.15,.2061],[.175,.2254],[.2,.2444],[.225,.2636],[.25,.2831],[.275,.3035],[.3,.3248],[.325,.3483],[.35,.3739],[.375,.4055],[.4,.4473],[.425,.4605],[.45,.4736],[.475,.4868],[.5,.5],[.525,.5794],[.55,.6134],[.575,.6406],[.6,.6645],[.625,.6855],[.65,.7058],[.675,.7252],[.7,.7444],[.725,.7631],[.75,.7818],[.775,.8007],[.8,.82],[.825,.8407],[.85,.8639],[.875,.8919],[.9,.9308],[.925,.9481],[.95,.9654],[.975,.9827],[1,1]];
+const RUN_WARP_HER = [[0,0],[.025,.0787],[.05,.1124],[.075,.1393],[.1,.1626],[.125,.1832],[.15,.2029],[.175,.2217],[.2,.2401],[.225,.2585],[.25,.2771],[.275,.2962],[.3,.3163],[.325,.3375],[.35,.3612],[.375,.388],[.4,.4203],[.425,.4693],[.45,.4795],[.475,.4898],[.5,.5],[.525,.5782],[.55,.6118],[.575,.6387],[.6,.6621],[.625,.6827],[.65,.7025],[.675,.7214],[.7,.74],[.725,.7582],[.75,.7761],[.775,.7943],[.8,.8126],[.825,.8316],[.85,.8528],[.875,.8759],[.9,.9061],[.925,.952],[.95,.968],[.975,.984],[1,1]];
+const _pchip = a => { const sl = a.map((pt, i) => {   // PCHIP tangents: piecewise-linear warp halved/doubled foot velocity at knots
+    const d = j => (a[j + 1][1] - a[j][1]) / (a[j + 1][0] - a[j][0]);
+    if (i === 0) return d(0); if (i === a.length - 1) return d(i - 1);
+    const d0 = d(i - 1), d1 = d(i); return d0 * d1 <= 0 ? 0 : 2 / (1 / d0 + 1 / d1); });
+  return p => { p = ((p % 1) + 1) % 1;
+    for (let i = 1; i < a.length; i++) if (p <= a[i][0]) {
+      const [p0, t0] = a[i - 1], [p1, t1] = a[i], u = (p - p0) / (p1 - p0), dx = p1 - p0;
+      const u2 = u * u, u3 = u2 * u;
+      return (2 * u3 - 3 * u2 + 1) * t0 + (u3 - 2 * u2 + u) * dx * sl[i - 1]
+        + (-2 * u3 + 3 * u2) * t1 + (u3 - u2) * dx * sl[i]; } return p; }; };
+const _warpWalk = _pchip(WALK_WARP), _warpWalkHer = _pchip(WALK_WARP_HER);
+const _warpRun = _pchip(RUN_WARP), _warpRunHer = _pchip(RUN_WARP_HER);
+const warpPhase = (p, her) => (her ? _warpWalkHer : _warpWalk)(p);
+const warpRunPhase = (p, her) => (her ? _warpRunHer : _warpRun)(p);
+/* three fadeOut() restarts its interpolant at 1 regardless of current
+   effective weight: fading out a clip that was still fading IN (or already
+   fading out from an earlier transition) resurrects it to full weight,
+   and its centred legs dilute walk excursion 1/(1+f) while phase assumes
+   full amp = planted-foot drag. Preserve current effective weight. */
+const fadeOutFrom = (a, dur) => { if (a) { a.weight = a.getEffectiveWeight(); a.fadeOut(dur); } };
 class Person {
   constructor(s, height, kind) {
     const root = SKU.clone(s.g.scene), k = height / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k;
-    this.k = k; this.hhAmt = 0; this.hhPhase = .25; this.phase = .25; this.turnSp = 0; this.latSp = 0;   // feet-together passing phase at spawn: first step never pops split   // skeleton scale: stride cycle length scales with k, not nominal height (hat/hair bbox shrinks the body)
+    this.k = k; this.kind = kind; this.hhAmt = 0; this.hhPhase = .25; this.phase = .25; this.turnSp = 0; this.latSp = 0;   // kind: per-rig warp (anim); feet-together passing at spawn (hero)
     this.wrap = new THREE.Group(); this.wrap.add(root); addBlink(root, kind); this.mixer = new THREE.AnimationMixer(root); this.acts = {};
     // baked props collected once, bones apart from mesh groups: waiter/santa props
     // are skin joints (scale-keyed, visible=false hides nothing), other staff
@@ -4603,11 +4624,11 @@ class Person {
     // then decay the weight at centre. Heroes keep the plain fade.
     const settle = this.npcLoco && this.locoW && this.locoW.walk >= .15;
     if (settle) this._locoSettle = true;
-    for (const n of ['idle', 'walk', 'run']) if (this.acts[n] && !(settle && n === 'walk')) this.acts[n].fadeOut(.22); }
+    for (const n of ['idle', 'walk', 'run']) if (this.acts[n] && !(settle && n === 'walk')) fadeOutFrom(this.acts[n], .22); }
   play(n) { this.base = n; if (this.busy > 0 || this.cur === n || !this.acts[n]) return;
     if (!LOOPABLE.test(n)) { this.emote(n, 'hold'); return; }
     this.held = null;   // a looping clip replaces any clamped hold; never leave held stale (loco early-returned forever on stale held)
-    this.fadeLoco(); if (this.cur && this.cur !== 'loco') this.acts[this.cur].fadeOut(.25); const a = this.acts[n]; a.weight = 1;   // loco/setWalk left weight at the amp blend; reset() does not restore it and a deficit blends to bind pose
+    this.fadeLoco(); if (this.cur && this.cur !== 'loco') fadeOutFrom(this.acts[this.cur], .25); const a = this.acts[n]; a.weight = 1;   // loco/setWalk left weight at the amp blend; reset() does not restore it and a deficit blends to bind pose
     a.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(.25).play(); this.cur = n; }
   /* locomotion blend: idle/walk/run weights by ground speed, one shared stride
      phase advanced by distance travelled / blended cycle length, so the planted
@@ -4643,10 +4664,10 @@ class Person {
         if (settling) { const cap = .35 / (nat.walkL * this.k * Math.max(W.walk, .18));
           dPhase = clamp(settleD, -cap * dt, cap * dt); }
         else { dPhase = phaseSp * dt / (nat.walkL * this.k * Math.max(W.walk, .05));
-          if (phaseSp !== 0 && W.walk > .02) dPhase += (W.walk - w0) * settleD / Math.max(W.walk, .05); }
+          if (phaseSp !== 0 && W.walk > .02) dPhase += (W.walk - w0) * (.21 - h0) / Math.max(W.walk, .05); }   // FK ramp-comp coeff (anim)
         this.phase = ((this.phase || 0) + dPhase) % 1;
         const a = this.acts.walk; a.enabled = W.walk > .001; a.setEffectiveWeight(W.walk);
-        a.timeScale = 0; a.time = warpPhase(this.phase) * a.getClip().duration;
+        a.timeScale = 0; a.time = warpPhase(this.phase, this.kind === 'her') * a.getClip().duration;
         if (!settling && Math.abs(phaseSp) <= .02 && W.walk < .02) { this._locoSettle = false; a.enabled = false; }
         return; } }
     if (this.busy > 0 && Math.abs(phaseSp) <= .12) return;
@@ -4658,10 +4679,10 @@ class Person {
     if (Math.abs(phaseSp) < (npc ? .14 : .04) && !settling0 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     const wRun = this.acts.run && sp > 0 ? sm((sp - VWALK) / 1.2) : 0;   // signed sp: reverse steps never blend run; run only past VWALK (stick last 15%)
-    if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.06);   // .22 diluted loco excursion 1/(1+f) through every gesture->lane start (planted-foot drag)
+    if (this.cur !== 'loco') { for (const [n, a] of Object.entries(this.acts)) if (n !== 'idle' && n !== 'walk' && n !== 'run') fadeOutFrom(a, .06);   // .22 diluted loco excursion 1/(1+f) through every gesture->lane start; fading only cur left the PREVIOUS transition's clip diluting up to .3 s more (anim)
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this.cur = 'loco'; this.base = 'idle';
-      const amp0 = Math.abs(phaseSp) > .02 ?   // round20 creep-entry gate .02, hero walk/run split clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;
+      const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;   // round20 creep-entry gate .02, hero walk/run split
       this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; }   // entry at cruise (gesture->walk, MP resume, hhFar drop): weight ramped from 0 diluted excursion and dragged the planted foot
     // stride amplitude scales with speed and the cycle length scales with it:
     // full-amplitude legs cycling at sp/.83 read as slow-motion scissoring at
@@ -4685,7 +4706,7 @@ class Person {
     // phase rate from the SMOOTHED walk weight (the excursion actually on
     // screen), not instant amp: instant amp made feet lag the body 0.5x on
     // accel and cycle 1.63x too fast on brake
-    // blended excursion coefficient: planted offset = C*(.25-h) with
+    // blended excursion coefficient: planted offset = idleZ + C*(.21-h) (anim FK idle centre != walk mean) with
     // C = k*(W.walk*walkL + W.run*runL) at the SMOOTHED weights actually
     // on screen. The old denom (blended cycle x W.walk, jumping to x1 at
     // wRun>.5) cycled phase up to 95% too fast through the 2.0-2.6 m/s
@@ -4694,16 +4715,15 @@ class Person {
     let dPhase;
     if (settling) { const cap = .35 / Math.max(cyc, .18 * nat.walkL * this.k);   // shuffle-rate cap, m/s-equivalent
       dPhase = clamp(settleD, -cap * dt, cap * dt); }
-    else { dPhase = phaseSp * dt / cyc;
-      // amp-ramp compensation: blend drags planted foot toward centre;
-      // offset=C*(.25-h), so phase correction dC*(.25-h)/C cancels it.
-      // Both signs: reverse steps (waiter chair pull) got the drag uncancelled.
-      if (phaseSp !== 0 && cyc > .02) dPhase += (cyc - cyc0) * settleD / cyc; }
+    else { dPhase = phaseSp * dt / cyc;   // cyc = weighted cycle of clips on screen (hero+anim same denom; old wRun>.5 switch halved/doubled phase)
+      // amp-ramp compensation FK coeff .21-h (anim): .25-h overcorrected by
+      // .04*cycle*dW/dt = up to .18 m/s shoe error on Person starts.
+      if (phaseSp !== 0 && cyc > .02) dPhase += (cyc - cyc0) * (.21 - h0) / cyc; }
     this.phase = ((this.phase || 0) + dPhase) % 1;
     for (const n of ['idle', 'walk', 'run']) { const a = this.acts[n]; if (!a) continue;
       a.enabled = W[n] > .001; a.setEffectiveWeight(W[n]); }
-    if (this.acts.walk) { this.acts.walk.timeScale = 0; this.acts.walk.time = warpPhase(this.phase) * this.acts.walk.getClip().duration; }   // stance-linearised phase, not raw clip time
-    if (this.acts.run) { this.acts.run.timeScale = 0; this.acts.run.time = this.phase * this.acts.run.getClip().duration; }
+    if (this.acts.walk) { this.acts.walk.timeScale = 0; this.acts.walk.time = warpPhase(this.phase, this.kind === 'her') * this.acts.walk.getClip().duration; }   // stance-linearised phase, not raw clip time
+    if (this.acts.run) { this.acts.run.timeScale = 0; this.acts.run.time = warpRunPhase(this.phase, this.kind === 'her') * this.acts.run.getClip().duration; }   // run stance warp (was raw phase: +83%/-33% planted ratio)
     if (this.acts.idle) this.acts.idle.timeScale = 1;
     this.locoW = W;
   }
@@ -4718,7 +4738,7 @@ class Person {
     // slower steps). Scaling amplitude alone left the phase cycling at the
     // full-length rate, so at .24 m/s the feet covered half the ground per
     // cycle and the pair glided at 52% skate.
-    const latEff = clamp(Math.abs(this.latSp || 0) - .03, 0, .45) * .6,   // ONE lateral rule turnEff = (this.turnSp || 0) * (1 - clamp(Math.abs(sp) / .3, 0, 1));
+    const latEff = clamp(Math.abs(this.latSp || 0) - .03, 0, .45) * .6, turnEff =   // ONE lateral rule (this.turnSp || 0) * (1 - clamp(Math.abs(sp) / .3, 0, 1));
     this.latSp = 0; this.turnSp = 0;
     const shuf = Math.max(latEff, turnEff), phaseSp = shuf > Math.abs(sp) ? (sp < 0 ? -shuf : shuf) : sp;   // sidestep round a table steps; signed sp reverse-steps
     const want = Math.abs(phaseSp) > .04 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .3, 1) : 0;   // sqrt amp: linear left slow-stroll legs near-still
@@ -4735,9 +4755,9 @@ class Person {
         if (a.time >= dur) a.time = 0; }
       else a.timeScale = 1; }
   }
-  gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; } this.fadeLoco(); if (this.cur && this.cur !== 'loco') this.acts[this.cur].fadeOut(.2);
+  gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; } this.fadeLoco(); if (this.cur && this.cur !== 'loco') fadeOutFrom(this.acts[this.cur], .2);
     a.reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; a.weight = 1; a.fadeIn(.2).play(); this.cur = n; this.busy = Math.max(.6, a.getClip().duration - .25); return true; }   // weight=1: see play()
-  update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base; this.cur && this.acts[this.cur].fadeOut(.3); this.cur = null; this.play(b); } this.mixer.update(dt); }
+  update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base; this.cur && fadeOutFrom(this.acts[this.cur], .3); this.cur = null; this.play(b); } this.mixer.update(dt); }
 }
 /* stride speed = forward component of actual velocity: sideways steering /
    boundary pushes must not cycle the legs at full ground speed while the
@@ -5334,7 +5354,8 @@ const CR_MODEL_H = { barista: 1.0656, bartender: .9886, bobavendor: 1.0698, busi
   student: 1.0007, vendor: .9866, waiter: 1.0007 };
 const crK = e => e._k || e.h / (CR_MODEL_H[e.m] || 1);
 const CR_ONCE = /^(shoot|patrol|wave)$/;   // one-shot-shaped clips: clamp, never wrap (shoot seam is 91 deg)
-function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n]; if (e.cur) e.acts[e.cur].fadeOut(fade);
+function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n]; if (e.cur) fadeOutFrom(e.acts[e.cur], fade);
+  if (n === 'walk') for (const [m, b] of Object.entries(e.acts)) if (m !== 'walk' && m !== 'idle' && b !== a) fadeOutFrom(b, .03);   // stale clip from previous transition (clip->idle->walk inside its .4 fade) kept diluting walk excursion
   if (!((n === 'walk' || n === 'idle') && a.time > 0)) a.reset();   // keep stride phase across queue shuffles / stop-starts
   a.setLoop(CR_ONCE.test(n) ? THREE.LoopOnce : THREE.LoopRepeat, CR_ONCE.test(n) ? 1 : Infinity);
   a.clampWhenFinished = CR_ONCE.test(n); a.weight = 1; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }   // weight=1: setWalk left idle at 1-ampS (0 at cruise) -> bind pose on every stop
@@ -6562,6 +6583,8 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     for (let sd = 0; sd < 2; sd++) { const q = (cyc + sd * .5) % 1, ft = feet[sd];
       if (q < .5) { ft.fwd = A * (1 - 4 * q); ft.lift = 0; ft.stance = true; }
       else { const u = (q - .5) * 2; ft.fwd = A * (-1 + 2 * u * u * (3 - 2 * u)); ft.lift = .06 * ampS * Math.sin(PI * u); ft.stance = false; } }
+    const shoeShift = -(0.012 + 0.022 * ampS) * crK(e) / h;   // full-model sole centre sits -.02k (idle) to -.0395k (walk mean) behind root, proxy shoe was centred on root: swap popped feet 36-70 mm fore-aft; derivative -.022k also matches ramp-comp coeff .21-h
+    feet[0].fwd += shoeShift; feet[1].fwd += shoeShift;
     const stanceFwd = (feet[0].stance ? feet[0] : feet[1]).fwd;
     const hipWalk = .025 + Math.sqrt(Math.max(.16 - stanceFwd * stanceFwd, 0));   // hip from stance-leg geometry: highest at passing, lowest at split (old bob peaked at extremes, shoes hovered 3.6-12.8 cm)
     const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .08) / h, .26, .55);   // hip ON the real seat, not fixed .47 hover
@@ -6676,7 +6699,7 @@ function crowdTick(dt) {
     // same kind drawn full gestured clean. Gate only when full is drawn;
     // a REAL turn (turnEff>.07) shuffle-steps even under a full clip.
     const clipLegs = (e.clipNow || e.clipHold) && e.on && e.obj;
-    const turnG = sitA < .5 && (!clipLegs || turnEff > .07) ? turnEff : 0;
+    const turnG = sitA < .5 && (!clipLegs || turnEff > .10) ? turnEff : 0;   // gate .10: clip-cap pivot eff .06 (unified .20w-.05) must not interrupt serving/sing clip with walk
     // lateral translation (hard-boundary projection/ease-out, furniture
     // axis-slide, final-mark/sit travel abeam, queue-shuffle corner):
     // fwd~0 froze the phase mid-stride while the body strafed -- the
@@ -6714,7 +6737,7 @@ function crowdTick(dt) {
     const h0 = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1 % .5, settleD = .25 - h0;
     const amp0 = e._impAmp ?? clamp(Math.sqrt(Math.abs(eff) / .72), .28, 1);
     const settling = e._settling = Math.abs(eff) <= .002 && !e.tourHold && sitA < .5 &&   // .005 settled (stepped to passing) over a sustained .003-.005 creep
-      !e._crewSync   /* clipLegs gate removed (round20+crew/anim): settle before work/seq clip, want=walk, clip starts at passing */ && && amp0 >= .18 && Math.abs(settleD) > .02;
+      !e._crewSync && amp0 >= .18 && Math.abs(settleD) > .02;   // clipLegs gate removed (round20+crew/anim): settle before work/seq clip, want=walk, clip starts at passing
     let ampT = Math.abs(eff) > .002 ? clamp(Math.sqrt(Math.abs(eff) / .72), .28, 1) : settling ? amp0 : .28;   // sqrt amp (see Person.loco); floor .28 not .34: creep excursion +-8 cm at .3 steps/s read as frozen straddle glide
     if (shuffle > Math.abs(fwd) && Math.abs(eff) > .002) ampT = Math.min(ampT, .42);   // pure turn/lateral shuffle: small steps, fast cadence (amp .6-.73 at eff .26-.39 was one slow scissor per 124-142 deg of pivot)
     // crewCopy phase synced from the crew Person this frame: that loco
@@ -6731,7 +6754,7 @@ function crowdTick(dt) {
       if (settling) { const cap = .28 / (.55 * crK(e) * Math.max(e._impAmp, .18));
         rate = clamp(settleD / Math.max(dt, 1e-4), -cap, cap); }
       else { rate = eff / (.55 * crK(e) * e._impAmp);   // cycles/s, sole cycle
-        if (eff !== 0 && dt > 0) rate += ((e._impAmp - amp0) / dt) * (1 - 4 * h0) / (4 * e._impAmp); }   // amp-ramp blend-drag compensation, both signs (reverse included)
+        if (eff !== 0 && dt > 0) rate += ((e._impAmp - amp0) / dt) * (.21 - h0) / e._impAmp; }   // FK offset coeff .21-h (see Person.loco): .25-h overcorrected .078 m/s during amp slew; both signs
       e._impPh = (e._impPh ?? e.ph * 3) + rate * 2 * dt * ((window.__act && __act.skip && e._shuffle) ? 6 : 1);   // ONE skip rule: gait phase x6 (round20) owns fast-forward for full+proxy; crowd extra-phase formula was the same 6x and is dropped (no double-stepping)
       if (settling && !(e.blockedT > 0)) {   // half the settle travel rides the root (a real step-to-close), half the shoe: planted drag .35 -> .14 m/s, root drift <= ~4.5 cm, never into a blocker
         const sh = .5 * .55 * crK(e) * e._impAmp * rate * dt * ((window.__act && __act.skip && e._shuffle) ? 6 : 1);   // skip: root travel matches x6 phase travel, total drift still <=4.5cm
@@ -6852,7 +6875,7 @@ function crowdTick(dt) {
     let walkSp = fwdSp >= backSp ? fwdSp : -backSp;
     // turn-in-place shuffle (see accumulation): pivot steps, gated off while
     // a work/sip clip owns the body or seated; pose overlays ride on top
-    const turnSp = e.sitAmt < .5 && (!(e.clipNow || e.clipHold) || (e._turnEff || 0) > .07) ? (e._turnEff || 0) : 0;
+    const turnSp = e.sitAmt < .5 && (!(e.clipNow || e.clipHold) || (e._turnEff || 0) > .10) ? (e._turnEff || 0) : 0;
     if (turnSp > Math.abs(walkSp)) walkSp = turnSp;
     if (Math.abs(e._eff || 0) > Math.abs(walkSp)) walkSp = e._eff;   // lateral shuffle: full model cycles at the gait eff the proxy uses, never a frozen walk pose strafing
     // stride amplitude scales with speed, cycle length with it (see
@@ -6872,8 +6895,8 @@ function crowdTick(dt) {
     const groundSp = Math.max(Math.min(Math.hypot(e.avx || 0, e.avz || 0), Math.max(e.moving || 0, Math.abs(walkSp))), e._dispSp || 0) || Math.abs(walkSp);   // stale av held walk split-legged at standstill; measured displacement triggers walk even if a translator forgot moving/av
     const walking = groundSp > .004 || Math.abs(walkSp) > .006 || e._settling;   // was .008/.012: full models idle-glided a sustained .005-.008 queue-follow creep while their proxies stepped; lateral/backward/turn/settle animate too
     const decayAmp = () => { e._ampS = e._impAmp; };   // amp memory is the gait loop's _impAmp (decays there after the settle step); just mirror it for swap-in
-    if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
-      if (e.wantClip === 'walk') setWalk(); else decayAmp(); }
+    if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, e.wantClip === 'walk' ? .03 : .12);   // .12 walk fade dragged shuffle starts ~35mm (anim)
+      if (e.wantClip === 'walk') setWalk(); else decayAmp(); }   // skip phase owned by gait x6, setWalk plain
     else {   // the hero queue interaction drives those people itself
       // wave only once roughly facing the hero (was waving to their back for ~.5 s while turning)
       const waveOk = e.reactT > 0 && (e.reactX === undefined ||
@@ -8008,7 +8031,7 @@ Person.prototype.emote = function (n, loop = false) {   // 'hold' = clamp end po
   const same = this.cur === n;
   if (!hold && this.held) this.base = 'idle';
   this.fadeLoco();
-  if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a) this.acts[this.cur].fadeOut(.22);
+  if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a) fadeOutFrom(this.acts[this.cur], .22);
   if (!same || a.time >= a.getClip().duration) a.reset();   // re-emoting a clamped clip must replay, not stay frozen at the end
   a.setLoop(ping ? THREE.LoopPingPong : repeat ? THREE.LoopRepeat : THREE.LoopOnce, ping || repeat ? Infinity : 1);
   a.clampWhenFinished = !repeat && !ping; a.timeScale = (typeof ACT !== 'undefined' && ACT.skip) ? 6 : 1; a.enabled = true;   // skip speeds clips too, not just steps

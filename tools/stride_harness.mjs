@@ -33,9 +33,9 @@ const REQUIRED = [
   [/e\._ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(Math\.abs\(walkSp\) \/ \.72\), \.28, 1\)/, 'full model reads single-owner _impAmp sqrt-amp fallback floor .28 (slide2)'],
   [/const settling = e\._settling = Math\.abs\(eff\) <= \.002/, 'crowd stop-settle gate .002 (slide2: no settle over sustained creep)'],
   [/rate = clamp\(settleD \/ Math\.max\(dt, 1e-4\), -cap, cap\)/, 'crowd settle step rate cap'],
-  [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(1 - 4 \* h0\) \/ \(4 \* e\._impAmp\)/, 'shared-phase amp-ramp compensation both signs'],
+  [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(\.21 - h0\) \/ e\._impAmp/, 'shared-phase amp-ramp compensation FK coeff .21-h (slide2)'],
   [/const clipLegs = \(e\.clipNow \|\| e\.clipHold\) && e\.on && e\.obj/, 'round19 clip-legs gate only when full drawn (proxy shuffles/settles under clip)'],
-  [/const turnG = sitA < \.5 && \(!clipLegs \|\| turnEff > \.07\) \? turnEff : 0/, 'gait turn shuffle: proxy always, full clip past .07 (round19 merged)'],
+  [/const turnG = sitA < \.5 && \(!clipLegs \|\| turnEff > \.10\) \? turnEff : 0/, 'gait turn shuffle: proxy always, full clip past .10 (slide2 coeff)'],
   [/const latG = e\._latEff = \(sitA < \.5 && !e\._trans\) \? clamp\(Math\.abs\(lat\) - \.03, 0, \.45\) \* \.6 : 0/, 'lateral shuffle eff unified .03/.6 (slide2 integration)'],
   [/const A = \.55 \* crK\(e\) \* ampS \/ \(4 \* h\)/, 'round19 proxy shoe excursion crK hat-model (was h*.997 = 6-7% skate pre-load)'],
   [/const pdt = o\._pdt > 0 \? o\._pdt : dt/, 'round19 velocity track divides by dt that produced displacement'],
@@ -45,9 +45,15 @@ const REQUIRED = [
   [/if \(!e\._crewSync && \(Math\.abs\(eff\)/, 'round19 gait loop does not double-advance synced copy phase'],
   [/Math\.abs\(e\._eff \|\| 0\) > Math\.abs\(walkSp\)/, 'round19 full-model walkSp from gait eff (lateral shuffle)'],
   [/e\.acts\.walk\.time = warpPhase\(e\._wph\)/, 'crowd walk time=sole warpPhase(_wph)'],
-  [/const WALK_WARP = \[\[0,0\],\[\.062,\.117\]/, 'sole WALK_WARP table'],
+  [/const WALK_WARP = \[\[0,0\],\[\.025,\.069\]/, 'full-cycle sole WALK_WARP (slide2, no L/R mirror)'],
+  [/const WALK_WARP_HER = \[\[0,0\],\[\.025,\.0699\]/, 'Sydney-rig WALK_WARP_HER (slide2)'],
+  [/const RUN_WARP = \[\[0,0\],\[\.025,\.0798\]/, 'run stance warp (slide2, was raw phase)'],
+  [/const fadeOutFrom = \(a, dur\) =>/, 'fadeOutFrom preserves effective weight (slide2 mixer)'],
+  [/if \(n === 'walk'\) for \(const \[m, b\] of Object\.entries\(e\.acts\)\)/, 'crowd walk entry fast-fades stale clips (slide2)'],
+  [/const shoeShift = -\(0\.012 \+ 0\.022 \* ampS\) \* crK\(e\) \/ h/, 'proxy shoe shifted to full sole centre (slide2 swap pop)'],
+  [/crowdPlay\(e, e\.wantClip, e\.wantClip === 'walk' \? \.03 : \.12\)/, 'hero-queue walk fade .03 (slide2)'],
   [/const backSp = rawFwd < 0 && !e\._trans/, 'sit back-in reverse-cycle suppression'],
-  [/const turnSp = e\.sitAmt < \.5 && \(!\(e\.clipNow \|\| e\.clipHold\) \|\| \(e\._turnEff \|\| 0\) > \.07\) \? \(e\._turnEff \|\| 0\) : 0/, 'crowd turn shuffle gate (round19 clip threshold)'],
+  [/const turnSp = e\.sitAmt < \.5 && \(!\(e\.clipNow \|\| e\.clipHold\) \|\| \(e\._turnEff \|\| 0\) > \.10\) \? \(e\._turnEff \|\| 0\) : 0/, 'crowd turn shuffle gate .10 (slide2)'],
   [/const walking = groundSp > \.004 \|\| Math\.abs\(walkSp\) > \.006 \|\| e\._settling/, 'walk creep trigger .004/.006 (slide2: full idle-glided .005-.008 follow creep)'],
   [/e\._wph = \(\(\(e\._impPh \?\? e\.ph \* 3\) \/ 2\) % 1 \+ 1\) % 1; e\._ampS = e\._impAmp/, 'swap-in phase/amp resync'],
   [/e\._wph = \(\(\(e\._impPh/, 'full phase from shared gait phase'],
@@ -63,7 +69,7 @@ const REQUIRED = [
   [/crTurn\(e, Math\.atan2\(dx, dz\), dt, arcRate \* clamp\(Math\.abs\(angDiff\(e\.ry, Math\.atan2\(dx, dz\)\)\) \/ \.45, \.35, 1\)\)/, 'round20 waypoint turn arc+proportional'],
   [/\(!e\.on \|\| !e\.obj\) && !e\.tourHold/, 'loading full model keeps proxy (no invisible-solid pop-in)'],
   [/want === 'walk' \? \.03 : e\.cur === 'walk' \? \.12/, 'clip->walk fade .03 (round19 excursion dilution)'],
-  [/this\.acts\[this\.cur\]\.fadeOut\(\.06\)/, 'Person gesture->loco fade .06 (round19)'],
+  [/for \(const \[n, a\] of Object\.entries\(this\.acts\)\) if \(n !== 'idle' && n !== 'walk' && n !== 'run'\) fadeOutFrom\(a, \.06\)/, 'Person loco entry fast-fades ALL non-loco (slide2)'],
   [/crMove\(e, w\.leg\[0\], w\.leg\[1\], dt, 1\.05, w\.legs\.length \? \.3 : \.09\)/, 'dine waiter aisle nodes flow arr .3, final mark .09'],
   // proxy gait
   [/const feet = _impFeet/, 'proxy stance-linear feet (pooled, round18)'],
@@ -89,11 +95,12 @@ const REQUIRED = [
   [/wMove = sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \(npc \? \.015 : \.03\)\) \* amp/, 'Person creep ramp NPC .015 hero .03 phaseSp (slide2)'],
   [/const wa = Math\.min\(1, dt \* \(npc \? 7 : 11\)\)/, 'weight smoothing npc dt*7 hero dt*11'],
   [/const cyc = Math\.max\(this\.k \* \(W\.walk \* nat\.walkL \+ W\.run \* nat\.runL\), \.05 \* nat\.walkL \* this\.k\)/, 'blended-cycle denom C=k*(W.walk*walkL+W.run*runL) (run-band 95% phase error fixed)'],
-  [/if \(phaseSp !== 0 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* settleD \/ cyc/, 'Person amp-ramp compensation both signs (blended C)'],
+  [/if \(phaseSp !== 0 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* \(\.21 - h0\) \/ cyc/, 'Person amp-ramp FK coeff .21-h blended C (slide2)'],
   [/const settling0 = Math\.abs\(phaseSp\) <= \.02 && this\.locoW && \(this\.locoW\.walk \+ this\.locoW\.run\) >= \.15/, 'Person stop-settle gate heroes+NPC'],
   [/function locoSpSigned\(e\)/, 'crew signed stride helper'],
   [/crewLoco\(c, locoSpSigned\(c\), dt\)/, 'crew signed stride feeds (roamer/homeWalk/staffWalk)'],
-  [/this\.acts\.walk\.time = warpPhase\(this\.phase\)/, 'Person sole warp'],
+  [/this\.acts\.walk\.time = warpPhase\(this\.phase, this\.kind === 'her'\)/, 'Person per-rig sole warp (slide2)'],
+  [/this\.acts\.run\.time = warpRunPhase\(this\.phase, this\.kind === 'her'\)/, 'Person run warp (slide2)'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
   [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
@@ -173,14 +180,14 @@ function crowdSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
       let rate;
       if (settling) { const cap = 0.28 / (cycleL * Math.max(ampS, 0.18)); rate = clamp(settleD / dt, -cap, cap); }
       else { rate = clamp(eff, -1.6, 1.6) / (cycleL * ampS);
-        if (eff !== 0) rate += ((ampS - amp0) / dt) * (1 - 4 * h0) / (4 * ampS); }
+        if (eff !== 0) rate += ((ampS - amp0) / dt) * (0.21 - h0) / ampS; }
       maxStep = Math.max(maxStep, Math.abs(rate * dt));
       phase += rate * dt;
     }
     const walking = Math.abs(sp) > 0.006 || (cur === 'walk' && Math.abs(sp) > 0.004) || Math.abs(eff) > 0.006 || settling;
     if (walking) walkFrames++;
     const h = ((phase % 1) + 1) % 1 % 0.5;
-    const off = ampS * cycleL * (0.25 - h);
+    const off = ampS * cycleL * (0.21 - h);   // FK sole-centre offset rel idle centre
     maxExc = Math.max(maxExc, Math.abs(off));
     if (prevOff !== null && Math.abs(h - prevH) < 0.25 && t > 0.2 && Math.abs(sp) > 0.02)
       skate.push(sp + (off - prevOff) / dt);   // planted skate only while body translates (settle/turn shoe motion is stepping)
@@ -192,7 +199,7 @@ function crowdSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
   const hEnd = ((phase % 1) + 1) % 1 % 0.5;
   return { x: +x.toFixed(3), phase: +phase.toFixed(3), cur, walkFrames,
            glideFrames, marchFrames, maxStep: +maxStep.toFixed(4), settleFrames,
-           maxExc: +maxExc.toFixed(3), finalOff: +(ampS * cycleL * (0.25 - hEnd)).toFixed(3),
+           maxExc: +maxExc.toFixed(3), finalOff: +(ampS * cycleL * (0.21 - hEnd)).toFixed(3),
            skateRMS: +rms(skate).toFixed(4),
            skateP95: +([...skate].map(Math.abs).sort((a, b) => a - b)[Math.floor(skate.length * 0.95)] || 0).toFixed(4) };
 }
@@ -225,10 +232,10 @@ function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
     let dPhase;
     if (settling) { const cap = 0.35 / (cycle * Math.max(W.walk, 0.18)); dPhase = clamp(settleD, -cap * dt, cap * dt); }
     else { dPhase = sp * dt / (cycle * ampEff);
-      if (sp !== 0 && W.walk > 0.02) dPhase += (W.walk - wWalk0) * settleD / Math.max(W.walk, 0.05); }
+      if (sp !== 0 && W.walk > 0.02) dPhase += (W.walk - wWalk0) * (0.21 - h0) / Math.max(W.walk, 0.05); }
     phase += dPhase;
     const h = ((phase % 1) + 1) % 1 % 0.5;
-    const off = W.walk * cycle * (0.25 - h);
+    const off = W.walk * cycle * (0.21 - h);
     if (prevOff !== null && Math.abs(h - prevH) < 0.25 && t > 0.2 && W.walk > 0.02 && Math.abs(profile(t).sp || 0) > 0.02)
       skate.push((profile(t).sp || 0) + (off - prevOff) / dt);
     prevOff = off; prevH = h;
@@ -236,7 +243,7 @@ function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
   const hEnd = ((phase % 1) + 1) % 1 % 0.5;
   return { x: +x.toFixed(3), phase: +phase.toFixed(3),
            Wwalk: +W.walk.toFixed(3), Widle: +W.idle.toFixed(3), settleFrames,
-           finalOff: +(W.walk * cycle * (0.25 - hEnd)).toFixed(3),
+           finalOff: +(W.walk * cycle * (0.21 - hEnd)).toFixed(3),
            skateRMS: +rms(skate).toFixed(4) };
 }
 
@@ -259,12 +266,12 @@ function proxySim({ profile, dt = 1 / 60, seconds = 6, k = 1.66 }) {
       let rate;
       if (settling) { const cap = 0.28 / (cyc * Math.max(amp, 0.18)); rate = clamp(settleD / dt, -cap, cap); }
       else { rate = eff / (cyc * amp);
-        if (eff !== 0) rate += ((amp - amp0) / dt) * (1 - 4 * h0) / (4 * amp); }
+        if (eff !== 0) rate += ((amp - amp0) / dt) * (0.21 - h0) / amp; }
       phase += rate * dt;
     }
     const fp = ((phase % 1) + 1) % 1; // foot L phase; stance [0,.5]
     const tri = fp < 0.5 ? 1 - 4 * fp : -3 + 4 * fp;
-    const shoe = x + tri * cyc * amp / 4; maxExc = Math.max(maxExc, Math.abs(tri * cyc * amp / 4));
+    const shoe = x + tri * cyc * amp / 4 - (0.012 + 0.022 * amp) * k; maxExc = Math.max(maxExc, Math.abs(tri * cyc * amp / 4));   // shoeShift to full sole centre
     if (prevShoe !== null && fp > 0.02 && fp < 0.48 && prevFp > 0.02 && prevFp < 0.48 && Math.abs(fp - prevFp) < 0.25 && t > 0.2 && Math.abs(eff) > 0.02)   // both frames stance: a swing->stance switch frame is a footfall, not skate
       skate.push((shoe - prevShoe) / dt);
     prevShoe = shoe; prevFp = fp;
@@ -272,7 +279,7 @@ function proxySim({ profile, dt = 1 / 60, seconds = 6, k = 1.66 }) {
   const fpEnd = ((phase % 1) + 1) % 1, triEnd = fpEnd < 0.5 ? 1 - 4 * fpEnd : -3 + 4 * fpEnd;
   return { x: +x.toFixed(3), phase: +phase.toFixed(3), skateRMS: +rms(skate).toFixed(4),
            skateMax: +Math.max(0, ...skate.map(Math.abs)).toFixed(4), settleFrames,
-           maxExc: +maxExc.toFixed(3), finalShoeOff: +(triEnd * cyc * amp / 4).toFixed(3) };
+           maxExc: +maxExc.toFixed(3), finalShoeOff: +(triEnd * cyc * amp / 4 - (0.012 + 0.022 * amp) * k).toFixed(3) };   // rel root; full idle centre -.02k
 }
 
 // ---- Person.loco HERO mirror (run blend + measured feed + settle) ----
@@ -298,17 +305,17 @@ function heroSim({ profile, dt = 1 / 60, seconds = 8, k = 1.51 }) {
     const cyc = Math.max(k * (W.walk * walkL + W.run * runL), .05 * walkL * k);
     let dPhase;
     if (settling) dPhase = clamp(settleD, -.35 / Math.max(cyc, .18 * walkL * k) * dt, .35 / Math.max(cyc, .18 * walkL * k) * dt);
-    else { dPhase = sp * dt / cyc; if (sp !== 0 && cyc > .02) dPhase += (cyc - cyc0) * settleD / cyc; }
+    else { dPhase = sp * dt / cyc; if (sp !== 0 && cyc > .02) dPhase += (cyc - cyc0) * (0.21 - h0) / cyc; }
     if (Math.abs(sp) > .5 && t > 2) maxCad = Math.max(maxCad, Math.abs(dPhase) / dt);   // steady cadence; accel transient comp spike is planted-exact (skateRMS)
     phase += dPhase;
-    const h = ((phase % 1) + 1) % 1 % .5, off = cyc * (.25 - h);
+    const h = ((phase % 1) + 1) % 1 % .5, off = cyc * (0.21 - h);   // FK offset coeff
     if (prevOff !== null && Math.abs(h - prevH) < .25 && t > .2 && Math.abs(sp) > .02)
       skate.push(sp + (off - prevOff) / dt);
     prevOff = off; prevH = h;
   }
   const hEnd = ((phase % 1) + 1) % 1 % .5;
   return { x: +x.toFixed(3), skateRMS: +rms(skate).toFixed(4), maxCad: +maxCad.toFixed(2),
-           settleFrames, finalOff: +((k * (W.walk * walkL + W.run * runL)) * (.25 - hEnd)).toFixed(3) };
+           settleFrames, finalOff: +((k * (W.walk * walkL + W.run * runL)) * (0.21 - hEnd)).toFixed(3) };
 }
 
 const results = {};
@@ -394,7 +401,7 @@ scenario('proxy cruise 0.9 (stance-linear)', () => proxySim({ profile: () => 0.9
 scenario('proxy start/stop/brake + settle', () => proxySim({
     profile: (t) => t < 1 ? 0 : t < 3 ? 0.9 : t < 3.6 ? 0.25 : 0 }),
   (r) => [[r.skateRMS < 0.03, `planted shoe RMS ${r.skateRMS}`],
-          [Math.abs(r.finalShoeOff) < 0.02, `shoes not together after settle, off ${r.finalShoeOff}`]]);
+          [Math.abs(r.finalShoeOff + 0.02 * 1.66) < 0.02, `shoes not at idle centre after settle, off ${r.finalShoeOff}`]]);
 scenario('proxy queue creep 0.05', () => proxySim({ profile: (t) => t < 1 ? 0.5 : 0.05 }),
   (r) => [[r.skateRMS < 0.02, `planted shoe RMS ${r.skateRMS}`]]);
 scenario('proxy reverse -0.3', () => proxySim({ profile: () => -0.3 }),
@@ -515,7 +522,7 @@ scenario('same-kind walk-vs-slide states (round19)', () => {
   [r.arrival30New > .14, 'arrival excursion visible'],
   [r.creep015WantOld === 0 && r.creep015WantNew === 1, 'creep .015 now triggers walk'],
   [r.sitSkateOld > .2 && r.sitSkateNew === 0, 'sit travel skate removed'],
-  [r.clipTurnEff > .07, 'clip turn shuffle triggers'],
+  [r.clipTurnEff > .10, 'clip turn shuffle triggers'],
   [r.cadence30New > .8 && r.cadence30New < 1.3, `arrival cadence ${r.cadence30New} steps/s readable`]]);
 
 // round19: same-kind walk-vs-slide pairs. Differing state, not kind:
@@ -735,6 +742,42 @@ scenario('slide2 corner/skip/disp/shuffle/settle', () => {
   [r.yawStepOld > 110 && r.yawStepNew < 75, `turn yaw/step old ${r.yawStepOld}deg new ${r.yawStepNew}deg`],
   [r.settleDragNew < r.settleDragOld / 2, 'settle planted drag halved+']]);
 
+// slide2 animation/mixer surface: mirrors of the shipped-formula deltas.
+// FK-measured inputs (shipped GLBs): sole-centre offset coeff .21-h (idle
+// centre != walk mean by .04 cycle), turn tangential omega*r r~.17,
+// PropertyMixer dilution 1/(1+f), run-blend denom, proxy/full centre gap.
+scenario('slide2 anim/mixer (warp/comp/turn/fade/denom/proxy)', () => {
+  const cycle = .55 * 1.776;
+  // ramp comp overcorrection: shoe vel error = cycle*dW/dt*0.04
+  const compErrCrowd = cycle * 2 * .04, compErrPerson = cycle * 4.6 * .04;
+  // turn under-step: eff vs tangential at pivot/crTurn omegas
+  const effOld = w => clamp(w * .16 - .06, 0, .55), effNew = w => clamp(w * .20 - .05, 0, .55);   // unified turn rule
+  const tang = w => w * .17;
+  // crossfade drag integral: sp * int f/(1+f) dt, f linear 1->0 over fade
+  const drag = (sp, fade) => sp * fade * (1 - Math.log(2));
+  // run blend denom at wRun .5/.51, sp 2.6, W.walk=W.run=wMove/2 ~.5
+  const denomOld = wRun => (0.55 + (1.24 - 0.55) * wRun) * (wRun > .5 ? 1 : 1);
+  const denomOldAmp = (0.55 + 0.69 * .5) * .5;   // ampEff=W.walk=.5 at blend
+  const denomNew = (wWalk, wRun) => Math.max(.55 * wWalk + 1.24 * wRun, .55 * .05);
+  // proxy/full swap pop: shoe centre gap at amp .34 / 1, k=1.776
+  const popOld = amp => Math.abs(-.02 - .022 * amp) * 1.776;   // full centre at passing idleZ+amp*cycle*(.21-.25)
+  const popNew = amp => Math.abs((-.02 - .022 * amp) - (-(.012 + .022 * amp))) * 1.776;
+  return { compErrCrowd: +compErrCrowd.toFixed(3), compErrPerson: +compErrPerson.toFixed(3),
+    turn05Old: +effOld(.5).toFixed(3), turn05New: +effNew(.5).toFixed(3), tang05: +tang(.5).toFixed(3),
+    turn10Old: +effOld(1).toFixed(3), turn10New: +effNew(1).toFixed(3), tang10: +tang(1).toFixed(3),
+    clipPivotEff: +effNew(.55).toFixed(3),
+    dragQueueOld: +drag(.95, .12).toFixed(3), dragQueueNew: +drag(.95, .03).toFixed(3),
+    dragStaleOld: +drag(.9, .3).toFixed(3), dragStaleNew: +drag(.9, .06).toFixed(3),
+    denomJumpOld: +(denomOld(.51) / denomOldAmp).toFixed(2),
+    denomJumpNew: +(denomNew(.49, .51) / denomNew(.5, .5)).toFixed(3),
+    popRestOld: +popOld(.34).toFixed(3), popRestNew: +popNew(.34).toFixed(3),
+    popCruiseNew: +popNew(1).toFixed(3) };
+}, (r) => [[r.compErrCrowd > .07 && r.compErrPerson > .15, 'old ramp-comp shoe error mirror (fixed by .21-h)'],
+  [r.turn05New > r.turn05Old * 2 && Math.abs(r.turn10New - r.tang10) < .03, `turn eff old ${r.turn05Old}/${r.turn10Old} new ${r.turn05New}/${r.turn10New} tang ${r.tang05}/${r.tang10}`],
+  [r.clipPivotEff < .10, `clip-cap pivot eff ${r.clipPivotEff} stays under clip gate .10`],
+  [r.dragQueueNew < r.dragQueueOld / 3 && r.dragStaleNew < r.dragStaleOld / 4, `crossfade drag queue ${r.dragQueueOld}->${r.dragQueueNew} stale ${r.dragStaleOld}->${r.dragStaleNew}`],
+  [r.denomJumpOld > 1.9 && r.denomJumpNew < 1.02, `run-blend denom jump old x${r.denomJumpOld} new x${r.denomJumpNew}`],
+  [r.popRestNew < .02 && r.popCruiseNew < .02, `proxy/full swap pop rest ${r.popRestOld}->${r.popRestNew} cruise new ${r.popCruiseNew}`]]);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
