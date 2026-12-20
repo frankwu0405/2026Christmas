@@ -277,9 +277,11 @@
 
   function flushPendingAct() {
     if (!MP._pendingAct) return;
-    const p = MP._pendingAct; MP._pendingAct = null;
-    // only if fresh and a partner is actually here: a stale clear must not kick a later hug
-    if (MP.peerPresent && performance.now() - p.at < 10000) sendRaw(p.msg);
+    const p = MP._pendingAct;
+    if (performance.now() - p.at >= 10000) { MP._pendingAct = null; return; }   // stale clear must not kick a later hug
+    if (!MP.peerPresent) return;   // welcome into an empty room must not drop it: partner may rejoin seconds later (peer-leave/stale still clear it)
+    MP._pendingAct = null;
+    sendRaw(p.msg);
   }
   function sendRaw(obj) {
     const s = JSON.stringify(obj);

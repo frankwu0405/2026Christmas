@@ -376,7 +376,8 @@ GLUE = r'''
       if (!spot) return actRefuse(ev.id, ev.nonce, 'unknown');
       if (actActive || actArmed) return actRefuse(ev.id, ev.nonce, 'busy');
       if (actPending) {   // simultaneous propose: lower nonce wins, loser joins
-        if (ev.nonce > actPending.nonce) return actRefuse(ev.id, ev.nonce, 'busy');
+        if (ev.nonce > actPending.nonce || (ev.nonce === actPending.nonce && MP.role === 'frank'))
+          return actRefuse(ev.id, ev.nonce, 'busy');   // exact nonce tie: Frank's propose wins — both-clear left both armed and nobody ran
         actPending = null;
       }
       if (!sc || !actFree(sc)) return actRefuse(ev.id, ev.nonce,
