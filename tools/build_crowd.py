@@ -174,6 +174,10 @@ def bake_colors(obj, alpha):
             src_vcol = acc / np.maximum(cnt, 1)[:, None]
             if ca.data_type == 'BYTE_COLOR':
                 src_vcol = np.where(src_vcol <= 0.04045, src_vcol / 12.92, ((src_vcol + 0.055) / 1.055) ** 2.4)
+    if obj.name == 'UniversalBody' and src_vcol is not None:
+        skinlike = (src_vcol[:, 0] > 0.45) & (src_vcol[:, 0] > src_vcol[:, 2] + 0.15)
+        alpha = np.where(skinlike, alpha, 0.0)
+        obj['_body_alpha'] = alpha
     uv = me.uv_layers.active.data if me.uv_layers else None
     mats = [mat_source(m) for m in me.materials] or [('color', (0.8, 0.8, 0.8))]
     if (not hasattr(alpha, '__len__') and alpha > 0.75) or all(k[0] != 'image' for k in mats):
@@ -182,7 +186,7 @@ def bake_colors(obj, alpha):
             rgb = src_vcol.astype(np.float64)
             if obj.name == 'UniversalBody':
                 cloth = alpha == 0
-                rgb[cloth] = np.maximum(rgb[cloth], [0.035, 0.045, 0.085])
+                rgb[cloth] = np.maximum(rgb[cloth], [0.03, 0.03, 0.03])
                 rgb[~cloth] = rgb[~cloth] * 0.5 + np.array([0.91, 0.71, 0.59]) * 0.5  # match face.jpg skin
             if obj.name in ('Hands', 'NeckCore'):
                 rgb = rgb * 0.5 + np.array([0.91, 0.71, 0.59]) * 0.5
