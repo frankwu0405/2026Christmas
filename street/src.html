@@ -10034,6 +10034,11 @@ const POSES = {
   hangL: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.L', 1.45 * r, 0, .25 * r], ['forearm.L', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['upper_arm.R', .5 * r, 0, -.3 * r], ['forearm.R', .6 * r, 0, 0], ['head', -.3 * r, 0, 0]]; },
   hangHoldL: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', 1.45 * r, 0, -.25 * r], ['forearm.R', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0], ['head', -.3 * r, 0, 0]]; },   // ornament/apron hang with a cup in the other hand: full cradle, not the .6-forearm steadying arm (FK round27)
   hangLHoldR: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.L', 1.45 * r, 0, .25 * r], ['forearm.L', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0], ['head', -.3 * r, 0, 0]]; },
+  /* round40: plain hang/hangL raised the EMPTY support fist .262/.299 m
+     (FK Sydney/Frank) steadying air at the tree/apron hooks; Free keeps
+     the working arm identical, empty hand stays down. */
+  hangFree: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', 1.45 * r, 0, -.25 * r], ['forearm.R', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['head', -.3 * r, 0, 0]]; },
+  hangLFree: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.L', 1.45 * r, 0, .25 * r], ['forearm.L', .3 * r + Math.sin(k * 10) * .08, 0, 0], ['head', -.3 * r, 0, 0]]; },
   shake: k => [['upper_arm.R', .85, 0, -.35], ['forearm.R', .75 + Math.sin(k * 22) * .28, 0, Math.sin(k * 22) * .18], ['head', .14, 0, Math.sin(k * 11) * .05]],
   shakeL: k => [['upper_arm.L', .85, 0, .35], ['forearm.L', .75 + Math.sin(k * 22) * .28, 0, -Math.sin(k * 22) * .18], ['head', .14, 0, -Math.sin(k * 11) * .05]],
   shakeHoldL: k => [['upper_arm.R', .85, 0, -.35], ['forearm.R', .75 + Math.sin(k * 22) * .28, 0, Math.sin(k * 22) * .18], ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0], ['head', .14, 0, Math.sin(k * 11) * .05]],   // snow globe R + cup/plush L: only the globe shakes, the other hand cradles (plain shake dropped it 21 cm, FK round27)
@@ -12409,8 +12414,8 @@ const restoreHeldState = () => {
    holding arm reaches and the busy arm cradles (checkout placeSteps shape) */
 const cradleShow = (side, clip, dur, otherBusy = null) => (otherBusy ?? [...ACT.held.entries()].some(([q, h]) =>
     h.person === PEOPLE.sydney && h.side !== side))
-  ? procStep('sydney', side === 'L' ? 'reachLHoldR' : 'reachHoldL', Math.min(dur, 1.8))
-  : clipStep('sydney', clip, dur);   // otherBusy override: pocket take-out show is built before the prop lands / swap pockets (round38)
+  ? procStep('sydney', side === 'L' ? 'reachCentreLHoldR' : 'reachCentreRHoldL', 1.8, true, 1.8)
+  : clipStep('sydney', clip, dur);   // otherBusy override: pocket take-out show is built before the prop lands / swap pockets (round38); round40: centre-hold present (pocket-show Frank parity), was reach envelope dipping the item to cradle mid-beat, hh .314
 const showHeldStep = (prop, clip, dur) => cradleShow(ACT.held.get(prop)?.side || 'R', clip, dur);
 const showSeq = (prop, clip, dur) => runSeq([...approachFrankSteps(), faceEachOther(), showHeldStep(prop, clip, dur)]);   // every Show/Try/Hug extra: he is actually in front of her before she holds it up
 
@@ -13144,7 +13149,7 @@ function wardrobeShow(prop, mirror) {
   const who = h.person === PEOPLE.frank ? 'frank' : 'sydney', side = h.side;
   const otherBusy = [...ACT.held.entries()].some(([q, hh]) => hh.person === h.person && q !== prop);
   const showStep = who === 'sydney' ? cradleShow(side, 'showclothes', 2.4, otherBusy)
-    : otherBusy ? procStep('frank', side === 'L' ? 'reachLHoldR' : 'reachHoldL', 1.8)
+    : otherBusy ? procStep('frank', side === 'L' ? 'reachCentreLHoldR' : 'reachCentreRHoldL', 1.8, true, 1.8)   // round40 centre-hold, cradleShow parity
     : clipStep('frank', 'showclothes', 2.4);
   if (!mirror) return runSeq([...approachFrankSteps(), faceEachOther(), showStep,
     doStep(() => say2(who === 'sydney' ? '這件好看嗎？ · How does this one look?' : '這件如何？ · How about this one?'))],
@@ -13260,11 +13265,11 @@ const crankPose = (who, side) => () => handBusy(PEOPLE[who], side === 'L' ? 'R' 
 const reachLowPose = (who, side) => () => handBusy(PEOPLE[who], side === 'L' ? 'R' : 'L')
   ? (side === 'L' ? 'reachLowLHoldR' : 'reachLowHoldL') : (side === 'L' ? 'reachLowL' : 'reachLow');
 const hangPose = (who, side = 'R') => () => handBusy(PEOPLE[who], side === 'L' ? 'R' : 'L')
-  ? (side === 'L' ? 'hangLHoldR' : 'hangHoldL') : (side === 'L' ? 'hangL' : 'hang');
+  ? (side === 'L' ? 'hangLHoldR' : 'hangHoldL') : (side === 'L' ? 'hangLFree' : 'hangFree');   // round40: empty support hand stays down, no steadying mime
 const apronHangPoseFor = who => () => { const busy = [...ACT.held.entries()]   // apron hang with a really free hand (round30): hangPose defaults R, so a bag take-out in R rode to the hooks at bake entry/leave/box while the return-aprons spot already chose the free hand; both hands full cradle-watches, aprons still return
     .filter(([q, h]) => h.person === PEOPLE[who] && !isPocketable(q)).map(([, h]) => h.side);
   return busy.includes('R') && busy.includes('L') ? 'browseLook'
-    : busy.includes('R') ? 'hangLHoldR' : busy.includes('L') ? 'hangHoldL' : 'hang'; };
+    : busy.includes('R') ? 'hangLHoldR' : busy.includes('L') ? 'hangHoldL' : 'hangFree'; };
 function railPoseFor(person, side) {   // escalator rail hand free, other hand may hold cocoa/strip/bag: cradle it for the whole ride, never dangle at the thigh
   const other = side === 'L' ? 'R' : 'L';
   const name = handBusy(person, other) ? (side === 'L' ? 'railLHoldR' : 'railHoldL') : (side === 'L' ? 'railL' : 'rail');
@@ -15436,10 +15441,9 @@ function shopPickup(o) { SHOP_PICKUPS.push(o);
           if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),   // no show mime with an empty hand; cancel backstop removes the unheld instance
       wait(o.reachDur || .45), faceEachOther(),
       who === 'sydney' ? cradleShow(side, o.clip, o.clipDur, otherBusy)   // post-pocket other hand, not build-time keepsake (round38)
-        : o.clip === 'showitem' && !otherBusy
-          ? procStep('frank', side === 'L' ? 'reachCentreL' : 'reachCentreR', 1.8, true, 1.8)   // round39: frank.glb has NO showitem clip -- clipStep emote() no-opped, he presented the globe/handbag standing in carry for 2 s; centre reach holds it up to her (pocket-show parity)
-          : otherBusy || o.clip !== 'showclothes'
-          ? procStep('frank', reachPose, 1.8)   // Frank presents it; tryhat/holdplush stay Sydney's clips
+        : o.clip !== 'showclothes' || otherBusy
+          ? procStep('frank', otherBusy ? (side === 'L' ? 'reachCentreLHoldR' : 'reachCentreRHoldL')
+              : (side === 'L' ? 'reachCentreL' : 'reachCentreR'), 1.8, true, 1.8)   // round39: frank.glb has NO showitem clip -- clipStep emote() no-opped, he presented the globe/handbag standing in carry for 2 s; centre reach holds it up to her (pocket-show parity). round40: other-busy showitem + tryhat/holdplush (also absent from frank.glb) centre-hold too, was reach envelope dipping cap/plush/globe to cradle mid-present
           : clipStep('frank', o.clip, o.clipDur),
       doStep(() => say2(who === 'sydney' ? o.saySyd : o.sayFrk)),
     ], () => { if (ACT.held.get(item)?.person === PEOPLE.sydney)
@@ -16100,7 +16104,7 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
             setBagsDown([-14.8, -39.85, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); } })] : []),
         par([procStep('sydney', () => { const sd = ACT.held.get(item)?.side;   // hang the apron with the hand NOT holding the box, box cradles (was reachHoldL even with box in L + take-out in R)
             const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && q !== item && !isPocketable(q));
-            return other ? 'browseLook' : sd === 'L' ? 'reach' : sd === 'R' ? 'reachL' : 'hang'; }, .6, false, 1.1),   // box + take-out = no free hand: cradle-watch, never hang through either
+            return other ? 'browseLook' : sd === 'L' ? 'reach' : sd === 'R' ? 'reachL' : 'hangFree'; }, .6, false, 1.1),   // box + take-out = no free hand: cradle-watch, never hang through either
           procStep('frank', apronHangPoseFor('frank'), .6, false, 1.1)]),   // Frank hang selector: free hand hangs, take-out cradles (round30: hangPose defaulted R, take-out in R speared the hooks)
         ...bagsAttachNowSteps(hadBagsBox),
         doStep(() => { returnApron(DYN.apronS); returnApron(DYN.apronF); }),
@@ -16166,7 +16170,7 @@ spot(-13.85, -39.85, WALK, 2.6, '🧑‍🍳 還圍裙 Return the aprons', () =>
   const sydBusy = busySides('sydney'), frkBusy = busySides('frank');
   if (sydBusy.length > 1 || frkBusy.length > 1) {
     say2('手上沒空，先放下一樣再還圍裙 · Hands full — put one thing down, then return the aprons'); return; }
-  const apronHangPose = busy => busy.includes('R') ? 'hangLHoldR' : busy.includes('L') ? 'hangHoldL' : 'hang';   // round27: comment promised the other hand cradles; plain hang/hangL left it on the .6-forearm steadying arm
+  const apronHangPose = busy => busy.includes('R') ? 'hangLHoldR' : busy.includes('L') ? 'hangHoldL' : 'hangFree';   // round27: comment promised the other hand cradles; plain hang/hangL left it on the .6-forearm steadying arm
   const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
   runSeq([...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),
     walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: [0, .22, 3.8] }),
@@ -16226,7 +16230,7 @@ spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
         if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),
     wait(.45), faceEachOther(),
     who === 'sydney' ? cradleShow(side, 'showclothes', 2.4, otherBusy)   // post-pocket other hand, not build-time keepsake (round38)
-      : otherBusy ? procStep('frank', reachPose, 1.8) : clipStep('frank', 'showclothes', 2.4),
+      : otherBusy ? procStep('frank', side === 'L' ? 'reachCentreLHoldR' : 'reachCentreRHoldL', 1.8, true, 1.8) : clipStep('frank', 'showclothes', 2.4),   // round40 centre-hold
     doStep(() => say2(who === 'sydney'
       ? '這件好看，NT$890 · This one! Mirror by the door, pay at the till, or put it back'
       : 'Frank 拿著，NT$890 · Frank has it — mirror by the door, pay at the till, or put it back')),
@@ -17584,8 +17588,12 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
                       : (side === 'L' ? 'reachL' : 'reach'), .8, false, 1.0),
           doStep(() => attach(it.q, PEOPLE[carrier], side, it.off, 0, it.drink ? 'prop_cup' : 'prop_plate'))] : []),
         pop   // popcorn is already shared: both eat, one portion counts down; bucket side mirrors the carrier fork, partner take-out cradles (heroes+venues)
-          ? par(['sydney', 'frank'].map(who => { const sd = carrier === who ? side : seatedTakeSide(who);
-              return sd ? procStep(who, seatedPoseFor(false, sd, who, carrier === who ? it.q : null), 3.0, true)
+          ? par(['sydney', 'frank'].map(who => { if (carrier === who)   // round40: bucket is NOT the fork -- seatedPoseFor keyed the eating arm to the bucket side, so the bucket rose to the carrier's mouth (FK dev .177/.127 m) while the empty fork hand steadied air; fork with the free hand, bucket cradles, both-full carrier cradle-watches
+                return side && ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && q !== it.q && !isPocketable(q))
+                  ? procStep(who, side === 'L' ? 'seatedEatHoldL' : 'seatedEatLHoldR', 3.0, true)
+                  : procStep(who, 'orderSitLook', 3.0, true);
+              const sd = seatedTakeSide(who);
+              return sd ? procStep(who, seatedPoseFor(false, sd, who, null), 3.0, true)
                 : procStep(who, 'orderSitLook', 3.0, true); }))   // both-hands-full side: cradle-watch (CARRY both), never a take-out at the mouth
           : procStep('sydney', seatedPoseFor(it.drink, side, 'sydney', it.q), 2.6, true),
         doStep(() => { if (!side || ACT.held.get(it.q)?.person === PEOPLE[carrier]) consumeEdible(it.q); back(); })],
