@@ -361,6 +361,19 @@ def main():
                         ("info: true, label: eatLabel(RSV.course)", "restaurant eat stand-first refusal keeps drawer"),
                         ("started = cineCamStart(id); dur = CINE_CAM.dur", "cine step comfort read at start, refused start collapses")]:
         check(needle in src, f"street round25-venues: {why}", needle[:60])
+    # Round26 venues invariants: BASALT PARK on the showtimes board (no
+    # invented time), shop-row music muffle eases at the row ends, half-
+    # refund captions not swallowed by a dangling else, re-sit mid-film
+    # keeps pause/stop + title, carousel get-off cleanup spends the credit.
+    for needle, why in [("《玄武記公園》', 'BASALT PARK', '熱映中'", "showtimes board lists the third film the window sells, no invented showtime"),
+                        ("smooth(6, 2, z) * smooth(-92, -84, z)", "shop-row music muffle eases at both row ends, no z=3.5/-100 steps in the open"),
+                        ("save AFTER the chain: inline", "café half-refund caption not bound to the save test (dangling else)"),
+                        ("after the chain (café dangling-else", "清心齊全 half-refund caption not swallowed (dangling else)"),
+                        ("bound the else-if to the save test and swallowed the pre-tap caption", "sushi pre-tap not-paid caption not swallowed (dangling else)"),
+                        ("keying controls on the pick hid them mid-film", "re-sit while film plays keeps pause/stop controls"),
+                        ("filmTitleNow", "re-sit mid-film caption names the film on screen, not Winter Night"),
+                        ("✕ after the dismount walk: ride completed, credit spent", "carousel get-off cleanup spends NT$100 credit + saves")]:
+        check(needle in src, f"street round26-venues: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
