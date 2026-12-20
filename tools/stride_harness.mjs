@@ -43,7 +43,12 @@ const REQUIRED = [
   [/e\._wph = \(\(\(e\._impPh \?\? e\.ph \* 3\) \/ 2\) % 1 \+ 1\) % 1; e\._ampS = e\._impAmp/, 'swap-in phase/amp resync'],
   [/e\._wph = \(\(\(e\._impPh/, 'full phase from shared gait phase'],
   [/e\.kind === 'crewCopy' \|\| e\._shuffle/, 'queue exact velocity exempt from EMA'],
-  [/if \(Math\.abs\(fa\) > \.07\)/, 'lateral heading clamp .07 rad'],
+  [/if \(Math\.abs\(fa\) > \.05\)/, 'lateral heading clamp .05 rad (round16: 7%->5% saturated lateral slide)'],
+  [/e\.crew\.p\.phase !== e\._crewPh/, 'slim-copy phase sync gated on crew phase advancing (frozen crew phase must not freeze copy feet)'],
+  [/if \(c\.p\) crewLoco\(c, locoSpSigned\(c\), dt\);   \/\/ loco even while capped out/, 'homeWalk loco runs capped-out (copy phase advances)'],
+  [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, 1\.0\)/, 'clip-owned-legs pivot turn cap 1.0 rad/s'],
+  [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.9 : 2\.6/, 'crew gesture/sing pivot cap .9 rad/s'],
+  [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
   [/crTurn\(e, want, dt, 3\.0\)/, 'crMove turn rate 3.0'],
   // proxy gait
   [/const feet = \[0, 1\]\.map/, 'proxy stance-linear feet'],
@@ -64,7 +69,7 @@ const REQUIRED = [
   [/this\.acts\.walk\.time = warpPhase\(this\.phase\)/, 'Person sole warp'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
-  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ 1\.7\)/, 'staffFace angle-scaled duration'],
+  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.8 : 1\.7\)\)/, 'staffFace angle-scaled duration (gesture pivot slower)'],
   // unchanged infrastructure
   [/groundSp > \.02 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer'],
   [/e\.d < 9 \? 1 : e\.d < 18 \? 2 : 3/, 'mixer throttle r=1/2/3'],
@@ -289,5 +294,22 @@ scenario('proxy dt=0.05 cruise', () => proxySim({ profile: () => 0.9, dt: 0.05 }
   (r) => [[r.skateRMS < 0.02, `planted shoe RMS ${r.skateRMS}`]]);
 
 if (process.argv.includes('--json')) console.log(JSON.stringify(results, null, 1));
+// round16: slim copy walking a lane while crew phase is FROZEN (capped-out
+// homeWalk/standing): old per-frame phase reset netted 0 phase advance over
+// the whole lane (frozen split feet gliding); gated sync lets the gait loop
+// advance it. Mirror both.
+scenario('slim-copy frozen crew phase (round16 gate)', () => {
+  const dt = 1 / 60, sp = 1.0, cycleL = 0.55 * 1.776;
+  let oldPh = 0.3, newPh = 0.3, crewPh = 0.15, lastCrew = undefined, x = 0;
+  for (let f = 0; f < 360; f++) { x += sp * dt;
+    oldPh = crewPh * 2 + (sp / (cycleL * 1)) * 2 * dt;            // reset + one gait frame, every frame
+    if (crewPh !== lastCrew) { lastCrew = crewPh; newPh = crewPh * 2; }
+    newPh += (sp / (cycleL * 1)) * 2 * dt; }                      // gait loop owns it
+  return { x: +x.toFixed(2), oldAdvance: +(oldPh - 0.3).toFixed(3),
+           newAdvance: +(newPh - 0.3).toFixed(2), latFrac05: +Math.sin(0.05).toFixed(4) };
+}, (r) => [[Math.abs(r.oldAdvance) < 0.05, 'old reset should net ~0 (bug mirror)'],
+           [r.newAdvance > 5, `gated copy phase advance ${r.newAdvance} over 6 m lane`],
+           [r.latFrac05 < 0.051, 'lateral clamp fraction']]);
+
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
