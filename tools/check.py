@@ -691,6 +691,16 @@ def main():
                         ("walking into the gate with the sheet open left it painted over the opening",
                          "round36 cinematic: drawer-over-opening root recorded")]:
         check(needle in src, f"street round36-cinematic: {why}", needle[:60])
+    # Round37 cinematic invariants: injected overlays (memories relock
+    # button, multiplayer bar) must not paint over / take taps during a
+    # cine shot; CSS in src carries into the generated MP page.
+    for needle, why in [('body.cine #mp-bar,body.cine button[aria-label="打開回憶"]',
+                         "round37 cinematic: relock + MP bar hidden under the letterbox"),
+                        ("tapping it mid-opening landed the lock veil over the shot",
+                         "round37 cinematic: relock-over-opening root recorded"),
+                        ("body.cine #mp-bar *{pointer-events:none!important}",
+                         "round37 cinematic: MP bar children take no taps during a shot")]:
+        check(needle in src, f"street round37-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
