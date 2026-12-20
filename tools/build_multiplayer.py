@@ -720,27 +720,33 @@ def main():
   const __strideThem = window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 };
   if (window.__MP_REMOTE && !(window.__act && (window.__act.lock || (window.__act.state && window.__act.state.lockMove)))) {   // holding (non-lockMove) must not AI-puppet the partner
     const r = window.__MP_REMOTE;
-    // stride from the FORWARD component of rendered displacement: r.speed is
-    // total displacement, so a strafing/reversing partner cycled full walk
-    // legs sideways/backwards (local Sydney already strides by fwd)
+    // stride from MEASURED rendered displacement (signed fwd + lat/turn
+    // shuffle via heroStride): the old forward-clamp + double EMA (mp.tick
+    // dt*12 then here dt*12) lagged phase .27 m per start, froze legs
+    // through strafe/reverse/pivot, marched through extrapolation holds,
+    // and spiked on teleport/barrier-resume pops
     const __pv = p._mpPrev;
-    const __inst = __pv && dt > 0 && Math.hypot(r.x - __pv[0], r.z - __pv[1]) < 1
-      ? Math.max(0, ((r.x - __pv[0]) * Math.sin(r.ry) + (r.z - __pv[1]) * Math.cos(r.ry)) / dt) : (r.speed || 0);
-    FR.sp = (FR.sp || 0) + (Math.min(__inst, 5) - (FR.sp || 0)) * Math.min(1, dt * 12);
-    p._mpPrev = [r.x, r.z];
+    const __disp = __pv ? Math.hypot(r.x - __pv[0], r.z - __pv[1]) : 0;
+    let __fwd = 0;
+    if (__pv && __disp <= .4) __fwd = heroStride(p, r.x - __pv[0], r.z - __pv[1], dt, r.ry, angDiff(__pv[2], r.ry));
+    else if (__pv) PEOPLE.resetLoco(p);   // teleport / propose-barrier resume pop: feet together, no phase spin
+    FR.sp = dt > 0 && __disp <= .4 ? __disp / dt : 0;
+    p._mpPrev = [r.x, r.z, r.ry];
     FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, r.lean || 0, 'YXZ');
-    if (!(window.__act && window.__act.handhold)) p.loco(FR.sp, dt, __strideThem, 'idle');
-    else p.handholdStride(FR.sp, dt, __strideThem.walkL);   // remote partner's frozen hold pose gets procedural legs too
+    if (!(window.__act && window.__act.handhold)) p.loco(__fwd, dt, __strideThem, 'idle');
+    else p.handholdStride(__fwd, dt, __strideThem.walkL);   // remote partner's frozen hold pose gets procedural legs too
     p.update(dt); return;
   }
   if (window.__MP_GRACE && performance.now() < window.__MP_GRACE &&
       !(window.__act && (window.__act.lock || (window.__act.state && window.__act.state.lockMove)))) {
     // MP: partner just left/reconnecting — hold still for the grace window
     // instead of teleporting beside the player into AI-follow.
+    FR.vx = FR.vz = FR.sp = 0; p._mpPrev = null;   // AI resume / partner return starts from rest at this spot, no stale-velocity lunge or stride spike
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face;
     p.loco(0, dt, __strideThem, 'idle'); p.update(dt); return;
-  }""")
+  }
+  p._mpPrev = null;   // MP: lock/state/AI frames never feed stale remote displacement as a stride spike on resume""")
     html = replace(
         html, "handhold companion side by identity",
         "    let tx = P.x + rx * .58, tz = P.z + rz * .58;   // palms meet at .58, not .64\n"
@@ -842,23 +848,23 @@ def main():
         "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands' || s._mpKey) &&"
         " !(ACT.handhold && s.label === '🤝 Hold hands') &&")
     html = replace(html, "walkTo stride by identity (local slot)",
-                   "PEOPLE.sydney.loco(fwdOf(P.x, P.z, 0, face), dt, { walkL: .525, runL: 1.16 }, 'idle');",
-                   "PEOPLE.sydney.loco(fwdOf(P.x, P.z, 0, face), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
+                   "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, 'idle');",
+                   "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
     html = replace(html, "walkTo stride by identity (companion slot)",
-                   "PEOPLE.frank.loco(fwdOf(FR.x, FR.z, 2, FR.face), dt, { walkL: .55, runL: 1.24 }, 'idle');",
-                   "PEOPLE.frank.loco(fwdOf(FR.x, FR.z, 2, FR.face), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
+                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle');",
+                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
     html = replace(html, "leadFollow stride by identity (local slot)",
-                   "PEOPLE.sydney.loco(spOf(P.x, P.z, 2, face), dt, { walkL: .525, runL: 1.16 }, 'idle');",
-                   "PEOPLE.sydney.loco(spOf(P.x, P.z, 2, face), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
+                   "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - prev[2], P.z - prev[3], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, 'idle');",
+                   "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - prev[2], P.z - prev[3], dt, face, angDiff(pf[0], face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
     html = replace(html, "leadFollow stride by identity (companion slot)",
-                   "PEOPLE.frank.loco(spOf(FR.x, FR.z, 4, FR.face), dt, { walkL: .55, runL: 1.24 }, 'idle');",
-                   "PEOPLE.frank.loco(spOf(FR.x, FR.z, 4, FR.face), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
+                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - prev[4], FR.z - prev[5], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle');",
+                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - prev[4], FR.z - prev[5], dt, FR.face, angDiff(pf[1], FR.face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
     html = replace(html, "companion loco stride by identity (hhFar)",
-                   "if (FR.hhFar) p.loco(FR.sp, dt, { walkL: .55, runL: 1.24 }, 'idle');",
-                   "if (FR.hhFar) p.loco(FR.sp, dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
+                   "if (FR.hhFar) p.loco(FR.hhSp, dt, { walkL: .55, runL: 1.24 }, 'idle');",
+                   "if (FR.hhFar) p.loco(FR.hhSp, dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
     html = replace(html, "companion loco stride by identity (free)",
-                   "p.loco(clamp(FR.vx * Math.sin(FR.face) + FR.vz * Math.cos(FR.face), 0, FR.sp), dt, { walkL: .55, runL: 1.24 },",
-                   "p.loco(clamp(FR.vx * Math.sin(FR.face) + FR.vz * Math.cos(FR.face), 0, FR.sp), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 },")
+                   "p.loco(heroStride(p, FR.x - ox, FR.z - oz, dt, FR.face, angDiff(_ff0, FR.face)), dt, { walkL: .55, runL: 1.24 },",
+                   "p.loco(heroStride(p, FR.x - ox, FR.z - oz, dt, FR.face, angDiff(_ff0, FR.face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 },")
     html = replace(
         html, "peopleTick MP frame hook",
         "function peopleTick(dt, mag) {\n  SFX.tick(dt);",
@@ -870,10 +876,15 @@ def main():
         " : { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle')")
     html = replace(
         html, "handhold stride by identity in peopleTick",
-        "s.handholdStride(fwd, dt, .525); PEOPLE.frank.handholdStride(FR.hhSp ?? FR.sp, dt, .55);",
+        "s.handholdStride(fwd, dt, .525);",
         "s.handholdStride(fwd, dt, window.__MP_ROLE === 'frank' ? .55 : .525);"
-        " if (!window.__MP_REMOTE) PEOPLE.frank.handholdStride(FR.hhSp ?? FR.sp, dt, window.__MP_ROLE === 'frank' ? .525 : .55);"
-        " /* remote partner strides in frankTick: calling it here too doubled the phase rate */")
+        " /* companion strides in frankTick (solo + remote): calling it here too doubled the phase rate */")
+    html = replace(html, "companion handhold stride by identity (frankTick)",
+                   "else p.handholdStride(FR.hhSp, dt, .55);",
+                   "else p.handholdStride(FR.hhSp, dt, window.__MP_ROLE === 'frank' ? .525 : .55);")
+    html = replace(html, "companion loco stride by identity (tourHold)",
+                   "p.loco(heroStride(p, FR.x - _tox, FR.z - _toz, dt, FR.face, angDiff(_tof, FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle');",
+                   "p.loco(heroStride(p, FR.x - _tox, FR.z - _toz, dt, FR.face, angDiff(_tof, FR.face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
     html = replace(
         html, "hhFar clips by identity",
         "if (hhFar) { p.emote('idle', true); if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true); }\n"

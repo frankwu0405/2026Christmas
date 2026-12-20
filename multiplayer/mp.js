@@ -120,7 +120,7 @@
     // Teleport (tour stop, join, sequence mark): snap, never glide through walls.
     if (last && (Math.hypot(s.x - last.x, s.z - last.z) > 2.5 || Math.abs(s.y - last.y) > 1)) {
       MP._snaps = [s];
-      MP._remote = { ...s };
+      MP._remote = { ...s, speed: 0 };   // teleport: no inherited speed marching at the new spot
     } else {
       MP._snaps.push(s);
       if (MP._snaps.length > 12) MP._snaps.splice(0, MP._snaps.length - 12);
@@ -296,7 +296,10 @@
     // Adaptive rate: 15 Hz moving, 2 Hz idle heartbeat (liveness for the
     // partner's stale check), 0.5 Hz alone. State changes send immediately.
     const key = st.state + '|' + (st.handhold ? 1 : 0) + '|' + (st.act || '') + '|' + (st.actNonce || '');   // act start/end sends now, not up to 500 ms later (that lag fed the finished-beat re-run)
-    const interval = st.speed > .14 ? 66 : MP.peerPresent ? 500 : 2000;
+    // moved since last SENT position also earns the fast rate: effSp EMA
+    // lag held sequence/tour starts at heartbeat rate for ~.5 s
+    const moved = MP._lastSentPos ? Math.hypot(st.x - MP._lastSentPos[0], st.z - MP._lastSentPos[1]) : 1;
+    const interval = st.speed > .14 || moved > .03 ? 66 : MP.peerPresent ? 500 : 2000;
     if (!force && key === MP._lastSentKey && now - MP._lastSend < interval) return;
     // Never queue stale positions behind a stalled socket: the next tick
     // supersedes this one, so skipping beats replaying old history.
@@ -306,6 +309,7 @@
     }
     MP._lastSend = now;
     MP._lastSentKey = key;
+    MP._lastSentPos = [st.x, st.z];
     sendRaw({
       t: 'state', role: MP.role, seq: ++MP._seq, build: MP.build,
       x: st.x, y: st.y, z: st.z, ry: st.ry, speed: st.speed,
@@ -393,8 +397,11 @@
     const prevR = MP._remote;
     let speed = 0;
     if (prevR && dt > 0) {
-      const inst = Math.hypot(x - prevR.x, z - prevR.z) / dt;
-      speed = (prevR.speed || 0) + (Math.min(inst, 5) - (prevR.speed || 0)) * Math.min(1, dt * 12);
+      // rendered displacement speed, no EMA: smoothing here + in the page
+      // lagged stride phase .27 m per start and marched through holds.
+      // Teleport-sized rendered jumps report 0 (page resets stride).
+      const disp = Math.hypot(x - prevR.x, z - prevR.z);
+      speed = disp > .4 ? 0 : Math.min(disp / dt, 5);
     }
     if (now - MP._lastRemoteAt > 1500) speed = 0; // freeze-frame: stop run-in-place
     MP._remote = {
