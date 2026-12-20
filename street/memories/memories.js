@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=10', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=11', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -487,7 +487,7 @@
   })();
 
   window.MEM = {
-    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => Object.keys(FILMS), filmReady: () => !!KEY, filmTitle: k => FILMS[k] && FILMS[k].title, filmSub: k => FILMS[k] && FILMS[k].sub, playFilm,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => Object.keys(FILMS), filmReady: () => !!KEY, filmTitle: k => FILMS[k] && FILMS[k].title, filmSub: k => FILMS[k] && FILMS[k].sub, film, filmCached: k => filmURL[k] || null, playFilm,
     get relockVisible() { return !!relockBtn; }, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
