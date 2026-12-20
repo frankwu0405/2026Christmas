@@ -15541,7 +15541,7 @@ function sushiSeatedState(phase = {}) {
         const teaPose = (who, side) => [...ACT.held.entries()].some(([q, h]) =>
             h.person === PEOPLE[who] && !isPocketable(q))   // item in the other hand cradles, never rides the idle arm
           ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
-        runSeq([...(sydPocket ? pocketSteps(sydPocket) : []), ...(frkPocket ? pocketSteps(frkPocket) : []),
+        runSeq([...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // free hand + keepsake: solo wrapper auto-pocketed it, MP skipped — pocket inside or the keepsake rides the steady arm through reach+sip (café sip parity round36)
           par([procStep('sydney', teaPose('sydney', sydTeaSide), .45, true, .9),
                      ...(frankTea ? [procStep('frank', teaPose('frank', frankTeaSide), .45, true, .9)] : [])]),   // hold: sit kept under the reach
           doStep(() => { attach(sushiTeaCups.sydney, PEOPLE.sydney, sydTeaSide, [0, -.02, .06], 0, 'prop_cup');
@@ -16620,7 +16620,15 @@ function ticketPutBack() {
   const fn = () => { if (P.x > 23.2) { say2('Head out first · 先出影廳'); return; }
     if (Math.abs(Y - CF) > .6 || P.x > -11.4) { say2('Box office first · 先回售票口'); return; }   // never a levitating straight line from the street/atrium/foyer
     const inside = P.z < -81.35;   // already in the counter lane, or queue round the ropes again
-    const holderWho = ACT.held.get(DYN.ticket)?.person === PEOPLE.frank ? 'frank' : 'sydney';   // handed to Frank: he returns them himself, no Sydney mime + detach out of his fist
+    const heldTicket = ACT.held.get(DYN.ticket);
+    const holderWho = heldTicket?.person === PEOPLE.frank ||
+      (!heldTicket && DYN.ticket.userData.pocketedIn === 'frank') ? 'frank' : 'sydney';   // handed to Frank (or in his pocket): he returns them himself, no Sydney mime + ticket teleported out of his pocket (scan parity round36)
+    const pocketed = !heldTicket && DYN.ticket.userData.pocketed;
+    const takeSide = heldTicket?.side || freeHand(PEOPLE[holderWho]) ||
+      [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE[holderWho] && isPocketable(q))?.[1].side || null;   // pocketed ticket lands in the free / pocket-freed hand, never a default-R reach through a held item
+    const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[holderWho] &&
+      q !== DYN.ticket && (!pocketed || !isPocketable(q)));   // pocketed: keepsakes tuck away below, only a real item/bag cradles
+    let returned = false;
     const holderPath = inside ? [[-18.6, -82.45, CF]]
       : [[-12.6, -78.9, CF], [-12.6, -80.15, CF], [-24.55, -80.15, CF], [-24.55, -82.45, CF], [-18.6, -82.45, CF]];
     const partnerPath = inside ? [[-19.55, -82.35, CF]]
@@ -16632,11 +16640,13 @@ function ticketPutBack() {
       arrivedOrCancel(holderWho, -18.6, -82.45, 'Could not reach the counter · 沒走到櫃台，先拿著', 0.8),   // pre-mime, like shop/concession put-backs: no reach at a blocked queue mark, then a refusal
       arrivedOrCancel(holderWho === 'frank' ? 'sydney' : 'frank', -19.55, -82.35,
         holderWho === 'frank' ? '等 Sydney 過來 · Wait for Sydney' : '等 Frank 過來 · Wait for Frank', 2.0),
-      procStep(holderWho, (() => { const sd = ACT.held.get(DYN.ticket)?.side;
-        const other = [...ACT.held.entries()].some(([q, h]) =>
-          h.person === PEOPLE[holderWho] && q !== DYN.ticket);
-        return other ? (sd === 'L' ? 'reachLHoldR' : 'reachHoldL')   // other hand's popcorn/bag cradles at the counter
-          : (sd === 'L' ? 'reachL' : 'reach'); })(), .45, false, .9),
+      ...(pocketed ? pocketHeldSteps(holderWho) : []),   // Put back is pocket-exempt: item+keepsake pockets the keepsake inside, freeing the hand the ticket comes out into (round36)
+      ...(pocketed && takeSide ? [procStep(holderWho, other
+            ? (takeSide === 'L' ? 'pocketLHoldR' : 'pocketRHoldL')
+            : (takeSide === 'L' ? 'pocketL' : 'pocketR'), .5, false, 1.0),   // hand to the holder's own pocket first: ticket never teleports pocket -> counter
+          doStep(() => unpocketTicket(takeSide, holderWho)), wait(.3)] : []),
+      ...(takeSide ? [procStep(holderWho, other ? (takeSide === 'L' ? 'reachLHoldR' : 'reachHoldL')   // other hand's popcorn/bag cradles at the counter
+          : (takeSide === 'L' ? 'reachL' : 'reach'), .45, false, .9)] : []),   // both holder hands full of non-pocketables: no reach through a held item, counter collects from the pocket (scan parity)
       doStep(() => { const [hx, hz] = holderWho === 'frank' ? [FR.x, FR.z] : [P.x, P.z];
         if (Math.hypot(hx + 18.6, hz + 82.45) > 0.8) { say2('Could not reach the counter · 沒走到櫃台，先拿著'); return; }
         if (DYN.ticket.userData.pocketed) {   // pocket -> counter in her reach: visible again, never put back into invisibility
@@ -16645,9 +16655,14 @@ function ticketPutBack() {
         DYN.ticket.userData.scanned = false; DYN.ticket.userData.pocketed = false; DYN.ticket.userData.pocketedIn = null;
         ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.userData.show = null; DYN.ticket.userData.paidPending = false;   // put back/refunded: no refresh copy
         FILM_PICK = null; refundCaption(640);   // unused tickets back at the box office: NT$640 back to Frank, latched film pick dies with them — rebuying never double-charges silently (round33)
+        returned = true;
         if (ACT.state && ACT.state.prop === DYN.ticket)
           if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); }),
-      wait(.45)], () => refreshAct()); };
+      wait(.45)], () => refreshAct(),
+      { label: 'ticket-putback', checkpoint: true, cleanup: () => [],
+        onCancel: () => { if (!returned && ACT.held.get(DYN.ticket)?.person === PEOPLE[holderWho])
+            pocketDo(DYN.ticket, holderWho);   // ✕ after the pocket take-out: ticket back in the holder's own pocket, never stranded in hand
+          refreshAct(); } }); };
   fn.mark = [-18.6, -82.45, CF]; return fn;
 }
 function buyTickets(film) {

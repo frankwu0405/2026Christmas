@@ -850,6 +850,22 @@ def main():
                         ("strip lands in the freed hand, never refused into the keepsake fist",
                          "booth take-strip freed-hand attach")]:
         check(needle in src, f"street round35-venues: {why}", needle[:60])
+    # Round36 venues invariants: sushi free tea pockets keepsakes inside
+    # (free hand + keepsake: solo wrapper auto-pocketed, MP skipped, and
+    # the keepsake rode the steady arm); ticket put-back is holder-aware
+    # for a pocketed ticket (Frank's pocket returns from Frank, keepsake
+    # pockets inside, ticket comes out into the freed hand).
+    for needle, why in [("free hand + keepsake: solo wrapper auto-pocketed it, MP skipped — pocket inside or the keepsake rides the steady arm through reach+sip (café sip parity round36)",
+                         "sushi tea pockets keepsakes inside, both heroes"),
+                        ("handed to Frank (or in his pocket): he returns them himself, no Sydney mime + ticket teleported out of his pocket (scan parity round36)",
+                         "ticket put-back holder-aware for pocketed ticket"),
+                        ("Put back is pocket-exempt: item+keepsake pockets the keepsake inside, freeing the hand the ticket comes out into (round36)",
+                         "ticket put-back pockets keepsake inside"),
+                        ("ticket never teleports pocket -> counter",
+                         "ticket put-back pocket take-out before counter reach"),
+                        ("both holder hands full of non-pocketables: no reach through a held item, counter collects from the pocket (scan parity)",
+                         "ticket put-back both-full no reach through item")]:
+        check(needle in src, f"street round36-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
