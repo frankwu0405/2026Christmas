@@ -323,6 +323,15 @@ def main():
                         ("dine tray grows onto the palm on slim, proxy popped full-size (round37)", "proxy dine tray grow scale parity"),
                         ("pitcher pitch envelopes at pour-window edges", "proxy barista pitcher tilt in/out, no pop")]:
         check(needle in src, f"street round37: {why}", needle[:60])
+    # Round38 hands-npc invariants: proxy pour roll/itemPitch sign, ambient
+    # sip cup parity, fork/cup not waved in chat gesture, pitcher hold envelope.
+    for needle, why in [("pour roll toward the L mug/tray", "proxy pitcher/bottle/pot rolls over L cup/tray, not back into chest"),
+                        ("itemPitch sign = slim rotateX(+pitch)", "proxy fork/glass pitch parity with slim"),
+                        ("ambient LIFE sipper", "proxy student/hipster ambient sip cup parity"),
+                        ("waitClear keeps the fork in hand", "diner fork not waved in chat gesture"),
+                        ("baked cup rides the gesturing R hand", "standing seq cup not waved in chat"),
+                        ("proxy pitcher pitch envelope reads hold elapsed", "crewServe pour envelope not ambient-cycle phase")]:
+        check(needle in src, f"street round38: {why}", needle[:60])
     # Round36 world invariants: crew preload/cap, other queue marks,
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
