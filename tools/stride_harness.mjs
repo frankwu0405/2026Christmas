@@ -34,8 +34,8 @@ const REQUIRED = [
   [/const settling = e\._settling = Math\.abs\(eff\) <= \.002/, 'crowd stop-settle gate .002 (slide2: no settle over sustained creep)'],
   [/rate = clamp\(settleD \/ Math\.max\(dt, 1e-4\), -cap, cap\)/, 'crowd settle step rate cap'],
   [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(\.21 - h0\) \/ e\._impAmp/, 'shared-phase amp-ramp compensation FK coeff .21-h (slide2)'],
-  [/const clipLegs = \(e\.clipNow \|\| e\.clipHold\) && e\.on && e\.obj/, 'round19 clip-legs gate only when full drawn (proxy shuffles/settles under clip)'],
-  [/const turnG = sitA < \.5 && \(!clipLegs \|\| turnEff > \.10\) \? turnEff : 0/, 'gait turn shuffle: proxy always, full clip past .10 (slide2 coeff)'],
+  [/const clipLegs = e\.clipNow === 'strum' && e\.on && e\.obj/, 'round21 clip-legs gate strum only (layered overlay shuffles/settles under clip, full+proxy)'],
+  [/const turnG = sitA < \.5 && \(!clipLegs \|\| turnEff > \.10\) \? turnEff : 0/, 'gait turn shuffle under overlay, strum past .10 (round21+slide2)'],
   [/const latG = e\._latEff = \(sitA < \.5 && !e\._trans\) \? clamp\(Math\.abs\(lat\) - \.03, 0, \.45\) \* \.6 : 0/, 'lateral shuffle eff unified .03/.6 (slide2 integration)'],
   [/const A = \.55 \* crK\(e\) \* ampS \/ \(4 \* h\)/, 'round19 proxy shoe excursion crK hat-model (was h*.997 = 6-7% skate pre-load)'],
   [/const pdt = o\._pdt > 0 \? o\._pdt : dt/, 'round19 velocity track divides by dt that produced displacement'],
@@ -53,7 +53,7 @@ const REQUIRED = [
   [/const shoeShift = -\(0\.012 \+ 0\.022 \* ampS\) \* crK\(e\) \/ h/, 'proxy shoe shifted to full sole centre (slide2 swap pop)'],
   [/crowdPlay\(e, e\.wantClip, e\.wantClip === 'walk' \? \.03 : \.12\)/, 'hero-queue walk fade .03 (slide2)'],
   [/const backSp = rawFwd < 0 && !e\._trans/, 'sit back-in reverse-cycle suppression'],
-  [/const turnSp = e\.sitAmt < \.5 && \(!\(e\.clipNow \|\| e\.clipHold\) \|\| \(e\._turnEff \|\| 0\) > \.10\) \? \(e\._turnEff \|\| 0\) : 0/, 'crowd turn shuffle gate .10 (slide2)'],
+  [/const turnSp = e\.sitAmt < \.5 && \(e\.clipNow !== 'strum' \|\| \(e\._turnEff \|\| 0\) > \.10\)/, 'round21 crowd turn shuffle under layered overlay, strum gate .10'],
   [/const walking = groundSp > \.004 \|\| Math\.abs\(walkSp\) > \.006 \|\| e\._settling/, 'walk creep trigger .004/.006 (slide2: full idle-glided .005-.008 follow creep)'],
   [/e\._wph = \(\(\(e\._impPh \?\? e\.ph \* 3\) \/ 2\) % 1 \+ 1\) % 1; e\._ampS = e\._impAmp/, 'swap-in phase/amp resync'],
   [/e\._wph = \(\(\(e\._impPh/, 'full phase from shared gait phase'],
@@ -92,7 +92,7 @@ const REQUIRED = [
   // Person.loco NPC branch + hero preservation
   [/const npc = !!this\.npcLoco/, 'Person.loco npc branch'],
   [/p\.npcLoco = true/, 'crew npcLoco set'],
-  [/wMove = sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \(npc \? \.015 : \.03\)\) \* amp/, 'Person creep ramp NPC .015 hero .03 phaseSp (slide2)'],
+  [/wMove = sm\(\(Math\.abs\(phaseSp\) - \.005\) \/ \.015\) \* amp/, 'round21 Person creep ramp .015 heroes+NPC on phaseSp (hero .03 halved wave-follow excursion)'],
   [/const wa = Math\.min\(1, dt \* \(npc \? 7 : 11\)\)/, 'weight smoothing npc dt*7 hero dt*11'],
   [/const cyc = Math\.max\(this\.k \* \(W\.walk \* nat\.walkL \+ W\.run \* nat\.runL\), \.05 \* nat\.walkL \* this\.k\)/, 'blended-cycle denom C=k*(W.walk*walkL+W.run*runL) (run-band 95% phase error fixed)'],
   [/if \(phaseSp !== 0 && cyc > \.02\) dPhase \+= \(cyc - cyc0\) \* \(\.21 - h0\) \/ cyc/, 'Person amp-ramp FK coeff .21-h blended C (slide2)'],
@@ -151,6 +151,13 @@ const REQUIRED = [
   // round20 still-slides deep trace
   [/__act\.skip && e\._shuffle\) \? 6 : 1/, 'round20 skip queue-shuffle gait phase x6 (proxy+full)'],
   [/end\(\) \{ c\.moving = 0; c\.vel = 0; c\.avx = 0; c\.avz = 0; if \(c\.p\) crewLoco\(c, 0, \.016\); \}/, 'round20 staffWalk end settle-step not idle fade-drag'],
+  // round21 action-emote legs residuals
+  [/feed_\.\+\\|highfive_\.\+\\|selfie_\.\+\)\$\//, 'round21 LAYER_CLIP feed/highfive/selfie (leg range 0.000 measured)'],
+  [/function crowdAct\(e, n, fade = \.3\)/, 'round21 crowd action overlay over walk/idle leg base'],
+  [/e\.act = n; return; \}/, 'round21 crowd overlay weight 6 standing, eased 3 walking'],
+  [/const clipLegs = e\.clipNow === 'strum'/, 'round21 turn shuffle under layered crowd action, strum excepted'],
+  [/p\.emote\('idle', true\); p\.proc = \{ t: 0, dur, pose, name \}/, 'round21 procEmote busy-free (proc arms, loco legs)'],
+  [/if \(this\.cur === 'loco' && !this\._locoOn\)/, 'round21 stale cur=loco reschedules walk/run actions'],
 ];
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`FAIL ${msg}`); };
