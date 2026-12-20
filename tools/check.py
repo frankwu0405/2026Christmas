@@ -808,6 +808,16 @@ def main():
                         ("hadBagsPiano", "piano bag+keepsake internal aside gate"),
                         ("hadBagsWave", "carousel wave bag+keepsake internal aside gate")]:
         check(needle in src, f"street round34-venues: {why}", needle[:60])
+    # Round35 venues invariants: Etoile seatBoth pockets keepsakes at the
+    # staging marks (MP wrapper skips auto-pocket); booth take-strip
+    # pockets item+keepsake inside (label pocket-exempt, freed-hand take).
+    for needle, why in [("keepsakes tuck away at the staging marks before the chair pulls/sits (MP skips wrapper auto-pocket; café/hotpot sit parity round35)",
+                         "Etoile seatBoth pockets keepsakes before chair pulls"),
+                        ("item+keepsake: keepsake pockets inside (拿拍貼 is pocket-exempt, wrapper never pockets it",
+                         "booth take-strip pockets keepsake inside, freed-hand take"),
+                        ("strip lands in the freed hand, never refused into the keepsake fist",
+                         "booth take-strip freed-hand attach")]:
+        check(needle in src, f"street round35-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
