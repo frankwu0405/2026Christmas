@@ -22,7 +22,10 @@ inverted lighting normals.
 
 Fix at the source so crowd rebuilds, staff repacks and any future build
 inherit it: for every mesh primitive whose signed volume is clearly
-negative (closed-ish shell, >=100 tris, vol < -2e-5 at ~1.0 model height),
+negative (closed-ish shell, >=40 tris, vol < -2e-5 at ~1.0 model height;
+round23 lowered 100->40: photographer tee_sleeve_L/R are 96 tris,
+vol -0.00079, frac_out 0.00 and were missed in round22, as were
+bobavendor apron_strap_1/-1 at 96 tris vol -0.00013),
 reverse each triangle's winding and negate NORMAL. Positions, UVs, weights,
 colours and clips untouched; edit is same-size in place. Open trim shells
 (piping/placket, |vol| ~1e-5) are left alone. Idempotent: a second run
@@ -74,7 +77,7 @@ def fix(path):
                 continue
             pos = acc(j, buf0, pr['attributes']['POSITION']).astype(float)
             idx = acc(j, buf0, pr['indices']).ravel().astype(np.int64).reshape(-1, 3)
-            if len(idx) < 100:
+            if len(idx) < 40:
                 continue
             tri = pos[idx]
             vol = np.einsum('ij,ij->i', tri[:, 0],

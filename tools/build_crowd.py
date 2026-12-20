@@ -73,9 +73,9 @@ def classify(name, tris, role_objs):
             tris if tris <= 200 else min(340, max(160, int(tris*0.3)))
         return (0.5, t, 'shaft' not in n, 0.0)
     if 'graphic' in n or 'emblem' in n or '_logo' in n or 'patch' in n and 'cargo' not in n:
-        return (0.5, tris if tris<=200 else min(240,max(120,int(tris*0.24))), False, 0.0012)
+        return (0.5, tris if tris<=200 else min(240,max(120,int(tris*0.24))), False, 0.0022)  # round23: proud of main +0.0016
     if any(k in n for k in ('backpack','tote_')):
-        return (0.5, tris if tris<=200 else min(420, max(200,int(tris*0.32))), False, 0.0012)
+        return (0.5, tris if tris<=200 else min(420, max(200,int(tris*0.32))), False, 0.0022)
     if n.startswith(('tag_','badge','watch','cufflink','holly')):
         return (0.5, tris if tris<=220 else min(300,max(140,int(tris*0.2))), True, 0.0)
     if 'button' in n or '_btn' in n or 'buckle' in n or 'rivet' in n or 'aglet' in n or 'drawstring' in n:
@@ -84,11 +84,11 @@ def classify(name, tris, role_objs):
     # pairs with different elbow weights -> 2cm fringe tris in idle (cinema crowd
     # usher 55 arm spikes, round-12 audit). Keep hem/cuff denser.
     if 'sleeve' in n and any(k in n for k in ('hem', 'cuff')):
-        return (0.0, 1600, False, 0.0014)
+        return (0.0, 1600, False, 0.0024)  # round23: cuff/hem proud of sleeve +0.0020
     if 'sleeve' in n:              return (0.0, 1800, False, float(os.environ.get('CROWD_SLEEVE_OFF', 0.0020)))  # was 560
     if 'trouser_leg' in n:         return (0.0, 1500, False, 0.0014)
     if 'trouser_hips' in n:        return (0.0, 900, False, 0.0014)
-    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 1400, False, 0.0012)  # apron fixed, shirt rotates
+    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 1400, False, 0.0026)  # apron fixed, shirt rotates; round23 proud of main +0.0016 (was +0.0012, apron front shredded)
     main = ('jacket','blazer','hoodie','flannel','polo','shirt','tee','turtleneck',
             'sweater','vest','coat','chef_coat','striped_shirt','uniform')
     if any(base == m or base.startswith(m+'_') and not any(k in n for k in
@@ -96,16 +96,25 @@ def classify(name, tris, role_objs):
            for m in main):
         inner = any(k in base for k in ('shirt','tee','turtleneck')) and \
                 any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest','flannel','coat')) for o in role_objs)
-        return (0.5 if inner else 0.0, 1200 if inner else 2500, False, -0.0016 if inner else 0.0016)
-    if 'apron' in n:               return (0.5, tris if tris<=300 else min(600,max(260,int(tris*0.4))), False, 0.0012)
-    if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0012)
+        return (0.5 if inner else 0.0, 1200 if inner else 2500, False, -0.0030 if inner else 0.0016)  # round23: inner shirt deeper, shoulder-seam gap read white shirt patches on businessman back
+    if 'apron' in n:               return (0.5, tris if tris<=300 else min(600,max(260,int(tris*0.4))), False, 0.0024)
+    if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0022)
     if 'tie_' in n or 'bowtie' in n or 'neckerchief' in n or 'lanyard' in n:
-        return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0012)
-    if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0008)
-    if 'strap' in n:               return (0.5, tris if tris<=300 else 480, False, 0.0010)  # two-bone weights kept (rigid=False)
-    # garment details / everything else
-    if tris <= 200:                return (0.0, tris, False, 0.0008)
-    return (0.0, min(420, max(220, int(tris*0.35))), False, 0.0008)
+        return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0022)
+    if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0020)
+    if 'strap' in n:               return (0.5, tris if tris<=300 else 480, False, 0.0022)  # two-bone weights kept (rigid=False); proud of shirt/apron
+    # garment details / everything else: trim/piping/stripe/hem/shoulder
+    # shells sit ON the main garment, so they must offset proud of its
+    # +0.0016 (round23: +0.0008 buried cinema gold_stripe into dashes,
+    # businessman shoulder shirt patches, barista red hem shred).
+    # Thin trim rings also keep their tris: decimating a 384-tri gold
+    # stripe to 220 zigzags the band edge.
+    if 'stripe' in n:  # round23: gold ring must survive usher torso twist
+        return (0.5, tris if tris <= 480 else 480, False, 0.0040)
+    if any(k in n for k in ('piping','trim')):
+        return (0.5, tris if tris <= 480 else 480, False, 0.0022)
+    if tris <= 200:                return (0.0, tris, False, 0.0020)
+    return (0.0, min(420, max(220, int(tris*0.35))), False, 0.0020)
 
 # ---------- material colour ----------
 _img_cache = {}
@@ -418,7 +427,7 @@ def subdivide_simple(obj, levels=1):
     for o in bpy.context.scene.objects: o.select_set(o == obj)
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
-def underlayer(meshes, apron_pass=False):
+def underlayer(meshes, apron_pass=False, sleeve_pass=False):
     """Round-22 arm-mesh root fix. Source outfit shells (sleeve/garment) are
     modelled coincident with the UniversalBody arm and carry different skin
     weights, so decimation + any pose makes the inner shell shred through
@@ -439,7 +448,8 @@ def underlayer(meshes, apron_pass=False):
         return np.array([tuple(mw @ v.co) for v in o.data.vertices])
     COVER = ('sleeve', 'jacket', 'blazer', 'flannel', 'hoodie', 'sweater',
              'coat', 'vest', 'apron', 'trouser', 'uniform', 'polo', 'shirt',
-             'tee', 'turtleneck', 'striped_shirt')
+             'tee', 'turtleneck', 'striped_shirt',
+             'stripe', 'belt')  # round23 trim coverers (piping/trim excluded: vest piping greyed waiter chest)
     coverers = []
     for o in meshes:
         n = o.name.lower()
@@ -450,7 +460,7 @@ def underlayer(meshes, apron_pass=False):
                                  'button', 'pocket', 'lapel', 'strap', 'yoke')):
             continue
         o.data.calc_loop_triangles()
-        if len(o.data.loop_triangles) < 200: continue
+        if len(o.data.loop_triangles) < 60: continue  # round23: jacket_shoulder cap is a small shell; 200 missed it and white shirt poked at the seam
         polys = [tuple(p.vertices) for p in o.data.polygons]
         coverers.append((o, BVHTree.FromPolygons([tuple(v) for v in world_verts(o)], polys)))
     total_cov = 0
@@ -460,7 +470,13 @@ def underlayer(meshes, apron_pass=False):
         # outer shell (hipster tee under flannel, businessman shirt under
         # blazer). Outer shells/trim are never darkened.
         inner = n.split('.')[0] in ('shirt', 'tee', 'turtleneck')
-        if apron_pass:
+        if sleeve_pass:
+            # round23: sleeve shell under a torso shell (waiter white sleeve
+            # shredding through black vest armhole in serve pose, cinema
+            # sleeve fringe at usher elbow). Shrink+shadow the covered part.
+            if 'sleeve' not in n or any(k in n for k in ('hem', 'cuff')):
+                continue
+        elif apron_pass:
             # main garment under a bib/waist apron (barista/bobavendor
             # sweater/polo shredding through the apron front)
             if not any(k in n for k in ('sweater', 'shirt', 'tee', 'polo',
@@ -483,30 +499,64 @@ def underlayer(meshes, apron_pass=False):
         covered = np.zeros(len(me.vertices), bool)
         for co, tree in coverers:
             if co is o: continue
-            if apron_pass and 'apron' not in co.name.lower(): continue
+            if apron_pass and not any(k in co.name.lower() for k in
+                    ('apron', 'stripe', 'belt')): continue
+                    # round23: polo under gold_stripe shrinks+darkens too;
+                    # usher torso twist otherwise shreds the band
+            if sleeve_pass and ('sleeve' in co.name.lower() or not any(
+                    k in co.name.lower() for k in ('vest', 'jacket', 'blazer',
+                    'coat', 'flannel', 'hoodie', 'sweater', 'uniform',
+                    'polo', 'shirt', 'tee'))): continue
             for i in np.where(target & ~covered)[0]:
                 org = Vector(W[i] + N[i] * 0.0006)
                 loc, nor, idx, dist = tree.ray_cast(org, Vector(N[i]), 0.014)
                 if loc is not None and float(np.dot(nor, N[i])) > 0.45:
                     covered[i] = True
+                elif o.name == 'UniversalBody' and W[i][2] > 0.46 and abs(W[i][0]) > 0.07:  # Blender Z-up
+                    # round23: skin in the shoulder seam gap (businessman
+                    # cream patches at jacket shoulder, back/side) -- no
+                    # shell covers the gap so the ray misses; proximity to
+                    # jacket/sleeve marks it. Shrink+darken reads shadow.
+                    loc2, nor2, idx2, dist2 = tree.find_nearest(Vector(W[i]))
+                    if dist2 is not None and dist2 < 0.010:
+                        covered[i] = True
+                elif sleeve_pass or apron_pass or (inner and W[i][2] > 0.46
+                        and abs(W[i][0]) > 0.07):
+                    # inner proximity only in the shoulder seam band --
+                    # unrestricted it greyed the exposed chest tee/shirt
+                    # (hipster/performer/waiter) near vest edges
+                    # round23: pose divergence at armhole/shoulder seam --
+                    # bind-pose ray misses edge verts that shred in serve/
+                    # usher poses (waiter sleeve through vest, businessman
+                    # shirt at jacket shoulder). Proximity to a torso shell
+                    # in bind pose marks the seam band for shrink+shadow.
+                    loc2, nor2, idx2, dist2 = tree.find_nearest(Vector(W[i]))
+                    if dist2 is not None and dist2 < 0.011:
+                        covered[i] = True
         if not covered.any(): continue
         # dilate 2 rings with falloff so the shrink has no cliff edge
         ev = np.empty(len(me.edges) * 2, np.int64)
         me.edges.foreach_get('vertices', ev); edges = ev.reshape(-1, 2)
         strength = covered.astype(float)
-        for _ in range(2):
+        for _ in range(3 if sleeve_pass else 2):
             nxt = strength.copy()
             np.maximum.at(nxt, edges[:, 0], strength[edges[:, 1]] * 0.55)
             np.maximum.at(nxt, edges[:, 1], strength[edges[:, 0]] * 0.55)
             strength = nxt
-        shrink = 0.0050 if o.name == 'UniversalBody' else 0.0030
+        shrink = 0.0050 if o.name == 'UniversalBody' else 0.0006 if sleeve_pass else 0.0030  # sleeve 3.5mm cliffed cheer spikes (vendor 12->24)
         inv = o.matrix_world.inverted()
         for i in np.where(strength > 0.01)[0]:
             w = W[i] - N[i] * shrink * strength[i]
             me.vertices[i].co = inv @ Vector(w)
-        for i in np.where(covered)[0]:
+        # round23: repaint dilated ring for UB/sleeve seam bands; inner/
+        # apron targets repaint covered only (ring greyed waiter chest)
+        repaint = strength > 0.35 if (o.name == 'UniversalBody' or sleeve_pass) else covered
+        for i in np.where(repaint)[0]:
             r, g, b, a = ca.data[i].color
-            ca.data[i].color = (r * 0.16 + 0.012, g * 0.16 + 0.011, b * 0.16 + 0.014, 0.5)
+            if sleeve_pass:  # shadow the sleeve colour, keep hue rotation
+                ca.data[i].color = (r * 0.35, g * 0.35, b * 0.35, a)
+            else:
+                ca.data[i].color = (r * 0.16 + 0.012, g * 0.16 + 0.011, b * 0.16 + 0.014, 0.5)
         total_cov += int(covered.sum())
         print(f'   underlayer {o.name}: {int(covered.sum())}/{len(me.vertices)} covered verts darkened+shrunk')
     print(f'   underlayer total covered {total_cov}')
@@ -631,6 +681,7 @@ def build(role, out_dir):
         report.append((obj.name, tris0, tris, alpha, bone))
     underlayer(meshes)
     underlayer(meshes, apron_pass=True)
+    underlayer(meshes, sleeve_pass=True)  # round23 vest/jacket armhole
     # one material; body joins into crowd_<role>, each prop group into its own
     # prop_<group> skinned mesh (same armature/material) for state toggling
     mat = bpy.data.materials.new('crowd'); mat.use_nodes = True
