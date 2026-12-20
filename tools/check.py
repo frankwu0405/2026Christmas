@@ -666,8 +666,8 @@ def main():
                          "inspect29 world: film audience hold is film-owned, credits/stop release only it"),
                         ("gov: GOV.tier,",
                          "inspect29 world: governor tier saved, weak phone does not restart at tier 0 every refresh"),
-                        ("if (Number.isInteger(s.gov) && s.gov > 0) applyTier(clamp(s.gov, 0, 3))",
-                         "inspect29 world: governor tier restored clamped before first frame, corrupt ignored"),
+                        ("if (Number.isInteger(s.gov) && s.gov > GOV.tier) applyTier(clamp(s.gov, 0, 3))",
+                         "inspect29/30 world: governor tier restored clamped before first frame, corrupt ignored, stale blob never undoes deeper device demotion"),
                         ("skipSig = (skipSig * 31 + ri + 1) >>> 0",
                          "inspect29 world: proxy recolour signature is skip identity, same-count swap still recolours"),
                         ("shuffle-delay standstill: stale av fed neighbour prediction",
@@ -679,6 +679,21 @@ def main():
         check(needle in src, f"street round29: {why}", needle[:60])
     check(mpjs.count("MP._pendingEmote = null;") >= 3,
           "mp round29: pending emote dropped on peer-leave and peer-stale, not flushed onto a rejoiner")
+    # Round30 world invariants: MP stale-vs-welcome race, device governor
+    # tier (MP/solo), held proxy/blob same-frame hide, queue qin vs freeze.
+    for needle, why in [("localStorage.setItem('xt-gov-tier', GOV.tier)",
+                         "inspect30 world: governor tier is device state written on every tier change, MP refresh keeps it"),
+                        ("parseInt(localStorage.getItem('xt-gov-tier'), 10)",
+                         "inspect30 world: device governor tier restored before first frame on MP and expired/fresh solo"),
+                        ("held = hidden this frame, not at the next pick (round30)",
+                         "inspect30 world: impTick skips tour-held proxies same frame (tour wander-return after crowdTick)"),
+                        ("held actor: no shadow for the hidden body (round30",
+                         "inspect30 world: blobTick skips tour-held proxy shadows"),
+                        ("BEFORE the tourHold/freeze gates (round30)",
+                         "inspect30 world: queue qin splice runs during dine freeze, inside guest leaves slot + starts insideT")]:
+        check(needle in src, f"street round30: {why}", needle[:60])
+    check("sockOpen ? 4000 : 20000" in mpjs and "welcome is authoritative" in mpjs,
+          "mp round30: peer-stale never races welcome on resume/reconnect, socket-down silence long-capped")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

@@ -632,5 +632,40 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); c.MP.close();
 }
 
+// 19. round30: stale must not race the authoritative welcome. Partner
+// silent because WE were backgrounded / our socket is down is not a stale
+// partner: firing peer-stale on the first resume tick broke a live
+// handhold (peerGone + queued let-go) moments before welcome found the
+// partner still there. Socket-down silence gets a long cap instead.
+{
+  const a = makeClient({ role: 'frank', room: 'stalerace1' });
+  const b = makeClient({ role: 'sydney', room: 'stalerace1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  ok(a.MP.peerPresent, 'stale-race setup: partner present');
+  a.sandbox.document.hidden = true; a.docListeners.visibilitychange();  // suspend
+  a.clock.now += 60000;                    // backgrounded a minute
+  a.sandbox.document.hidden = false; a.docListeners.visibilitychange(); // resume: socket connecting, welcome not yet landed
+  a.tick();                                // first tick races welcome
+  ok(a.MP.peerPresent && !a.events.some((e) => e.t === 'peer-stale'),
+     'no peer-stale on resume tick before welcome (partner stayed)');
+  await sleep(20);                         // welcome lands, partner still there
+  ok(a.MP.peerPresent && !a.events.some((e) => e.t === 'peer-stale'),
+     'welcome confirms partner, still no peer-stale');
+  // socket-down silence: deferred, not 4 s; long cap still returns AI
+  a.MP._ws.readyState = 0;
+  a.MP._lastRemoteAt = a.clock.now - 10000;
+  a.tick();
+  ok(a.MP.peerPresent, 'socket-down silence 10 s: no stale yet (welcome/reconnect decides)');
+  a.MP._lastRemoteAt = a.clock.now - 21000;
+  a.tick();
+  ok(!a.MP.peerPresent && a.events.some((e) => e.t === 'peer-stale'),
+     'socket-down silence past long cap: peer-stale returns companion to AI');
+  ok(a.statuses.at(-1) === 'reconnecting',
+     'stale while socket down reports reconnecting, not connected');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
