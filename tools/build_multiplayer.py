@@ -405,7 +405,7 @@ GLUE = r'''
     } else if (ev.phase === 'start') {
       if (actSuppress && actSuppress.key === ev.id && actSuppress.nonce === ev.nonce) return;   // late/duplicate start for a beat we already cancelled/ended: never re-run it solo
       if (actArmed && actArmed.nonce === ev.nonce) { actArmed = null; actRun(ev.id, ev.nonce); }
-      else if (!actActive && !actPending && actFree(sc) && spot && actNear(sc, spot) &&
+      else if (!actActive && !actPending && !actArmed && actFree(sc) && spot && actNear(sc, spot) &&   // armed for another beat: a stale/duplicate start must not run over it and strand actActive
           !(spot.when && !spot.when())) actRun(ev.id, ev.nonce);   // ack raced our timeout: still join — but never over our own pending propose, and never a beat whose gate has closed
     } else if (ev.phase === 'cancel' || ev.phase === 'end' || ev.phase === 'clear') {
       // Terminal convergence, nonce-matched only: a terminal for a solo
