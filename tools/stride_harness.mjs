@@ -83,7 +83,7 @@ const REQUIRED = [
   [/if \(Math\.hypot\(vx, vz\) > 3\.6\) \{ o\.avx = 0; o\.avz = 0;/, 'teleport zeroes tracked velocity (round19 phantom steering)'],
   [/let clear = crSolid\(tx, tz, e\.y \+ \.45, 0\) \|\| !crSolid\(nx, nz, e\.y \+ \.45, 0\);/, 'waypoint step body/furniture guard (round19 corner phasing)'],
   [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,[\s\S]{0,220}0\); \}/, 'proxy shoes grounded, no idle bob sink (round19; hands-crowd item pool after shoe put)'],
-  [/_promoteMs = _fineMQ\.matches \? _targetMs \* 1\.04 : 16\.9/, 'governor promote only on headroom streak, relative desktop / 16.9 coarse (round18+25 anti-oscillation)'],
+  [/_promoteMs = _relGov \? Math\.min\(_targetMs \* 1\.04, 16\.9\) : 16\.9/, 'governor promote headroom streak, relative capped 16.9 (round26 VRR promote trap)'],
   [/crMove\(e2, e2\.crossTz < 15 \? 2\.6 : -2\.6, e2\.crossTz/, 'crosser fixed keep-right lane target (round18)'],
   [/const ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(sp \/ \.72\), \.14, 1\)/, 'proxy ampS = single-owner _impAmp STRICT sqrt fallback floor .14'],
   [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 8, dt \* 12\)/, 'STRICT gait amp slew up12/down8 (only owner)'],
@@ -1038,6 +1038,55 @@ scenario('DESKTOP residue divisor-feedback / VRR / governor-relative', () => {
     'governor: 30% misses demote at every high-refresh target (old 19.8ms: none)'],
   [r.needs.join() === '5,10,20,40', `promote backoff streak ${r.needs.join('->')} windows`],
   [r.idleEff === 0, 'static idle: zero eff, no marching']]);
+// DESKTOP26: div-1 bound panels (75/90/100Hz) poisoned panelMs to the
+// frame interval -> governor PROMOTED at 37-50fps, no relief. Mirror of
+// shipped miss-multiple rejection + governor ceilings; monitor-move and
+// GPU-async VRR cases included. Gait sole==displacement, cadence table.
+scenario('DESKTOP26 bound div1 / VRR caps / monitor move / gait', () => {
+  const clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
+  const run = ({ hz, work, vrr = false, cpu = null, moveAt = -1, hz2 = 60, fix }) => {
+    let panelMs = 16.7, seen = 0, div = 1, wait = 0, cd = 0, t = 0, lastCb = null, lastR = 0;
+    const dts = []; let next = 0;
+    while (t < 10000) { const curHz = moveAt > 0 && t > moveAt * 1000 ? hz2 : hz, panel = 1000 / curHz;
+      const curWork = t < 2000 ? 4 : work; t = next;
+      const rd = lastCb === null ? 0 : t - lastCb; lastCb = t;
+      if (rd > 2 && rd < 60) { if (rd < panelMs) panelMs += (rd - panelMs) * .5;
+        else { let miss = false;
+          if (fix) { const r = rd / panelMs, n = Math.round(r);
+            miss = n >= 2 && Math.abs(r - n) / n < .12 && (cpu ?? curWork) > rd * .55; }
+          if (!miss) panelMs += (rd - panelMs) * .02; } seen++; }
+      const want = clamp2(Math.round((1000 / panelMs) / 72), 1, 4);
+      if (seen < 40) { div = want; wait = 0; }
+      else if (want !== div) { const hzEst = 1000 / panelMs, edge = want > div ? 72 * div + 36 : 72 * div - 36;
+        if (want > div ? hzEst > edge * 1.08 : hzEst < edge * .92) { if (++wait >= 20) { div = want; wait = 0; } } else wait = 0; }
+      else wait = 0;
+      let render = false; if (--cd <= 0) { cd = div; render = true; }
+      if (render) { if (t > 7000 && lastR) dts.push(t - lastR); lastR = t; }
+      next = vrr ? t + (render ? Math.max(panel, curWork) : panel)
+        : t + (render && curWork > panel ? Math.ceil(curWork / panel) * panel : panel); }
+    const ema = dts.reduce((a, b) => a + b, 0) / dts.length, target = panelMs * div;
+    const demote = fix ? Math.min(target * 1.18, 19.8) : target * 1.18;
+    const promote = fix ? Math.min(target * 1.04, 16.9) : target * 1.04;
+    return { panelMs: +panelMs.toFixed(1), div, ema: +ema.toFixed(1),
+      verdict: ema > demote ? 'DEMOTE' : ema < promote ? 'PROMOTE' : 'hold' }; };
+  const bound = [75, 90, 100].map(hz => ({ hz, old: run({ hz, work: hz === 75 ? 18 : 15, fix: false }),
+    neu: run({ hz, work: hz === 75 ? 18 : 15, fix: true }) }));
+  const vrrAsync = { old: run({ hz: 100, work: 20, cpu: 5, fix: false }), neu: run({ hz: 100, work: 20, cpu: 5, fix: true }) };
+  const move = run({ hz: 144, work: 4, moveAt: 4, hz2: 60, fix: true });
+  const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp2(Math.sqrt(sp / .72), .14, 1);
+    return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });   // steps/s, sole travel == displacement by phase construction
+  return { bound, vrrAsync, move, gait, idleEff: 0 };
+}, (r) => [[r.bound.every(b => b.old.verdict === 'PROMOTE' && b.neu.verdict === 'DEMOTE'),
+    `bound div1 75/90/100Hz PROMOTE->DEMOTE (${r.bound.map(b => b.hz + 'Hz panel ' + b.old.panelMs + '->' + b.neu.panelMs).join(', ')})`],
+  [r.vrrAsync.old.verdict === 'PROMOTE' && r.vrrAsync.neu.verdict === 'DEMOTE', 'GPU-async VRR caps demote (no promote trap)'],
+  [r.move.div === 1 && Math.abs(r.move.ema - 16.7) < .2, `monitor move 144->60 adapts div${r.move.div} ema${r.move.ema}`],
+  [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0, `gait cadence queue/counter/walk ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
+for (const [re, name] of [
+  [/missed vsync, not a slower panel/, 'DESKTOP26 miss-multiple rejection (div1 bound poison)'],
+  [/Round26 ceilings/, 'DESKTOP26 governor ceilings vs VRR promote trap'],
+  [/monitor move \/ zoom: tier DPRs follow the panel/, 'DESKTOP26 DPR recompute on resize'],
+  [/coalesce drag-resize storm/, 'DESKTOP26 resize coalesce + FOV hysteresis'],
+]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
 for (const [re, name] of [
   [/panel interval = near-MINIMUM callback interval/, 'DESKTOP residue panel-min estimator (no miss feedback)'],
   [/divisor is LATCHED with 8% hysteresis/, 'DESKTOP residue divisor latch + countdown'],

@@ -524,7 +524,7 @@ const TX = {
 /* ---------- renderer & scene ---------- */
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const DPR_MAX = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.3 : 1.6); let DPR = DPR_MAX;
+let DPR_MAX = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.3 : 1.6); let DPR = DPR_MAX;   // let: recomputed in resize() on monitor move / browser zoom (boot-only DPR left a 1x-boot window blurry-heavy or a 2x-boot window at 1.6x pixels on a 1x panel, governor tiers all stale)
 /* adaptive governor: EMA frame time, first 5 s and >100 ms decode hitches ignored, steps DOWN after
    2 s sustained <45 fps and back UP after 5 s sustained >55 fps, at most one change per 3 s.
    A step trades resolution first, then population (crowd cap + hero-crew range) — never geometry. */
@@ -4338,14 +4338,20 @@ addEventListener('keydown', e => { if (CINE_CAM.active && CINE_CAM.standalone &&
   keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on')) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); }; $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
-function resize() { camera.aspect = innerWidth / innerHeight; if (!CINE_CAM.active) camera.fov = camera.aspect < .7 ? 68 : 62;   // portrait: wider vertical FOV so the horizontal frame is not a slit
+function resize() { const _dm = Math.min(devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.3 : 1.6);
+  if (Math.abs(_dm - DPR_MAX) > .01) { DPR_MAX = _dm; GOV.dpr = [DPR_MAX, Math.max(.85, DPR_MAX - .15), Math.max(.85, DPR_MAX - .3), .85];
+    DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); }   // monitor move / zoom: tier DPRs follow the panel, caps unchanged
+  camera.aspect = innerWidth / innerHeight;
+  if (!CINE_CAM.active) camera.fov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : camera.fov;   // portrait wider FOV, .68-.72 hysteresis: drag-resize across .7 snapped 62<->68 (whole-frame lurch reads as slide)
   camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; }
-addEventListener('resize', resize); resize();
+let _resizePend = false;
+addEventListener('resize', () => { if (_resizePend) return; _resizePend = true;   // coalesce drag-resize storm: setSize reallocates the drawing buffer per event (dozens/s of hitches); one apply per rAF, applyTier/cine still call resize() directly
+  requestAnimationFrame(() => { _resizePend = false; resize(); }); }); resize();
 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
-let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7;   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
+let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false;   // _workMs: CPU ms of last render frame (miss-vs-panel discriminator); _relGov: relative governor active (fine pointer or wide cadence window)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [];   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
@@ -4356,7 +4362,20 @@ function frame() {
   if (_rafLast) { const _rd = _now - _rafLast;
     if (_rd > 2 && _rd < 60) {   // panel interval = near-MINIMUM callback interval: a missed vsync doubles _rd, and the old EMA read that as a slower panel -- sustained misses on 120/144/165Hz halved the estimated Hz, dropped the divisor, and the next light moment attempted 120/144/165fps (more load, more misses, judder feedback loop)
       if (_rd < _panelMs) _panelMs += (_rd - _panelMs) * .5;   // fast down: startup / move to a faster panel
-      else _panelMs += (_rd - _panelMs) * .02;   // slow up: miss bursts barely move it; a real refresh drop / monitor move adapts in ~0.3-1 s
+      else { const _ratio = _rd / _panelMs, _mult = Math.round(_ratio);
+        // Round26 root: on div-1 panels (75/90/100Hz, and 60Hz bound) EVERY
+        // callback is a render, so sustained bound intervals are exact
+        // multiples of the panel interval and the .02 slow-up walked
+        // _panelMs all the way to the frame interval (100Hz work15ms:
+        // panelMs 10->20, target 20, governor read 50fps as headroom and
+        // PROMOTED, never demoted -- judder with no relief, the desktop
+        // slide). An exact-multiple interval while the last render's CPU
+        // work filled >55% of it is a missed vsync, not a slower panel:
+        // do not drift. Light work (monitor move 144->60, work ~4ms of
+        // 16.7) still drifts and adapts; GPU-async bound (CPU light) may
+        // drift, but the governor ceilings below still demote it.
+        if (!(_mult >= 2 && Math.abs(_ratio - _mult) / _mult < .12 && _workMs > _rd * .55))
+          _panelMs += (_rd - _panelMs) * .02; }   // slow up: real refresh drop / monitor move adapts in ~0.3-1 s
       _panelSeen++; } }
   _rafLast = _now;
   if (_fineMQ.matches || innerWidth > innerHeight * 1.2) {
@@ -4379,9 +4398,9 @@ function frame() {
       if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= 20) { _div = _want; _divWait = 0; } }
       else _divWait = 0; }
     else _divWait = 0;
-    _targetMs = _panelMs * _div; if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
+    _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024; if (_tickCd > _div) _tickCd = _div;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules   // genuine div drop must not leave a long countdown gap
     if (--_tickCd > 0) return; _tickCd = _div;
-  } else { _targetMs = 1000 / 60; _tickCd = 0;
+  } else { _targetMs = 1000 / 60; _tickCd = 0; _relGov = _fineMQ.matches;
     if (_now < _nextDue - 2) return;   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
     _nextDue = Math.max(_now, _nextDue + 1000 / 60);
   }
@@ -4553,7 +4572,7 @@ function frame() {
     hemi.intensity = .32 - .10 * t; moon.intensity = .30 + .12 * t;
     renderer.toneMappingExposure = 1.0 - .04 * t; scene.environmentIntensity = .55 - .13 * t;
     const d = CINE_PLAY.dim; if (d > 0) { renderer.toneMappingExposure *= 1 - .72 * d; scene.environmentIntensity *= 1 - .8 * d; hemi.intensity *= 1 - .75 * d; } }   // film on the auditorium screen: house lights down (the screen itself is not tone-mapped while it plays)
-  renderer.render(scene, camera);
+  renderer.render(scene, camera); _workMs = performance.now() - _now;   // CPU frame cost for the panel estimator's miss discriminator (skip callbacks return before here, keeping the last render's cost)
   if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
   frames++; acc += raw;
   if (raw > .5) { frames = 0; acc = 0; GOV.slow = GOV.fast = 0; }   // tab return / long stall: the window is not a frame-time sample, never demote for it
@@ -4583,8 +4602,14 @@ function frame() {
          narrow desktop window is fine-pointer, not portrait-phone: it no
          longer falls into the 22.2ms rule by aspect alone. */
       if (GOV.tier === 0 || T - GOV.lastChange > 90) GOV.fastNeed = 5;
-      const _demoteMs = _fineMQ.matches ? _targetMs * 1.18 : (innerWidth > innerHeight ? 19.8 : 22.2);
-      const _promoteMs = _fineMQ.matches ? _targetMs * 1.04 : 16.9;
+      // Round26 ceilings: relative thresholds are capped at the old
+      // landscape absolutes (19.8/16.9). If _panelMs ever drifts to the
+      // frame interval (VRR GPU-bound, GPU-async CPU-light), target ==
+      // ema and uncapped relative read bound 40-50fps as PROMOTE
+      // headroom; capped, it demotes and never promotes. 60Hz unchanged
+      // (19.7/16.9), high-refresh relative values below the caps unchanged.
+      const _demoteMs = _relGov ? Math.min(_targetMs * 1.18, 19.8) : (innerWidth > innerHeight ? 19.8 : 22.2);
+      const _promoteMs = _relGov ? Math.min(_targetMs * 1.04, 16.9) : 16.9;
       if (GOV.ema > _demoteMs) { GOV.fast = 0;
         if (++GOV.slow >= 2 && GOV.tier < 3) { if (T - (GOV.lastPromote || -99) < 45) GOV.fastNeed = Math.min(60, (GOV.fastNeed || 5) * 2); applyTier(GOV.tier + 1); } }
       else if (GOV.ema < _promoteMs) { GOV.slow = 0;
@@ -7470,7 +7495,8 @@ function crowdTick(dt) {
   for (let built = 0; MAKEQ.length && built < 2;) { const [e, s] = MAKEQ.shift();
     if (!e.on) { e.loading = false; continue; }   // stale (demoted/behind since pick): building a hidden model ate the frame slot a centre person needed; clear loading or they stay proxy forever
     const _mkT = performance.now(); crowdMake(e, s); built++;
-    if (!(GOV.tier <= 1 && GOV.ema < 19 && performance.now() - _mkT < 3)) break; }   // 2nd build only with real headroom (tier/EMA/first-build cost); weak tiers keep 1/frame. Before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
+    // Round26: flat 19ms let a 2nd model build land mid-judder on 75-165Hz targets (ema 18 = 30-60% misses); relative gate, phone 19 unchanged
+    if (!(GOV.tier <= 1 && GOV.ema < (_relGov ? Math.min(_targetMs * 1.1, 19) : 19) && performance.now() - _mkT < 3)) break; }   // 2nd build only with real headroom (tier/EMA/first-build cost); weak tiers keep 1/frame. Before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
   impTick();
   camera.updateMatrixWorld();   // matrixWorldInverse was last frame's: edge walkers mixer-skipped a frame while body moved (frozen legs at screen edge)
   _crF.setFromProjectionMatrix(_crM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
