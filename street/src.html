@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220o';  // round18 integration (above npcworld m; memories.js unchanged, no --memories)
+const BUILD = '20261220o';  // concurrent slide o + round19 npcworld o; integration bumps above both
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4072,11 +4072,15 @@ const taxiSign = new THREE.InstancedMesh(box(.5, .2, .3).translate(-.2, 1.71, 0)
   scene.add(carBody, carDet, carTail, taxiSign);
 }
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 1), _p = new V3(), _tc = new THREE.Color();
-// signal cycle: cars green 14 s, amber 3 s, then red 13 s while people cross —
-// walking figure 9 s, then flashing GREEN walking figure 4 s clearance (Taiwan: don't start, finish crossing)
-const CYC = 30; let sigPhase = -1;
+// signal cycle: cars green 14 s, amber 3 s, then red 18 s while people cross —
+// walking figure 11 s, then flashing GREEN walking figure 7 s clearance (Taiwan: don't start, finish crossing).
+// The old 13 s red could never clear the 15.8 m kerb-to-kerb crossing: at the
+// old 0.91-1.10 m/s crossers needed 15.9-18.9 s, so EVERY ambient crosser was
+// still mid-road when cars got green (held only by the onRoad/ahead caps) and
+// the countdown hit zero with people in front of waiting cars.
+const CYC = 35; let sigPhase = -1, _crossers = null;
 function moveCars(dt) {
-  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 26 ? 2 : 3;
+  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 28 ? 2 : 3;
   if (ph !== sigPhase) { sigPhase = ph;
     for (const m of SIG.green) m.visible = ph === 0; for (const m of SIG.amber) m.visible = ph === 1; for (const m of SIG.red) m.visible = ph >= 2;
     for (const m of SIG.walk) m.visible = ph === 2; for (const m of SIG.stop) m.visible = ph < 2; }
@@ -4084,19 +4088,23 @@ function moveCars(dt) {
   { const n = Math.ceil(ct < 17 ? 17 - ct : CYC - ct), key = n + (ct < 17 ? 'r' : 'g');   // red counts to the walking figure, green counts the crossing window down
     if (key !== SIG.count.last) { SIG.count.last = key; SIG.count.draw(n, ct < 17 ? '#ff5a3c' : '#7dffb0'); } }
   const carRed = ph >= 2;
-  // hoisted: this was rebuilt per moving car per frame (16 cars x CROWD.filter
-  // over ~200 = ~3,200 scans + 16 array allocs/frame for one boolean)
-  const crossers = typeof CROWD !== 'undefined' ? CROWD.filter(e => e.crosser) : [];
-  const onRoad = [P, FR, ...crossers]
-    .some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);   // cars also wait for the ambient crossers
+  // the two ambient crossers are fixed at spawn: find them once, not a
+  // CROWD.filter + spread array rebuilt every frame for one boolean
+  if (!_crossers && typeof CROWD !== 'undefined' && CROWD.length) _crossers = CROWD.filter(e => e.crosser);
+  const crossers = _crossers || [];
+  let onRoad = (P.z > ROAD[0] - .6 && P.z < ROAD[1] + .6 && Math.abs(P.x) < 6) ||
+    (FR.z > ROAD[0] - .6 && FR.z < ROAD[1] + .6 && Math.abs(FR.x) < 6);
+  if (!onRoad) for (const q of crossers)
+    if (q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6) { onRoad = true; break; }   // cars also wait for the ambient crossers
   for (const car of CARS) {
     if (!car.park) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
       const toCross = (-car.dir * 6.5 - car.p) * car.dir;
-      let ahead = 99; const aheadOf = q => { const a = (q.x - car.p) * car.dir;
-        if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; };
-      for (const q of [P, FR]) aheadOf(q);
-      for (const e of crossers) aheadOf(e);   // a delayed crosser still on the asphalt at green is never driven through
+      let ahead = 99;
+      for (const q of crossers) { const a = (q.x - car.p) * car.dir;
+        if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
+      { const a = (P.x - car.p) * car.dir; if (Math.abs(P.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a;
+        const b = (FR.x - car.p) * car.dir; if (Math.abs(FR.z - car.c) < 1.8 && b > 0 && b < ahead) ahead = b; }
       const near = ahead < 8;
       let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
       const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
@@ -4270,7 +4278,7 @@ addEventListener('resize', resize); resize();
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
-const camPos = new V3(), tgt = new V3(); let camSnap = false;   // place(): next frame parks at the MARCHED spot, never the raw authored one
+const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [];   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
 let ctxLost = false;
 function frame() {
@@ -4368,11 +4376,18 @@ function frame() {
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
   let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2]; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
-  const camSolid = (x, y, z, pad = .3) => solidAt(x, z, y, pad, camIn ? 'in' : true) ||
-    CAMBLK.some(b => y > b[4] && y < b[5] && inR(b, x, z, .12)) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2)) ||
-    (y < 1.75 && CARS.some(car => { const cx = car.ax === 'x' ? car.p : car.c, cz = car.ax === 'x' ? car.c : car.p,   // cars are solid to the camera only (Sydney collision unchanged): zoomed-out low crossing used to march straight through parked/moving cars
-      hx = (car.ax === 'x' ? 2.15 : .9) + pad, hz = (car.ax === 'x' ? .9 : 2.15) + pad;
-      return Math.abs(x - cx) < hx && Math.abs(z - cz) < hz; }));
+  // car bounds hoisted out of the march: camSolid runs ~40-60x/frame and the
+  // old form allocated a CARS.some closure (plus CAMBLK/SLABS.some closures)
+  // on every single sample
+  for (let i = 0; i < CARS.length; i++) { const car = CARS[i], b = _carBlk[i] || (_carBlk[i] = [0, 0, 0, 0]);
+    b[0] = car.ax === 'x' ? car.p : car.c; b[1] = car.ax === 'x' ? car.c : car.p;
+    b[2] = car.ax === 'x' ? 2.15 : .9; b[3] = car.ax === 'x' ? .9 : 2.15; }
+  const camSolid = (x, y, z, pad = .3) => { if (solidAt(x, z, y, pad, camIn ? 'in' : true)) return true;
+    for (const b of CAMBLK) if (y > b[4] && y < b[5] && inR(b, x, z, .12)) return true;
+    for (const b of SLABS) if (y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2)) return true;
+    if (y < 1.9) for (const b of _carBlk)   // cars solid to the camera only (Sydney collision unchanged); 1.9 covers the taxi roof sign (1.81), 1.75 let the lens sit inside it
+      if (Math.abs(x - b[0]) < b[2] + pad && Math.abs(z - b[1]) < b[3] + pad) return true;
+    return false; };
   // march finer near her head and NEVER place the camera past the first solid sample
   // (the old .45 floor put it inside a wall closer than .45 m)
   for (let d = .18; d <= dist; d += d < 1 ? .09 : .2) { const x = tgt.x + ox * d, y = tgt.y + oy * d, z = tgt.z + oz * d;
@@ -4434,8 +4449,17 @@ function frame() {
   renderer.render(scene, camera);
   if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
   frames++; acc += raw;
-  if (T > 5 && raw < .1) GOV.ema += (raw * 1000 - GOV.ema) * (1 - Math.exp(-raw / .35));   // time-based EMA (per-frame .05 was 3x faster at 120 Hz than 40 fps); ignore boot + decode hitches
-  if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps'; frames = 0; acc = 0;
+  if (raw > .5) { frames = 0; acc = 0; GOV.slow = GOV.fast = 0; }   // tab return / long stall: the window is not a frame-time sample, never demote for it
+  if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps';
+    // windowed frame time, NOT per-frame EMA: the 60 fps cap quantises a
+    // 90 Hz panel to alternating 22.2/11.1 ms renders, and a time-weighted
+    // per-frame EMA of that pattern sits at 18.6 ms forever -- a phone that
+    // demoted once could never promote back on a 90 Hz screen, however fast
+    // it recovered. acc/frames over the 1 s window is the true mean
+    // (16.6 ms at 90 Hz); one decode hitch in a window moves it ~2 ms and
+    // demotion still needs two consecutive slow windows.
+    if (T > 5) GOV.ema += (acc / frames * 1000 - GOV.ema) * (1 - Math.exp(-acc / .35));
+    frames = 0; acc = 0;
     if (T > 5 && T - GOV.lastChange >= 3) {
       if (GOV.ema > 22.2) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }
       else if (GOV.ema < 16.9) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }   // promote only on real 60 fps headroom: 18.2 sat inside the demoted tier's comfort zone, so DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
@@ -4928,7 +4952,9 @@ function crewUpdate(dt) {
   for (const c of CREW) {
     // the two who roam the carnival
     if (c.path || c.ring) {
-      const onSlot = typeof QUEUES !== 'undefined' && Object.values(QUEUES).some(Q => Q.slots.some(([sx, sz]) => Math.hypot(c.x - sx, c.z - sz) < .9));
+      if (!crewUpdate._slots && typeof QUEUES !== 'undefined' && Object.keys(QUEUES).length)
+        crewUpdate._slots = Object.values(QUEUES).flatMap(Q => Q.slots);   // queue slots are static: flatten once, not Object.values+some closures per roamer per frame
+      const onSlot = crewUpdate._slots && crewUpdate._slots.some(([sx, sz]) => Math.hypot(c.x - sx, c.z - sz) < .9);
       const near = Math.hypot(c.x - P.x, c.z - P.z) < 4.0 && Math.abs(Y - c.y) < 1.2 && !onSlot,   // height gate: no freezing for Sydney on the 2F terrace; onSlot: keep patrolling out of a queue slot instead of parking in the line
         held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
       if (held) { c.moving = 0;   // staged by an interaction: never march in place while the couple walks up
@@ -5516,7 +5542,7 @@ function crVelTrack(o, dt) { if (o._shuffle) { o._px = o.x; o._pz = o.z; o._pdt 
   if (o._px === undefined || dt <= 0) { o._px = o.x; o._pz = o.z; o._pdt = dt; o.avx ??= 0; o.avz ??= 0; return; }
   const pdt = o._pdt > 0 ? o._pdt : dt;
   let vx = (o.x - o._px) / pdt, vz = (o.z - o._pz) / pdt;
-  if (Math.hypot(vx, vz) > 3.6) { vx = 0; vz = 0; }
+  if (Math.hypot(vx, vz) > 3.6) { o.avx = 0; o.avz = 0; o._px = o.x; o._pz = o.z; o._pdt = dt; return; }   // teleport (tour fade, queue-inside, Frank snap): zero tracked velocity outright -- feeding 0 into EMA left 88% pre-teleport velocity, neighbours steered round a phantom ~0.5 s
   const a = clamp(dt * 14, 0, 1);   // tau ~.07 s (was .14): neighbour prediction/braking tracks accel at 10-20 fps instead of arriving a stance late
   o.avx = (o.avx || 0) + (vx - (o.avx || 0)) * a; o.avz = (o.avz || 0) + (vz - (o.avz || 0)) * a;
   if (Math.hypot(vx, vz) < .02) { o.avx *= .55; o.avz *= .55; }
@@ -5582,7 +5608,17 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     if (arr >= .2) { crTurn(e, Math.atan2(dx, dz), dt, arcRate);   // face the lane point while stepping through it (arc-yaw cap, see above)
       const st = Math.min(d, (e.vel || 0) * dt);   // take the step: returning with moving=vel but no displacement froze the body a frame per corner while legs advanced
       if (st > 0 && d > .001) { const fa = angDiff(e.ry, Math.atan2(dx, dz)), a = e.ry + clamp(fa, -.05, .05);   // step where the feet point like the main branch: unclamped, this one cruise step was up to 84% lateral slide at a corner (fa 1.0)
-        e.x += Math.sin(a) * st; e.z += Math.cos(a) * st; e.avx = Math.sin(a) * st / Math.max(dt, 1e-4); e.avz = Math.cos(a) * st / Math.max(dt, 1e-4); }
+        const nx = e.x + Math.sin(a) * st, nz = e.z + Math.cos(a) * st;
+        // the waypoint step had NO body/furniture guard (the main branch's
+        // hard boundary never ran here): a hero standing on the corner mark
+        // was stepped into, frame after frame, until the segment advanced.
+        // Blocked: hold position this frame; returning true still advances
+        // the segment, so a patrol flows round the corner instead of parking
+        // inside the person standing on it.
+        let clear = crSolid(tx, tz, e.y + .45, 0) || !crSolid(nx, nz, e.y + .45, 0);
+        if (clear) crNeighbors(e, o => { if (Math.hypot(nx - o.x, nz - o.z) < (o.hero ? .66 : .58)) clear = false; });
+        if (clear) { e.x = nx; e.z = nz; e.avx = Math.sin(a) * st / Math.max(dt, 1e-4); e.avz = Math.cos(a) * st / Math.max(dt, 1e-4); }
+        else { e.avx = 0; e.avz = 0; e.moving = 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; } }
       e.moving = st / Math.max(dt, 1e-4); e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; }
     // final approach: proportional creep onto the exact mark. The old floor
     // (.16 m/s until .015 m, then a one-frame snap at up to .9 m/s) and the
@@ -6037,10 +6073,13 @@ function crPerfTick(dt) {
 let crWaveCd = 0;
 function crReactTick(e, dt) {
   e.reactCd -= dt;
-  const heroes = [[P, Y], [FR, FR.y]].filter(([, hy]) => Math.abs(e.y - hy) < 2.5);   // heroes a floor away are not the person to wave at / step aside for
-  const dh = heroes.length ? Math.min(...heroes.map(([q]) => Math.hypot(q.x - e.x, q.z - e.z))) : 99;
-  const nearHero = heroes.length ? heroes.sort((a, b) => Math.hypot(a[0].x - e.x, a[0].z - e.z) - Math.hypot(b[0].x - e.x, b[0].z - e.z))[0][0] : P;
-  if (!heroes.length || dh > 4.5) e.reactT = 0;   // hero left the floor / walked off mid-wave: no waving through the slab or at nobody
+  // allocation-free hero scan: this runs for every crowd member every frame
+  // and the old form built two arrays + a map + a sort per person per frame
+  // (~200 x 3 allocs/frame of pure GC churn for two distances)
+  const dP = Math.abs(e.y - Y) < 2.5 ? Math.hypot(P.x - e.x, P.z - e.z) : 99;   // heroes a floor away are not the person to wave at / step aside for
+  const dF = Math.abs(e.y - FR.y) < 2.5 ? Math.hypot(FR.x - e.x, FR.z - e.z) : 99;
+  const dh = Math.min(dP, dF), nearHero = dF < dP ? FR : P;
+  if (dh > 4.5) e.reactT = 0;   // hero left the floor / walked off mid-wave: no waving through the slab or at nobody
   if (e.reactT > 0 && dh < 1.0 && !e.seq && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'chat' &&
       e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud') e.reactT = 0;   // hero about to walk through a waver: cancel wave, let step-aside run
   if (e.reactT > 0) { e.reactX = nearHero.x; e.reactZ = nearHero.z;
@@ -6377,7 +6416,7 @@ const impParts = (() => {
     leg:   mk(new THREE.CapsuleGeometry(.058, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
     shoe:  mk(new THREE.BoxGeometry(.095, .05, .17).translate(0, 0, .035), IMP_N * 2, 'lod-shoe') };
 })();
-const _impFeet = [{}, {}];
+const _impFeet = [{}, {}]; let _impPartList = null;
 const _impM = new THREE.Matrix4(), _impQ = new THREE.Quaternion(), _impE = new THREE.Euler(), _impC = new THREE.Color(), _impS = new V3(), _impP = new V3();
 const IMP_COAT = { waiter:'#2e2e34', chef:'#e8e4da', cinema:'#7a2430', vendor:'#8a5a34', barista:'#4a3a30',
   bartender:'#5a2e3a', bobavendor:'#2e6a66', businessman:'#2c3550', fashionclerk:'#6a4a5e', giftclerk:'#7a3a3a',
@@ -6401,7 +6440,7 @@ function impColors() {   // natural colours per person, coat by role; called on 
     _impC.set(IMP_TROU[hsh % IMP_TROU.length]);
     impParts.leg.setColorAt(i * 2, _impC); impParts.leg.setColorAt(i * 2 + 1, _impC);
     _impC.set('#242226'); impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); }
-  for (const m of Object.values(impParts)) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  for (const m of (_impPartList ??= Object.values(impParts))) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
   const n = Math.min(impList.length, IMP_N); let w = 0, skipped = false;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
@@ -6438,9 +6477,12 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     const legA = Math.acos(clamp((seatHip - .03) / .40, .35, 1));   // seated leg tilt hip->floor/rung
     const bob = sp > .02 || Math.abs(e._eff || 0) > .02 || (e._turnEff || 0) > .02 || e._settling || sitA > 0 ? 0 : Math.sin(T * 1.4 + e.ph * 9) * .006 * h;
     const sy = Math.sin(e.ry), cy = Math.cos(e.ry);
-    const put = (mesh, idx, lx, ly, lz, rx, sx, sz, bobK = 1, syK = 1) => {
+    // idle bob rides the upper body ONLY: bobK was accepted and ignored, so
+    // every part bobbed and standing proxies' shoes sank/floated +-1 cm
+    // through the paving on the breath cycle (phone close-up at cap range)
+    const put = (mesh, idx, lx, ly, lz, rx, sx, sz, bobK = 1) => {
       _impE.set(rx, e.ry, 0, 'YXZ'); _impQ.setFromEuler(_impE);
-      _impP.set(e.x + (lx * cy + lz * sy) * h, e.y + ly * h + bob, e.z + (-lx * sy + lz * cy) * h);
+      _impP.set(e.x + (lx * cy + lz * sy) * h, e.y + ly * h + bob * bobK, e.z + (-lx * sy + lz * cy) * h);
       _impM.compose(_impP, _impQ, _impS.set(sx * h, h, sz * h)); mesh.setMatrixAt(idx, _impM); };
     put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1, .8);
     put(impParts.head, i, 0, headY, 0, 0, .96, .96);
@@ -6450,15 +6492,15 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, armRx, 1, 1);
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       const lsw = lswWalk * (1 - sitA) - legA * sitA;
-      put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1);
+      put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1, 0);   // legs/shoes grounded: no bob
       const fwdSeat = Math.sin(legA) * .40, shoeYSeat = seatHip - Math.cos(legA) * .40 + .025;
       put(impParts.shoe, i * 2 + sd, side * .095,
         (.025 + ft.lift) * (1 - sitA) + shoeYSeat * sitA,
-        ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1); } }
+        ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1, 0); } }
   if (skipped) impColors();   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker
   impParts.head.count = impParts.hair.count = impParts.torso.count = w;
   impParts.arm.count = impParts.leg.count = impParts.shoe.count = w * 2;
-  for (const m of Object.values(impParts)) m.instanceMatrix.needsUpdate = true; }
+  for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
 function crowdTick(dt) {
   if (NOCROWD) { crHashBuild(dt, true); return; }   // hero collision reads the hash: keep Santa/caroler live, never a frozen crowd of invisible walls
@@ -6808,7 +6850,7 @@ if (!NOCROWD) {
           if (Math.abs(e2.x - wantX) > .15 && sigPhase !== 2) crMove(e2, wantX, e2.z, dt, .9, .12);
           else { e2.moving = 0; crFacePt(e2, e2.x, e2.crossTz, dt, 2); e2.homeRy = e2.ry; }
           if (e2.armed && sigPhase === 2) { e2.crossing = true; e2.armed = false; } }
-        else if (crMove(e2, e2.crossTz < 15 ? 2.6 : -2.6, e2.crossTz, dt, 1.05 * clamp(e2.h / 1.76, .82, 1.05), .12)) { e2.crossing = false;   // fixed keep-right lane as target: crMove(e2.x,...) made every avoidance veer permanent (target followed the veer), drifting crossers off the zebra into the opposing lane
+        else if (crMove(e2, e2.crossTz < 15 ? 2.6 : -2.6, e2.crossTz, dt, 1.16 * clamp(e2.h / 1.76, .88, 1.05), .12)) { e2.crossing = false;   // brisk enough to clear 15.8 m inside the 18 s ped window at every height (14.6-16.7 s sim, was 15.9-18.9 in a 13 s window)   // fixed keep-right lane as target: crMove(e2.x,...) made every avoidance veer permanent (target followed the veer), drifting crossers off the zebra into the opposing lane
           e2.crossTz = e2.crossTz < 15 ? 23.1 : 7.3; e2.hx = e2.x; e2.hz = e2.z; } }; } }
   // security: patrol the lane, stop and scan the street, radio in, patrol back
   for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
@@ -7627,18 +7669,20 @@ const SFX = (() => {
         Math.max(-.38, Math.min(.38, -P.x * rx / Math.max(8, Math.abs(P.x)))), .3);
       // two loudest cars summed (a stopped car no longer masks moving ones), idle floor,
       // panned by camera-relative bearing
-      const cars = [];
+      // top-2 by volume, allocation-free (was 16 objects + array + sort + slice per zone tick)
+      let v1 = 0, v2 = 0, pan1 = 0, pan2 = 0, spd1 = 0;
       for (const c of CARS) { if (c.park) continue;
         const dx = c.p - P.x, dz = c.c - P.z, d = Math.hypot(dx, dz);
         const vol = zm.car * .16 * Math.exp(-Math.max(0, d - 7) / 24) *
           Math.max(.18, Math.min(1, (c.cur ?? c.v) / 7));
-        cars.push({ vol, pan: d > .1 ? (dx * rx + dz * rz) / d : 0, spd: c.cur ?? c.v }); }
-      cars.sort((a, b) => b.vol - a.vol);
-      const top = cars.slice(0, 2), carVol = top.reduce((a, c) => a + c.vol, 0);
+        const pan = d > .1 ? (dx * rx + dz * rz) / d : 0;
+        if (vol > v1) { v2 = v1; pan2 = pan1; v1 = vol; pan1 = pan; spd1 = c.cur ?? c.v; }
+        else if (vol > v2) { v2 = vol; pan2 = pan; } }
+      const carVol = v1 + v2;
       setParam(carGain.gain, carVol, .18);
-      setParam(carFilter.frequency, 330 + Math.min(520, (top[0] ? top[0].spd : 0) * 48), .25);
+      setParam(carFilter.frequency, 330 + Math.min(520, spd1 * 48), .25);
       if (carPan.pan && carVol > 0) setParam(carPan.pan,
-        Math.max(-.85, Math.min(.85, top.reduce((a, c) => a + c.pan * c.vol, 0) / carVol)), .12);
+        Math.max(-.85, Math.min(.85, (pan1 * v1 + pan2 * v2) / carVol)), .12);
       setParam(windGain.gain, zm.wind * .035, .4);
       const escD = Math.min(Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -81.2 - P.z),
                             Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -67.8 - P.z));
@@ -7649,7 +7693,8 @@ const SFX = (() => {
       const carouZone = zm.music === 0 ? 0 : Math.abs(P.x) > XS ? .35 : 1; // no wash through shop/theatre walls
       setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3) * carouZone, .3);
       const now = ac.currentTime;
-      if (cd < 15 && now > bellAt) { bellAt = now + .62; musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14)); }
+      if (cd < 15 && carouZone > 0 && now > bellAt) { bellAt = now + .62;   // bell follows the wash's wall gate: it used to ring at full level inside the east shops while the carousel wash was muffled
+        musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14)); }
     }
     // Footsteps from actual travelled distance — but never while the escalator belt
     // or the carousel horse is moving her (that used to crunch on every ride)
