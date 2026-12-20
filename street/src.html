@@ -5842,6 +5842,7 @@ function crPropOn(e, group, want) {
     case 'giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan' || e.pose === 'chat' || (want === 'idle' && !e.pose);   // stall keeper holds the piece between customers (chef pan / bartender shaker already stay): wrap-only vanished it for every scan/chat beat and regrew it on the next wrap; propBlankT still blanks the handed-over twin
     case 'vendor': return want === 'sell' && !!e.giftPost && e.post !== 'popcornCart';
     case 'cinema': return (want === 'usher' || e.pose === 'chat' || e.pose === 'scan' || (want === 'idle' && !e.pose)) && e.post !== 'popcorn';   // programme/torch in hand at the counter between serves: usher-only popped it in for the serve clip and out again after
+    case 'waiter': return (CR_WAITER_SETS[want] || []).includes('prop_' + group) || (e.post === 'hallWaiter' && want === 'idle' && group === 'tray');   // slim waiter is the only multi-prop crowd model (notepad/pen/tray/plate/pot/bottle/glass/streams): the default-false gate hid EVERY baked set mesh, so crWaiterSnap bone scales showed nothing -- slim waiter ordered/served/poured empty-handed while proxy/full held the set (round29)
     default: return false;
   } }
 const CR_WAITER_SETS = { order: ['prop_notepad', 'prop_pen'], placefood: ['prop_plate', 'prop_tray'],
@@ -5905,7 +5906,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
       if ((waving || armClip) && (n[0] === 'u' || n[0] === 'f')) continue;
       b[n].quaternion.copy(clipQ[n]).slerp(e.q[n], e.sitAmt); }
     // dangling feet stay alive: shin pendulum (soles hover 20-38 cm on chibi shins); diners/watchers swing less
-    const swing = Math.sin(e.t * 1.35 + e.ph) * .13 * e.sitAmt * (e.seatAct === 'eat' ? .07 : e.seatAct === 'watch' ? .3 : 1);   // diners' feet rest on the chair rung, no dangling pendulum under the table
+    const swing = Math.sin(e.t * 1.35 + e.ph) * .13 * e.sitAmt * (e.seatAct === 'eat' ? clamp(((e.seat ?? e.y + .44) - e.y + .003 - .138 * e.h - .20) / .05, .07, 1) : e.seatAct === 'watch' ? .3 : 1);   // diners' feet rest on the chair rung (top .20) only when the sole reaches it: h>=1.78 sole <=.197 stays damped, h1.52 sole .233 dangles 3.3 cm over the rung and swings .66 -- flat .07 froze every short diner's feet mid-air (round29)
     b.shinL?.rotateX(swing); b.shinR?.rotateX(-swing * .8);
     if (e.sitAmt > 0 && e.sitAmt < 1) b.chest?.rotateX(.18 * Math.sin(PI * e.sitAmt)); }   // torso hinge through sit/stand, not a robot glide
   // pose crossfade: switching pose at full amount used to snap (chat->photo
@@ -7170,7 +7171,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     feet[0].fwd += shoeShift; feet[1].fwd += shoeShift;
     const stanceFwd = (feet[0].stance ? feet[0] : feet[1]).fwd;
     const hipWalk = .025 + Math.sqrt(Math.max(.16 - stanceFwd * stanceFwd, 0));   // hip from stance-leg geometry: highest at passing, lowest at split (old bob peaked at extremes, shoes hovered 3.6-12.8 cm)
-    const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .062 * h + .003) / h, .26, .58);   // hip ON the real seat: thigh capsule radius .062h + .003 clearance, scaled with h like the slim tier (flat +.11 floated child proxies 3.7 cm / sank tall .5 cm; round28). Shoe seatHip-.20 then matches slim sole seat+.003-.138h exactly
+    const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .062 * h + .003) / h, .26, .80);   // hip ON the real seat: thigh capsule radius .062h + .003 clearance, scaled with h like the slim tier (flat +.11 floated child proxies 3.7 cm / sank tall .5 cm; round28). Shoe seatHip-.20 then matches slim sole seat+.003-.138h exactly. Upper clamp .80 not .58: bar stool seat .82 at h1.52 needs seatHip .603, the .58 cap sank short proxies 3.3 cm into the stool disc and broke sole parity (round29)
     const hipY = hipWalk + (seatHip - hipWalk) * sitA, shoY = hipY + .23, headY = hipY + .44;
     const bob = sp > .02 || Math.abs(e._eff || 0) > .02 || (e._turnEff || 0) > .02 || e._settling || sitA > 0 ? 0 : Math.sin(T * 1.4 + e.ph * 9) * .006 * h;
     const sy = Math.sin(e.ry), cy = Math.cos(e.ry);
@@ -7240,7 +7241,8 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (pose === 'reachLow') { if (R) { rx = -.62; inw = .18; asy = 1; armSet = true; } }   // hand down toward the ground case
       else if (pose === 'sipArm' || pose === 'eatArm' || clip === 'sip' || clip === 'coffee' ||
                (pose === 'dine' && (mealPh === 'lift' || mealPh === 'bite' || mealPh === 'sipLift' || mealPh === 'sipHold'))) { if (R) { rx = -2.38; inw = .68; asy = .86; armSet = true; } }   // cup/fork/glass to the mouth
-      else if (pose === 'dine') { if (R) { rx = (mealPh === 'scoop' || mealPh === 'pickfork' || mealPh === 'putfork' || mealPh === 'glassReach' || mealPh === 'glassBack') ? -1.35 : -1.0; inw = .45; asy = .95; armSet = true; } }   // hand on the plate/glass, or resting with the fork
+      else if (pose === 'dine') { if (R) { rx = (mealPh === 'scoop' || mealPh === 'pickfork' || mealPh === 'putfork' || mealPh === 'glassReach' || mealPh === 'glassBack') ? -1.35 : -1.0; inw = .45; asy = .95; }   // hand on the plate/glass, or resting with the fork
+        else { rx = -1.18; inw = .38; asy = .94; } armSet = true; }   // L hand rests forward on the cloth (slim DINE_ARM uaL 1.22/faL .5 in every non-lap phase); proxy L stayed in the lap, so the swap dropped it off the table (round29)
       else if (e.holding && pose !== 'reach' && pose !== 'reachLow' && pose !== 'order') { if (R) { rx = -.9; inw = .42; asy = .94; armSet = true; } }   // item in hand beats chat/clap/scan mime
       else if (pose === 'clap') { rx = -1.24; inw = .67 + Math.sin(T * 10 + e.ph) * .16; asy = .97; armSet = true; }   // hands meet at the chest and open
       else if (pose === 'chat') { if (R) { rx = -1.1 + osc * .18; inw = .5; asy = .9; armSet = true; } }   // speaker gestures, listener lap/hang
@@ -7283,7 +7285,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       const lsw = lswWalk * (1 - sitA) - 1.42 * sitA;
       put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1, 0, 1.12 - .62 * sitA);   // thigh shortens to hip->knee when seated; walk length unchanged
       const shinLen = Math.max(.04, seatHip - .04 - shoeYSeat);
-      const pend = Math.sin(e.t * 1.35 + e.ph) * .13 * sitA * (e.seatAct === 'eat' ? .07 : e.seatAct === 'watch' ? .3 : 1) * (sd ? 1 : -.8);   // dangling-shin pendulum, same phase/factors as slim crowdPose (proxy feet were frozen while the slim tier swung +-7.4 deg at bench/cafe/sushi/bar; round28). sd1=L full swing, sd0=R -.8, as slim shinL/shinR
+      const pend = Math.sin(e.t * 1.35 + e.ph) * .13 * sitA * (e.seatAct === 'eat' ? clamp(((e.seat ?? e.y + .44) - e.y + .003 - .138 * h - .20) / .05, .07, 1) : e.seatAct === 'watch' ? .3 : 1) * (sd ? 1 : -.8);   // dangling-shin pendulum, same phase/factors as slim crowdPose incl. rung-clearance eat factor (proxy feet were frozen while the slim tier swung +-7.4 deg at bench/cafe/sushi/bar; round28/29). sd1=L full swing, sd0=R -.8, as slim shinL/shinR
       put(impParts.shin, i * 2 + sd, side * .095, hipY - .015 * sitA, (.03 + kneeF) * sitA,
         lswWalk * (1 - sitA) + (-.06 + pend) * sitA, Math.max(.001, sitA), Math.max(.001, sitA), 0,
         Math.max(.001, shinLen / .364) * sitA);   // shin grows in through sit/stand blend, zero standing
@@ -7364,8 +7366,9 @@ function crowdTick(dt) {
     }
     if (e.seat !== undefined || e.mode === 'sit' || e.mode === 'eat') { crSeatTick(e, dt); continue; }
     if (e.kind === 'crewCopy' && ((e.moving || 0) > .005 || (e.crew && Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .005))) {
-      const trayWalk = e.m === 'waiter' && (e.post === 'hallWaiter' || (e.clipHold && e.clipHold.name));   // pose-only seq sync (reach) must not conjure a carried tray for the walk to the bag slot   // slim waiter striding the lane is the visible body: tray cradled in handR, not swinging empty arms
-      e.pose = trayWalk ? 'trayArmL' : null; e.clipNow = null;   // tray cradled in L, same hand as the baked serve tray
+      const trayWalk = e.m === 'waiter' && !(e.clipHold && e.clipHold.pose) && e.post === 'hallWaiter' && !(e.clipHold && e.clipHold.name);   // carried item tray only for the ambient hall stride (wantClip walk hides the baked set): a seq clip's baked set (serve/placefood/refill/wine tray, order pad) is the visible prop now, item tray doubled it / conjured a tray for order/bow walks (round29)   // slim waiter striding the lane is the visible body: tray cradled in handL, not swinging empty arms
+      e.pose = (e.clipHold && e.clipHold.pose) || (trayWalk ? 'trayArmL' : null);   // seq hands own the arms while walking too: chair-slide foldArm / checkout reach / transfer reach were dropped by the moving branch, copy swung empty arms while the chair/item moved with the full model's hands (round29)
+      e.clipNow = e.clipHold && !e.clipHold.pose ? e.clipHold.name : null;   // seq clip (serve/order/refill pose fallback above) overlays the walk legs like the standing branch
       if (trayWalk) setHolding(e, 'tray'); else if (e.holding === 'tray') setHolding(e, false);
       continue; }   // arrival creep tail .02-.05 rendered work-gesture/idle while body crept; away-from-post copy never falls into standing branch   // striding slim copy: keep synced moving, walk clip drives it below
     // standing / working in place: keep the home facing, gesture between rests
@@ -13324,7 +13327,8 @@ const wClip = (c, clip, dur) => step(dur, () => {}, () => { ACT.staffHold.add(c)
    pose starts, prop changes hands at .4 s near peak, arm settles after —
    never a grab/put with hands already down at the end of a .9 s pose. */
 const wTransfer = (c, fn, pose) => { let t = 0, done = false; return { dur: .8,
-  start() { t = 0; done = false; if (c && c.p) {
+  start() { t = 0; done = false; copySync(c, null, STAFF_POSE_CR[pose] || null, .8);   // slim/proxy waiter reaches/puts too: wGrab/wPut bypassed copySync, so the copy chatted ambiently while menus/bottle/bill arced from an invisible hand (round29)
+    if (c && c.p) {
       if (c.p.busy > 0 && LAYER_CLIP.test(c.p.cur || '')) {   // serve/placefood step (1.3/1.4 s) ends before its 2 s clip (busy 1.8): fade the clip out or the reach proc double-bends arms already posed by it (tray set already hides under proc)
         c.p.acts[c.p.cur].fadeOut(.2); c.p.cur = 'loco'; c.p.busy = 0; }
       procEmote(c.p, .8, POSES[pose]); } },
@@ -13403,8 +13407,10 @@ const waiterSlide = (c, to, dur, faceRy) => { let from = null, ry0 = 0;
    .35 s fade once the chair is home (never the pullchair sin envelope
    dropping his hands mid-entry, never a snap off the back) */
 const holdChair = c => step(.05, () => {}, () => { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c);
+  copySync(c, null, 'foldArm', 10);   // copy keeps both hands on the chair back through pull/entry/push (STAFF_POSE_CR.holdchair was dead: holdChair never synced, copy slid the chair with swinging/tray arms; round29). 10 s covers entry walk+sit, releaseChair clears it
   if (c.p) procHold(c.p, Infinity, POSES.holdchair, 'holdchair'); });
-const releaseChair = c => doStep(() => { if (c.p && c.p.proc && c.p.proc.name === 'holdchair') c.p.proc.dur = c.p.proc.t + .35; });
+const releaseChair = c => doStep(() => { if (c.copy && c.copy.clipHold && c.copy.clipHold.pose === 'foldArm') c.copy.clipHold = null;
+  if (c.p && c.p.proc && c.p.proc.name === 'holdchair') c.p.proc.dur = c.p.proc.t + .35; });
 /* the bartender notices props being taken from / returned to his bar: face the waiter, shake */
 const bartenderReact = (x, z) => doStep(() => {
   const b = CREW.find(v => v.role === 'bartender');
