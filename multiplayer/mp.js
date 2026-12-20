@@ -86,9 +86,11 @@
 
   // ---- validation: a malformed peer state must never NaN the companion ----
   function validState(m) {
+    // speed is clamped in cleanState, not a reject reason: an out-of-range
+    // speed (old/poisoned client) used to drop EVERY state, freezing the
+    // partner until the stale check kicked them to AI.
     return m && fin(m.x) && fin(m.y) && fin(m.z) && fin(m.ry) && fin(m.speed) &&
-      Math.abs(m.x) <= 200 && Math.abs(m.z) <= 200 && m.y >= -5 && m.y <= 60 &&
-      m.speed >= 0 && m.speed <= 5;
+      Math.abs(m.x) <= 200 && Math.abs(m.z) <= 200 && m.y >= -5 && m.y <= 60;
   }
   function cleanState(m) {
     return {
@@ -297,9 +299,11 @@
     // partner's stale check), 0.5 Hz alone. State changes send immediately.
     const key = st.state + '|' + (st.handhold ? 1 : 0) + '|' + (st.act || '') + '|' + (st.actNonce || '');   // act start/end sends now, not up to 500 ms later (that lag fed the finished-beat re-run)
     // moved since last SENT position also earns the fast rate: effSp EMA
-    // lag held sequence/tour starts at heartbeat rate for ~.5 s
+    // lag held sequence/tour starts at heartbeat rate for ~.5 s; slow
+    // creep/follow-shuffle (<=.14) at 2 Hz rendered stop-hold-stop on the
+    // partner (extrapolation caps at 100 ms) -- any real motion is 15 Hz
     const moved = MP._lastSentPos ? Math.hypot(st.x - MP._lastSentPos[0], st.z - MP._lastSentPos[1]) : 1;
-    const interval = st.speed > .14 || moved > .03 ? 66 : MP.peerPresent ? 500 : 2000;
+    const interval = st.speed > .05 ? 66 : moved > .03 ? 66 : MP.peerPresent ? 500 : 2000;
     if (!force && key === MP._lastSentKey && now - MP._lastSend < interval) return;
     // Never queue stale positions behind a stalled socket: the next tick
     // supersedes this one, so skipping beats replaying old history.
@@ -359,6 +363,11 @@
   // displacement so stride matches ground movement.
   MP.tick = function (dt) {
     const now = performance.now();
+    // Real elapsed, not the caller's dt: the page caps dt at .05, so at
+    // 10 fps displacement/dt doubled the rendered speed (legs cycled 2x
+    // the ground travel on exactly the slow phones that need it least).
+    const rdt = MP._lastTickAt ? Math.min(.25, Math.max(.001, (now - MP._lastTickAt) / 1000)) : dt;
+    MP._lastTickAt = now;
     if (MP.peerPresent && MP._lastRemoteAt && now - MP._lastRemoteAt > 4000 && !MP._staleFired) {
       MP._staleFired = true;
       MP._pendingAct = null;   // stale session's queued terminal dies with it
@@ -396,12 +405,13 @@
     }
     const prevR = MP._remote;
     let speed = 0;
-    if (prevR && dt > 0) {
-      // rendered displacement speed, no EMA: smoothing here + in the page
+    if (prevR && rdt > 0) {
+      // rendered displacement speed over REAL elapsed (round21: capped dt
+      // doubled stride at 10 fps), no EMA: smoothing here + in the page
       // lagged stride phase .27 m per start and marched through holds.
       // Teleport-sized rendered jumps report 0 (page resets stride).
       const disp = Math.hypot(x - prevR.x, z - prevR.z);
-      speed = disp > .4 ? 0 : Math.min(disp / dt, 5);
+      speed = disp > .4 ? 0 : Math.min(disp / rdt, 5);
     }
     if (now - MP._lastRemoteAt > 1500) speed = 0; // freeze-frame: stop run-in-place
     MP._remote = {
