@@ -4585,9 +4585,11 @@ const warpPhase = p => { p = ((p % 1) + 1) % 1; const h = p % .5, base = p - h;
    hands occupied = legs frozen). For these clips the leg/hip tracks are
    stripped at load: the clip owns spine-up + baked props, loco keeps
    hips/legs at measured ground speed, both at once. Seated/hug/ride clips
-   (sit/standup/handhold/escalatorhug/treehug/sidehug/forehead/twirl/feed/
-   selfie/photopose/jump/play) own their legs by design and stay full-body. */
-const LAYER_CLIP = /^(wave|bow|clap|point|lookaround|heart|eat|drink|payphone|showclothes|holdplush|tryhat|showitem|receive|present|receiveflowers|flowers|umbrella|opendoor|pullchair|carrybag|carryboth|bags_.+|serve|sell|stir|shake|wrap|pour|order|placefood|refill|wine|showway|usher|hoho|sing|patrol)$/;
+   (sit/standup/handhold/escalatorhug/treehug/sidehug/forehead/twirl/
+   photopose/jump/play) own their legs by design and stay full-body.
+   Round21: feed/highfive/selfie leg tracks measured CONSTANT (range 0.000,
+   both heroes, shipped GLBs) -- layered too, loco legs under them. */
+const LAYER_CLIP = /^(wave|bow|clap|point|lookaround|heart|eat|drink|payphone|showclothes|holdplush|tryhat|showitem|receive|present|receiveflowers|flowers|umbrella|opendoor|pullchair|carrybag|carryboth|bags_.+|serve|sell|stir|shake|wrap|pour|order|placefood|refill|wine|showway|usher|hoho|sing|patrol|feed_.+|highfive_.+|selfie_.+)$/;
 class Person {
   constructor(s, height, kind) {
     const root = SKU.clone(s.g.scene), k = height / s.h; root.scale.setScalar(k); root.position.y = -s.y0 * k;
@@ -4655,8 +4657,7 @@ class Person {
     if (layered) {   // action clip stays cur (prop gating/busy tail read it); loco blend runs underneath
       if (!this._locoOn) { this._locoOn = true;
         for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
-        const amp0 = npc ? (Math.abs(sp) > .02 ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : 0)
-          : (Math.abs(sp) > .14 ? clamp(Math.abs(sp) / .72, .18, 1) : 0);   // round20 NPC sqrt init + hero linear init, layered path too
+        const amp0 = Math.abs(sp) > .02 ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : 0;   // round21: heroes sqrt too (linear .18 init = near-still legs under a layered wave at follow creep)
         this.locoW = { idle: 1 - amp0, walk: amp0, run: 0 }; }
       const la = this.acts[this.cur], lw = Math.abs(sp) > .14 ? 3 : 6;   // cruise: walk arm-swing breathes through at 25%; standing: action owns arms
       if (la) la.weight += clamp(lw - la.weight, -dt * 8, dt * 8); }
@@ -4664,9 +4665,11 @@ class Person {
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this._locoOn = true;
       this.cur = 'loco'; this.base = 'idle';
-      const amp0 = npc ? (Math.abs(sp) > .02 ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : 0)   // round20: linear .18 init + .14 gate left gesture->lane starts at tiny excursion/high cadence while W ramped (slide read); sqrt floor matches steady amp
-        : (Math.abs(sp) > .14 ? clamp(Math.abs(sp) / .72, .18, 1) : 0);   // heroes: busy-tail recovery short-step drag (action-legs)
+      const amp0 = Math.abs(sp) > .02 ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : 0;   // round21: sqrt init for heroes too -- linear .18 + .14 gate left gesture->lane / wave-follow starts at tiny excursion/high cadence while W ramped (Frank's leg-stop read); sqrt floor matches steady amp
       this.locoW = { idle: 1 - amp0, walk: amp0, run: 0 }; }   // swap-in/gesture->lane at cruise: phase was synced but walk weight ramped from 0, diluted excursion dragged the planted foot
+    if (this.cur === 'loco' && !this._locoOn) { this._locoOn = true;   // busy expiry during ACT.lock set cur='loco' without loco() ever scheduling walk/run: weights landed on stopped actions, legs idle-glided under the next translation
+      for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
+      if (!this.locoW) this.locoW = { idle: 1, walk: 0, run: 0 }; }
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     const wRun = this.acts.run && sp > 0 ? sm((sp - VWALK) / 1.2) : 0;   // signed sp: NPC reverse steps (waiter chair pull) never blend run
     // stride amplitude scales with speed and the cycle length scales with it:
@@ -4674,7 +4677,7 @@ class Person {
     // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
     // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
     // ground-per-cycle shrink together so the planted foot still matches.
-    const amp = npc ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : clamp(Math.abs(sp) / .72, .18, 1), wMove = sm((Math.abs(sp) - .005) / (npc ? .015 : .03)) * amp;   // round20 NPC: .03 ramp halved excursion at .02 creep (W=.17, +-4cm); heroes keep .03   // NPC amp sqrt: linear amp left creep/follow legs at 18-25% excursion diluted by idle (walk loop triggered, feet near-still = Frank's slide); sqrt keeps visible steps, phase denom matches excursion so planted sole still exact; heroes unchanged   // low-speed ramp settles to idle at stop; ampEff floor .05 keeps creep phase matched to the smaller excursion
+    const amp = clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1), wMove = sm((Math.abs(sp) - .005) / .015) * amp;   // round21: heroes take the NPC sqrt amp + .015 creep ramp -- linear amp left Frank/Sydney legs at 18-28% excursion (1.54 steps/s shuffle) at .05-.2 m/s follow/queue creep, reading as stopped legs under a wave; phase denom = W.walk either way, planted foot exact   // round20 NPC: .03 ramp halved excursion at .02 creep (W=.17, +-4cm); heroes keep .03   // NPC amp sqrt: linear amp left creep/follow legs at 18-25% excursion diluted by idle (walk loop triggered, feet near-still = Frank's slide); sqrt keeps visible steps, phase denom matches excursion so planted sole still exact; heroes unchanged   // low-speed ramp settles to idle at stop; ampEff floor .05 keeps creep phase matched to the smaller excursion
     // stop-settle (NPC): at a full stop the walk weight used to decay with
     // the phase frozen, dragging the planted foot up to ~.21 m to centre at
     // ~1.7 m/s (Santa greeting, lane end, blocked staff). Hold the weight
@@ -4731,6 +4734,7 @@ class Person {
       else a.timeScale = 1; }
   }
   gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; }
+    if (this.proc && !this.proc.carry) { procRestore(this); this.proc = null; }   // round21: procEmote no longer busy-blocks gestures; a live proc pose must not double-bend arms under the gesture clip
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered wave rides over walking legs, never fades them out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) this.acts[this.cur].fadeOut(.2);
@@ -5291,12 +5295,35 @@ const CR_MODEL_H = { barista: 1.0656, bartender: .9886, bobavendor: 1.0698, busi
   student: 1.0007, vendor: .9866, waiter: 1.0007 };
 const crK = e => e._k || e.h / (CR_MODEL_H[e.m] || 1);
 const CR_ONCE = /^(shoot|patrol|wave)$/;   // one-shot-shaped clips: clamp, never wrap (shoot seam is 91 deg)
-function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n];
-  if (e.cur) { if (n === 'walk' && e.cur !== 'idle') { e.acts[e.cur].stop(); e.acts[e.cur].weight = 0; } else e.acts[e.cur].fadeOut(fade); }   // action->walk: fading full-body clip dilutes leg excursion 1/(1+f) = planted-foot drag; stop it, arms snap one frame
-  if (n !== 'walk' && n !== 'idle' && e.acts.idle && e.cur !== 'idle') e.acts.idle.fadeOut(fade);   // setWalk left idle at 1-amp: serve/placefood diluted ~50% standing
+/* Round21 crowd layering (Frank's hypothesis, slim copies): action clips
+   (wave/serve/sip/coffee/commute/fold/shoot/show/work clips) carried
+   CONSTANT hips/thigh/shin/foot tracks (measured range 0.000 in shipped
+   crowd GLBs; strum foot-tap .110 excepted) and crowdPlay was single-clip:
+   walking cancelled the action outright, standing action owned the legs.
+   Now action tracks are stripped at load (crowdMake) and the clip plays as
+   an OVERLAY over the walk/idle leg base -- hands occupied, legs stepping,
+   same contract as Person LAYER_CLIP. e.cur = leg base, e.act = overlay. */
+function crowdPlay(e, n, fade = .4) { if (!e.acts[n]) return;
+  if (n !== 'walk' && n !== 'idle' && n !== 'strum') {   // action overlay over the leg base
+    if (!e.cur) crowdPlay(e, 'idle', 0);
+    if (e.act === n) return;
+    if (e.act && e.acts[e.act]) e.acts[e.act].fadeOut(fade);
+    const a = e.acts[n]; a.reset();
+    a.setLoop(CR_ONCE.test(n) ? THREE.LoopOnce : THREE.LoopRepeat, CR_ONCE.test(n) ? 1 : Infinity);
+    a.clampWhenFinished = CR_ONCE.test(n); a.weight = 6; a.fadeIn(fade).play(); e.act = n; return; }   // weight 6 vs leg-base upper sum 1: action owns arms (render loop eases to 3 while walking)
+  if (e.cur === n) return; const a = e.acts[n];
+  if (e.cur) e.acts[e.cur].fadeOut(fade);
   if (!((n === 'walk' || n === 'idle') && a.time > 0)) a.reset();   // keep stride phase across queue shuffles / stop-starts
-  a.setLoop(CR_ONCE.test(n) ? THREE.LoopOnce : THREE.LoopRepeat, CR_ONCE.test(n) ? 1 : Infinity);
-  a.clampWhenFinished = CR_ONCE.test(n); a.weight = 1; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }   // weight=1: setWalk left idle at 1-ampS (0 at cruise) -> bind pose on every stop
+  a.setLoop(THREE.LoopRepeat, Infinity); a.clampWhenFinished = false;
+  a.weight = 1; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }   // weight=1: setWalk left idle at 1-ampS (0 at cruise) -> bind pose on every stop
+function crowdAct(e, n, fade = .3) {   // set/clear the action overlay; base walk/idle untouched
+  if (n && n !== 'strum' && e.acts[n]) { crowdPlay(e, n, fade); return; }
+  if (e.act && e.acts[e.act]) e.acts[e.act].fadeOut(fade);
+  e.act = null;
+  if (n === 'strum' && e.acts.strum && e.cur !== 'strum') {   // strum keeps its foot-tap legs: full-body, body parked (perf), walking cancels it as before
+    if (e.cur) e.acts[e.cur].fadeOut(fade);
+    const a = e.acts.strum; a.reset().setLoop(THREE.LoopRepeat, Infinity);
+    a.clampWhenFinished = false; a.weight = 1; a.fadeIn(fade).play(); e.cur = 'strum'; } }
 const CR_ITEM_OFF = { fork: [0, -.02, .06], glass: [0, -.1, .05], coin: [0, -.03, .07], cup: [0, -.04, .05], tray: [0, -.03, .12] };
 function crEnsureItem(e, kind) {   // lazy per-kind item, created the first time that state needs it
   e.itemMeshes ??= {};
@@ -5349,9 +5376,9 @@ function crowdMake(e, s) {
   root.traverse(o => { if (o.isMesh) { o.material = mat; if (/^prop_/.test(o.name || '')) e.propNodes.push(o); }
     if (o.isBone && /^prop_/.test(o.name || '')) e.propBones[o.name] = o; });   // split prop meshes + waiter prop joints
   e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj); addBlink(root, 'frank');
-  e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 31, 30) : c);
+  e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 31, 30) : /^(idle|strum)$/.test(c.name) ? c : new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => !/^(hips|thigh|shin|foot)[._]/.test(t.name))));   // round21: action overlay strips leg/hip tracks, walk/idle base owns legs (see crowdPlay)
   e.b = {}; for (const n of [...SIT_BONES, 'head', 'chest', 'spine', 'neck', 'handL', 'handR']) e.b[n] = root.getObjectByName(n);
-  e.cur = null; crowdPlay(e, e.mode === 'walk' ? 'walk' : e.mode === 'work' && e.clip ? e.clip : 'idle'); e.mixer.update(R(0, 4));
+  e.cur = null; e.act = null; crowdPlay(e, e.mode === 'walk' ? 'walk' : 'idle'); if (e.mode === 'work' && e.clip) crowdAct(e, e.clip, 0); e.mixer.update(R(0, 4));
   e._wph = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1; e._ampS = e._impAmp;   // swap in at proxy phase/amp, normalised
   // a seated pose is set outright (not added on top), so the legs can never wind round when the idle clip leaves them alone;
   // the base quaternions are kept so anyone can sit down / stand up later by blending toward them
@@ -5389,7 +5416,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
   for (const n of CR_BONES) { if (!b[n]) continue; const base = e._poseBase.get(n);
     if (base && b[n].quaternion.equals(base.out)) b[n].quaternion.copy(base.clip); }
   const clipQ = {}; for (const n of CR_BONES) if (b[n]) clipQ[n] = b[n].quaternion.clone();
-  if (e.q && e.sitAmt > 0) { const waving = e.reactT > 0 || e.cur === 'wave';
+  if (e.q && e.sitAmt > 0) { const waving = e.reactT > 0 || e.cur === 'wave' || e.act === 'wave';
     const armClip = e.clipNow === 'sip' || e.clipNow === 'coffee';   // the drink clip owns the arms; lap slerp would erase the sip
     for (const n in e.q) { if (!b[n]) continue;
       if ((waving || armClip) && (n[0] === 'u' || n[0] === 'f')) continue;
@@ -6635,7 +6662,7 @@ function crowdTick(dt) {
     // tangential shoe slide) and pop its shoes inward on stops, while the
     // same kind drawn full gestured clean. Gate only when full is drawn;
     // a REAL turn (turnEff>.07) shuffle-steps even under a full clip.
-    const clipLegs = (e.clipNow || e.clipHold) && e.on && e.obj;
+    const clipLegs = e.clipNow === 'strum' && e.on && e.obj;   // round21: layered action overlay no longer owns legs -- turn shuffle steps under wave/serve/sip; only strum (foot tap) gates it
     const turnG = sitA < .5 && (!clipLegs || turnEff > .07) ? turnEff : 0;
     // lateral translation (hard-boundary projection/ease-out, furniture
     // axis-slide, final-mark/sit travel abeam, queue-shuffle corner):
@@ -6786,7 +6813,7 @@ function crowdTick(dt) {
     let walkSp = fwdSp >= backSp ? fwdSp : -backSp;
     // turn-in-place shuffle (see accumulation): pivot steps, gated off while
     // a work/sip clip owns the body or seated; pose overlays ride on top
-    const turnSp = e.sitAmt < .5 && (!(e.clipNow || e.clipHold) || (e._turnEff || 0) > .07) ? (e._turnEff || 0) : 0;
+    const turnSp = e.sitAmt < .5 && e.clipNow !== 'strum' ? (e._turnEff || 0) : 0;   // round21: shuffle under layered action overlay; strum foot-tap still owns legs
     if (turnSp > Math.abs(walkSp)) walkSp = turnSp;
     if (Math.abs(e._eff || 0) > Math.abs(walkSp)) walkSp = e._eff;   // lateral shuffle: full model cycles at the gait eff the proxy uses, never a frozen walk pose strafing
     // stride amplitude scales with speed, cycle length with it (see
@@ -6807,17 +6834,23 @@ function crowdTick(dt) {
     const groundSp = Math.max(Math.min(Math.hypot(e.avx || 0, e.avz || 0), Math.max(e.moving || 0, Math.abs(walkSp))), e._dispSp || 0) || Math.abs(walkSp);   // stale av held walk split-legged at standstill; measured displacement triggers walk even if a translator forgot moving/av
     const walking = groundSp > .008 || Math.abs(walkSp) > .012 || e._settling;   // concurrent creep trigger .008 (full models idle-glided .008-.02 while proxies stepped) + round19 walkSp .012; lateral/backward/turn/settle animate too
     const decayAmp = () => { e._ampS = e._impAmp; };   // amp memory is the gait loop's _impAmp (decays there after the settle step); just mirror it for swap-in
-    if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
+    if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdAct(e, null, .12); crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
       if (e.wantClip === 'walk') setWalk(1); else decayAmp(); }   // skip phase owned by gait loop (_shuffle x6, full+proxy alike)
     else {   // the hero queue interaction drives those people itself
       // wave only once roughly facing the hero (was waving to their back for ~.5 s while turning)
       const waveOk = e.reactT > 0 && (e.reactX === undefined ||
         Math.abs(angDiff(e.ry, Math.atan2(e.reactX - e.x, e.reactZ - e.z))) < .6);
-      let want = walking ? 'walk' : waveOk ? 'wave'   // never wave while translating   // hysteresis: queue-follow/brake creep .03-.08 m/s sustained on idle = glide; exit only when truly stopped
-        : e.clipHold ? e.clipHold.name : e.clipNow || 'idle';
+      // round21: action is an overlay, legs are the base -- wave/serve/sip/
+      // work clip keeps its arms while walking legs step under it (was:
+      // walking cancelled the action, standing action froze the legs)
+      const actWant = waveOk ? 'wave' : e.clipHold ? e.clipHold.name : e.clipNow || null;
+      let want = walking ? 'walk' : actWant === 'strum' ? 'strum' : 'idle';
       if (!e.acts[want]) want = 'idle';   // missing-clip guard: never freeze on a clip this model does not have
-      e.wantClip = want;
-      crowdPlay(e, want, want === 'walk' ? .03 : e.cur === 'walk' ? .12 : want === 'wave' ? .25 : .4);   // clip->walk fade .03: the fading clip's centred legs dilute walk excursion 1/(1+f) while phase assumes full amp (3 cm planted-foot drag per start at .12); wave raise is the greeting, .4 fade ate its first fifth
+      e.wantClip = actWant && e.acts[actWant] ? actWant : want;   // prop gating reads the action clip, not the leg base
+      crowdAct(e, actWant && e.acts[actWant] ? actWant : null, actWant === 'wave' ? .25 : .3);
+      crowdPlay(e, want, want === 'walk' ? .03 : e.cur === 'walk' ? .12 : .4);
+      if (e.act && e.acts[e.act]) { const aa = e.acts[e.act], lw = walking ? 3 : 6;   // cruise: walk arm-swing breathes through; standing: action owns arms
+        aa.weight += clamp(lw - aa.weight, -dt * 8, dt * 8); }
       if (want === 'walk') setWalk(1); else decayAmp();
     }
     // prop visibility before the frustum skip, so it is right on re-entry
@@ -8061,7 +8094,7 @@ function procRestore(p) {   // bones the old pose touched but the new one doesn'
   for (const [bone, base] of p._procBase) { const b = p.bone(bone);
     if (b && b.quaternion.equals(base.out)) b.quaternion.copy(base.clip); } }
 function procHold(p, dur, pose, name = null) { if (p) { procRestore(p); p.proc = { t: 0, dur, pose, hold: true, name }; } }
-function procEmote(p, dur, pose, name = null) { if (p) { procRestore(p); p.emote('idle'); p.proc = { t: 0, dur, pose, name }; } }
+function procEmote(p, dur, pose, name = null) { if (p) { procRestore(p); p.emote('idle', true); p.proc = { t: 0, dur, pose, name }; } }   // round21: emote('idle') set busy=1.8s (idle dur-.2) and Person.loco early-returned for heroes -- proc arms froze the legs while the root translated; looping idle keeps busy=0, loco legs run under the proc pose
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
   browse: k => [['upper_arm.R', .55 + Math.sin(k * 9) * .12, 0, -.15], ['forearm.R', .5, 0, 0], ['head', .28, Math.sin(k * 4) * .3, 0], ['chest', .12, 0, 0]],
@@ -11284,7 +11317,7 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
             e.moving = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, 1e-4);   // render loop picks walk from measured ground speed, never idle-glides
             e.avx = (e.x - ox) / Math.max(dt, 1e-4); e.avz = (e.z - oz) / Math.max(dt, 1e-4);
             if (e.obj) crowdPlace(e); } },
-          end(cancelled) { for (const m of movers) { m.e.moving = 0; m.e.avx = 0; m.e.avz = 0; m.e._shuffle = false; if (m.e.obj) crowdPlay(m.e, 'idle', .2);
+          end(cancelled) { for (const m of movers) { m.e.moving = 0; m.e.avx = 0; m.e.avz = 0; m.e._shuffle = false; if (m.e.obj) { crowdAct(m.e, null, .2); crowdPlay(m.e, 'idle', .2); }
             if (m.head && !cancelled) { m.e.qin = myAdv; if (m.e.obj) crowdPlace(m.e); }   // no facing snap: path turn already aims him west; queue director settles facing
             } } };   // ✕: head never entered, qin stays unset
         if (runSeq([par([walkTo({ syd: [[-10.6, -51.45 - myAdv * .75]], frk: [[-10.6, -50.6 - myAdv * .75]],
