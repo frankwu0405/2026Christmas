@@ -520,6 +520,15 @@ def main():
                         ("max(24px,env(safe-area-inset-left))",
                          "round31 cinematic: cine title clears a landscape notch")]:
         check(needle in src, f"street round31-cinematic: {why}", needle[:60])
+    # Round32 cinematic invariants: hover is not a held finger, held
+    # Enter cannot re-click Skip/FF, swell never carries between shots.
+    for needle, why in [("if (!(e.buttons & 1)) { if (pp) ptrs.delete(e.pointerId); return; }",
+                         "round32 cinematic: no-button hover during a shot cannot re-anchor joy/look after landing"),
+                        ("/^(Enter|NumpadEnter)$/.test(e.code)",
+                         "round32 cinematic: held Enter auto-repeat cannot re-click Skip/FF during a shot"),
+                        ("CINE_CAM.swell = 0;   // swell is sampler-written",
+                         "round32 cinematic: pre-render skip cannot swell music from the previous shot")]:
+        check(needle in src, f"street round32-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
