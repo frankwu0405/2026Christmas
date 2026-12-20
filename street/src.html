@@ -8642,7 +8642,17 @@ Person.prototype.update = function (dt) {
     }
     if (k >= 1) { procRestore(this); this.proc = null; }
   }
+  if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc && this.proc.name === 'seatedEat') {
+    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone('hand.R');
+    if (fork && hand && fork.parent && !fork.parent.isBone) {   // Frank's fork is a root node (sit clip parks it at y=-1: he ate with an empty fist); Sydney's is hand-parented already
+      this.wrap.updateMatrixWorld(true);
+      hand.getWorldPosition(_av); hand.getWorldQuaternion(_aq);
+      fork.parent.worldToLocal(_av); fork.position.copy(_av);
+      fork.parent.getWorldQuaternion(_aq2).invert();
+      fork.quaternion.copy(_aq2.multiply(_aq)).multiply(_forkQ);   // fork length (local -z) along the fingers (+y of the hand bone)
+    } }
 };
+const _aq2 = new THREE.Quaternion(), _forkQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
 /* procedural pose over the CURRENT clip (seated eat/drink keep the sit pose) */
 function procRestore(p) {   // bones the old pose touched but the new one doesn't must not stay rotated on constant tracks
   if (!p || !p._procBase) return;
@@ -8679,28 +8689,28 @@ const POSES = {
   smell: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', .7 * r, 0, -.3 * r], ['forearm.R', 1.15 * r, 0, 0], ['head', .3 * r, 0, .08 * r], ['chest', .08 * r, 0, 0]]; },
   order: k => [['upper_arm.R', .85, 0, -.1], ['forearm.R', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, .15, 0], ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0]],   // L cradles at CARRY values: a cup/plush in the non-order hand rides level, not the idle arm
   orderL: k => [['upper_arm.L', .85, 0, .1], ['forearm.L', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, -.15, 0], ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0]],   // mirror: item in R, she orders with the free L instead of swinging the item at the clerk (round23)
-  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', 1.15 * r, 0, -.5 * r], ['forearm.R', .05 * r, 0, 0], ['head', -.06 * r, 0, .06 * r], ['chest', .55 * r, 0, 0]]; },   // lean+reach sized for the 1.90 m seat spacing: glasses meet over the table centre
+  toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', .7 * r, 0, -.5 * r], ['forearm.R', -.2 * r, 0, 0], ['head', -.06 * r, 0, .06 * r], ['chest', .3 * r, 0, 0]]; },   // stem stays in the fist (glass off z .03): bowl raised toward the table centre, no .55 chest dive hiding the face
   /* seated at a table: forearms forward onto the tabletop, then fork/cup to mouth */
   seatedEat: k => {   // dip to the plate -> scoop -> lift to the mouth -> bite/chew -> fork back to the plate
-    const keys = [[0, .62, .45, .2, .12], [.22, .92, .32, .34, .2], [.38, .88, .42, .3, .18],
-      [.58, .72, 1.58, .02, .06], [.72, .72, 1.52, .1, .07], [.86, .8, .7, .18, .12], [1, .62, .45, .2, .12]];
+    const keys = [[0, .35, .1, .2, .12, -.25], [.22, .5, -.2, .34, .2, -.4], [.38, .48, -.05, .3, .18, -.4],
+      [.58, 1.05, .35, .02, .06, -.55], [.72, 1.0, .3, .1, .07, -.55], [.86, .55, .05, .18, .12, -.35], [1, .35, .1, .2, .12, -.25]];   // FK-remapped over the sit base (old keys double-bent: fork hand stopped at the chest, never the plate or mouth)
     let a = keys[0], b = keys[keys.length - 1];
     for (let i = 0; i + 1 < keys.length; i++) if (k >= keys[i][0] && k <= keys[i + 1][0]) { a = keys[i]; b = keys[i + 1]; break; }
     const u = clamp((k - a[0]) / Math.max(.001, b[0] - a[0]), 0, 1), e = u * u * (3 - 2 * u);
     const L = j => a[j] + (b[j] - a[j]) * e;
     const scoop = k > .18 && k < .42 ? Math.sin(k * 46) * .035 : 0;          // cutting/scooping wiggle at the plate
     const chew = k > .58 && k < .86 ? Math.sin(k * 52) * .045 : 0;           // jaw/head chew after the bite
-    return [['upper_arm.R', L(1) + scoop, 0, -.18], ['forearm.R', L(2) - scoop, 0, 0],
-      ['upper_arm.L', .55, 0, .22], ['forearm.L', .5, 0, 0],               // left hand steadies the plate
+    return [['upper_arm.R', L(1) + scoop, 0, L(5)], ['forearm.R', L(2) - scoop, 0, 0],
+      ['upper_arm.L', .3, 0, .4], ['forearm.L', -.1, 0, 0],               // left hand down toward the table, steadying the plate
       ['head', L(3) + chew, 0, chew * .6], ['chest', L(4), 0, 0]]; },
   sipGlass: k => { const r = Math.sin(Math.min(1, k * 1.12) * PI);   // glass to the lips and tilt, distinct from the toast reach
-    return [['upper_arm.R', .55 + r * .28, 0, -.34 * r], ['forearm.R', .55 + r * 1.08, 0, 0],
+    return [['upper_arm.R', .45 + r * .6, 0, -.55 * r], ['forearm.R', .1 + r * .35, 0, 0],   // FK over sit base: bowl rim reaches the mouth, stem in fist
       ['upper_arm.L', .45, 0, .2], ['forearm.L', .6, 0, 0], ['head', .06 - .24 * r, 0, 0], ['chest', .05, 0, 0]]; },
-  menuHold: k => [['upper_arm.R', .62, 0, -.42], ['forearm.R', .72 + Math.sin(k * 7) * .05, 0, 0],   // menu held open in both hands, read
-    ['upper_arm.L', .62, 0, .42], ['forearm.L', .72, 0, 0],
+  menuHold: k => [['upper_arm.R', .3, 0, -.6], ['forearm.R', -.05 + Math.sin(k * 7) * .05, 0, 0],   // menu tilted up (heldTiltX), bottom corners in both fists, read
+    ['upper_arm.L', .3, 0, .6], ['forearm.L', -.05, 0, 0],
     ['head', .3, Math.sin(k * 3.4) * .16, 0], ['chest', .1, 0, 0]],
   seatedDrink: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
-    return [['upper_arm.R', .5 + r * .35, 0, -.3 * r], ['forearm.R', .55 + r * 1.15, 0, 0],
+    return [['upper_arm.R', .45 + r * .6, 0, -.55 * r], ['forearm.R', .1 + r * .35, 0, 0],   // cup rim to the lips over the sit base (was chest-high)
       ['upper_arm.L', .45, 0, .2], ['forearm.L', .6, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
   warmhands: k => [['upper_arm.R', .55, 0, -.45], ['forearm.R', .75 + Math.sin(k * 14) * .08, 0, 0], ['upper_arm.L', .55, 0, .45], ['forearm.L', .75 - Math.sin(k * 14) * .08, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],
   scan: k => { const r = Math.sin(Math.min(1, k * 1.3) * PI); return [['upper_arm.R', 1.0 * r, 0, -.15 * r], ['forearm.R', .35 * r + Math.sin(k * 12) * .06, 0, 0], ['head', .12 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },   // phone/item up at reader height (FK y~.92), was .85 under the counter
@@ -8772,16 +8782,16 @@ const POSES = {
   decorate: k => [['upper_arm.R', .78 + Math.sin(k * 9) * .1, 0, -.18], ['forearm.R', .55 + Math.cos(k * 9) * .14, 0, 0],
     ['upper_arm.L', .62, 0, .3], ['forearm.L', .5, 0, 0], ['head', .34, 0, 0], ['chest', .14, 0, 0]],
   drinkL: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);   // left-hand cup to the mouth, right hand cradles its prop
-    return [['upper_arm.L', .5 + r * .35, 0, .3 * r], ['forearm.L', .55 + r * 1.15, 0, 0],
+    return [['upper_arm.L', .5 + r * .85, 0, .3 - r * .65], ['forearm.L', 1.0 + r * .25, 0, 0],   // FK: rim/straw reach the mouth, not the cheek (adduct as it rises)
             ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
   eatL: k => { const r = Math.sin(k * PI * 2) * .5 + .5;
-    return [['upper_arm.L', .55 + r * .25, 0, .15], ['forearm.L', .55 + r * 1.05, 0, 0],
+    return [['upper_arm.L', .5 + r * .8, 0, .3 - r * .6], ['forearm.L', 1.0 + r * .2, 0, 0],
             ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0], ['head', .16 + .1 * r, 0, 0], ['chest', .1, 0, 0]]; },
   drinkR: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);   // right-hand cup to the mouth, left hand cradles its prop (mirror of drinkL: the two-arm drink clip swung the plush/bag in the other hand)
-    return [['upper_arm.R', .5 + r * .35, 0, -.3 * r], ['forearm.R', .55 + r * 1.15, 0, 0],
+    return [['upper_arm.R', .5 + r * .85, 0, -.3 + r * .65], ['forearm.R', 1.0 + r * .25, 0, 0],   // FK: rim/straw reach the mouth, not the cheek (adduct as it rises)
             ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
   eatR: k => { const r = Math.sin(k * PI * 2) * .5 + .5;
-    return [['upper_arm.R', .55 + r * .25, 0, -.15], ['forearm.R', .55 + r * 1.05, 0, 0],
+    return [['upper_arm.R', .5 + r * .8, 0, -.3 + r * .6], ['forearm.R', 1.0 + r * .2, 0, 0],   // bite reaches the mouth, not chest height
             ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0], ['head', .16 + .1 * r, 0, 0], ['chest', .1, 0, 0]]; },
   shareSip: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
     return [['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
@@ -8802,8 +8812,8 @@ function dynProp(name, build, home, ry = 0) {
 }
 const giftBuild = (c1, c2) => g => { g.add(dynBox(.34, .26, .3, c1, 0, .13, 0), dynBox(.36, .05, .32, c2, 0, .28, 0),
   dynBox(.07, .28, .32, c2, 0, .14, 0), dynBox(.36, .28, .07, c2, 0, .14, 0)); };
-const bagBuild = c => g => { g.add(dynBox(.34, .42, .16, c, 0, .21, 0));
-  for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(.09, .014, 6, 14, PI), dynMat('#f4ead7')); h.position.set(s * .08, .42, 0); g.add(h); } };
+const bagBuild = c => g => { g.add(dynBox(.30, .30, .14, c, 0, .15, 0));   // sized to the baked carry bags: handle apex .37, off -.34 puts the fist on the handles and the base clear of the floor (was .51 tall: handles at shoulder height, fist inside the bag mouth)
+  for (const s of [-1, 1]) { const h = new THREE.Mesh(new THREE.TorusGeometry(.07, .013, 6, 14, PI), dynMat('#f4ead7')); h.position.set(s * .07, .30, 0); g.add(h); } };
 const cupBuild = g => { g.add(dynCyl(.055, .042, .13, '#fbf6ef', 0, .065, 0), dynCyl(.058, .058, .025, '#7a2430', 0, .14, 0),
   dynCyl(.048, .048, .012, '#4a2a16', 0, .128, 0)); };
 const glassBuild = g => { g.add(dynCyl(.012, .012, .11, '#d8e2ea', 0, .055, 0), dynCyl(.05, .035, .02, '#d8e2ea', 0, .01, 0),
@@ -8892,6 +8902,9 @@ function heldTick(dt = 1 / 60) {
       prop.position.lerpVectors(h.from, _av2, e); prop.position.y += Math.sin(e * PI) * .07;   // small hand-over arc
       prop.rotation.y = h.fromRy + angDiff(h.fromRy, f + h.ryOff) * e;
     } else { prop.position.copy(_av2); prop.rotation.y = f + h.ryOff; }
+    if (prop.userData.heldTiltX !== undefined && !(typeof DYN !== 'undefined' && (prop === DYN.bottle || prop === DYN.glassS || prop === DYN.glassF))) {
+      prop.rotation.order = 'YXZ';   // flat props (menu/ticket) tilt up into the fist as the pickup arc lands, settle flat on set-down (putting branch)
+      prop.rotation.x = prop.userData.heldTiltX * (h.t !== undefined && h.t < 1 ? ease(h.t) : 1); }
     if (typeof DYN !== 'undefined' && prop === DYN.bottle) {   // the pour really tilts the bottle toward the glass
       const pouring = h.person.cur === 'wine' || h.person.cur === 'refill';
       h.tilt = (h.tilt || 0) + ((pouring ? .85 : 0) - (h.tilt || 0)) * .14;
@@ -10852,6 +10865,7 @@ dynProp('shopBag', bagBuild('#2a7a8c'), [-17.55, WALK + 1.06, -36.3]);
 DYN.shopBag.visible = false;   // appears only when the clerk bags a purchase into it
 dynProp('ticket', g => { g.add(dynBox(.3, .015, .13, '#f6e7c8', 0, 0, 0), dynBox(.3, .017, .035, '#c41f2e', 0, 0, -.04)); },
   [-18.6, CF + 1.16, -83.35]);   // counter centre, within the clerk's reach
+DYN.ticket.userData.heldTiltX = -1.15;   // pinched upright in the fist, not balanced flat like a tray
 dynProp('ornament', g => { g.add(dynSph(.1, '#c41f2e', 0, .12, 0), dynCyl(.035, .035, .05, '#d4a640', 0, .245, 0)); },
   [19.2, WALK + 1.16, -16.48]);                                        // a real back-shelf ornament slot
 dynProp('snowGlobe', g => { g.add(dynCyl(.115, .135, .09, '#4a2a1a', 0, .045, 0),
@@ -10936,6 +10950,7 @@ const menuBuild = g => { g.add(dynBox(.22, .018, .30, '#5a1622', 0, .009, 0), dy
   dynBox(.22, .02, .05, '#d4a640', 0, .012, -.11)); };   // sized/oriented per seat at the table: corners stay on the cloth top
 dynProp('menuS', menuBuild, [-30.42, WALK + 1.61, -44.7], PI / 2);   // mantel shelf front edge: reach .62 from the mantel mark
 dynProp('menuF', menuBuild, [-30.42, WALK + 1.645, -44.7], PI / 2);
+DYN.menuS.userData.heldTiltX = DYN.menuF.userData.heldTiltX = -1.05;   // held open and tilted up to read, bottom edge in the fists (was a flat tray at chest height)
 dynProp('notepad', g => { g.add(dynBox(.16, .018, .23, '#fbf6ef', 0, .009, 0), dynBox(.16, .02, .04, '#2a2a2e', 0, .01, -.09),
   dynBox(.02, .014, .15, '#d4a640', .05, .026, 0)); }, [-30.42, WALK + 1.61, -45.05], PI / 2);   // reach .69 from the mantel mark
 dynProp('bottle', g => { g.add(dynCyl(.046, .05, .22, '#173d26', 0, .11, 0), dynCyl(.015, .046, .07, '#173d26', 0, .255, 0),
@@ -11102,8 +11117,8 @@ dynProp('hpTray', g => { const ring = new THREE.Mesh(new THREE.TorusGeometry(.3,
       g.add(dynCyl(.07, .06, .02, '#f4efe6', px, .012, pz));
       const m = dynSph(.035, ['#e8a0a0', '#9cc070', '#f4e0b0', '#c8925a', '#f2f2f2', '#7a9a4a'][k], px, .035, pz); m.scale.set(1.4, .55, 1.4); g.add(m); } },
   [18.72, WALK + 1.02, -72.5]);                                        // ingredient plates ring, homed in the fridge; carried to the hero table
-const chopBuild = g => { for (const dz of [-.012, .012]) { const c = dynCyl(.004, .007, .26, '#8a5a34', 0, 0, dz);
-    c.rotation.z = PI / 2.6; g.add(c); } };
+const chopBuild = g => { for (const dx of [-.012, .012]) { const c = dynCyl(.004, .007, .26, '#8a5a34', dx, 0, .05);
+    c.rotation.x = PI / 2; c.rotation.y = dx * 4; g.add(c); } };   // sticks point forward from the fist, tips to the bowl/mouth (was near-vertical, spearing up past the hand)
 dynProp('chopS', chopBuild, [13.82, WALK + .8, -70.98]);               // beside Sydney's bowl
 dynProp('chopF', chopBuild, [14.38, WALK + .8, -71.42]);               // beside Frank's bowl
 /* wardrobe try-on/show, holder-aware: Sydney or Frank can hold the top up.
@@ -11235,7 +11250,7 @@ function unpocketTicket(side = freeHand(PEOPLE.sydney), who = 'sydney') { const 
   ACT.pocketList = ACT.pocketList.filter(q => q !== t);
   t.visible = true;
   t.position.set(who === 'frank' ? FR.x : P.x, (who === 'frank' ? (FR.y ?? Y) : Y) + 1, who === 'frank' ? FR.z : P.z);   // out of HIS/HER pocket at the gate, never arced in from the counter where it was pocketed
-  attach(t, PEOPLE[who], side, [0, -.02, .05]);
+  attach(t, PEOPLE[who], side, [0, -.06, .05]);
   return true; }
 function collectTicket() { const t = DYN.ticket;   // staff have gathered the stub: reset for the next sale, Sydney holds nothing
   detach(t, [t.userData.home.x, t.userData.home.y, t.userData.home.z], t.userData.homeRy);
@@ -11367,7 +11382,7 @@ const SHOP_META = {
     price: 690,   // board price, stated at the till
     extra: prop => [{ label: '🧸 Hug', fn: () => showSeq(prop, 'holdplush', 2.6) }],
     pb: [[[-13.75, -25.3]], [[-13.75, -24.25]], -PI / 2, PI] },
-  ornament: { till: 'orn', label: 'the ornament', off: [0, -.16, .05], suppress: 'prop_gift', pocketable: 'owned',
+  ornament: { till: 'orn', label: 'the ornament', off: [0, -.25, .04], suppress: 'prop_gift', pocketable: 'owned',   // cap in the fist, ball below (was fist inside the ball)
     price: 290,   // board price, stated at the till
     extra: prop => [{ label: '✨ Show Frank', fn: () => showSeq(prop, 'showitem', 2.0) }],
     pb: [[[18.55, -16.48]], [[17.6, -15.6]], PI / 2, 2.33] },
@@ -11375,7 +11390,7 @@ const SHOP_META = {
     price: 350,   // board price, stated at the till
     extra: prop => [{ label: '📖 Show Frank', fn: () => showSeq(prop, 'showitem', 2.0) }],
     pb: [[[14.55, -40.7]], [[14.55, -39.6]], PI / 2, 2.85] },
-  giftBox: { till: 'plush', label: 'the gift', off: [0, -.05, .07], suppress: 'prop_gift',
+  giftBox: { till: 'plush', label: 'the gift', off: [0, -.14, .10], suppress: 'prop_gift',   // cradled below the chin, clear of face/hair
     price: 390,   // board price, stated at the till
     extra: prop => [{ label: '🎀 Show Frank', fn: () => showSeq(prop, 'showitem', 2.0) }],
     pb: [[[-16.95, -14.45]], [[-16.95, -13.85]], -PI / 2, -PI / 2] },
@@ -11400,7 +11415,7 @@ const SHOP_META = {
         doStep(() => say2(prop.userData.owned ? '這個很襯你，已經是你的了 · It suits you — already yours, carry it or put it in the bag' : '這個很襯你 · It suits you — pay at the Maison till, or put it back'))],
         () => refreshAct(), { checkpoint: true, cleanup: () => [] }); } }],
     pb: [[[13.85, -38.0]], [[13.85, -37.1]], PI / 2, 2.2] },
-  snowGlobe: { till: 'orn', label: 'the snow globe', off: [0, -.18, .06], suppress: 'prop_gift',
+  snowGlobe: { till: 'orn', label: 'the snow globe', off: [0, -.03, .07], suppress: 'prop_gift',   // base in the palm, globe above (was fist inside the globe)
     price: 450,   // board price in the ornament shop, stated at the till
     extra: prop => [{ label: '🔮 Shake the snow globe', fn: () => { const sd = ACT.held.get(prop)?.side || 'R';
         runSeq([...approachFrankSteps(), faceEachOther(), procStep('sydney', sd === 'L' ? 'shakeL' : 'shake', 2.2, true, 2.2),
@@ -11408,11 +11423,11 @@ const SHOP_META = {
           { checkpoint: true, cleanup: () => [] }); } },
       { label: '✨ Show Frank', fn: () => showSeq(prop, 'showitem', 2.0) }],
     pb: [[[13.85, -15.7]], [[13.85, -14.85]], PI / 2, 2.2] },
-  cookieBox: { till: 'bake', label: 'the cookie box', off: [0, -.05, .07], suppress: 'prop_gift',
+  cookieBox: { till: 'bake', label: 'the cookie box', off: [0, -.12, .10], suppress: 'prop_gift',
     price: 880,   // the two-person class + box, stated in the class label, on the board, and at the baking till
     extra: prop => [{ label: '🍪 Show Frank', fn: () => showSeq(prop, 'showitem', 2.0) }],
     pb: [[[-15.75, -41.35]], [[-15.75, -42.25]], -PI / 2, -PI / 2] },
-  bouquet: { label: 'the bouquet', off: [0, -.06, .06], suppress: 'prop_bouquet', noPay: true,   // Frank 請客 at the florist: no till, no pay extra, re-gift spawns a fresh one
+  bouquet: { label: 'the bouquet', off: [0, -.18, .08], suppress: 'prop_bouquet', noPay: true,   // grip stems mid-length, blooms clear of the face   // Frank 請客 at the florist: no till, no pay extra, re-gift spawns a fresh one
     extra: prop => [{ label: '💐 Show Frank', fn: () => showSeq(prop, 'showitem', 2.0) }],
     pb: [[[16.85, -60.55]], [[16.35, -59.5]], PI / 2, 2.69] },
 };
@@ -11444,8 +11459,8 @@ function spawnCatalogItem(kind) {
   const meta = POCHA_META[kind], g = new THREE.Group();
   g.visible = false;
   g.userData = { name: kind, shopItem: kind, till: 'plush', label: meta.label,
-    collection: true, collGroup: meta.grp, loaded: false, off: [0, -.13, .1],
-    suppress: 'prop_plush', pocketOff: [0, -.13, .1], pocketSuppress: 'prop_plush',
+    collection: true, collGroup: meta.grp, loaded: false, off: [0, -.42 * meta.h, .1],   // grip scales with the model: a .45 hoodie/tee cradles like the .30 plush, not spearing the face
+    suppress: 'prop_plush', pocketOff: [0, -.42 * meta.h, .1], pocketSuppress: 'prop_plush',
     holdingExtra: [{ label: '👀 Show Frank', fn: () => showSeq(g, 'showitem', 2.0) }] };
   scene.add(g);
   const fill = tpl => { g.clear(); for (const ch of tpl.children) g.add(ch.clone(true));
@@ -12842,8 +12857,8 @@ function rsvSeatedState() {
       doStep(() => { RSV.stage = 'order'; RSV.menus = true; say2('The menu · 菜單'); if (window.MEM) MEM.menu('etoile'); }),
       ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP check-in skips wrapper auto-pocket: a keepsake in her R / his L must tuck away or the menu attach refuses and they mime holding air
       par([procStep('sydney', 'reach', .35, true, .85), procStep('frank', 'reachL', .35, true, .85)]),
-      doStep(() => { attach(DYN.menuS, PEOPLE.sydney, 'R', [0, -.02, .16], 0, 'prop_tray');
-        attach(DYN.menuF, PEOPLE.frank, 'L', [0, -.02, .16], 0, 'prop_tray'); }),   // menus taken at reach peak, held open, not waved over flat on the cloth
+      doStep(() => { attach(DYN.menuS, PEOPLE.sydney, 'R', [0, -.02, .04], 0, 'prop_tray');
+        attach(DYN.menuF, PEOPLE.frank, 'L', [0, -.02, .04], 0, 'prop_tray'); }),   // menus taken at reach peak, held open, not waved over flat on the cloth
       wait(.5),
       par([procStep('sydney', 'menuHold', 2.6, true), procStep('frank', 'menuHold', 2.6, true)]),
       par([procStep('sydney', 'reach', .35, true, .85), procStep('frank', 'reachL', .35, true, .85)]),
@@ -13121,8 +13136,8 @@ function rsvSeatedState() {
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsake in an R hand: tuck it away or the glass attach refuses and the toast sips phantom portions
         par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
-        doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .20]);
-          attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .20]); }),   // stem grip, bowl ahead of the hand toward the table centre
+        doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .03]);
+          attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .03]); }),   // stem in the fist, bowl above it (was .20 ahead: glass floated a hand-span in front of empty fingers)
         par([procStep('sydney', 'toast', 2.0, true), procStep('frank', 'toast', 2.0, true),
           step(2.0, k => { if (k > .45 && !RSV._clinked) { RSV._clinked = 1; say2('To us · 敬我們'); RSV.toast = true;
             if (ACT.held.has(DYN.glassS)) sipGlass(DYN.glassS);   // only a glass really in hand loses a sip
@@ -13140,8 +13155,8 @@ function rsvSeatedState() {
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // 🥂 Sip is pocket-exempt and MP skips auto-pocket: keepsake R must tuck away or both glasses sip phantom portions from the cloth
         par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
-        doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .20]);
-          attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .20]); }),
+        doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .03]);
+          attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .03]); }),
         par([procStep('sydney', 'sipGlass', 2.0, true), procStep('frank', 'sipGlass', 2.0, true),
           step(2.0, k => { for (const g of [DYN.glassS, DYN.glassF]) {   // level falls through the sip, not after it
             const from = (g.userData.sips || 0) / GLASS_MAX, to = Math.max(0, (g.userData.sips || 0) - 1) / GLASS_MAX;
@@ -13831,8 +13846,8 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
   ...(BAKE.stage === 'bake' ? [{ label: '🔥 送進烤箱 Bake them', fn: () => { const c = bakeTeacher(); let done2 = false;
       runSeq([staffReady(c), ...bakeIslandSteps(), ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pocket take-outs tuck away: trays land in real R hands, not refused into a keepsake fist
         par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
-        doStep(() => { attach(DYN.bakeTrayS, PEOPLE.sydney, 'R', [0, -.02, .1], 0, 'prop_plate');
-          attach(DYN.bakeTrayF, PEOPLE.frank, 'R', [0, -.02, .1], 0, 'prop_plate'); }),
+        doStep(() => { attach(DYN.bakeTrayS, PEOPLE.sydney, 'R', [0, -.02, .17], 0, 'prop_plate');
+          attach(DYN.bakeTrayF, PEOPLE.frank, 'R', [0, -.02, .17], 0, 'prop_plate'); }),
         wait(.5),
         walkTo({ syd: [[-15.8, -46.9]], frk: [[-15.8, -45.7]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2 + .4, .24, 4.2] }),
         arrivedOrCancel('sydney', -15.8, -46.9), arrivedOrCancel('frank', -15.8, -45.7, '等 Frank 過來 · Wait for Frank', 2.0),
@@ -13859,8 +13874,8 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
           detach(DYN.bakeTrayF, [-16.75, WALK + 1.06, -45.7], 0); say2('烤好了，金黃金黃的 · Golden — careful, hot'); }),
         wait(.5),
         par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
-        doStep(() => { attach(DYN.bakeTrayS, PEOPLE.sydney, 'R', [0, -.02, .1], 0, 'prop_plate');
-          attach(DYN.bakeTrayF, PEOPLE.frank, 'R', [0, -.02, .1], 0, 'prop_plate'); }),
+        doStep(() => { attach(DYN.bakeTrayS, PEOPLE.sydney, 'R', [0, -.02, .17], 0, 'prop_plate');
+          attach(DYN.bakeTrayF, PEOPLE.frank, 'R', [0, -.02, .17], 0, 'prop_plate'); }),
         wait(.5), ...bakeIslandSteps(),
         par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
         doStep(() => { detach(DYN.bakeTrayS, [DYN.bakeTrayS.userData.home.x, DYN.bakeTrayS.userData.home.y, DYN.bakeTrayS.userData.home.z], 0);
@@ -14587,8 +14602,8 @@ function hotpotSeatedState(phase = {}) {
     ...(HP.served ? [{ info: true, label: '🥢 開動', fn: () => partialStand() ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // chopsticks land in real R hands, not refused into keepsake fists
         par([procStep('sydney', 'reach', .4, true, .85), procStep('frank', 'reach', .4, true, .85)]),
-        doStep(() => { attach(DYN.chopS, PEOPLE.sydney, 'R', [0, -.02, .08]);
-          attach(DYN.chopF, PEOPLE.frank, 'R', [0, -.02, .08]); }),   // chopsticks picked up at reach peak, never teleported into fists
+        doStep(() => { attach(DYN.chopS, PEOPLE.sydney, 'R', [0, -.02, .02]);
+          attach(DYN.chopF, PEOPLE.frank, 'R', [0, -.02, .02]); }),   // chopsticks picked up at reach peak, never teleported into fists
         wait(.4),
         par([procStep('sydney', 'seatedEat', 2.6, true), procStep('frank', 'seatedEat', 2.6, true)]),
         par([procStep('sydney', 'reach', .4, true, .85), procStep('frank', 'reach', .4, true, .85)]),
@@ -14975,7 +14990,7 @@ function popcornPutBack() {   // reverse of the buy: counter, then the seller ca
       wait(.45),
       staffFace(c, 18.55, ZM - .9),
       staffPose(c, 'reach', .45, .9),
-      doStep(() => { if (arrived && c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .05], 0, '*'); }),
+      doStep(() => { if (arrived && c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .14], 0, '*'); }),
       wait(.45),
       staffWalk(c, [[20.65, ZM + 1.15]], 1.2),
       staffFace(c, 20.65, ZM + 1.9),
@@ -15009,19 +15024,19 @@ function buyPopcorn() {   // concessions menu item (below), not its own proximit
     ...sydPocketDestSteps(plan),
     ...pay.steps,
     procStep('frank', pay.side === 'L' ? 'scanL' : 'scan', .55, false, 1.4),   // Frank taps: beep at scan peak, destination hand takes it; other hands keep their cocoa
-    doStep(() => { paid = true; servePaidLatch(DYN.popcorn, dest.who, takeSide, [0, -.24, .05]); say2('Frank 請客 · Frank pays NT$90 嗶'); }),
+    doStep(() => { paid = true; servePaidLatch(DYN.popcorn, dest.who, takeSide, [0, -.24, .14]); say2('Frank 請客 · Frank pays NT$90 嗶'); }),
     restockStep(DYN.popcorn),   // binned/set-down bucket restocks in the kettle, never arcs in from the bin
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2),      // behind-counter lane to the kettle, clear of the usher's post and the kettle body (.75 m south of it)
     staffFace(c, 20.65, ZM + 1.9),
     staffPose(c, 'pullchair', .55, 1.1),   // both hands scoop/fill the bucket in the kettle before it comes out
     staffPose(c, 'reach', .45, .9),
-    doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .05], 0, '*'); }),   // fresh bucket from the kettle, hand at the rim, at reach peak
+    doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .14], 0, '*'); }),   // fresh bucket from the kettle, hand at the rim, at reach peak
     wait(.45),
     staffWalk(c, [[20.65, ZM - .9]], 1.2),
     staffFace(c, 18.55, ZM - .9),
     ...staffPlace(c, DYN.popcorn, [19.6, CF + 1.16, ZM - .9]),   // counter centre: 1.05 m, not 1.40
     procStep(dest.who, destReachPose(dest.who, takeSide), .45, false, .9),
-    doStep(() => { attach(DYN.popcorn, PEOPLE[dest.who], takeSide, [0, -.24, .05]);
+    doStep(() => { attach(DYN.popcorn, PEOPLE[dest.who], takeSide, [0, -.24, .14]);
       say2(dest.who === 'frank' ? 'Frank carries the popcorn · Frank 拿爆米花' : 'Popcorn for two · 爆米花'); ACT.staffHold.delete(c); }),
     wait(.45),
     ...bagsAttachNowSteps(pay.bagsDown),   // bags back in hand (one if Frank took the bucket, both if Sydney did), never left at the counter
@@ -15043,7 +15058,7 @@ function concReturnSteps(c, prop, sellerHome = true) {   // seller returns a sta
       ? [staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9), staffRelease(c)] : [];
   const isPop = prop === DYN.popcorn, steps = [];   // popcorn home is the kettle: return via the buy lane, bucket grip at the rim
   if (!held) steps.push(staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9),
-    ...staffFetch(c, prop, 'R', isPop ? [0, -.24, .05] : [0, -.08, .05]));   // on the counter: fetch it back first
+    ...staffFetch(c, prop, 'R', isPop ? [0, -.24, .14] : [0, -.08, .05]));   // on the counter: fetch it back first
   steps.push(staffWalk(c, [isPop ? [20.65, ZM + 1.15] : [20.35, home.z]], 1.2), staffFace(c, home.x, home.z, .4),
     ...staffPlace(c, prop, [home.x, home.y, home.z]),
     staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9), staffRelease(c));
@@ -15070,14 +15085,14 @@ function buyConcession(prop, sayLine, price) {   // concessions menu item, not i
       ...sydPocketDestSteps(plan),
       ...pay.steps,
       procStep('frank', pay.side === 'L' ? 'scanL' : 'scan', .55, false, 1.4),   // Frank taps: beep at scan peak, never the destination hand
-      doStep(() => { paid = true; servePaidLatch(prop, dest.who, takeSide, [0, -.06, .05]); say2(`Frank 請客 · Frank pays NT$${price} 嗶`); }),
+      doStep(() => { paid = true; servePaidLatch(prop, dest.who, takeSide, (prop === DYN.hotdog || prop === DYN.churros) ? [0, -.06, .12] : [0, -.06, .05]);   // long food held by the near end, clear of forearm/belly say2(`Frank 請客 · Frank pays NT$${price} 嗶`); }),
       restockStep(prop),
       staffWalk(c, [[20.35, home.z]], 1.2), staffFace(c, home.x, home.z, .4),
       ...staffFetch(c, prop, 'R', [0, -.08, .05]),
       staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9),
       ...staffPlace(c, prop, [19.6, CF + 1.16, ZM - .9]),
       procStep(dest.who, destReachPose(dest.who, takeSide), .45, false, .9),
-      doStep(() => { attach(prop, PEOPLE[dest.who], takeSide, [0, -.06, .05]);
+      doStep(() => { attach(prop, PEOPLE[dest.who], takeSide, (prop === DYN.hotdog || prop === DYN.churros) ? [0, -.06, .12] : [0, -.06, .05]);
         say2(dest.who === 'frank' ? 'Frank carries it · Frank 先拿著' : 'Here you are · 給你'); ACT.staffHold.delete(c); }),
       wait(.45),
       ...bagsAttachNowSteps(pay.bagsDown),
@@ -15111,18 +15126,18 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
     ...sydPocketDestSteps(plan),
     ...pay.steps,
     procStep('frank', pay.side === 'L' ? 'scanL' : 'scan', .55, false, 1.4),   // Frank taps for the combo: beep at scan peak
-    doStep(() => { paid = true; servePaidLatch(DYN.popcorn, popDest.who, popDest.side, [0, -.24, .05]);
+    doStep(() => { paid = true; servePaidLatch(DYN.popcorn, popDest.who, popDest.side, [0, -.24, .14]);
       servePaidLatch(DYN.cola, colaDest.who, colaDest.side, [0, -.06, .05]); say2('Frank 請客 · Frank pays NT$140 嗶'); }),
     restockStep(DYN.popcorn), restockStep(DYN.cola),
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2), staffFace(c, 20.65, ZM + 1.9),
     staffPose(c, 'pullchair', .55, 1.1),   // scoop/fill in the kettle, combo too
     staffPose(c, 'reach', .45, .9),
-    doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .05], 0, '*'); }),
+    doStep(() => { if (c.p) attach(DYN.popcorn, c.p, 'R', [0, -.24, .14], 0, '*'); }),
     wait(.45),
     staffWalk(c, [[20.65, ZM - .9]], 1.2), staffFace(c, 18.55, ZM - .9),
     ...staffPlace(c, DYN.popcorn, [19.6, CF + 1.16, ZM - .9]),
     procStep(popDest.who, destReachPose(popDest.who, popDest.side), .45, false, .9),
-    doStep(() => attach(DYN.popcorn, PEOPLE[popDest.who], popDest.side, [0, -.24, .05])),
+    doStep(() => attach(DYN.popcorn, PEOPLE[popDest.who], popDest.side, [0, -.24, .14])),
     wait(.45),
     staffWalk(c, [[20.35, ZM - 2.0]], 1.2), staffFace(c, 19.55, ZM - 2.0, .4),
     ...staffFetch(c, DYN.cola, 'R', [0, -.08, .05]),
@@ -15275,7 +15290,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
         : q === DYN.teaCup ? "🧋 Drink Sydney's tea" : q === DYN.teaCupF ? "🧋 Drink Frank's tea"
         : q === DYN.cafeCup ? "☕ Drink Sydney's cocoa" : q === DYN.cafeCupF ? "☕ Drink Frank's cocoa"
         : q === DYN.vendorCup ? '☕ Drink vendor cocoa' : '☕ Drink concessions cocoa',   // four cocoas / two teas on one armrest: identical buttons must not hide whose cup a sip drains
-      off: q === DYN.popcorn ? [0, -.24, .05] : [0, -.06, .05] }));
+      off: q === DYN.popcorn ? [0, -.24, .14] : [0, -.06, .05] }));
   const show = DYN.ticket.userData.show || (MIDNIGHT ? 'midnight' : 'winter'), film = FILM_PICK;
   const reattachItems = () => { for (const it of items)
     if (!ACT.held.has(it.q)) attach(it.q, it.person, it.side, it.off); };   // back to the hand that carried it in
@@ -15980,13 +15995,13 @@ spot(5.0, -24.55, WALK, 2.8, '🌰 Roasted chestnuts · NT$80', () => {
     procStep('sydney', sydOrderPose(), 1.6),
     doStep(() => say2('一份，謝謝 · One bag, please')),
     clipStep('frank', 'payphone', 2.0),
-    doStep(() => { paid = true; servePaidLatch(DYN.chestnuts, 'sydney', side, [0, -.2, .06], 'prop_gift'); serve(); say2('NT$80 · Frank 請客'); }),
+    doStep(() => { paid = true; servePaidLatch(DYN.chestnuts, 'sydney', side, [0, -.14, .09], 'prop_gift'); serve(); say2('NT$80 · Frank 請客'); }),
     wait(1.6),
     restockStep(DYN.chestnuts),   // binned/set-down bag restocks on the cart counter, never arcs in from the bin
     procStep('sydney', [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q))
       ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'), .45, false, .9),   // other hand's cup/plush cradles (heroTake parity; chestnuts attach manually and missed it)
     doStep(() => { resetEdible(DYN.chestnuts);   // a fresh bag from the roaster, never yesterday's leftovers
-      attach(DYN.chestnuts, PEOPLE.sydney, side, [0, -.2, .06], 0, 'prop_gift'); }),
+      attach(DYN.chestnuts, PEOPLE.sydney, side, [0, -.14, .09], 0, 'prop_gift'); }),
     wait(.45),
     doStep(() => say2('好燙，小心 · Careful, they are hot')),
     ...bagsAttachNowSteps(BAG_PROPS().some(q => ACT.held.get(q)?.person === PEOPLE.frank) || !!ACT.bagsDown),
@@ -16131,7 +16146,7 @@ const restingEdible = prop => {   // paid edible resting on the café table / ci
   if (Math.abs(prop.position.x - (CINE.x + .24)) < .4 && prop.position.z > -72.1 &&
       prop.position.z < -70.1 && Math.abs(prop.position.y - (CINE.hf + .66)) < .4)
     return [prop.userData.restWho || (nm.endsWith('F') ? 'frank' : 'sydney'),
-      prop.userData.restSide || 'R', nm === 'popcorn' ? [0, -.24, .05] : [0, -.06, .05],
+      prop.userData.restSide || 'R', nm === 'popcorn' ? [0, -.24, .14] : [0, -.06, .05],
       /cola|Cocoa|Cup/.test(nm) ? 'prop_cup' : 'prop_plate'];
   return null; };
 const saveState = () => { if (!XT_PERSIST) return; try {
