@@ -52,7 +52,7 @@ body.touring #act,body.touring #seqctl{bottom:max(176px,calc(env(safe-area-inset
 #cine .bar.t{top:0}#cine .bar.b{bottom:0}
 body.cine #cine .bar{height:max(6.5dvh,env(safe-area-inset-top))}
 body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
-#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(19px,5.6vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity 1s ease,transform 1s ease;padding:0 96px 0 24px}   /* right padding clears the Skip pill */
+#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(19px,5.6vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity 1s ease,transform 1s ease;padding:0 96px 0 max(24px,env(safe-area-inset-left))}   /* right padding clears the Skip pill; left clears a landscape notch (round31) */
 #cinetitle.on{opacity:1;transform:none}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
@@ -4296,6 +4296,7 @@ function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y 
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active) return; zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
+    if (e.button > 0) return;   // right/middle click is not a skip tap: it eased the opening home (then context menu over the return) and a second button ended the ease-home instantly (round31)
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });   // register the held finger: unregistered, it stayed dead after the shot until lift + re-touch (round28)
     if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // second tap during the ease-home ends it now: the return locked movement up to 3.2 s with the pill hidden and every exit guarded off (round30)
     return; }
@@ -4350,6 +4351,8 @@ addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = 
 addEventListener('keydown', e => { if (CINE_CAM.active &&
     /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) {
     cineHeldKeys.add(e.code);
+    if (e.ctrlKey || e.metaKey || e.altKey) { e.preventDefault(); return; }   // Ctrl+W / Alt+Arrow is a browser command, not a skip: it skipped/cancelled the shot (and Alt+Arrow navigated) (round31)
+    if (CINE_CAM.standalone || e.code !== 'Space') e.preventDefault();   // arrows/space must not scroll or re-activate hidden UI; browse Space keeps seqctl FF activation
     if (!e.repeat) {   // held-key auto-repeat is not a fresh press: walking into the gate with W held auto-skipped the opening at t=.35 (round29)
       if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // fresh key / Escape during the ease-home ends it now, same as a second tap (round30)
       else if (!CINE_CAM.standalone && e.code === 'Escape') cancelSeq(); }   // Escape = the seqctl ✕ on desktop, same cancel path (round29)
@@ -5739,6 +5742,7 @@ function tourGo(i) { if (tourBusy || !tourOn()) return;   // keyboard/AT focus o
 function tourCloseBlocked() { return memLock || CINE_CAM.active || (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))); }   // user close paths only: MP peer-join calls tourClose directly and must still close instantly
 function tourClose() { tourGen++; if (tourBusy) tourI = tourPendingPrev;   // closed mid-fade: resume at the reached stop, not the one never arrived at
   tourBusy = false; $('fade').style.opacity = 0; camLiftT = 0; SFX.duck(MIDNIGHT ? .72 : 1);
+  if (CINE_CAM.active && CINE_CAM.snap) CINE_CAM.snap.camLiftT = 0;   // MP peer-join closes the tour mid-browse-shot: restore rewrote the tour lift (tree 3.0) after camLift had settled to 0, so the look target rose 3 m post-shot and lift stuck with tour off (round31)
   $('tour').classList.remove('on'); document.body.classList.remove('touring');
   $('tourb').setAttribute('aria-pressed', 'false'); clearSay(); tourHoldCrowd(null); refreshAct();
 }   // tourI is kept: reopening resumes at the same stop
@@ -10676,7 +10680,7 @@ addEventListener('pointerup', actRelease); addEventListener('pointercancel', act
 actEl.addEventListener('lostpointercapture', actRelease);
 addEventListener('blur', clearActHold);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearActHold(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && actOpen) { actOpen = false; clearActHold(); actShown = ''; refreshAct(); if (actTabEl) actTabEl.focus(); } });   // keyboard: Esc collapses the drawer like the tab/✕
+addEventListener('keydown', e => { if (e.key === 'Escape' && actOpen) { actOpen = false; clearActHold(); actShown = ''; refreshAct(); if (actTabEl && !CINE_CAM.active) actTabEl.focus(); } });   // keyboard: Esc collapses the drawer like the tab/✕; during a cine shot Escape is skip/cancel and must not focus the hidden tab (Space/Enter then toggled the drawer open under the letterbox, round31)
 function toggleHandhold() {
   if (ACT.handhold) {   // letting go stays instant, anywhere
     ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say2('Let go · 放手');
@@ -11157,7 +11161,8 @@ function refreshAct() {
     actDrawerEl.append(hd, actRowsEl);
     actTabEl = document.createElement('button'); actTabEl.id = 'actTab'; actTabEl.setAttribute('aria-controls', 'actDrawer');
     actTabEl.innerHTML = '<span class="chev"></span><span class="cnt">0</span>';   // chevron drawn in CSS, flips via #act.open
-    actTabEl.onclick = () => { SFX.ui(); hideHint(); actOpen = !actOpen; clearActHold(); actShown = ''; refreshAct(); };   // actHold=false: click lands inside the 250 ms release window
+    actTabEl.onclick = () => { if (CINE_CAM.active) return;   // hidden under the letterbox: keyboard activation must not open the drawer mid-shot (round31)
+      SFX.ui(); hideHint(); actOpen = !actOpen; clearActHold(); actShown = ''; refreshAct(); };   // actHold=false: click lands inside the 250 ms release window
     actEl.append(actTabEl, actDrawerEl); }   // tab left, inner menu to its RIGHT (Frank): closed strip translates right, only tab sticks out
   actEl.classList.toggle('open', actOpen);
   actDrawerEl.inert = !actOpen;   // hidden drawer: no taps, no focus, until slid in

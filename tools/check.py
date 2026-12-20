@@ -497,6 +497,21 @@ def main():
                         ("comfort toggle during return",
                          "round30 cinematic: enabling reduced motion during ease-home stretches it, no full-speed whip")]:
         check(needle in src, f"street round30-cinematic: {why}", needle[:60])
+    # Round31 cinematic invariants: MP tour-close mid-shot lift, Escape
+    # focus, non-primary/modifier skip, title safe-area.
+    for needle, why in [("CINE_CAM.snap.camLiftT = 0",
+                         "round31 cinematic: MP tour-close mid-browse-shot cannot resurrect tour lift at restore"),
+                        ("if (actTabEl && !CINE_CAM.active) actTabEl.focus()",
+                         "round31 cinematic: Escape during a shot does not focus the hidden drawer tab"),
+                        ("actTabEl.onclick = () => { if (CINE_CAM.active) return;",
+                         "round31 cinematic: hidden drawer tab cannot open under the letterbox"),
+                        ("if (e.button > 0) return;",
+                         "round31 cinematic: right/middle click is not a skip tap"),
+                        ("e.ctrlKey || e.metaKey || e.altKey",
+                         "round31 cinematic: browser-command keys do not skip/cancel a shot"),
+                        ("max(24px,env(safe-area-inset-left))",
+                         "round31 cinematic: cine title clears a landscape notch")]:
+        check(needle in src, f"street round31-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
