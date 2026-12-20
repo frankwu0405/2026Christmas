@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220aq';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220ar';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -14903,7 +14903,7 @@ function cineStart(k) {
   C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2, pitch: .04, zoomT: 2.6, lift: 1.1 } };   // behind the two seats, the room and the screen in view (Frank: watch it in the cinema, not zoomed in)
   tourHoldCrowd(['cinemaSit']); if (C.mat) { C.mat.toneMapped = false; C.mat.needsUpdate = true; }
   v.onended = () => { if (C.vid !== v) return;   // the film ends: house lights come up slowly, the end credits roll on loop until they stand up
-    C.state = 'credits'; refreshAct();
+    C.state = 'credits'; tourHoldCrowd(null); renderer.setPixelRatio(DPR); resize(); refreshAct();   // credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
     const roll = url => { if (C.vid !== v || C.state !== 'credits') return; v.loop = true; v.src = url; const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); };
     const now = MEM.filmCached && MEM.filmCached('credits'); if (now) roll(now); else MEM.film('credits').then(roll).catch(() => {}); };
   const go = url => { if (C.vid !== v) return; v.src = url; C.state = 'playing'; const pr = v.play();
@@ -14914,25 +14914,26 @@ function cineStart(k) {
   refreshAct();
 }
 function cineStop() {
-  const C = CINE_PLAY; if (C.state === 'off') return;
+  const C = CINE_PLAY; if (C.state === 'off') return; const was = C.state;
   if (C.vid) { try { C.vid.pause(); } catch (e) {} C.vid.removeAttribute('src'); C.vid.remove(); }
   C.vid = null; C.k = null; C.state = 'off'; tourHoldCrowd(null);
   if (C.mat) { C.mat.toneMapped = true; C.mat.needsUpdate = true; }
   if (C.mesh) { scene.remove(C.mesh); C.mesh.material.map.dispose(); C.mesh.material.dispose(); C.mesh.geometry.dispose(); C.mesh = null; }
   renderer.setPixelRatio(DPR); resize();
-  C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2 + .5, pitch: .26, zoomT: 4.6, lift: 0 } };
+  if (was !== 'credits') C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2 + .5, pitch: .26, zoomT: 4.6, lift: 0 } };   // after the credits they may be walking: leave the camera alone
   refreshAct();
 }
 ANIM.push((T, dt) => { const C = CINE_PLAY, step = Math.min(.1, dt || .016);
-  if (C.state !== 'off') { C._away = (ACT.state && ACT.state.kind === 'seated') ? 0 : (C._away || 0) + step; if (C._away > 1.2) cineStop(); }   // left the seat any other way (tour, refresh restore, cancel): lights back up, film stops
+  if (C.state === 'credits') { if (P.x < 23 || Math.abs(Y - CF) > 3) cineStop(); }   // credits roll until they leave the auditorium
+  else if (C.state !== 'off') { C._away = (ACT.state && ACT.state.kind === 'seated') ? 0 : (C._away || 0) + step; if (C._away > 1.2) cineStop(); }   // left the seat any other way during the film (tour, refresh restore, cancel): lights back up, film stops
   const lit = C.state === 'off' || C.state === 'credits';   // credits: lights come back up slowly
   C.dim += ((lit ? 0 : 1) - C.dim) * Math.min(1, step * (C.state === 'credits' ? .3 : 1.1)); if (C.dim < .002) C.dim = 0;
   if (C.cam) { C.cam.t = Math.min(1, C.cam.t + step / 1.6); const e = ease(C.cam.t), f = C.cam.from, o = C.cam.to;
     yaw = f.yaw + angDiff(f.yaw, o.yaw) * e; pitch = lerp(f.pitch, o.pitch, e); zoomT = lerp(f.zoomT, o.zoomT, e); camLiftT = lerp(f.lift, o.lift, e);
     if (C.cam.t >= 1) C.cam = null; }
-  if (C.state !== 'off' && C.mesh) {   // the picture shows once frames decode; full device resolution while it plays (scene drawn as always)
+  if (C.state !== 'off' && C.mesh) {   // the picture shows once frames decode; full device resolution while the film plays (scene drawn as always)
     const v = C.vid; C.mesh.visible = !!(v && v.readyState >= 2 && v.videoWidth);
-    const pr = Math.min(devicePixelRatio || 1, 3); if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); } } });
+    if (C.state !== 'credits') { const pr = Math.min(devicePixelRatio || 1, 3); if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); } } } });
 const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.53, frkZ: -70.97,   // adjacent bays nearest the centre aisle
   shX: 28.44, shY: CF - 1.6 * (28.44 - 24.8) / 7.4 };
 spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
@@ -15038,7 +15039,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
               if (v) { CINE_PLAY.state = 'playing'; const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } refreshAct(); } }
           : CINE_PLAY.state === 'playing' ? { label: '⏸️ 暫停', fn: () => { if (CINE_PLAY.vid) CINE_PLAY.vid.pause(); refreshAct(); } } : null,
          { label: '⏹️ 停止播放', fn: () => cineStop() }].filter(Boolean)),
-    { label: '🧍 Stand up', fn: () => { cineStop(); let stood = false, down = false; runSeq([
+    { label: '🧍 Stand up', fn: () => { if (CINE_PLAY.state !== 'credits') cineStop(); let stood = false, down = false; runSeq([   // during the credits: stand up, they keep rolling
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pocket take-outs seated: tuck away or the armrest item's original hand refuses and it strands on the armrest past the stand
         doStep(() => { reattachItems(); FILM_SHOW = null; }),   // each item back to its own hand, rim grip for the bucket
         par([standUp('sydney', [CINE.shX, CINE.sydZ], CINE.shY), standUp('frank', [CINE.shX, CINE.frkZ], CINE.shY)]),
