@@ -35,6 +35,13 @@ python3 tools/shipped_gate.py --write-baseline
 # 4. Stride + mixer simulation (crowd setWalk/throttle, Person.loco).
 node tools/stride_harness.mjs
 
+# 4b. Sliding behaviour gate: samples the ACTUAL town headless (root
+#     displacement vs leg-phase sole travel, full+proxy, turns, avoidance,
+#     queue/chat/photo state changes, swaps, static idle; phone+desktop).
+#     Sequential integration + manifests + ownership: tools/INVARIANTS.md.
+#     Run after EACH branch merge in a batch, not only at the end.
+node tools/sliding_gate.mjs
+
 # 5. Push, then prove Pages serves THIS tip (polls up to 5 min).
 python3 tools/served_hashes.py --wait 300 --changed-vs <prev-tip>
 ```
@@ -57,6 +64,7 @@ claims. Only the third is "live".
 | B chain | `tools/check.py --exec` | src+HDRI≠index, stale multiplayer regen, clip/asset registries |
 | C shipped | `tools/shipped_gate.py` + `tools/audit_arms.py` (meshopt via `tools/meshopt_unpack.mjs`) | arm spikes/cliffs/bind error in the decimated, quantised bytes the phone decodes — full AND slim copies |
 | D stride | `tools/stride_harness.mjs` | skate ≥5%, idle-glide >0.045 m/s, marching <0.025 m/s, throttle phase jumps, dt=1/30 & 0.05; drift-guards the src.html formulas it simulates |
+| D2 sliding | `tools/sliding_gate.mjs` | behaviour: real-town sole/root ratio per scenario (INV-01..05 in `tools/INVARIANTS.md`); a FAIL is a finding — never tune thresholds to pass |
 | E phone | this file | fresh-tab cache-busted URL, named tip, close-up checklist |
 
 ## Still manual (not automated here)
@@ -66,9 +74,10 @@ claims. Only the third is "live".
   passing is necessary, not sufficient — a visible flaw is a fix item.
 - Roles whose slim file did not change in a batch must be listed with
   the reason (`git diff <prev>..<tip> --stat -- street/chars`).
-- `__crowd.step()` still skips stride/mixer by design (`crSim`
-  early-return); it is a steering/queue probe only. Gate D is the
-  stride evidence until a headless real-page run exists.
+- `__crowd.step()` skips the mixer/placement loop by design (`crSim`
+  early-return after `impTick`); the gait loop (shared `_impPh/_impAmp`
+  phase owner) still runs, which is what Gate D2 samples deterministically,
+  cross-checked against walk-clip time in its real-time sample.
 - CI is NOT committed: the push credential lacks GitHub `workflow`
   scope (push rejected 2026-12-19), so a workflow file would block the
   branch. Until someone with workflow scope adds it, gates are
