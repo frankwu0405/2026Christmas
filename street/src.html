@@ -8772,8 +8772,8 @@ function pocketProp(prop) { const h = ACT.held.get(prop);
   return runSeq(pocketSteps(prop), () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 function takeOutPocket(prop, show = false) { const who = prop.userData.pocketedIn;
   if (!who || ACT.held.has(prop)) { refreshAct(); return false; }
-  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();   // four-hands parity with handOver/shopPickup: bags beside his legs, then his pocket opens
-  const side = freeHand(PEOPLE[who]) || (bagsFirst ? 'R' : null);
+  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();   // four-hands parity with handOver/shopPickup: bag beside his legs (even with a cup in the other hand), then his pocket opens
+  const side = freeHand(PEOPLE[who]) || (bagsFirst ? frkBagSide() : null);   // the hand the bag frees, never the cup hand
   if (!side) { say2((who === 'frank' ? 'Frank 手上沒空' : 'Sydney 手上沒空') +
     ' · Hands full — pocket, set down or hand over something first'); return false; }   // button stays: honest reason, never a silent vanish
   const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
@@ -8791,7 +8791,7 @@ function takeOutPocket(prop, show = false) { const who = prop.userData.pocketedI
       if (!show) say2('拿出來了 · Out of the pocket — ' + pocketLabel(prop)); }),
     wait(.3),
     ...(show ? [...approachFrankSteps(), faceEachOther(),
-      who === 'sydney' ? showHeldStep(prop, 'showitem', 2.0) : clipStep('frank', 'showitem', 2.0),
+      who === 'sydney' ? showHeldStep(prop, 'showitem', 2.0) : other ? procStep('frank', side === 'L' ? 'reachLHoldR' : 'reachHoldL', 1.8) : clipStep('frank', 'showitem', 2.0),   // cup/bag in his other hand: cradle reach, never two-arm show through it
       doStep(() => say2(who === 'sydney' ? '你看 · Look, Frank' : '你看 · Look, Sydney'))] : [])],
     () => { if (ACT.held.get(prop)?.person === PEOPLE.sydney)
         setState(holdingState(prop, pocketLabel(prop)));
@@ -8844,10 +8844,10 @@ function putInBag(prop) {   // from hand or pocket, into a bag that is actually 
 function takeOutOfBag(prop) {
   if (!bagNear()) { if (ACT.bagsDown) ACT.bagsWanted = true;
     say2('袋子不在身邊 · The bag is not here — pick the bags up first'); refreshAct(); return false; }
-  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && frkBagsOnly();   // her hands full + his bags: bags beside his legs, he takes it out (shopPickup parity)
+  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && !!frkBagSide();   // her hands full + his bag (cup in the other hand too): bag beside his legs, he takes it out (shopPickup parity)
   const who = freeHand(PEOPLE.sydney) ? 'sydney' : (freeHand(PEOPLE.frank) || bagsFirst) ? 'frank' : null;
   if (!who) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return false; }
-  const side = freeHand(PEOPLE[who]) || 'R';
+  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
   return runSeq([...walkToBagSteps(who),   // stand at the bag first (Frank-held bag: she steps to him; down bag: whoever takes it out walks to it)
     ...(bagsFirst ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; ACT.bagsWanted = true; say2('Bags down here · 先放這裡'); })] : []),
@@ -8882,12 +8882,12 @@ function setDownProp(prop) { if (!setDownAble(prop)) { refreshAct(); return fals
       if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct(); }),
     wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 function pickUpSetDown(prop) { if (!ACT.setDownList.includes(prop) || ACT.held.has(prop)) { refreshAct(); return false; }
-  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && frkBagsOnly();   // her hands full + his bags: he sets the bags beside his legs at the item and picks it up
+  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && !!frkBagSide();   // her hands full + his bag (cup in the other hand too): he sets the bag beside his legs at the item and picks it up
   const who = freeHand(PEOPLE.sydney) ? 'sydney' : (freeHand(PEOPLE.frank) || bagsFirst) ? 'frank' : null;
   if (!who) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return false; }
   const [tx, ty, tz] = prop.userData.setDownAt || [prop.position.x, prop.position.y, prop.position.z];
   if (Math.abs(ty - Y) > 2.2) { say2(ty > Y ? '在樓上 · It is upstairs' : '在樓下 · It is downstairs'); return false; }
-  const side = freeHand(PEOPLE[who]) || 'R';
+  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
   const dx = tx - (who === 'frank' ? FR.x : P.x), dz = tz - (who === 'frank' ? FR.z : P.z), d = Math.hypot(dx, dz) || 1;
   const mark = [tx - dx / d * .45, tz - dz / d * .45];
   return runSeq([walkTo(who === 'frank' ? { frk: [mark] } : { syd: [mark] }),
@@ -9038,17 +9038,17 @@ function refreshAct() {
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
   for (const s of near) { const lab = typeof s.label === 'function' ? s.label() : s.label;   // dynamic labels: buy-all total incl. held pieces, sushi plates due — the drawer price is the charged price
-    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了/.test(lab);
+    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag/.test(lab);   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
     btns.push({ id: s.id, label: lab, fn: s.fn, info,
       prio: s.prio ?? (/pays at the till/.test(lab) ? 1 : info ? 4 : 2),
       must: /pays at the till/.test(lab) }); }
-  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>
+  if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>
     runSeq([procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; say2('Bags down here · 先放這裡'); })], () => refreshAct()) });
   const bagsDist = ACT.bagsDown ? Math.hypot(ACT.bagsDown[0] - P.x, ACT.bagsDown[1] - P.z) : 0;
   const bagsFloor = ACT.bagsDown && Math.abs((ACT.bagsDown[2] ?? Y) - Y) > 2
     ? (ACT.bagsDown[2] > Y ? '樓上' : '樓下') : '';   // other floor: the label says so, not just a horizontal metre count
-  if (!locked && ACT.bagsDown && (frkFree() || frkBagsOnly() || ACT.bagsWanted) &&   // wanted + hands full: button stays, tap names the blocker instead of vanishing
+  if (!locked && ACT.bagsDown && (frkFree() || frkBagsOnly() || freeHand(PEOPLE.frank) || ACT.bagsWanted) &&   // one free hand (cup in the other) takes one bag; remainder stays wanted   // wanted + hands full: button stays, tap names the blocker instead of vanishing
       (bagsDist < 7 || heldShopItems().length || ACT.bagsWanted ||
        document.body.classList.contains('touring')))   // far bags still recoverable when they block the till/tour, labelled with the walk
     btns.push({ id: 'bagsup', prio: 1, must: true, tray: true,
@@ -9071,7 +9071,7 @@ function refreshAct() {
          Math.abs((ACT.bagsDown[2] ?? Y) - Y) < 2.2);
       if (!bagHere) {   // label says "from bag": no bag near/carried, no pull from nowhere (button stays discoverable)
         if (ACT.bagsDown) { ACT.bagsWanted = true; clearActHold(); refreshAct();   // click lands in the 250 ms release window   // bags down far: arm the distance-labelled pick-up button, not a gift-shop dead end (Frank-carries is gated off while bagsDown)
-          say2(frkObserver() ? '袋子不在身邊 · The bag is not here — pick the bags up first'
+          say2((frkObserver() || freeHand(PEOPLE.frank)) ? '袋子不在身邊 · The bag is not here — pick the bags up first'
             : 'Frank 先放下手上的東西 · Frank needs a free hand for the bags'); }
         else if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank))
           say2('袋子在 Frank 手上 · Frank has the bag — wait for him to come over');
@@ -9144,7 +9144,7 @@ function refreshAct() {
       /* Frank with bags in hand: set them beside his legs before any action
          that needs his hands, pick them up when it (and any hold state) ends.
          Seated/queue/till spots handle bags inside their own sequences. */
-      const bagExempt = /Throw away|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Sit together|Table for two|拿拍貼|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開|全部各一件 · One of everything — NT\$|壽司|清心齊全|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|扭蛋|蛋糕|烘焙課|比比看|背背看|Show the hoodie|Try the cap|Hug Pochacco|Pick an ornament|Pick a snow globe|試試這件上衣|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney|Show it|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥤 Drink( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|Eat one warm/;   // Sydney-only extras + vendor orders whose seq owns the bags aside/reattach + hands-any photo-wall looks: no aside+fetch cycle (concessions + share lean-in included; 背背看 already above): Frank keeps his bags in hand, no aside+fetch cycle for her bite/sip/hug
+      const bagExempt = /Throw away|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Sit together|Table for two|拿拍貼|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|Frank needs a free hand|宵夜還沒開|全部各一件 · One of everything — NT\$|壽司|清心齊全|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|扭蛋|蛋糕|烘焙課|比比看|背背看|Show the hoodie|Try the cap|Hug Pochacco|Pick an ornament|Pick a snow globe|試試這件上衣|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney|Show it|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥤 Drink( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|Eat one warm/;   // Sydney-only extras + vendor orders whose seq owns the bags aside/reattach + hands-any photo-wall looks: no aside+fetch cycle (concessions + share lean-in included; 背背看 already above): Frank keeps his bags in hand, no aside+fetch cycle for her bite/sip/hug
       const runAction = () => {
         if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
           ACT.bagsCarry = true;   // runSeq splices the aside in after the walk to the mark: bags beside his legs THERE, not stranded at the tap spot
@@ -9201,9 +9201,9 @@ function handOver(prop) {
   const giver = fromSyd ? 'sydney' : 'frank', receiver = fromSyd ? 'frank' : 'sydney';
   const label = prop.userData.label || 'it';
   if (Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }
-  const bagsFirst = receiver === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();
-  const pocketFirst = !freeHand(PEOPLE[receiver]) && !bagsFirst &&
+  const pocketFirst = !freeHand(PEOPLE[receiver]) &&
     [...ACT.held.entries()].find(([q, hh]) => hh.person === PEOPLE[receiver] && isPocketable(q))?.[0];   // receiver bag/item + keepsake: pocketing frees the receiving hand (throwAway parity, was: refused no-free-hand)
+  const bagsFirst = receiver === 'frank' && !freeHand(PEOPLE.frank) && !pocketFirst && !!frkBagSide(), bagSide0 = bagsFirst ? frkBagSide() : null;   // captured: recvSide re-runs at transfer, after the bag is already down   // bag + cup/plush: bag beside his legs frees the receiving hand (was: refused no-free-hand, throwAway already asided)
   if (!freeHand(PEOPLE[receiver]) && !bagsFirst && !pocketFirst) {
     say2(receiver === 'frank' ? 'Frank 手上沒空 · Frank has no free hand'
       : 'Sydney 手上沒空 · Sydney has no free hand'); return false; }
@@ -9224,7 +9224,7 @@ function handOver(prop) {
     doStep(() => { setBagsDown(); ACT.bagsAside = false; ACT.bagsWanted = true;   // pick-up button survives distance + the item in his hand (tap names the blocker)
       say2('Bags down here · 先放這裡'); }));
   const recvSide = () => { const mirror = h.side === 'L' ? 'R' : 'L';   // facing each other, her L meets his R (same side of the pair): mirror hand first, never cross-body
-    if (bagsFirst) return mirror;   // pose is chosen at build time, before the bags go down: both hands will be free
+    if (bagsFirst) return [...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE.frank && hh.side === mirror && !BAG_PROPS().includes(q)) ? bagSide0 : mirror;   // bag+item: receive in the hand the bag frees, never the cup hand; bags-only: mirror, both hands will be free
     const busy = side => [...ACT.held.entries()].some(([q, hh]) =>
       hh.person === PEOPLE[receiver] && hh.side === side && q !== pocketFirst);   // pocketed by reach time: its side counts free at build time too
     return !busy(mirror) ? mirror : !busy('R') ? 'R' : !busy('L') ? 'L' : null; };
@@ -9549,6 +9549,8 @@ const showSeq = (prop, clip, dur) => runSeq([...approachFrankSteps(), faceEachOt
 const BAG_PROPS = () => [DYN.bagA, DYN.bagB, DYN.shopBag].filter(Boolean);
 const frkBagsOnly = () => { const hs = [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.frank);
   return hs.length > 0 && hs.every(([p]) => BAG_PROPS().includes(p)); };
+const frkBagSide = () => { const b = BAG_PROPS().find(q => ACT.held.get(q)?.person === PEOPLE.frank);
+  return b ? ACT.held.get(b).side : null; };   // any bag beside his legs frees THAT hand, even with cocoa/a plush in the other (heroDests/throwAway parity: bag+item was refused all-four-full at every destination-hand gate)
 const frkObserver = () => frkFree() || frkBagsOnly();   // Frank only stands beside her: bags are fine
 /* occupied-hands default-deny: an untagged spot needs both pairs free (Frank's
    bags aside-able); pickups tag their hand (other hand must be empty for the
@@ -9601,7 +9603,7 @@ function attachAllBags() {   // Frank carries at most TWO bags; anything extra r
   else { ACT.bagsDownSides = null; ACT.bagsWanted = false; } }
 function pickBagsUp() {
   if (!ACT.bagsDown) return;
-  if (!frkFree() && !frkBagsOnly()) { say2('Frank 先放下手上的東西 · Frank needs a free hand first'); return; }   // no walk to bags he cannot take
+  if (!freeHand(PEOPLE.frank) && !frkBagsOnly()) { say2('Frank 先放下手上的東西 · Frank needs a free hand first'); return; }   // no walk to bags he cannot take; one free hand takes one bag, remainder stays down + wanted
   const [bx, bz] = ACT.bagsDown;
   if (Math.abs((ACT.bagsDown[2] ?? Y) - Y) > 2) { ACT.bagsWanted = true; refreshAct();   // button survives her walking away from the stairwell
     say2(ACT.bagsDown[2] > Y
@@ -9639,7 +9641,7 @@ function watchBagsPickup() {   // generic action done (+ hold state let go) -> b
   if (ACT.bagsWatch) clearInterval(ACT.bagsWatch);
   ACT.bagsWatch = setInterval(() => {
     if (!ACT.bagsDown) { clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; return; }
-    if (!ACT.run && !ACT.handhold && !memLock && !(ACT.state && ACT.state.lockMove) && (frkFree() || frkBagsOnly()) &&   // hands full of cup/book: keep watching, never walk him to bags he cannot take and consume the watcher   // hand-holding is not an action ending: never walk Frank off to fetch bags mid-hold (re-arms on Let go); memLock: never fetch behind the concessions menu / veil / inspect (interval persists, pickup defers)
+    if (!ACT.run && !ACT.handhold && !memLock && !(ACT.state && ACT.state.lockMove) && (frkFree() || frkBagsOnly() || freeHand(PEOPLE.frank)) &&   // cup in one hand: he still fetches one bag back, remainder keeps its button   // hands full of cup/book: keep watching, never walk him to bags he cannot take and consume the watcher   // hand-holding is not an action ending: never walk Frank off to fetch bags mid-hold (re-arms on Let go); memLock: never fetch behind the concessions menu / veil / inspect (interval persists, pickup defers)
         Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6 &&
         Math.abs((ACT.bagsDown[2] ?? Y) - (FR.y ?? Y)) < 2.2) {   // other floor: keep watching, never consume the watcher on a floor refusal
       clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }
@@ -10233,7 +10235,7 @@ const payTillExtra = { label: '💳 Pay at the till', info: true, fn: () => {   
     if (!near || Math.abs(Y - WALK) >= 2.2) { say2('收銀台在' + tillOf(held[0]).name + ' · NT$' + tillTotal(held.filter(it => tillOf(it) === tillOf(held[0]))).toLocaleString('en-US')); return; }   // same floor too: no checkout walk through a floor from above the till
     const mine = held.filter(it => tillOf(it) === near);   // this till scans its own shop's goods; the other shop's stay in hand for their till
     if (ACT.bagsDown) { ACT.bagsWanted = true; clearActHold(); refreshAct();   // distance pick-up button appears, like Bags first / inspect refusal
-      say2(frkObserver() ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
+      say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first'); return; }
     if (!frkPayOkFor(mine)) { say2(frkPayBlockerSay(mine)); return; }   // other shop's item in Frank's hand: named, never through the payphone
     checkoutSeq(mine, near); } };
@@ -12230,14 +12232,14 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
    Holder/partner marks swap, the busy other hand cradles, Frank pays. */
 const SHOP_PICKUPS = [];   // refusal dedupe: overlapping pickup radii (hoodie/plush, ornament/globe) name the blocker once, at the nearest shelf
 function shopPickup(o) { SHOP_PICKUPS.push(o);
-  const avail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagsOnly() ||
+  const avail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagSide() ||   // bag+cup: bag beside his legs is a destination hand
     (!window.__MP_PEER && [...ACT.held.entries()].some(([q, h]) =>   // MP together: auto-pocket is skipped (runSeq gated), so a pocketable is NOT a free hand — refusal, no dead walk to a failed attach
       (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))));
   spot(o.x, o.z, WALK, o.r, o.label, () => {
     const item = spawnShopItem(o.kind), meta = SHOP_META[o.kind];
     const who = freeHand(PEOPLE.sydney) ? 'sydney' : 'frank';
-    const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();
-    const side = freeHand(PEOPLE[who]) || 'R';
+    const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();
+    const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
     const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
       !(bagsFirst && BAG_PROPS().includes(q)));
     const reachPose = otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')
@@ -12308,7 +12310,7 @@ spot(-17.3, -36.6, WALK, 2.8, () => '🛍️ 全部各一件 · One of everythin
 spot(-17.3, -36.6, WALK, 2.8, '🛍️ 全部各一件 · One of everything — NT$10,750',
   () => { if (ACT.bagsDown) { ACT.bagsWanted = true; clearActHold(); refreshAct(); }   // arm the distance pick-up button in the open drawer
     say2(ACT.bagsDown
-      ? (frkObserver() ? '先把袋子拿回來再全部各一件 · Pick the bags up first, then one of everything'
+      ? ((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再全部各一件 · Pick the bags up first, then one of everything'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first')
       : frkPayBlockerSay(plushHeld())); },
   () => P.x < -11.8 && P.z < -23 && P.z > -38.5 && !plushHeld().length &&
@@ -12316,7 +12318,7 @@ spot(-17.3, -36.6, WALK, 2.8, '🛍️ 全部各一件 · One of everything — 
   { hands: 'any' });   // blocked buy-all names its blocker instead of silently vanishing (empty hands + bags down / Frank holding cocoa or the other shop's item); suppressed while a plush item is held — the till's own Bags-first/Hands-full already names that blocker, never two refusals for one remedy
 spot(-17.3, -36.6, WALK, 2.8, '🛍️ 先拿袋子 · Bags first',
   () => { ACT.bagsWanted = true; clearActHold(); refreshAct();   // arm the distance pick-up button like pay-extra/inspect: it must survive her putting the shop items back / walking off
-    say2(frkObserver() ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
+    say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
     : 'Frank 先放下手上的東西 · Frank needs a free hand first'); },   // hands full of non-bag: pick-up button hidden until wanted, name the real blocker
   () => P.x < -11.8 && heldShopItems().some(it => tillOf(it) === TILLS.plush) && !!ACT.bagsDown,
   { hands: () => heldShopItems().some(it => tillOf(it) === TILLS.plush) });
@@ -12938,14 +12940,14 @@ spot(-15.2, -48.2, WALK, 2.6, '📸 看烘焙照片 Baking-day photos', () => {
 // 衣櫥 · pick a top off the rail, hold it up, pay at the wardrobe till or put it back.
 // Four hands: Sydney takes it, else Frank does (bags set beside his legs first if
 // that is his only free hand); all four full gets an honest refusal, not a vanish.
-const wardrobeAvail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagsOnly() ||
+const wardrobeAvail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagSide() ||   // bag+cup parity with shopPickup
   (!window.__MP_PEER && [...ACT.held.entries()].some(([q, h]) =>   // shopPickup parity: a pocketable pockets on tap and frees a hand (not in MP, auto-pocket skipped)
     (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))));
 spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
   const item = spawnShopItem('wardrobeTop');
   const who = freeHand(PEOPLE.sydney) ? 'sydney' : 'frank';
-  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();
-  const side = freeHand(PEOPLE[who]) || 'R';
+  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();
+  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
   const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
     !(bagsFirst && BAG_PROPS().includes(q)));
   const reachPose = otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
@@ -13001,7 +13003,7 @@ for (const [kind, T] of [['fashion', TILLS.fashion], ['bags', TILLS.bags], ['bak
     { hands: () => mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown });
   spot(T.syd[0], T.syd[1], WALK, 2.8, '🛍️ 先拿袋子 · Bags first',
     () => { ACT.bagsWanted = true; clearActHold(); refreshAct();   // arm the distance pick-up button; drawer stays open (info tap)
-      say2(frkObserver() ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
+      say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first'); },
     () => heldShopItems().some(it => it.userData.till === kind) && !!ACT.bagsDown,
     { hands: () => heldShopItems().some(it => it.userData.till === kind) });

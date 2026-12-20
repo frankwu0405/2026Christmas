@@ -1107,8 +1107,8 @@ def main():
         "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }")
     html = replace(
         html, "set bags down together is instant",
-        "  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>",
-        "  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () => window.__MP_PEER\n"
+        "  if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>",
+        "  if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () => window.__MP_PEER\n"
         "    ? (setBagsDown(), ACT.bagsAside = false, say2('Bags down here · 先放這裡'), refreshAct())   // together: down beside the partner, no puppet proc\n"
         "    :")
     html = replace(
