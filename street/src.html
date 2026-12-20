@@ -9383,6 +9383,9 @@ Person.prototype.update = function (dt) {
   }
   if (this.proc) {
     this.proc.t += dt * ((typeof ACT !== 'undefined' && ACT.skip && ACT.run) ? 6 : 1);   // ⏭ scales proc poses too: no drinking from an empty hand after the seq ends
+    if (this.proc.hold && Number.isFinite(this.proc.dur)) {   // round35: a hold pose (menu/toast reach, putting, release) must not env-out before a set-down arc in its hand lands -- menu reach factor was .26 at landing, putting .32 on a .6 s arc; env-out starts at landing instead (non-hold gestures keep their k phase and freeze the arm below, expiry converts to a putting hold)
+      const putRemain = puttingRemain(this);
+      if (putRemain > 0) this.proc.dur = Math.max(this.proc.dur, this.proc.t + putRemain + .3125); }
     const k = clamp(this.proc.t / this.proc.dur, 0, 1);
     const envRate = this.proc.envRate || 3.2;   // round34: fast contact release runs its envelope at 1/dur so the decay ends on the clip fade with no start snap (shortening dur alone snapped (1-dur*3.2) of the overlay off in one frame)
     const env = this.proc.hold ? clamp(Math.min(this.proc.t * envRate, (this.proc.dur - this.proc.t) * envRate + .001), 0, 1)   // was negative on the overshoot frame: pose applied reversed, residue stuck
@@ -9416,15 +9419,20 @@ Person.prototype.update = function (dt) {
     const inP = this.proc.hold ? clamp(this.proc.t * envRate, 0, 1) : clamp(k * 5, 0, 1);
     const outP = this.proc.hold ? clamp((this.proc.dur - this.proc.t) * envRate + .001, 0, 1) : clamp((1 - k) * 5, 0, 1);
     const sig = heldSides.slice().sort().join('') + '|' + putSides.slice().sort().join('');
+    const putFrozen = this._putHold ? Object.keys(this._putHold) : [];   // round35: arm angles captured at detach (see detach) -- the hand stays at the surface it placed the prop on until the arc lands, under any successor proc
     if (this.proc._sig === undefined) this.proc._sig = sig;
     else if (sig !== this.proc._sig) {
       const putChanged = sig.split('|')[1] !== this.proc._sig.split('|')[1];
-      const poseOwnsPut = putChanged && [...sig.split('|')[1], ...this.proc._sig.split('|')[1]]
-        .every(side => poseA['forearm.' + side]);   // putting proc / reach pose already specifies the arm: applied is continuous at landing, a rebase+dur-extension bobbles the hand back up to cradle
+      const freezeChanged = putChanged && [...sig.split('|')[1], ...this.proc._sig.split('|')[1]]
+        .some(side => putFrozen.includes(side));
+      const poseOwnsPut = putChanged && !freezeChanged && [...sig.split('|')[1], ...this.proc._sig.split('|')[1]]
+        .every(side => poseA['forearm.' + side]);   // putting proc / reach pose already specifies the arm: applied is continuous at landing, a rebase+dur-extension bobbles the hand back up to cradle. A frozen detach arm is NOT continuous with the returned pose/release target, so it rebases
       if (this._procAngles && !poseOwnsPut) this.proc._rebase = { from: this._procAngles, t: 0 };
       if (putChanged && !poseOwnsPut && Number.isFinite(this.proc.dur))
-        this.proc.dur = Math.max(this.proc.dur, this.proc.t + .28);   // round34: putting-land rebase must finish before expiry, else the residual overlay snapped off at proc end (~.22 rad forearm)
+        this.proc.dur = Math.max(this.proc.dur, this.proc.t + (freezeChanged ? .6 : .28));   // round34: putting-land rebase must finish before expiry, else the residual overlay snapped off at proc end (~.22 rad forearm); round35 frozen arm: rebase .28 to the pose target, then env-out .3125, never both decays stacked
       this.proc._sig = sig; }
+    if (this._putHold) for (const side of putFrozen)   // landed (or stale from a proc-less landing): freeze ends, rebase above withdraws the hand
+      if (!putSides.includes(side)) delete this._putHold[side];
     let applied;
     if ((!from && !heldSides.length && !wasBusy.length && !putSides.length) || (this.proc.carry && !from && !putSides.length) ||
         (this.proc.carry && !Object.keys(poseA).length && !putSides.length)) {   // carry pose [] = layered clip owns the arms, no overlay (unless a putting hand still has to follow its prop down)
@@ -9456,6 +9464,9 @@ Person.prototype.update = function (dt) {
         applied[bone] = b.map((v, i) => v + (a[i] - v) * u); }
       rb.t += dt * ((typeof ACT !== 'undefined' && ACT.skip && ACT.run) ? 6 : 1);
       if (u0 >= 1) this.proc._rebase = null; }
+    if (this._putHold) for (const side of putSides) {   // round35 detach-during-reach: pose env-out / release-to-cradle / clip fade must not pull the placing hand off the prop before it lands (reach forearm .36 -> .005 by .83 s, prop landed 1.1 s alone; cancel release bent it .36 -> 1.0 cradle over the arc)
+      const frozen = this._putHold[side];
+      if (frozen) for (const [bone, a] of Object.entries(frozen)) applied[bone] = a.slice(); }
     this._procAngles = applied; this._procAnglesAt = (typeof T !== 'undefined' ? T : 0);
     for (const [bone, a] of Object.entries(applied)) {
       const [x, y, z] = a;
@@ -9470,7 +9481,15 @@ Person.prototype.update = function (dt) {
       b.quaternion.multiply(_aq);
       (this._procBase ??= new Map()).set(bone, { clip: clipQ, out: b.quaternion.clone() });
     }
-    if (k >= 1) { procRestore(this); this.proc = null; }
+    if (k >= 1) {
+      const frozenSides = putSides.filter(side => this._putHold && this._putHold[side]);
+      if (frozenSides.length) {   // round35: gesture proc expired before the set-down landed (reach procDur 1.0, detach .5 + arc .6): convert to a putting hold at the frozen angles instead of snapping the hand to base/carry mid-arc; env-out + landing rebase withdraw it after touchdown
+        const fk = forkState(this), entries = frozenSides.flatMap(side =>
+          Object.entries(this._putHold[side]).map(([bone, a]) => [bone, ...a]));
+        this.proc = { t: 0, dur: puttingRemain(this) + .3125, hold: true, name: 'putting',
+          pose: () => entries, from: applied, busy: frozenSides.slice(),
+          carryBoth: frozenSides.length > 1, ...fk };
+      } else { procRestore(this); this.proc = null; } }
   }
   if (this.role === 'waiter' && this.post === 'hallWaiter' && !this.proc && (this.cur === 'idle' || this.cur === 'loco')) {
     // tray arm pin: baked tray rides hand.L, whose walk swing travels .138
@@ -9955,7 +9974,7 @@ function applyCarry() { const persons = [PEOPLE.sydney, PEOPLE.frank,
     if (putting.length && liveAngles && !(p.proc && p.proc.name === 'putting') &&
         !(p.proc && !p.proc.carry && p.proc.name !== 'release' && p.proc.t < p.proc.dur - .01) && !LAYER_CLIP.test(p.cur || '') &&
         !(p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk)))
-      p.proc = { t: 0, dur: .7, hold: true, pose: CARRY[putting[0]], name: 'putting',   // round34: a set-down starting inside a release decay replaces it (was blocked: hand finished decaying to base while the prop arced alone); fork state carries over
+      p.proc = { t: 0, dur: Math.max(.7, puttingRemain(p) + .3125), hold: true, pose: CARRY[putting[0]], name: 'putting',   // round34: a set-down starting inside a release decay replaces it (was blocked: hand finished decaying to base while the prop arced alone); fork state carries over. round35: dur covers the longest arc + env-out (fixed .7 env-out started .39 s, factor .32 at a .6 s landing)
         from: liveAngles, busy: [putting[0]], carryBoth: false, ...forkState(p) };
     else if (p.proc && p.proc.carry && liveAngles && Object.values(liveAngles).some(a => a.some(v => Math.abs(v) > .01))) {   // detach without a putting arc (pocket/transfer): cradle decays to base, never snaps 21-35 cm (round30)
       p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', from: liveAngles, busy: [], carryBoth: false }; }
@@ -10006,6 +10025,12 @@ function detach(prop, at = null, ry = null) {
   if (at && !held.putting) {   // set down along a short hand-led arc to the surface, never an instant pop from hand to spot
     const to = new V3(...at), d = prop.position.distanceTo(to);
     if (d > .04 && d < 1.6) { held.putting = { from: prop.position.clone(), to, fromRy: prop.rotation.y, ry, t: 0, dur: clamp(d / 1.2, .34, .6) };
+      const p = held.person, fresh = typeof T === 'undefined' || T - (p._procAnglesAt ?? -9) < .05;
+      if (fresh && p._procAngles) {   // round35: capture the placing arm exactly as it is at detach; the tick holds it there until the arc lands (reach/bin/menu/sip detach all returned the hand before touchdown, prop arced alone)
+        const frozen = {};
+        for (const bone of ['upper_arm.' + held.side, 'forearm.' + held.side])
+          if (p._procAngles[bone]) frozen[bone] = p._procAngles[bone].slice();
+        if (Object.keys(frozen).length) (p._putHold ??= {})[held.side] = frozen; }
       applyCarry(); return true; } }
   ACT.held.delete(prop);
   if (held && (held.person === PEOPLE.sydney || held.person === PEOPLE.frank) && PROP_CLIPS.has(held.person.cur)) {
