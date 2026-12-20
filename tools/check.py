@@ -396,6 +396,22 @@ def main():
                         ("[7.0, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95]",
                          "grand establishing key: top-front SE, lane centre, red buildings + Taipei 101 in frame")]:
         check(needle in src, f"street opener-v2: {why}", needle[:60])
+    # Round27 cinematic invariants: east-crosswalk opening offset,
+    # gentle skip return, keyboard hygiene, carousel comfort keys,
+    # swell opens music muffle, trigger yaw gate.
+    for needle, why in [("CINE_CAM.xOff = id === 'opening' ? clamp(P.x, 0, 4.3) : 0",
+                         "east-crosswalk opening shifts authored keys, couple stays in frame"),
+                        ("clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6)",
+                         "skip return peaks ~13.5 m/s, not the 36 m/s whip"),
+                        ("no cine keypress is a walk command",
+                         "held key during browse/returning cannot rescue-cancel or walk off"),
+                        ("[2.3, [-4.2, 3.4, -36.2], [0.2, 3.2, -44.5], 67, .7]",
+                         "carousel comfortKeys keep both heads in frame"),
+                        ("Math.max(zm.cutoff, cineSwell * 9000)",
+                         "tower exterior swell opens bridge muffle"),
+                        ("Math.abs(angDiff(yaw, 0)) > 1.2",
+                         "opening pending while camera is east/west/north of her")]:
+        check(needle in src, f"street round27-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
