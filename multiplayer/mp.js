@@ -186,10 +186,7 @@
         if (!ph.on || performance.now() - ph.at < 5000)   // even if welcome peers is empty: partner may be connected with no saved state yet, relay still broadcasts
           sendRaw({ t: 'handhold', role: MP.role, on: ph.on });
       }
-      if (MP._pendingAct) {   // terminal cancel/clear queued while down: partner must not stay locked in the beat —
-        const p = MP._pendingAct; MP._pendingAct = null;   // but only if fresh and a partner is actually here: a stale clear must not kick a later hug
-        if (MP.peerPresent && performance.now() - p.at < 10000) sendRaw(p.msg);
-      }
+      flushPendingAct();   // terminal queued while down/absent: partner must not stay locked in the beat
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
       return;
     }
@@ -224,7 +221,7 @@
       const first = !MP.peerPresent;
       if (pushSnap(msg)) {
         MP.peerPresent = true;
-        if (first) { status('connected'); emit({ t: 'peer-join', role: msg.role }); }
+        if (first) { status('connected'); emit({ t: 'peer-join', role: msg.role }); flushPendingAct(); }
       }
     } else if (msg.t === 'peer-join') {
       if (msg.role !== other()) { MP.invalid++; return; }
@@ -239,6 +236,7 @@
         sendRaw({ t: 'peer-join', role: MP.role, reply: true });
       }
       if (first) emit({ t: 'peer-join', role: msg.role });
+      flushPendingAct();   // terminal queued while they were gone lands on the returning partner, fresh only
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
     } else if (msg.t === 'peer-leave' || msg.t === 'away') {
       if (msg.role && msg.role !== other()) return;
@@ -277,6 +275,12 @@
     }
   }
 
+  function flushPendingAct() {
+    if (!MP._pendingAct) return;
+    const p = MP._pendingAct; MP._pendingAct = null;
+    // only if fresh and a partner is actually here: a stale clear must not kick a later hug
+    if (MP.peerPresent && performance.now() - p.at < 10000) sendRaw(p.msg);
+  }
   function sendRaw(obj) {
     const s = JSON.stringify(obj);
     if (MP._ws && MP._ws.readyState === 1) { MP._ws.send(s); return true; }
@@ -324,10 +328,17 @@
         !/^[a-z0-9]{4,16}$/.test(nonce || '')) return false;
     const msg = { t: 'act', role: MP.role, phase, id, nonce };
     if (ACT_REASONS.has(reason)) msg.reason = reason;
+    const terminal = phase === 'cancel' || phase === 'clear' || phase === 'end';
+    if (terminal && !MP.peerPresent) {
+      // Broadcasting a terminal into an empty room loses it: queue it for
+      // the partner's return instead (fresh-only flush on join/welcome).
+      MP._pendingAct = { msg, at: performance.now() };
+      return false;
+    }
     if (!sendRaw(msg)) {
       // Ephemeral phases expire with the moment; terminal cancel/clear/end
       // queue latest-wins (handhold pattern) so a reconnect converges.
-      if (phase === 'cancel' || phase === 'clear' || phase === 'end')
+      if (terminal)
         MP._pendingAct = { msg, at: performance.now() };   // expires on welcome (10 s): see handle()
       return false;
     }
@@ -453,20 +464,29 @@
       // Backgrounded phone: close cleanly so the partner gets peer-leave
       // (grace + AI resume) instead of a frozen run-in-place avatar, and
       // rejoin through welcome on return.
+      const suspend = () => {
+        if (MP._closed || MP._suspended) return;
+        MP._suspended = true;
+        MP._gen++;
+        try { if (MP._ws) MP._ws.close(); } catch (_) {}
+        MP._ws = null;
+        status('suspended');
+      };
+      const resume = () => {
+        if (!MP._suspended || document.hidden) return;
+        MP._suspended = false;
+        MP._backoff = 500;
+        connectWs();
+      };
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-          if (MP._closed) return;
-          MP._suspended = true;
-          MP._gen++;
-          try { if (MP._ws) MP._ws.close(); } catch (_) {}
-          MP._ws = null;
-          status('suspended');
-        } else if (MP._suspended) {
-          MP._suspended = false;
-          MP._backoff = 500;
-          connectWs();
-        }
+        if (document.hidden) suspend(); else resume();
       });
+      // bfcache: pagehide freezes the page (socket must close cleanly so
+      // the partner gets peer-leave), pageshow restores it — visibilitychange
+      // does not reliably fire on restore, and without this the returning
+      // phone stayed suspended forever, partner frozen as AI.
+      addEventListener('pagehide', suspend);
+      addEventListener('pageshow', resume);
     }
     return MP;
   };

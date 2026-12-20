@@ -25,10 +25,13 @@ untouched by this route** — everything here lives in `multiplayer/` plus
   `wss://christmas-town.christmas-town-frank.workers.dev`. Client connects to
   `/parties/main/<room>?role=frank|sydney`. Redeploy from `worker/` with
   `npm i && npx wrangler deploy` (device-code login: `npx wrangler login
-  --device`). The committed source is the deployed logic; the client also
-  tolerates it as-is (see role flip below).
+  --device`). ⚠️ Deploy owed: the live relay still reports `srv:"act1"`
+  (probed round 15); committed source is `act2` (unskip + stale-ghost
+  eviction + evicted-ghost relay block). The client degrades gracefully on
+  act1 — status-bar warning, room-full retries — but skip-off and ghost
+  eviction need Frank's Cloudflare login + `wrangler deploy`.
 - `test_mp.mjs` — two-client protocol test with a fake relay mirroring the
-  worker: `node multiplayer/test_mp.mjs` (46 checks). Mock mode for two tabs
+  worker: `node multiplayer/test_mp.mjs` (52 checks). Mock mode for two tabs
   on one device: append `&mock=1` (BroadcastChannel; cannot reproduce
   room-full/role-flip).
 
@@ -54,7 +57,7 @@ untouched by this route** — everything here lives in `multiplayer/` plus
   would pose the partner avatar hide until she stands. Partner
   end/cancel/clear converges both sides, including through a noCancel step.
 - The `act` channel needs the current worker deployed (`srv:"act2"` in
-  welcome/pong; act2 = unskip + stale-ghost eviction): an old relay
+  welcome/pong; act2 = unskip + stale-ghost eviction + evicted-ghost relay block): an old relay
   silently drops unknown types, so redeploy the worker before relying on
   shared moments. The client warns in the status bar on a pre-act2 relay
   and keeps playing.

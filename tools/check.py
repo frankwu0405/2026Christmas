@@ -116,6 +116,26 @@ def main():
                         ("recloneWhenLoaded(item, name); } }",
                          "pocket/set-down re-clone poll shared with purchases")]:
         check(needle in src, f"street round15: {why}", needle[:60])
+    # Round16 invariants: refresh duplication/paid windows, MP return
+    # convergence (bfcache, dormant beat, handhold state), music resume.
+    for needle, why in [("scheduleActConverge", "welcome/peer-join act convergence vs lost terminal"),
+                        ("holdFalseSince", "handhold let-go converges from state after lost event"),
+                        ("actActive.dormant", "dormant beat retained across peer leave, solo supersede guarded"),
+                        ("Partner cannot hold hands right now", "handhold refusal caption, not a fake let-go")]:
+        check(needle in mp, f"multiplayer round16: {why}", needle)
+    mpjs = (repo / "multiplayer/mp.js").read_text(encoding="utf-8")
+    for needle, why in [("addEventListener('pageshow', resume)", "bfcache pageshow reconnects"),
+                        ("terminal && !MP.peerPresent", "terminal queued while partner absent, not broadcast to empty room"),
+                        ("flushPendingAct", "queued terminal flushes on partner return")]:
+        check(needle in mpjs, f"mp.js round16: {why}", needle)
+    check("if (me?.evicted) return" in worker,
+          "worker: evicted ghost cannot relay (source; deploy owed separately)")
+    for needle, why in [("p.userData.inBag ||", "purchases save owns in-bag/held only (no pocket/set-down duplicate)"),
+                        ("ACT.pendingPaid = items.slice()", "till paid-window pieces survive refresh"),
+                        ("paidPending = true", "ticket paid-window survives refresh"),
+                        ("ACT.sushiPaidPending = n", "sushi paid-window not charged twice on refresh"),
+                        ("restoreMusic", "playlist track+position resume after refresh")]:
+        check(needle in src, f"street round16: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

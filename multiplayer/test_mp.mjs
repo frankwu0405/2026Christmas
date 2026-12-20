@@ -85,7 +85,7 @@ class FakeBC {
 let wsCount = 0;
 function makeClient({ role = 'sydney', room = 'test1', build = 'buildA', extra = '' } = {}) {
   const clock = { now: 1000 };
-  const docListeners = {};
+  const docListeners = {}; const winListeners = {};
   class FakeWS {
     constructor(url) {
       wsCount++;
@@ -109,7 +109,7 @@ function makeClient({ role = 'sydney', room = 'test1', build = 'buildA', extra =
       hostname: 'example.com',
     },
     document: { hidden: false, addEventListener: (t, f) => { docListeners[t] = f; } },
-    addEventListener: () => {},
+    addEventListener: (t, f) => { winListeners[t] = f; },
     BroadcastChannel: FakeBC,
     WebSocket: FakeWS,
     __MP_BUILD: build,
@@ -123,7 +123,7 @@ function makeClient({ role = 'sydney', room = 'test1', build = 'buildA', extra =
   MP.onEvent = (e) => events.push(e);
   MP.onRemote = (r) => remotes.push({ ...r });
   MP.onStatus = (s) => statuses.push(s);
-  return { MP, events, remotes, statuses, clock, sandbox, docListeners,
+  return { MP, events, remotes, statuses, clock, sandbox, docListeners, winListeners,
            tick: (dt = 1 / 60) => { clock.now += dt * 1000; MP.tick(dt); } };
 }
 const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: speed > 2 ? 'run' : speed > .14 ? 'walk' : 'idle', lean: 0 });
@@ -427,6 +427,62 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   ok(b.events.some((e) => e.t === 'handhold' && e.on === false),
      'queued let-go still converges however old');
   a.MP.close(); b.MP.close();
+}
+
+// 11. round16: bfcache pagehide/pageshow suspend+resume, terminal queued
+// while partner absent flushes on their return, evicted ghost cannot relay.
+{
+  const a = makeClient({ role: 'frank', room: 'bfcache1' });
+  const b = makeClient({ role: 'sydney', room: 'bfcache1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  a.winListeners.pagehide(); // frozen into bfcache: clean close, partner told
+  await sleep(10);
+  ok(a.statuses.includes('suspended') && !b.MP.peerPresent,
+     'pagehide suspends and partner gets peer-leave');
+  a.winListeners.pageshow(); // restored: visibilitychange may never fire
+  await sleep(30);
+  ok(a.MP.peerPresent && b.MP.peerPresent, 'pageshow reconnects (bfcache return is not stuck suspended)');
+  a.MP.close(); b.MP.close();
+}
+{
+  const a = makeClient({ role: 'frank', room: 'termqueue1' });
+  const b = makeClient({ role: 'sydney', room: 'termqueue1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  b.MP.close();
+  await sleep(10);
+  ok(!a.MP.peerPresent, 'termqueue: partner gone');
+  a.MP.sendAct('end', 'tree-hug', 'nonce123'); // into an empty room: must queue, not vanish
+  const b2 = makeClient({ role: 'sydney', room: 'termqueue1' });
+  await sleep(30);
+  ok(b2.events.some((e) => e.t === 'act' && e.phase === 'end'),
+     'terminal queued while partner absent flushed on their return');
+  a.MP.close(); b2.MP.close();
+}
+{
+  const a = makeClient({ role: 'frank', room: 'ghost2' });
+  const b = makeClient({ role: 'sydney', room: 'ghost2' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  const ghost = rooms.get('ghost2').find((c) => c.role === 'sydney');
+  ghost.savedAt = Date.now() - 9000;
+  const b2 = makeClient({ role: 'sydney', room: 'ghost2' });
+  await sleep(30);
+  b2.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  b.MP.sendState(state(9, 9), true); // evicted ghost's late state
+  await sleep(10);
+  for (let i = 0; i < 20; i++) a.tick();
+  ok(Math.abs(a.remotes.at(-1).x - 9) > 1, 'evicted ghost state does not relay/poison remote');
+  b2.MP.sendState(state(2, 20), true);
+  await sleep(10);
+  for (let i = 0; i < 60; i++) a.tick(); // past the 130 ms interpolation delay
+  ok(a.remotes.at(-1).x > 1.5, 'live partner state still accepted after ghost eviction'); // extrapolation may overshoot x=2
+  a.MP.close(); b.MP.close(); b2.MP.close();
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
