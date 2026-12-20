@@ -1112,7 +1112,7 @@ function shopShell(sh) {
       bm = new THREE.Mesh(plane(sw, sw / 4).translate(0, 0, .012).applyMatrix4(CM), mt);
     bm.name = bannerFile.replace('.jpg', ''); bm.visible = false; scene.add(bm);
     { const loadBanner = (u, retry) => new THREE.TextureLoader().load(u,
-        t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(ANISO, renderer.capabilities.getMaxAnisotropy()); mt.map = t; mt.needsUpdate = true; bm.visible = true; },
+        t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(ANISO, renderer.capabilities.getMaxAnisotropy()); _anisoTex.add(t); mt.map = t; mt.needsUpdate = true; bm.visible = true; },
         undefined, () => { if (retry) setTimeout(() => loadBanner(asset('assets/' + bannerFile) + '&r=1', false), 3000);
           else { scene.remove(bm); bm.geometry.dispose(); mt.dispose(); } });   // atlas sign is the fallback
       loadBanner(asset('assets/' + bannerFile), true); }
@@ -2180,7 +2180,7 @@ for (let z = -14; z > -80; z -= 4) strand(new V3(8.7, F2 - .35, z), new V3(11.4,
         pm = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.4), mt);
       pm.position.set(fx - .39, WALK + 1.9, pz); pm.rotation.y = PI / 2; pm.name = 'poster-graduation'; scene.add(pm);
       { const loadPoster = (u, retry) => new THREE.TextureLoader().load(u,
-          t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; mt.map = t; mt.needsUpdate = true; },
+          t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; _anisoTex.add(t); mt.map = t; mt.needsUpdate = true; },
           undefined, () => { if (retry) setTimeout(() => loadPoster(asset('assets/poster-graduation.jpg') + '&r=1', false), 3000); });
         loadPoster(asset('assets/poster-graduation.jpg'), true); }
       light(fx + .7, WALK + 2.0, pz, [1, .82, .55], .7, 4, 'led'); } }
@@ -2396,12 +2396,12 @@ const ESC_ANIMS = [];
   const PLAYBILL = [4, 5, ...FRANK_POSTERS.map(k => 'v:' + k), 0, 1, 2, 3].slice(0, 5);
   const gradMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.28, 1.24, 1.18) });
   { const loadGrad = (u, retry) => new THREE.TextureLoader().load(u,
-      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; gradMat.map = t; gradMat.needsUpdate = true; },
+      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; _anisoTex.add(t); gradMat.map = t; gradMat.needsUpdate = true; },
       undefined, () => { if (retry) setTimeout(() => loadGrad(asset('assets/poster-graduation.jpg') + '&r=1', false), 3000); });
     loadGrad(asset('assets/poster-graduation.jpg'), true); }
   const sydMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.28, 1.24, 1.18) });
   { const loadSyd = (u, retry) => new THREE.TextureLoader().load(u,
-      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; sydMat.map = t; sydMat.needsUpdate = true; },
+      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; _anisoTex.add(t); sydMat.map = t; sydMat.needsUpdate = true; },
       undefined, () => { if (retry) setTimeout(() => loadSyd(asset('assets/poster-syd-land.jpg') + '&r=1', false), 3000); });
     loadSyd(asset('assets/poster-syd-land.jpg'), true); }
   const posterBox = (i, x, y, z, ry, w = 1.5, h = 2.25) => {
@@ -4398,7 +4398,7 @@ $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').cl
 $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
 function resize() { const _an = _coarseMQ.matches ? 2 : 4;
-  if (_an !== ANISO) { ANISO = _an; for (const t of _anisoTex) { t.anisotropy = ANISO; t.needsUpdate = true; } }   // live ANISO (round31): dock/undock re-aims town canvas textures once, caps unchanged; loader textures read ANISO live at load
+  if (_an !== ANISO) { ANISO = _an; for (const t of _anisoTex) { t.anisotropy = ANISO; t.needsUpdate = true; } }   // live ANISO (round31): dock/undock re-aims town canvas textures once, caps unchanged; loader textures registered round35 (banner/poster/booth/vault stranded at boot aniso on dock/undock)
   const _dm = Math.min(devicePixelRatio || 1, _coarseMQ.matches ? 1.3 : 1.6);
   if (Math.abs(_dm - DPR_MAX) > .01) { DPR_MAX = _dm; GOV.dpr = [DPR_MAX, Math.max(.85, DPR_MAX - .15), Math.max(.85, DPR_MAX - .3), .85];
     DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); }   // monitor move / zoom: tier DPRs follow the panel, caps unchanged
@@ -4554,7 +4554,8 @@ function frame() {
       const _stallRd = !_prevRender && _rd > _panelMs * 2.5 && _rd > _targetMs * 1.5;   // round33 stall-poison guard: a main-thread stall landing on a skip callback (rd 35-59ms) was a valid panel sample and fresh evidence, drifting _panelMs a quarter of the way to the stall; a genuine refresh-down skip rd stays within 1.5x target (240->60 rd16.7 vs 18.8) or the distress probe owns it
       if (!_prevRender && !_stallRd) { _panelStale = false; _evidenceAt = _now; }   // skip sample is panel evidence (round32)
       else if (_prevRender && _rd < _panelMs * .7) { _panelStale = true; _staleAt = _now; _probePanelMem = 0; }   // refresh-up step: callbacks suddenly faster than the panel estimate
-      if (_probe === 2) { _probe = 0; _probeRender = true; _panelMs = _rd; _probePanelMem = _rd; _slowCb = 0; _divWait = 0; _panelStale = false; _evidenceAt = _now;
+      if (_probe === 2 && _rd > Math.max(_probePeriodMem, GOV.ema) * 1.08 + .5) { _probe = 0; _probePanelMem = 0; _panelStale = true; _staleAt = _now; _probeAt = _now - 10000; }   // round35 probe-stall sample guard: a main-thread stall landing on the probe-skip callback snapped _panelMs to stall+panel (165Hz gpu14 stall15-40ms probes1->6-8, 60Hz genuine 1->4, slow-confirm poisoned at the stall interval); a genuine probe sample never exceeds the period it was armed at, so an over-period sample is discarded and re-probed in 5 s, panel/divisor untouched
+      else if (_probe === 2) { _probe = 0; _probeRender = true; _panelMs = _rd; _probePanelMem = _rd; _slowCb = 0; _divWait = 0; _panelStale = false; _evidenceAt = _now;
         _div = clamp(Math.round((1000 / _panelMs) / 72 + .01), 1, 8);   // probe-skip sample is the true panel interval (round30); probe truth sets the divisor, no latch-trap wait (round31); +.01 epsilon (round34 boundary probe float trap: exact 108/180/252/540Hz probe hz/72 = 1.4999/2.4999/3.4999/7.4999 in float, round() dropped the divisor one step, governor demoted to tier3, boundary exception re-probed every 15 s and each probe re-dropped it -- 180 VRR gpu14 probes29 ch12/600 s, tier3 most of the session at 71fps; epsilon only moves hz within .72Hz below a boundary)
         if (_rd > 17) { _slowConfirmUntil = _now + (_confirmPanelMs > 0 && Math.abs(_rd - _confirmPanelMs) < _confirmPanelMs * .06 ? 120000 : 25000); _confirmPanelMs = _rd; } }   // round34 slow-confirm renewal memory: genuine 50/40Hz re-probed every ~26 s forever (23 probes/600 s, one dropped frame each) re-measuring the same panel; a repeat probe confirming the same panel within 6% confirms for 120 s (first confirm stays 25 s, ceilings still lift only at ema ~= confirm panel)
       else {
@@ -4591,8 +4592,8 @@ function frame() {
        the countdown decrements by elapsed panel intervals (biased round:
        ratio 1.5 must skip once or the estimator starves on refresh-up). */
     let _want = clamp(Math.round((1000 / _panelMs) / 72), 1, 8);
-    if (_panelSeen >= 40 && T > 8 && _div <= 2 && _want < _div) { const _hzB = 1000 / _panelMs, _edgeB = 72 * Math.round((_hzB - 36) / 72) + 36;
-      if (Math.abs(_hzB - _edgeB) / _edgeB < .02 && GOV.ema > _panelMs * _want * 1.25 && (GOV.tier > 0 || GOV.ema < _panelMs * _div * .98)) _want = _div; }   // round34 boundary want-flip probe storm (108Hz VRR gpu11: panel epsilon above 9.259ms flipped _want 2->1, distress want<div probe every 15 s forever, 33 probes/600 s at tier3; dropping the divisor cannot help a bound period already >1.25x the lower target, it only demotes the tier -- sticky _want at the boundary for div<=2 bound/tier>0 only: capable countdown ema ~= target (108 gpu5 fps54, 180 gpu5 fps90) still drops, div>=3 boundary cycle unchanged)
+    if (_panelSeen >= 40 && T > 8 && (_div <= 2 || GOV.ema > _panelMs * _div * .98) && _want < _div) { const _hzB = 1000 / _panelMs, _edgeB = 72 * Math.round((_hzB - 36) / 72) + 36;
+      if (Math.abs(_hzB - _edgeB) / _edgeB < .02 && GOV.ema > _panelMs * _want * 1.25 && (GOV.tier > 0 || GOV.ema < _panelMs * _div * .98)) _want = _div; }   // round34 boundary want-flip probe storm (108Hz VRR gpu11: panel epsilon above 9.259ms flipped _want 2->1, distress want<div probe every 15 s forever, 33 probes/600 s at tier3; dropping the divisor cannot help a bound period already >1.25x the lower target, it only demotes the tier -- sticky _want at the boundary for div<=2 bound/tier>0 only: capable countdown ema ~= target (108 gpu5 fps54, 180 gpu5 fps90) still drops, div>=3 boundary cycle unchanged; round35 sticky div>=3 at/above .98x countdown target only: 180/252/540 bound gpu17 + fixed180 gpu14 probes29 ch12/600s, ema below .98x is VRR stretch and still drops)
     if (_panelSeen < 40) { _div = _want; _divWait = 0; }
     else if (_want !== _div) { const _hz = 1000 / _panelMs, _edge = _want > _div ? 72 * _div + 36 : 72 * _div - 36;
       if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= (Math.abs(_want - _div) >= 2 ? 3 : 20)) { _div = _want; _divWait = 0; } }   // large-ratio monitor move accepts in 3 callbacks (round31): 540->60Hz sat div7 for 20 callbacks while skip-sample adapt inflated _panelMs, countdown elapsed shrank, renders gapped 50-117ms (45fps that second); VRR hover only ever disagrees by one divisor, hysteresis unchanged there
@@ -4627,9 +4628,9 @@ function frame() {
     const _hzMem = 1000 / _panelMs, _edgeMem = 72 * Math.round((_hzMem - 36) / 72) + 36;
     const _probeMemSuppress = _probePanelMem > 0 && _now - _probeMemAt < 120000 &&
       Math.abs(_panelMs - _probePanelMem) < _probePanelMem * .06 &&
-      Math.abs(_rd - _probePeriodMem) < Math.max(.6, _probePeriodMem * .04) &&
-      !(GOV.tier >= 2 && Math.abs(_hzMem - _edgeMem) / _edgeMem < .02) &&
-      !(_now >= _slowConfirmUntil && _slowConfirmUntil > 0 && GOV.ema <= _confirmPanelMs * 1.06);
+      (Math.abs(_rd - _probePeriodMem) < Math.max(.6, _probePeriodMem * .04) || Math.abs(GOV.ema - _probePeriodMem) < Math.max(.6, _probePeriodMem * .03)) &&   // round35 jitter probe memory: callback jitter +-3% broke the rd-only 4% match and bound panels re-probed every 15 s (cbjit90/120/144/240 probes20/300 s); ema within 3% of the armed period is the same period under jitter (silent 144->50Hz coincident ema at 4% still re-probes)
+      !(GOV.tier >= 2 && _div !== clamp(Math.round(_hzMem / 72 + .01), 1, 8) && Math.abs(_hzMem - _edgeMem) / _edgeMem < .02) &&   // round35 boundary memory exception only while the divisor is actually dropped: with probe epsilon the repeat probe re-measured the corrected divisor every 15 s (div>=3 bound probes29/600 s)
+      !(_now >= _slowConfirmUntil && _slowConfirmUntil > 0 && GOV.ema <= _confirmPanelMs * 1.06 && Math.abs(_confirmPanelMs - _probePanelMem) < _confirmPanelMs * .06);   // round35 stale slow-confirm memory: silent 50->100/40->80Hz discovery left _confirmPanelMs at the old slow panel, ema ~= it forever, suppression never re-engaged and distress re-probed every 15 s (probes25/600 s); renewal exception only when the confirm panel is the probed panel
     if (_probe === 0 && !CINE_CAM.active && _now - _cineEndAt > 2000 && !(_now < _slowConfirmUntil && !_panelStale && !_evidenceProbe) &&   // round34 cine distress-probe deferral: round33 settled only the evidence probe, the distress probe still fired inside the opening shot (bound 165 gpu14 probe@5.8 s of 9.4 s shot, dropped render + divisor snap mid-cinematic); all probe arms now wait for the shot + 2 s settle, governor demotion inside the shot unchanged
         (_now - _probeAt > 15000 || (_panelStale && _slowCb >= 36)) &&
         ((!_probeMemSuppress && _govDistress >= 45 && ((_slowCb >= 120 && _nearMult) || (_prevRender && GOV.ema > 19.8 && Math.abs(_rd - _panelMs) < _panelMs * .06) ||
@@ -4859,10 +4860,12 @@ function frame() {
       const _slowOk = _relGov && _now < _slowConfirmUntil && GOV.ema <= _confirmPanelMs * 1.06;   // bound slow panel keeps the 19.8 ceiling and demotes for relief (round32)
       const _demoteMs = _slowOk ? _targetMs * 1.18 : _relGov ? Math.min(_targetMs * 1.18, 19.8) : (innerWidth > innerHeight ? 19.8 : 22.2);
       const _promoteMs = _slowOk ? _targetMs * 1.04 : _relGov ? Math.min(_targetMs * 1.04, 16.9) : 16.9;
+      const _hzG = 1000 / _panelMs, _edgeG = 72 * Math.round((_hzG - 36) / 72) + 36, _wantG = clamp(Math.round(_hzG / 72), 1, 8);
+      const _bndPend = _relGov && GOV.tier === 1 && Math.abs(_hzG - _edgeG) / _edgeG < .02 && _wantG < _div && GOV.ema > _panelMs * _wantG * 1.25;   // round35 boundary promote guard: sticky want holds only while tier>0, so the final tier1->0 promote released the divisor, it dropped, demoted and re-probed in a 15-72 s cycle (div>=3 bound ch34-44 with sticky alone); hold tier1 while a boundary drop is pending, load drop releases it
       if (GOV.ema > _demoteMs) { GOV.fast = 0; GOV.dead = 0;
         if ((GOV.slow = Math.min(2, GOV.slow + 1)) >= 2 && GOV.tier < 3) { if (T - (GOV.lastPromote || -99) < 45) GOV.fastNeed = Math.min(60, (GOV.fastNeed || 5) * 2); applyTier(GOV.tier + 1); } }   // counter capped: at tier 3 slow grew unboundedly window after window
       else if (GOV.ema < _promoteMs) { GOV.slow = 0;   // round34 dead-counter keep: ema jittering across the promote line reset GOV.dead on every fast window while dead windows reset GOV.fast, so neither streak ever landed and the tier stuck forever (144Hz osc gpu13.6/15.4 tier1, gpu14/15 tier1, tier2 case, 180-240 s sim); a fast window is stronger evidence than a dead one, it must not erase the dead streak -- demote windows still reset both
-        if ((GOV.fast = Math.min(GOV.fastNeed || 5, GOV.fast + 1)) >= (GOV.fastNeed || 5) && GOV.tier > 0) { GOV.lastPromote = T; applyTier(GOV.tier - 1); } }   // promote only on real headroom streak: DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
+        if ((GOV.fast = Math.min(GOV.fastNeed || 5, GOV.fast + 1)) >= (GOV.fastNeed || 5) && GOV.tier > 0 && !_bndPend) { GOV.lastPromote = T; applyTier(GOV.tier - 1); } }   // promote only on real headroom streak: DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
       else { GOV.slow = GOV.fast = 0;
         /* Round33 governor dead-zone trap: ema between promote (1.04x
            target) and demote (1.18x) never promotes, so a transient
@@ -4871,8 +4874,8 @@ function frame() {
            forever at healthy fps. Sustained ema below the demote line
            for max(20, fastNeed) windows promotes one tier; fastNeed
            doubles so a marginal promote/demote cycle lengthens instead
-           of churning DPR/pop. Desktop relative governor only. */
-        if (_relGov && GOV.tier > 0 && GOV.ema < _demoteMs) {
+           of churning DPR/pop. Round35: coarse/portrait too (below). */
+        if (GOV.tier > 0 && GOV.ema < _demoteMs && !_bndPend) {   // round35 non-relGov dead-zone promote: coarse/portrait dead zone (ema 16.9-19.8/22.2) stuck the tier forever after a transient demotion (90Hz coarse gpu18 tier1, portrait60 gpu20 tier2, 300 s sim); same slow-promote + fastNeed doubling as desktop, caps unchanged
           if (++GOV.dead >= Math.max(20, GOV.fastNeed || 5)) { GOV.lastPromote = T; GOV.fastNeed = Math.min(60, Math.max((GOV.fastNeed || 5) * 2, 10)); applyTier(GOV.tier - 1); } }
         else GOV.dead = 0; } } }
 }
@@ -15233,7 +15236,7 @@ function hangBoothStrips() {
     m.position.set(x, y, z); m.rotation.z = tilt; m.name = 'booth-strip-' + (i + 1); scene.add(m);
     m.visible = zone ? zone.on !== false : true; if (zone) zone.meshes.push(m);   // strips gate with their frames/shop, like vault posters: no photos floating on the fake shell from down the street
     const loadStrip = retry => new THREE.TextureLoader().load(ph[i],
-      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; mt.map = t; mt.needsUpdate = true; },
+      t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; _anisoTex.add(t); mt.map = t; mt.needsUpdate = true; },
       undefined, () => { if (retry) setTimeout(() => loadStrip(false), 3000); else { m.userData.zoneHidden = true; m.visible = false; } });   // never a blank white strip all night; zoneHidden keeps the zone tick from resurrecting it
     loadStrip(true);
   });
@@ -15246,7 +15249,7 @@ function hangVaultPosters() {
   const mats = {};
   for (const [k] of VPOSTERS) { const key = k.slice(2); if (!mats[key] && MEM.poster(key)) mats[key] = new THREE.MeshBasicMaterial({ color: new THREE.Color(.05, .04, .06) }); }   // dark until its texture decodes
   if (!Object.keys(mats).length) return; vpHung = true;
-  for (const [key, mt] of Object.entries(mats)) new THREE.TextureLoader().load(MEM.poster(key), t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO;
+  for (const [key, mt] of Object.entries(mats)) new THREE.TextureLoader().load(MEM.poster(key), t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; _anisoTex.add(t);   // round35 loader ANISO registration: dock/undock re-aims loader textures too, not only town canvas textures (banner/poster/booth/vault stranded at boot aniso)
     mt.map = t; mt.color.setRGB(1.28, 1.24, 1.18); mt.needsUpdate = true; const ar = t.image.width / t.image.height;
     for (const m of VP_MESHES) if (m.userData.key === key) { const [w, h] = m.userData.box; const s2 = Math.min(w / (h * ar), 1); m.scale.set(h * ar * s2 / w, s2, 1); } });
   for (const [k, x, y, z, ry, w, h, zone] of VPOSTERS) { const key = k.slice(2), mt = mats[key]; if (!mt) continue;

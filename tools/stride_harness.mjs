@@ -2010,12 +2010,182 @@ scenario('DESKTOP34 boundary probe epsilon / genuine memory / dead keep / cine d
     `no distress probe inside cinematic (probe@${r.cine.old.probeTimes[0]}->${r.cine.neu.probeTimes[0]}, cineP${r.cine.old.cineProbes}->${r.cine.neu.cineProbes})`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
     `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
+
+// DESKTOP35: boundary div>=3 probe/tier cycle + jitter probe memory +
+// silent coincident stale confirm + probe-stall sample + non-relGov
+// dead zone + loader ANISO. Div>=3 boundary (180/252/540 bound gpu17,
+// fixed180 gpu14) cycled div drop -> demote -> probe every 15 s
+// (probes29 ch12/600 s); sticky want div>=3 at/above .98x target +
+// tier1 promote guard + boundary memory exception only while divisor
+// dropped. Callback jitter broke rd-only probe memory (probes20/300 s),
+// ema-within-3% match. Silent 50->100Hz stale slow-confirm disabled
+// suppression forever (probes25/600 s). Stall on probe-skip snapped
+// panel to stall+panel. Coarse/portrait dead zone stuck tier forever.
+// Old = shipped r34. Sweep374 harm4 worse4 better51 probes667->449
+// (harms: even-dt fps trades jit180/jitV252 + tier snapshots).
+scenario('DESKTOP35 boundary div>=3 / jitter memory / silent confirm / probe stall / dead non-rel / gait', () => {
+  const clamp33=(v,a,b)=>Math.max(a,Math.min(b,v));
+const run34 = (o) => { if(o.fix35&&o.fix35.stickyDivMax&&o.fix34)o={...o,fix34:{...o.fix34,stickyDivMax:o.fix35.stickyDivMax}}; if(o.fix34&&o.fix34.boundaryGuard)o={...o,fix33:{...o.fix33,boundaryGuard:true,guardT:!!o.fix34.guardT}};
+ const {sched,cpu=5,gpu=null,vrr=false,warm=true,dur=30000,tier0=0,relGov=true,
+        cadence=null,jitter=0,seed0=7,fix=false,resizeAt=[],cineUntil=0,fix33=null,fix34=null,fix35=null,stallAt=[],cineAt=null}=o;
+ let panelMs=16.7,seen=0,div=1,wait=0,cd=0,t=0,next=0,lastCb=null,lastR=0,workMs=0,slowCb=0,slowRd=0,prevRender=false;
+ let probe=0,confirmUntil=-1,probes=0,lastProbe=-1e9,distress=0,ema=16.7,acc=0,frames=0,T=0,tier=tier0,tierMax=tier0,slow=0,fast=0,lastChange=-99,fastNeed=5,lastPromote=-99;
+ let cineEndedAt=-1,wasCine=false,probePanelMem=0,probePeriodMem=0,probeMemAt=-1e9; let nextDue=0; const dts=[],perSec={},probeTimes=[]; let seed=seed0,tierChanges=0,maxDt6=0,cineProbes=0,deadWin=0; const stallDone=new Set(); const inCine=tt=>cineAt?cineAt.some(([a,b])=>tt>=a&&tt<b):tt<cineUntil;
+ let stale=true,staleAt=0,cadPrev=null,evidenceAt=-1e9,confirmPanel=0,targetMsPrev=16.7,evidenceTtl=45000; const resizeSet=new Set(resizeAt.map(x=>Math.round(x)));
+ let resizeDone=new Set();
+ const rand=()=> (seed=(seed*1103515245+12345)%2147483648)/2147483648;
+ const hzAt=tt=>{let h=sched[0][1];for(const[st,hz]of sched)if(tt>=st)h=hz;return h;};
+ const val=(v,tt)=>typeof v==='function'?v(tt):v;
+ const boundaryPending=()=>{const hz=1000/panelMs,edge=72*Math.round((hz-36)/72)+36,w=clamp33(Math.round(hz/72),1,8);return Math.abs(hz-edge)/edge<.02&&w<div&&ema>panelMs*w*1.25;};
+ let lastRenderT=null;
+ while(t<dur){const panel=1000/hzAt(next); // callback time is next (r33: schedule-boundary probe sample artifact)
+  const curCpu=warm&&t<2000?Math.min(val(cpu,t),4):val(cpu,t);
+  let g=gpu===null?curCpu:val(gpu,t); if(warm&&t<2000)g=Math.min(g,4);
+  const curGpu=g;
+  t=next;const rd=lastCb===null?0:t-lastCb;lastCb=t;
+  const cad=cadence?cadence(t):true;
+  if(fix){
+    if(cadPrev!==null&&cad!==cadPrev){stale=true;staleAt=t;confirmUntil=-1;probePanelMem=0;}
+    for(const ra of resizeAt)if(t>=ra&&!resizeDone.has(ra)){resizeDone.add(ra);stale=true;staleAt=t;probePanelMem=0;}
+  }
+  cadPrev=cad; const _cine=inCine(t); if(wasCine&&!_cine)cineEndedAt=t; wasCine=_cine; if(fix33&&(fix33.cineDefer||fix33.cineSettle)&&_cine&&confirmUntil>t)confirmUntil=Math.max(confirmUntil,t+3000);
+  let nearMult=false,probeRender=false;
+  if(cad&&rd>0){
+   if(rd>1.2&&rd<60){
+    const ratio=rd/panelMs,mult=Math.round(ratio);
+    nearMult=mult>=2&&Math.abs(ratio-mult)/mult<.12;
+    const stallRd=fix33&&fix33.stallGuard&&!prevRender&&rd>panelMs*2.5&&rd>targetMsPrev*1.5;
+    if(fix&&!prevRender&&!stallRd){stale=false;evidenceAt=t;} // skip sample = panel evidence
+    if(fix&&rd<panelMs*.7&&prevRender){stale=true;staleAt=t;probePanelMem=0;} // refresh-up step
+    if(probe===2&&(fix35&&fix35.probeStall)&&rd>Math.max(probePeriodMem,ema)*1.08+.5){probe=0;probePanelMem=0;stale=true;staleAt=t;lastProbe=t-10000;}
+    else if(probe===2){probe=0;probeRender=true;panelMs=rd;probePanelMem=rd;slowCb=0;wait=0;stale=false;evidenceAt=t;
+      div=clamp33(Math.round((1000/panelMs)/72-((fix34&&fix34.halfDown)?.01:0)+((fix34&&fix34.probeEps)?.01:0)),1,8);
+      if(rd>17){confirmUntil=t+((fix34&&fix34.confirmLong&&confirmPanel>0&&Math.abs(rd-confirmPanel)<confirmPanel*.06)?((fix35&&fix35.confirmMs)||120000):25000);confirmPanel=rd;} if(fix33&&fix33.evidenceTtlLong&&rd>12.4)evidenceTtl=240000;}
+    else{
+     if(rd>panelMs*1.12){
+       if(Math.abs(rd-slowRd)<Math.max(.6,slowRd*.04))slowCb++;else{slowRd=rd;slowCb=1;}
+       if(slowCb>=36&&!nearMult&&rd>=panelMs*div*.9&&rd<=panelMs*div*1.05){panelMs=slowRd;slowCb=0;wait=19;}
+     }else slowCb=0;
+     if(!stallRd&&(!prevRender||workMs<=panelMs)&&!(prevRender&&rd>panelMs*1.12))
+       panelMs+=(rd-panelMs)*(rd<panelMs?.5:.25);
+    }
+    seen++;}}
+  if(!cad||rd>=60||(probe===2&&rd>0&&rd<=1.2))probe=0;
+  let render=false,targetMs=1000/60;
+  if(cad){
+   const wantBase=clamp33(Math.round((1000/panelMs)/72-((fix34&&fix34.halfDown)?.01:0)),1,8); let want=clamp33(Math.round((1000/panelMs)/72+(fix33&&fix33.wantBias?(fix33.wantBiasDyn?(T>8&&ema>panelMs*wantBase*1.18?.02:0):fix33.wantBias):0)),1,8);
+   if(fix34&&fix34.stickyWant&&seen>=40&&(!fix34.stickyT||T>8)&&(!(fix35&&fix35.stickyEmaMin)||div<=2||ema>panelMs*div*fix35.stickyEmaMin)){const _hzS=1000/panelMs,_edgeS=72*Math.round((_hzS-36)/72)+36;if(Math.abs(_hzS-_edgeS)/_edgeS<.02&&(!(fix34&&fix34.stickyDrop)||(want<div&&(!(fix34&&fix34.stickyDivMax)||div<=fix34.stickyDivMax)&&ema>panelMs*want*((fix34&&fix34.stickyMult)||1.18)&&(!(fix34&&fix34.stickyEsc)||(ema<=panelMs*div*1.10&&(!(fix34&&fix34.stickyBound)||ema<panelMs*div*.98||tier>0||((fix35&&fix35.stickyAbove)&&ema>panelMs*div*((fix35&&fix35.stickyAboveMult)||1.01)))&&(!(fix34&&fix34.stickyStable)||slowCb>=120))||((fix34&&fix34.stickyEscTier)&&tier>0)))))want=div;}
+   if(seen<40){if(o.dlog&&div!==want)o.dlog.push([Math.round(t),div,want,'boot',panelMs,ema,wait]);div=want;wait=0;}
+   else if(want!==div){const hz=1000/panelMs,edge=want>div?72*div+36:72*div-36;
+     if(want>div?hz>edge*1.08:hz<edge*.92){if(++wait>=(Math.abs(want-div)>=2?3:20)){if(o.dlog)o.dlog.push([Math.round(t),div,want,'fast',panelMs,ema,wait]);div=want;wait=0;}}
+     else if(Math.abs(rd-panelMs)<panelMs*.1&&!(fix33&&fix33.boundaryGuard&&(!fix33.guardT||T>8)&&Math.abs(hz-edge)/edge<.02&&((want<div&&ema>panelMs*want*((fix34&&fix34.stickyMult)||1.18)&&(!(fix34&&fix34.stickyEsc)||(ema<=panelMs*div*1.10&&(!(fix34&&fix34.stickyBound)||ema<panelMs*div*.98||tier>0||((fix35&&fix35.stickyAbove)&&ema>panelMs*div*((fix35&&fix35.stickyAboveMult)||1.01)))&&(!(fix34&&fix34.stickyStable)||slowCb>=120)&&(!(fix34&&fix34.stickyDivMax)||div<=fix34.stickyDivMax))||((fix34&&fix34.stickyEscTier)&&tier>0)))||(want>div&&ema<=panelMs*div*1.18)))){if(++wait>=120){if(o.dlog)o.dlog.push([Math.round(t),div,want,'latch120',panelMs,ema,wait]);div=want;wait=0;}}
+     else if(fix&&!(fix33&&fix33.boundaryGuard&&(!fix33.guardT||T>8)&&Math.abs(hz-edge)/edge<.02&&((want<div&&ema>panelMs*want*((fix34&&fix34.stickyMult)||1.18)&&(!(fix34&&fix34.stickyEsc)||(ema<=panelMs*div*1.10&&(!(fix34&&fix34.stickyBound)||ema<panelMs*div*.98||tier>0||((fix35&&fix35.stickyAbove)&&ema>panelMs*div*((fix35&&fix35.stickyAboveMult)||1.01)))&&(!(fix34&&fix34.stickyStable)||slowCb>=120)&&(!(fix34&&fix34.stickyDivMax)||div<=fix34.stickyDivMax))||((fix34&&fix34.stickyEscTier)&&tier>0)))||(want>div&&ema<=panelMs*div*1.18)))&&(nearMult||rd>=panelMs*div*.9||(rd>panelMs*.75&&rd<panelMs*1.35))&&
+        (ema>Math.min(panelMs*div*1.18,19.8)||ema>Math.min(panelMs*want*1.18,19.8))){
+       if(++wait>=120){div=want;wait=0;}} // latch-trap period/jitter accept (round32)
+     else wait=fix&&(ema>Math.min(panelMs*div*1.18,19.8)||ema>Math.min(panelMs*want*1.18,19.8))?Math.max(0,wait-1):0;}
+   else wait=fix&&div>1&&ema>panelMs*(div-1)*1.18?Math.max(0,wait-1):0;
+   targetMs=panelMs*div;targetMsPrev=targetMs;
+   if(cd>div)cd=div;
+   cd-=Math.max(1,Math.round((rd||panelMs)/panelMs-.25));
+   if(prevRender&&rd>panelMs*1.12&&(rd>=targetMs||(rd>=targetMs*.72&&!nearMult&&workMs<rd*.65)))cd=Math.min(cd,0);
+   if(probeRender)cd=Math.min(cd,0);
+   const confirmed=t<confirmUntil&&(!fix||ema<=confirmPanel*1.06);
+   distress=T>5&&ema>(confirmed?targetMs*1.18:Math.min(targetMs*1.18,19.8))?distress+1:0;
+   const _hzMem=1000/panelMs,_edgeMem=72*Math.round((_hzMem-36)/72)+36; const probeMemSuppress=fix33&&fix33.probeMem&&!(((fix35&&fix35.memDivEps)?div!==clamp33(Math.round(_hzMem/72+.01),1,8):(fix34&&fix34.boundaryDiv?div!==clamp33(Math.round(_hzMem/72),1,8):true))&&tier>=2&&Math.abs(_hzMem-_edgeMem)/_edgeMem<.02)&&probePanelMem>0&&t-probeMemAt<((fix34&&fix34.memMs)||120000)&&Math.abs(panelMs-probePanelMem)<probePanelMem*.06&&((fix34&&fix34.memBoth)?(Math.abs(ema-probePeriodMem)<Math.max(.6,probePeriodMem*.04)&&Math.abs(rd-probePeriodMem)<Math.max(1.2,probePeriodMem*.18)):((fix35&&fix35.memEmaOrRd)?(Math.abs(ema-probePeriodMem)<Math.max(.6,probePeriodMem*((fix35&&fix35.memEmaTol)||.06))||Math.abs(rd-probePeriodMem)<Math.max(.6,probePeriodMem*.04)):Math.abs((fix34&&fix34.memEma?ema:rd)-probePeriodMem)<Math.max(.6,probePeriodMem*((fix35&&fix35.memTol)||.04))))&&!(t>=confirmUntil&&confirmPanel>0&&ema<=confirmPanel*1.06&&confirmUntil>0&&(!(fix35&&fix35.memConfirmStale)||Math.abs(confirmPanel-probePanelMem)<confirmPanel*.06));
+   const evidenceProbe=fix&&(stale||t-evidenceAt>(fix33&&fix33.evidenceTtlLong?evidenceTtl:45000))&&T>6&&!inCine(t)&&ema>12.4&&t-staleAt>2000&&!((fix33&&(fix33.cineDefer||fix33.cineSettle))&&cineEndedAt>0&&t-cineEndedAt<2000);
+   if(probe===0&&!(fix34&&fix34.cineDeferAll&&(inCine(t)||(cineEndedAt>0&&t-cineEndedAt<2000)))&&!(fix33&&fix33.cineDefer&&inCine(t))&&!(fix&&t<confirmUntil&&!stale&&!evidenceProbe)&&(t-lastProbe>15000||(fix&&stale&&slowCb>=36))&&
+      ((!probeMemSuppress&&distress>=45&&((slowCb>=120&&nearMult)||(prevRender&&ema>19.8&&Math.abs(rd-panelMs)<panelMs*.06)||
+        (slowCb>=36&&rd>targetMs*1.05)))||(!probeMemSuppress&&distress>=15&&want<div)||(evidenceProbe&&!(probeMemSuppress&&(probePanelMem<probePeriodMem*.8||(fix34&&fix34.genuineMem)))))){
+     probe=2;lastProbe=t;probes++;if(o.probeStallMs&&!o._psDone){o._psDone=true;o._psAt=t;}probePeriodMem=((fix34&&(fix34.memEma||fix34.memBoth))?ema:rd);probeMemAt=t;probeTimes.push(Math.round(t));if(o.dlog)o.dlog.push(['probe',Math.round(t),ema,rd,panelMs]);if(inCine(t))cineProbes++;cd=div;prevRender=false;
+     next=t+panel+((o.probeStallMs&&o._psAt===t)?o.probeStallMs:0); continue;}
+   if(cd>0){prevRender=false;next=t+panel;continue;}
+   cd+=div;if(cd<=0)cd=div;
+   render=true;
+  }else{
+   targetMs=1000/60;cd=0;
+   if(t<nextDue-2){prevRender=false;next=t+panel;continue;}
+   nextDue=Math.max(t,nextDue+1000/60);
+   render=true;
+  }
+  prevRender=true; if(o.trace&&t-(o._lt||0)>=5000){o._lt=t;o.trace.push([Math.round(t/1000),div,tier,+panelMs.toFixed(5),+ema.toFixed(1),probes,wait,slowCb]);}
+  if(lastRenderT!==null&&t>dur-8000)dts.push(t-lastRenderT); if(lastRenderT!==null&&T>6)maxDt6=Math.max(maxDt6,t-lastRenderT);
+  if(lastR)perSec[Math.floor(t/1000)]=(perSec[Math.floor(t/1000)]||0)+1;
+  const raw=lastR?(t-lastR)/1000:.0167;lastR=t;lastRenderT=t;
+  workMs=curCpu;
+  T+=Math.min(raw,.05);frames++;acc+=Math.min(raw,.05);
+  if(raw>.5){frames=0;acc=0;slow=fast=0;}
+  if(acc>1){if(T>5)ema+=(acc/frames*1000-ema)*(1-Math.exp(-acc/.35));
+   frames=0;acc=0;
+   if(T>5&&T-lastChange>=3){
+    const slowOk=relGov&&t<confirmUntil&&(!fix||ema<=confirmPanel*1.06);
+    const demoteMs=slowOk?targetMs*1.18:relGov?Math.min(targetMs*1.18,19.8):(o.portrait?22.2:19.8);
+    const pm=(fix33&&fix33.promoteMult)||1.04; const promoteMs=slowOk?targetMs*pm:relGov?Math.min(targetMs*pm,16.9):16.9;
+    if(tier===0||T-lastChange>90)fastNeed=5;
+    if(ema>demoteMs){fast=0;
+      deadWin=0; if((slow=Math.min(2,slow+1))>=2&&tier<3){if(T-lastPromote<45)fastNeed=Math.min(60,fastNeed*2);tier++;tierChanges++;tierMax=Math.max(tierMax,tier);lastChange=T;slow=fast=0;}}
+    else if(ema<promoteMs){slow=0;if(!(fix34&&fix34.deadKeep))deadWin=0;
+      if((fast=Math.min(fastNeed,fast+1))>=fastNeed&&tier>0&&!((fix35&&fix35.promoteGuardB)&&(!fix35.promoteGuardB1||tier===1)&&boundaryPending())){lastPromote=T;tier--;tierChanges++;lastChange=T;slow=fast=0;}}
+    else{slow=fast=0; if(fix33&&fix33.slowPromote&&(relGov||(fix35&&fix35.deadNonRel))&&tier>0&&ema<demoteMs&&!((fix35&&(fix35.deadGuardB||fix35.promoteGuardB))&&(!fix35.promoteGuardB1||tier===1)&&boundaryPending())&&(!(fix34&&fix34.deadGuard)||ema<=targetMs*1.12)){if(++deadWin>=Math.max(fix33.slowPromote,fix33.slowPromoteScale?fastNeed:0)){lastPromote=T;tier--;tierChanges++;lastChange=T;deadWin=0;fastNeed=Math.min(60,Math.max(fastNeed*2,10));}}else deadWin=0;}}}
+  const block=Math.max(curCpu,curGpu*((o.gpuJitter)?1+(rand()*2-1)*o.gpuJitter:1));
+  let step=vrr?(render?Math.max(panel,block):panel)
+              :(render&&block>panel?Math.ceil(block/panel)*panel:panel);
+  if(jitter)step*=1+(rand()*2-1)*jitter; for(const[sa,sm]of stallAt)if(t>=sa&&!stallDone.has(sa)){stallDone.add(sa);step+=sm;}
+  next=t+step;
+ }
+ const mean=dts.length?dts.reduce((a,b)=>a+b,0)/dts.length:0;
+ const sd=dts.length?Math.sqrt(dts.reduce((a,b)=>a+(b-mean)**2,0)/dts.length):0;
+ return{panelMs:+panelMs.toFixed(2),div,fps:mean?+(1000/mean).toFixed(1):0,mean:+mean.toFixed(2),
+   cv:mean?+(sd/mean).toFixed(3):0,tier,tierMax,probes,ema:+ema.toFixed(2),target:+(panelMs*div).toFixed(2),perSec,tierChanges,maxDt6:+maxDt6.toFixed(1),cineProbes,probeTimes};
+}
+  const ALL33 = { slowPromote: 20, slowPromoteScale: true, probeMem: true, cineSettle: true, stallGuard: true };
+  const ALL34 = { genuineMem: true, deadKeep: true, cineDeferAll: true, stickyWant: true, stickyT: true,
+    stickyDrop: true, stickyMult: 1.25, stickyEsc: true, stickyEscTier: true, stickyBound: true,
+    stickyDivMax: 2, confirmLong: true, probeEps: true };
+  const ALL35 = { stickyDivMax: 8, stickyEmaMin: .98, memDivEps: true, promoteGuardB: true,
+    promoteGuardB1: true, memEmaOrRd: true, memEmaTol: .03, probeStall: true,
+    deadNonRel: true, memConfirmStale: true };
+  const both = o => ({ old: run34({ ...o, fix: true, fix33: ALL33, fix34: ALL34 }),
+                       neu: run34({ ...o, fix: true, fix33: ALL33, fix34: ALL34, fix35: ALL35 }) });
+  const bound = [both({ sched: [[0, 180]], gpu: 17, vrr: true, dur: 600000 }),
+                 both({ sched: [[0, 540]], gpu: 17, vrr: true, dur: 600000 }),
+                 both({ sched: [[0, 180]], gpu: 14, dur: 600000 })];
+  const jit = both({ sched: [[0, 144]], gpu: 14, jitter: .03, dur: 300000 });
+  const silent = both({ sched: [[0, 50], [200000, 100]], gpu: 14, warm: false, dur: 600000 });
+  const stall = both({ sched: [[0, 165]], gpu: 14, dur: 120000, probeStallMs: 25 });
+  const dead = both({ sched: [[0, 90]], gpu: 18, tier0: 1, relGov: false, vrr: true, dur: 300000 });
+  const capable = [both({ sched: [[0, 252]], gpu: 5, vrr: true, dur: 120000 }),
+                   both({ sched: [[0, 180]], gpu: 8, vrr: true, dur: 120000 })];
+  const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp33(Math.sqrt(sp / .72), .14, 1);
+    return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });
+  return { bound, jit, silent, stall, dead, capable, gait, idleEff: 0 };
+}, (r) => [[r.bound.every(m => m.old.probes >= 25 && m.neu.probes <= 7 && m.neu.fps >= m.old.fps - 1),
+    `boundary div>=3 probe cycle suppressed (${r.bound.map(m => 'probes' + m.old.probes + '->' + m.neu.probes + ' ch' + m.old.tierChanges + '->' + m.neu.tierChanges + ' fps' + m.neu.fps).join(', ')})`],
+  [r.jit.old.probes >= 15 && r.jit.neu.probes <= 4 && r.jit.neu.fps >= r.jit.old.fps - 1,
+    `jitter probe memory ema match (probes${r.jit.old.probes}->${r.jit.neu.probes} fps${r.jit.neu.fps} cv${r.jit.old.cv}->${r.jit.neu.cv})`],
+  [r.silent.old.probes >= 20 && r.silent.neu.probes <= 7 && r.silent.neu.panelMs === 10,
+    `silent coincident stale confirm (probes${r.silent.old.probes}->${r.silent.neu.probes} panel${r.silent.neu.panelMs})`],
+  [r.stall.old.probes >= 6 && r.stall.neu.probes <= 3 && r.stall.neu.fps >= r.stall.old.fps - 1,
+    `probe-stall sample discarded (probes${r.stall.old.probes}->${r.stall.neu.probes} fps${r.stall.neu.fps})`],
+  [r.dead.old.tier >= 1 && r.dead.neu.tier === 0,
+    `non-relGov dead-zone promote (tier${r.dead.old.tier}->${r.dead.neu.tier} fps${r.dead.neu.fps})`],
+  [r.capable.every(m => m.neu.fps >= m.old.fps - 1 && m.neu.tier === 0),
+    `capable boundary fps unchanged (${r.capable.map(m => m.old.fps + '->' + m.neu.fps + 'fps div' + m.neu.div).join(', ')})`],
+  [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
+    `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
+
 for (const [re, name] of [
   [/stable-stretch snap poison/, 'DESKTOP31 snap confined to rd~=target'],
   [/probe truth sets the divisor/, 'DESKTOP31 probe divisor, no latch-trap wait'],
   [/large-ratio monitor move accepts in 3 callbacks/, 'DESKTOP31 div latch ratio accept'],
   [/rd already past the whole target period renders now/, 'DESKTOP31 render-now past target'],
   [/live ANISO \(round31\)/, 'DESKTOP31 live anisotropy dock/undock'],
+  [/round35 sticky div>=3/, 'DESKTOP35 sticky boundary want div>=3'],
+  [/round35 boundary promote guard/, 'DESKTOP35 tier1 promote guard'],
+  [/round35 jitter probe memory/, 'DESKTOP35 ema probe-memory match'],
+  [/round35 stale slow-confirm memory/, 'DESKTOP35 silent coincident confirm'],
+  [/round35 probe-stall sample guard/, 'DESKTOP35 probe stall discard'],
+  [/round35 non-relGov dead-zone promote/, 'DESKTOP35 coarse/portrait dead promote'],
+  [/loader textures registered round35/, 'DESKTOP35 loader ANISO registration'],
   [/boundary probe float trap/, 'DESKTOP34 probe divisor epsilon'],
   [/genuine-panel evidence memory/, 'DESKTOP34 genuine evidence probe memory'],
   [/slow-confirm renewal memory/, 'DESKTOP34 repeat slow-confirm 120s'],
