@@ -624,13 +624,17 @@ def main():
         '"three/addons/":"../street/lib/addons/"}}</script>')
     # memories.js fetches 'memories/vault.json' relative to the page; rebase
     # that one fetch (and the script) without touching street/memories/.
+    _mv = re.search(r'memories/memories\.js\?v=(\d+)', html)
+    if not _mv:
+        fail("anchor 'memories script + vault rebase': no memories.js?v=N in street/src.html")
+    _v = _mv.group(1)   # version-agnostic: build_gate bump --memories moves ?v=, the anchor must follow
     html = replace(
         html, "memories script + vault rebase",
-        '<script src="memories/memories.js?v=23"></script>',
+        f'<script src="memories/memories.js?v={_v}"></script>',
         "<script>{const _f=window.fetch.bind(window);window.fetch=(u,...a)=>"
         "_f(typeof u==='string'&&u.startsWith('memories/vault.json')"
         "?'../street/'+u:u,...a);}</script>\n"
-        '<script src="../street/memories/memories.js?v=23"></script>')
+        f'<script src="../street/memories/memories.js?v={_v}"></script>')
     html = replace(html, "HDRI placeholder", "__HDRI__", hdri)
 
     # Asset rebase (quoted paths only; comments mentioning assets/ stay).
