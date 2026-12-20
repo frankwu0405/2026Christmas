@@ -9552,6 +9552,27 @@ Person.prototype.update = function (dt) {
       const w = (this._trayS || 0) * clamp(((this.locoW && this.locoW.walk) || 0) - .08, 0, .25) / .25;
       if (w > .01 && this._qTrayTgt && !this.propOff.has('prop_tray') && !this.propOff.has('*')) {
         ua.quaternion.slerp(this._qTrayTgt.ua, w); fa.quaternion.slerp(this._qTrayTgt.fa, w); } } }
+  if (this._putPin) {   // round36 placing pin (see detach): after mixer+proc+waiter-tray, before the fork follow, so the visible hand/fork are the pinned ones under any successor (layered clip, clip fade, cancel release, new reach, no proc at all)
+    const putSides = (typeof ACT !== 'undefined' && ACT.held)
+      ? [...ACT.held.values()].filter(h => h.person === this && h.putting).map(h => h.side) : [];
+    const pinned = new Set();
+    for (const [side, pin] of Object.entries(this._putPin)) if (putSides.includes(side)) {
+      pin.rel = null; for (const bone of Object.keys(pin.bones)) pinned.add(bone); }
+    for (const [side, pin] of Object.entries(this._putPin)) {
+      const putting = putSides.includes(side);
+      if (!putting && pin.rel === null) pin.rel = 0;   // landed (or arc removed): withdraw over .28 s, never snap to the successor pose
+      const u0 = putting ? 0 : clamp(pin.rel / .28, 0, 1), u = u0 * u0 * (3 - 2 * u0);
+      for (const [bone, q] of Object.entries(pin.bones)) {
+        if (!putting && pinned.has(bone)) continue;   // both-hands set-down: shared spine/chest stay pinned until the later arc lands
+        const b = this.bone(bone); if (!b) continue;
+        const pre = b.quaternion.clone();
+        if (putting) b.quaternion.copy(q); else b.quaternion.copy(q).slerp(pre, u);
+        const base = this._procBase && this._procBase.get(bone);
+        (this._procBase ??= new Map()).set(bone, { clip: base ? base.clip : pre, out: b.quaternion.clone() });   // constant-track mixer skip: proc tick restores the true clip quat, never re-multiplies its overlay onto the pin
+      }
+      if (!putting) { pin.rel += dt * ((typeof ACT !== 'undefined' && ACT.skip && ACT.run) ? 6 : 1);
+        if (u0 >= 1) delete this._putPin[side]; } }
+    if (!Object.keys(this._putPin).length) this._putPin = null; }
   if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc &&
       (/^seatedEat/.test(this.proc.name || '') ||
        (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0))) {   // round33/34: Frank's root-node fork follows the decaying/successor hand too, never frozen at the mouth while the fist leaves
@@ -10077,6 +10098,11 @@ function detach(prop, at = null, ry = null) {
         for (const bone of ['upper_arm.' + held.side, 'forearm.' + held.side])
           if (p._procAngles[bone]) frozen[bone] = p._procAngles[bone].slice();
         if (Object.keys(frozen).length) (p._putHold ??= {})[held.side] = frozen; }
+      if (p.bone) {   // round36: pin the placing chain's LOCAL quaternions at detach, always -- round35's angle freeze captured nothing under a layered clip (carry pose [], eat/drink/show hand travelled .11-.34 m during the arc, clip->idle fade .22-.49 m; applyCarry putting is blocked under LAYER_CLIP) or with no fresh proc, and even with fresh angles the chest/spine/shoulder/hand were unfrozen (toast lean env-out moved the hand .19-.24 m, reach .05 m). The tick holds the pin while putting, then blends out .28 s (same withdraw as the round35 rebase, no extra stick)
+        const bones = {};
+        for (const bone of ['spine', 'chest', 'shoulder.' + held.side, 'upper_arm.' + held.side, 'forearm.' + held.side, 'hand.' + held.side]) {
+          const b = p.bone(bone); if (b) bones[bone] = b.quaternion.clone(); }
+        if (Object.keys(bones).length) (p._putPin ??= {})[held.side] = { bones, rel: null }; }
       applyCarry(); return true; } }
   ACT.held.delete(prop);
   if (held && (held.person === PEOPLE.sydney || held.person === PEOPLE.frank) && PROP_CLIPS.has(held.person.cur)) {
