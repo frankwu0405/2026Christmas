@@ -4358,7 +4358,7 @@ function resize() { const _dm = Math.min(devicePixelRatio || 1, matchMedia('(poi
     DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); }   // monitor move / zoom: tier DPRs follow the panel, caps unchanged
   camera.aspect = innerWidth / innerHeight;
   if (!CINE_CAM.active) camera.fov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : camera.fov;   // portrait wider FOV, .68-.72 hysteresis: drag-resize across .7 snapped 62<->68 (whole-frame lurch reads as slide)
-  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; snowMat.uniforms.cap.value = 14 * DPR; }   // flake cap follows DPR here too: monitor-move DPR poll called resize() but cap stayed at boot DPR until a tier change (round29)
+  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); snowMat.uniforms.s.value = 30 * DPR * innerHeight / 800; snowMat.uniforms.cap.value = 14 * DPR; }   // flake cap follows resize/DPR here too, not only governor tier changes: monitor-move DPR poll called resize() but cap stayed at boot/old DPR until a tier change (round29 desktop+world)
 let _resizePend = false;
 addEventListener('resize', () => { if (_resizePend) return; _resizePend = true;   // coalesce drag-resize storm: setSize reallocates the drawing buffer per event (dozens/s of hitches); one apply per rAF, applyTier/cine still call resize() directly
   requestAnimationFrame(() => { _resizePend = false; resize(); }); }); resize();
@@ -5630,9 +5630,12 @@ const TOUR = [   // {t title, at place(x, z, yaw, pitch, y?), cap, zoom, frank [
 let tourI = -1, tourWander = false, tourBusy = false;
 function tourOn() { return $('tour').classList.contains('on'); }
 const clearSay = () => { sayT = 0; sayEl.classList.remove('on'); };
-function tourHoldCrowd(kinds) {   // ambient actors whose marks intersect the stop step out of the shot
+const _holdOwners = { tour: null, cine: null, film: null };   // hold ownership is a UNION (round29): tour stop, cinematic browse shot and cinema film each step different actors out; one global set let film credits / MP tour-close unhold another owner's actors mid-shot, and cine skipped its hold entirely while the tour was on
+function tourHoldCrowd(kinds, owner = 'tour') {   // ambient actors whose marks intersect the stop/shot/film step out
+  _holdOwners[owner] = kinds || null;
+  const held = new Set(); for (const o in _holdOwners) if (_holdOwners[o]) for (const k of _holdOwners[o]) held.add(k);
   let changed = false;
-  for (const e of CROWD) { const h = !!(kinds && kinds.includes(e.kind));
+  for (const e of CROWD) { const h = held.has(e.kind);
     if (h !== !!e.tourHold) { e.tourHold = h; changed = true; if (h && e.obj) e.obj.visible = false; if (h) { e.on = false; e._live = false; } } }   // _live too: blobTick drew a contact shadow for the hidden held actor until the next pick
   if (changed) crowdPickT = 9; }   // repick next tick: unheld actors are drawn (or cap-hidden far away) before they are solid again
 window.__tourHold = () => tourOn() && tourI >= 0 && !tourWander && !(window.__act && (__act.lock || __act.handhold));
@@ -6565,7 +6568,7 @@ function crQueueTick(dt) {
       if (waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
       for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
         if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
-        e.moving = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
+        e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29) (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
         const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
         e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
     const head = Q.members[0];
@@ -6591,7 +6594,7 @@ function crQueueTick(dt) {
       if (e.reactT > 0) { e.moving = 0; if (!e._shuffle) { e.avx = 0; e.avz = 0; } e.pose = null; e.clipNow = null; return; }   // never glide-shuffle while waving (av too: gait reads av, not moving)
       const [sx, sz] = Q.slots[Math.min(i, Q.slots.length - 1)];
       e.pose = null; e.clipNow = null;
-      if (e.qDelay > 0) { e.qDelay -= dt; e.moving = 0; }
+      if (e.qDelay > 0) { e.qDelay -= dt; e.moving = 0; e.avx = 0; e.avz = 0; }   // shuffle-delay standstill: stale av fed neighbour prediction / gait clamp (round29)
       else if (!crMove(e, ...crQueueTarget(Q, e, sx, sz, i), dt, .62)) { /* shuffling forward */ }
       else { // settled: head faces the counter, everyone else faces the person ahead; empty-hand fidgets only (no LIFE clip in line)
         const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;
@@ -7007,6 +7010,8 @@ function dineWaiterTick(e, dt) {
 }
 /* DINE-MEAL-END */
 // seated life: sip, eat, chat with the person opposite, watch the film
+const _seatXfer = { pickfork: ['fork', 1], glassReach: ['glass', 1], putfork: ['fork', -1], glassBack: ['glass', -1] };
+const _seatKinds = ['fork', 'glass'];   // hoisted (round29): per-diner per-frame object/array literals were pure GC churn at 33 diners
 function crSeatTick(e, dt) {
   e.moving = 0; crTurn(e, e.homeRy, dt, 1.6);
   const cyc = (e.t + e.ph * 4) % 13;
@@ -7034,9 +7039,9 @@ function crSeatTick(e, dt) {
       e.tableFood.children.forEach((c, i) => { if (i > 0) { const k = clamp(m.portionFrac - (i - 1), 0, 1);
         c.visible = k > .02; c.scale.set(k, .62 * k, k); } }); }   // the mors being scooped shrinks away, the rest wait their turn
     const liqFrac = clamp(m.liquid, 0, 1);
-    for (const g of [e.tableGlass, e.itemMeshes && e.itemMeshes.glass])
+    for (let gi = 0; gi < 2; gi++) { const g = gi ? (e.itemMeshes && e.itemMeshes.glass) : e.tableGlass;   // no per-frame [table,hand] array (round29)
       if (g && g.userData.liquid) { const l = g.userData.liquid;
-        l.scale.y = Math.max(.02, liqFrac); l.position.y = .047 + .039 * Math.max(.02, liqFrac); l.visible = liqFrac > .02; }
+        l.scale.y = Math.max(.02, liqFrac); l.position.y = .047 + .039 * Math.max(.02, liqFrac); l.visible = liqFrac > .02; } }
     const handFork = e.itemMeshes && e.itemMeshes.fork;
     if (handFork) { const biteK = m.phase === 'bite' ? clamp(1 - m.pt / m.dur, 0, 1)
         : m.phase === 'scoop' ? clamp(m.pt / m.dur, 0, 1) : m.forkLoaded ? 1 : 0;
@@ -7045,9 +7050,9 @@ function crSeatTick(e, dt) {
     // hand<->table transfers cross-scale at the item's own spot while the hand
     // is on it (pickfork/glassReach reach in, putfork/glassBack set down):
     // the table item shrinks as the hand item grows, no visibility pop
-    const xfer = { pickfork: ['fork', 1], glassReach: ['glass', 1], putfork: ['fork', -1], glassBack: ['glass', -1] }[m.phase];
+    const xfer = _seatXfer[m.phase];
     e._xfer = xfer ? xfer[0] : null;
-    for (const kind of ['fork', 'glass']) {
+    for (const kind of _seatKinds) {
       const hand = e.itemMeshes && e.itemMeshes[kind], table = kind === 'fork' ? e.tableFork : e.tableGlass;
       let handK = m.holding === kind ? 1 : 0, tableK = m.holding === kind ? 0 : 1;
       if (xfer && xfer[0] === kind) { const u = clamp(m.pt / m.dur, 0, 1), e2 = u * u * (3 - 2 * u);
@@ -7168,12 +7173,12 @@ function impItem(kind) {
     it = { kind, obj: crItem(kind), used: false }; scene.add(it.obj); impItems.push(it); }
   it.used = true; it.obj.visible = true; return it.obj;
 }
-let _impColSkip = -1;   // skipped-entry count colours were last compacted for (round28)
+let _impColSig = -1;   // skipped-entry identity signature colours were last compacted for (round29; count-only missed a same-frame skip swap)
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
   for (const o of impItems) o.used = false;
-  const n = Math.min(impList.length, IMP_N); let w = 0, skipped = 0;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
+  const n = Math.min(impList.length, IMP_N); let w = 0, skipped = 0, skipSig = 0;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
-    if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped++; continue; }
+    if ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped++; skipSig = (skipSig * 31 + ri + 1) >>> 0; continue; }   // identity signature: one model landing + one crew swap-out in the same frame kept the skip COUNT equal while compacted indices shifted (round29)
     const i = w++;
     // seated is a seat + sitAmt, never a mode name (busker audience mode 'aud' STANDS;
     // it plank-sat in mid-air). Blend by sitAmt through sit/stand travel.
@@ -7339,7 +7344,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : e._itemK ?? 1);
         obj.scale.setScalar(Math.max(.001, ks)); } } }
   for (const o of impItems) if (!o.used) o.obj.visible = false;
-  if (skipped !== _impColSkip) { _impColSkip = skipped; if (skipped) impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; count signature: skip count only grows between picks, so recolouring every frame until the next pick was pure buffer-upload churn (round28)
+  if (skipSig !== _impColSig) { _impColSig = skipSig; if (skipped) impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29)
   impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
   impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shin.count = impParts.shoe.count = w * 2;
   for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
@@ -7609,7 +7614,7 @@ function crowdTick(dt) {
       Math.hypot(e.x - cx, e.z - cz) < impR)   // no Y gate: elevated routes still see people; seated proxies sit on real chairs
       .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length).concat(roamProxy);   // IMP_N total unchanged: roamers reserve slots inside the cap
     for (const e of CROWD) e._imp = false; for (const c of CREW) c._imp = false; for (const e of impList) e._imp = true;   // crDrawn flag + next pick's hysteresis (roamers are CREW, flag harmless)
-    impColors(); _impColSkip = impList.reduce((a, e) => a + (((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) ? 1 : 0), 0);   // colours already compacted for this skip set
+    impColors(); _impColSig = impList.reduce((a, e, i) => ((e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) ? (a * 31 + i + 1) >>> 0 : a, 0);   // colours already compacted for this exact skip set (round29)
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     const _preModels = new Set();
     CROWD.filter(e => !e.obj && !e.loading && !e.tourHold && !CSRC[e.m] && T >= (CSRC_FAIL[e.m] || 0) &&
@@ -10046,8 +10051,8 @@ function cineCamStart(id, opts = {}) {
     const scale = clamp(Math.max(dF / 7.3, dR / 13.9), 1, 1.5);
     CINE_CAM.dur = shot.dur * scale; CINE_CAM.tScale = 1 / scale; }
   CINE_CAM.onDone = opts.onDone || null; CINE_CAM.gen++; CINE_CAM.flashDone = false;
-  CINE_CAM.heldCrowd = !!(shot.hold && !tourOn());   // NPC photo pair stands in the tree/arch frame; tour owns its own hold
-  if (CINE_CAM.heldCrowd) tourHoldCrowd(shot.hold);
+  CINE_CAM.heldCrowd = !!shot.hold;   // NPC photo pair stands in the tree/arch frame; cine owns this hold even while the tour is on (owner union, round29)
+  if (CINE_CAM.heldCrowd) tourHoldCrowd(shot.hold, 'cine');
   CINE_CAM.pos.copy(camera.position); CINE_CAM.look.copy(tgt); CINE_CAM.fov = camera.fov;
   joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; ptrs.clear(); stick.classList.remove('on');   // held fingers die with the shot: stale ptrs re-anchored the stick at its pre-shot origin on the first move after the exit
   for (const k in keys) keys[k] = false;   // no held stick/key fights the shot or rescue-cancels it
@@ -10082,7 +10087,7 @@ function cineCamEnd(reason) {
   CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false; CINE_CAM.xOff = 0;
   for (const k in keys) keys[k] = false;   // a key held through the shot must not walk her off the mark on landing (round27)
   CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = ''; CINE_CAM.tScale = 1;
-  if (CINE_CAM.heldCrowd && !tourOn()) tourHoldCrowd(null);
+  if (CINE_CAM.heldCrowd) tourHoldCrowd(null, 'cine');   // releases only the cine hold: a live tour stop keeps its own actors held (round29)
   CINE_CAM.heldCrowd = false;
   document.body.classList.remove('cine', 'cine-standalone', 'cine-returning');
   $('cinetitle').classList.remove('on');
@@ -16466,9 +16471,9 @@ function cineStart(k) {
     C.mesh = new THREE.Mesh(new THREE.PlaneGeometry(vw, vh), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false }));
     C.mesh.position.set(sc.x - .03, sc.y, sc.z); C.mesh.rotation.y = -PI / 2; C.mesh.visible = false; C.mesh.userData = { sc, vw, vh }; scene.add(C.mesh); }
   C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2, pitch: .04, zoomT: 2.6, lift: 1.1 } };   // behind the two seats, the room and the screen in view (Frank: watch it in the cinema, not zoomed in)
-  tourHoldCrowd(['cinemaSit']); if (C.mat) { C.mat.toneMapped = false; C.mat.needsUpdate = true; }
+  tourHoldCrowd(['cinemaSit'], 'film'); if (C.mat) { C.mat.toneMapped = false; C.mat.needsUpdate = true; }
   v.onended = () => { if (C.vid !== v) return;   // the film ends: house lights come up slowly, the end credits roll on loop until they stand up
-    C.state = 'credits'; tourHoldCrowd(null); renderer.setPixelRatio(DPR); resize(); refreshAct();   // credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
+    C.state = 'credits'; tourHoldCrowd(null, 'film'); renderer.setPixelRatio(DPR); resize(); refreshAct();   // film hold only: tour queue/window hold survives credits (round29); credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
     const roll = url => { if (C.vid !== v || C.state !== 'credits') return; v.loop = true; v.src = url; if (MEM.filmRelease && C.k) MEM.filmRelease(C.k); const pr = v.play();   // film blob freed once the credits own the screen
       if (pr && pr.catch) pr.catch(() => { if (C.vid === v) { v.muted = true; const p2 = v.play(); if (p2 && p2.catch) p2.catch(() => {}); } }); };   // a browser that refuses sound without a tap still rolls the credits, silently
     const now = MEM.filmCached && MEM.filmCached('credits'); if (now) roll(now); else MEM.film('credits').then(roll).catch(() => {}); };
@@ -16483,7 +16488,7 @@ function cineStop() {
   const C = CINE_PLAY; if (C.state === 'off') return; const was = C.state;
   if (C.vid) { try { C.vid.pause(); } catch (e) {} C.vid.removeAttribute('src'); C.vid.remove(); }
   if (window.MEM && MEM.filmRelease) { if (C.k) MEM.filmRelease(C.k); MEM.filmRelease('credits'); }   // decrypted blobs revoked on stop/exit: replay re-fetches with a live % instead of holding 16-26 MB all night
-  C.vid = null; C.k = null; C.url = null; C.state = 'off'; tourHoldCrowd(null);
+  C.vid = null; C.k = null; C.url = null; C.state = 'off'; tourHoldCrowd(null, 'film');   // MP peer-join tour-close likewise releases only the tour hold, never the film audience (round29)
   if (C.mat) { C.mat.toneMapped = true; C.mat.needsUpdate = true; }
   if (C.mesh) { scene.remove(C.mesh); C.mesh.material.map.dispose(); C.mesh.material.dispose(); C.mesh.geometry.dispose(); C.mesh = null; }
   renderer.setPixelRatio(DPR); resize();
@@ -17411,6 +17416,7 @@ const saveState = () => { if (!XT_PERSIST) return; try {
   localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: Date.now(),
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
     tourI: tourBusy ? tourPendingPrev : tourI, tourOn: tourOn() && !tourBusy,   // reload mid-fade resumes at the reached stop, not wander past the next one
+    gov: GOV.tier,   // governor tier persists (round29): a weak phone that had demoted itself restarted at tier 0 every refresh and re-ran the heavy opening seconds before re-demoting; caps unchanged, promotion still earns its way back up
     night: NIGHT.phase, mid: MIDNIGHT || !!window.__midnightFallback,   // fallback midnight (memories.js failed) and the night phase persist too, not only MEM.snapshot
     purchases: [...(ACT.purchases || []).filter(p => p.userData.inBag ||
         (ACT.held.has(p) && p.userData.owned && p.userData.shopItem)),   // ONE rule (round16 shops+state): purchases record owns in-bag + held-owned only; a pocketed/set-down piece is owned by its pocket/setDown record below — purchases membership survives take-out, so recording it here too duplicated it on refresh
@@ -17502,6 +17508,7 @@ if (XT_PERSIST) {
     if (/[?&]fresh\b/.test(location.search)) localStorage.removeItem(SAVE_KEY);
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (s && s.v === 1 && Number.isFinite(s.t) && s.t <= Date.now() + 300e3 && Date.now() - s.t < 12 * 3600e3) {   // corrupt/future t must not make the blob immortal
+      if (Number.isInteger(s.gov) && s.gov > 0) applyTier(clamp(s.gov, 0, 3));   // resume at the demoted tier this device earned, before the first frame (round29; corrupt/out-of-range ignored, tier 0 needs no apply)
       if (Number.isInteger(s.night)) { setNight(clamp(s.night, 0, 4)); NIGHT.t = NIGHT.target; }   // instant: no 18 s bright->dark replay, and no dusk-bright corner after reload
       if (window.MEM && MEM.restore) MEM.restore(s.mem);
       if (Array.isArray(s.music) && window.__sfx) __sfx.restoreMusic(s.music[0], s.music[1]);   // playlist resumes where she left it (arch-gated start unchanged)
