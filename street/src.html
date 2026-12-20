@@ -13005,12 +13005,12 @@ function frankPaySteps(bagsAt, destBagsDown = false) {
   if (!frankCanPay()) return null;
   const held = [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.frank);
   const free = freeHand(PEOPLE.frank);
-  if (free && !destBagsDown) return { side: free, steps: [], bagsDown: false };
+  if (free && !destBagsDown) return { side: free, steps: [], bagsDown: false, pocketed: [] };
   const pocket = held.find(([q]) => isPocketable(q));
   if (pocket && !destBagsDown)
-    return { side: pocket[1].side, steps: pocketSteps(pocket[0]), bagsDown: false };
+    return { side: pocket[1].side, steps: pocketSteps(pocket[0]), bagsDown: false, pocketed: [pocket[0]] };
   const bagSide = held.find(([q]) => BAG_PROPS().includes(q))?.[1].side || 'R';   // scan with the hand the bag frees: bag in L + cocoa in R must not tap with the cocoa hand
-  return { side: bagSide, bagsDown: true, steps: [...(pocket ? pocketSteps(pocket[0]) : []),   // combo dest may be bag side + pocket side: pocket it too, or the cola attach refuses into the keepsake hand
+  return { side: bagSide, bagsDown: true, pocketed: pocket ? [pocket[0]] : [], steps: [...(pocket ? pocketSteps(pocket[0]) : []),   // combo dest may be bag side + pocket side: pocket it too, or the cola attach refuses into the keepsake hand
     procStep('frank', () => frankPullPose(), .5, false, 1.0),
     doStep(() => { setBagsDown(bagsAt); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] }; }
 /* a fresh serving restocks at its home before staff fetch it: a cup/bucket
@@ -13026,6 +13026,8 @@ const restockStep = prop => doStep(() => { if (ACT.held.has(prop)) return;
     if (prop.userData.edible) resetEdible(prop); } });   // the fresh one at the machine/kettle/counter, never yesterday's trash flown in
 const sydPocketDestSteps = plan => plan.dests.filter(d => d.pocket && d.who === 'sydney')
   .flatMap(d => pocketSteps(d.pocket));   // her keepsake tucks away before the snack lands in that hand (Frank's pockets at the pay tap)
+const frkPocketDestSteps = (plan, pay) => plan.dests.filter(d => d.pocket && d.who === 'frank' && !(pay.pocketed || []).includes(d.pocket))
+  .flatMap(d => pocketSteps(d.pocket));   // Frank ticket+keepsake: pay tap pockets only the first keepsake, the dest keepsake/ticket must pocket too or the snack attach refuses into that fist (round37)
 const sydOrderPose = (except = []) => { const busy = side => [...ACT.held.entries()].some(([q, h]) =>
     h.person === PEOPLE.sydney && h.side === side && (!isPocketable(q) || except.includes(q)));   // pocketables pocket before the order beat, except dest keepsakes that pocket after it (concessions)
   return busy('R') && busy('L') ? 'orderLook' : busy('R') ? 'orderL' : 'order'; };   // gesture with the free hand, cradle the held thing (round23); both full = look only, never swing the R prop at the clerk (round28)
@@ -13118,9 +13120,10 @@ DYN.ticket.userData.pocketable = true; DYN.ticket.userData.keepsake = true;   //
 DYN.ticket.userData.label = 'the tickets';
 DYN.ticket.userData.holdingExtra = [{ label: '🎟️ Show Frank',
   fn: () => showSeq(DYN.ticket, 'showitem', 2.0) }];
-function pocketTicket() { DYN.ticket.userData.paidPending = false; const t = DYN.ticket;
-  if (ACT.held.has(t)) { t.userData.pocketOff = ACT.held.get(t).off; detach(t, [P.x, CF + 1, P.z], 0); }
-  t.visible = false; t.userData.pocketed = true; t.userData.pocketedIn = 'sydney';
+function pocketTicket(who = 'sydney') { DYN.ticket.userData.paidPending = false; const t = DYN.ticket;
+  if (ACT.held.has(t)) { t.userData.pocketOff = ACT.held.get(t).off;
+    detach(t, [who === 'frank' ? FR.x : P.x, (who === 'frank' ? (FR.y ?? Y) : Y) + 1, who === 'frank' ? FR.z : P.z], 0); }
+  t.visible = false; t.userData.pocketed = true; t.userData.pocketedIn = who;   // holder's own pocket: a Frank-held ticket/stub never teleports into Sydney's pocket (round37)
   if (!ACT.pocketList.includes(t)) ACT.pocketList.push(t); }
 function unpocketTicket(side = freeHand(PEOPLE.sydney), who = 'sydney') { const t = DYN.ticket;
   if (!t.userData.pocketed || !side) return false;   // both hands full: staff can still collect it from the pocket at scan
@@ -16743,12 +16746,12 @@ function buyTickets(film) {
          doStep(() => { pocketTicket(); DYN.ticket.userData.scanned = false;
            DYN.ticket.userData.show = MIDNIGHT ? 'midnight' : 'winter'; FILM_PICK = film || null; CINE_PLAY.watched = false;   // show stored at pocket time: ✕ after taking keeps the right show
            say2('Tickets in her pocket · 票先放口袋，驗票時工作人員會收'); }), wait(.35)]
-      : [procStep('sydney', (() => { const freed = [...ACT.held.entries()]
+      : [...(() => { const freed = [...ACT.held.entries()]
             .find(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))?.[1].side;
           const other = [...ACT.held.entries()].some(([q, h]) =>
             h.person === PEOPLE.sydney && !isPocketable(q));
-          return freed === 'L' ? (other ? 'reachLHoldR' : 'reachL')
-            : (other ? 'reachHoldL' : 'reach'); })(), .45, false, .9),   // pocket-freed hand reaches, item hand cradles (was plain R reach through a popcorn in R, keepsake L pocketed)
+          return freed ? [procStep('sydney', freed === 'L' ? (other ? 'reachLHoldR' : 'reachL')
+            : (other ? 'reachHoldL' : 'reach'), .45, false, .9)] : []; })(),   // pocket-freed hand reaches, item hand cradles; combo in both hands: no reach through the popcorn, tickets go straight to her pocket (round37)
          doStep(() => { pocketTicket(); DYN.ticket.userData.scanned = false;
            DYN.ticket.userData.show = MIDNIGHT ? 'midnight' : 'winter'; FILM_PICK = film || null; CINE_PLAY.watched = false;
            say2('Tickets in her pocket · 票先放口袋，驗票時工作人員會收'); }), wait(.45)]),   // never carried in hand across town; combo in both hands pockets too
@@ -16822,8 +16825,9 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     (!ticketHolder && DYN.ticket.userData.pocketedIn === 'frank') ? 'frank' : 'sydney';   // handed to Frank (or in his pocket): usher collects from HIM, Sydney never mimes giving what she does not hold
   const heldSide = (ticketHolder === PEOPLE.sydney || ticketHolder === PEOPLE.frank)
     ? ACT.held.get(DYN.ticket).side : null;
-  const takeSide = heldSide || freeHand(PEOPLE[holderWho]);   // pocket -> holder's hand only for the handover; both hands full: usher collects from pocket
-  const holderOther = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[holderWho] && q !== DYN.ticket);
+  const takeSide = heldSide || freeHand(PEOPLE[holderWho]) ||
+    [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE[holderWho] && isPocketable(q))?.[1].side || null;   // item+keepsake: keepsake pockets inside, ticket comes out into the freed hand (ticket put-back parity round37); both non-pocketable: usher collects from pocket
+  const holderOther = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[holderWho] && q !== DYN.ticket && (heldSide || !isPocketable(q)));   // keepsake pockets below: only a real item cradles
   const holderReach = takeSide === 'L' ? (holderOther ? 'reachLHoldR' : 'reachL')
     : (holderOther ? 'reachHoldL' : 'reach');   // build-time side (ticket may still be pocketed): reachPoseFor would default R
   let stubbed = false;   // latched at the tear: ✕ during the lead must not un-scan the stub
@@ -16838,8 +16842,9 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
       holderWho === 'frank' ? '等 Sydney 過來 · Wait for Sydney' : '等 Frank 過來 · Wait for Frank', 2.0),
     staffWalk(c, [[19.85, -70.8]], 1.35),   // usher is already stationed at the gate: one step west to Sydney, collection in plain sight
     ...staffGreet(c, 18.95, -70.8, 'Tickets, please · 請出示票', 'Tickets, please · 請出示票'),
-    ...(takeSide && !heldSide ? [procStep(holderWho, takeSide === 'L' ? 'reachL' : 'reach', .45, false, .9),
-      doStep(() => unpocketTicket(takeSide, holderWho)), wait(.3)] : []),   // out of the holder's pocket only to hand over
+    ...(!heldSide ? pocketHeldSteps(holderWho) : []),   // Scan is pocket-exempt: item+keepsake pockets the keepsake inside first (round37)
+    ...(takeSide && !heldSide ? [procStep(holderWho, holderOther ? (takeSide === 'L' ? 'pocketLHoldR' : 'pocketRHoldL') : (takeSide === 'L' ? 'pocketL' : 'pocketR'), .45, false, .9),
+      doStep(() => unpocketTicket(takeSide, holderWho)), wait(.3)] : []),   // hand to the holder's own pocket, ticket out only to hand over
     par([staffPose(c, 'reach', .45, .9),
       ...(takeSide ? [procStep(holderWho, holderReach, .45, false, .9)] : [])]),   // hands meet at the midpoint, other hand cradling
     doStep(() => { if (c.p) attach(DYN.ticket, c.p, 'R', [0, -.03, .05], 0, '*');
@@ -16852,8 +16857,8 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     doStep(() => say2('Tearing the stub · 撕下票根')),
     par([staffPose(c, 'reach', .45, .9),
       ...(takeSide ? [procStep(holderWho, holderReach, .45, false, .9)] : [])]),   // stub return reach, other hand cradling
-    doStep(() => { pocketTicket();   // main ticket collected by staff; only the stub returns, straight into her pocket
-      stubbed = true; DYN.ticket.userData.scanned = true; say2('Stub in her pocket · 票根放口袋，第三排這邊請'); }),
+    doStep(() => { pocketTicket(holderWho);   // main ticket collected by staff; only the stub returns, straight into the holder's pocket
+      stubbed = true; DYN.ticket.userData.scanned = true; say2(holderWho === 'frank' ? 'Stub in Frank’s pocket · 票根放 Frank 口袋，第三排這邊請' : 'Stub in her pocket · 票根放口袋，第三排這邊請'); }),
     wait(.45),
     leadFollow(c, [[20.6, -68.8], [21.9, -66.35]], 1.12, CF, false),   // heroes follow in her lane up the foyer
     staffFace(c, 23, -66.35, .45),          // gesture AT the door leaf (east), not SW
@@ -16868,7 +16873,7 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
   ], () => refreshAct(),
   { label: 'scan', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => {
-      if (ACT.held.has(DYN.ticket)) pocketTicket();   // cancel at any point: ticket returns to her pocket, never her hand
+      if (ACT.held.has(DYN.ticket)) pocketTicket(ACT.held.get(DYN.ticket)?.person === PEOPLE.frank ? 'frank' : 'sydney');   // cancel at any point: ticket returns to the holder's pocket, never a hand
       if (!stubbed) DYN.ticket.userData.scanned = false;   // before the tear un-scans; after it the stub stays scanned
       staffHome(c, [], [[22.25, -70], [20.65, -71.0], [20.35, -70.8]]);
       restoreHeldState(); } });   // combo in both hands: concessions keep their holding state past the pocketed ticket
@@ -16932,12 +16937,15 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
         const who = holder === PEOPLE.frank ||
           (!holder && DYN.ticket.userData.pocketedIn === 'frank') ? 'frank' : 'sydney';
         const heldSide = holder ? ACT.held.get(DYN.ticket).side : null;
-        const side = heldSide || freeHand(PEOPLE[who]);
-        return [...(side && !heldSide ? [procStep(who, side === 'L' ? 'reachL' : 'reach', .45, false, .9),
-            doStep(() => unpocketTicket(side, who)), wait(.3)] : []),   // stub out of the holder's pocket first: never appears in the usher's hand while Sydney reaches empty-handed
+        const side = heldSide || freeHand(PEOPLE[who]) ||
+          [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE[who] && isPocketable(q))?.[1].side || null;   // item+keepsake: keepsake pockets inside, stub out into the freed hand (scan parity round37)
+        const otherReal = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && q !== DYN.ticket && (heldSide || !isPocketable(q)));
+        return [...(!heldSide ? pocketHeldSteps(who) : []),
+          ...(side && !heldSide ? [procStep(who, otherReal ? (side === 'L' ? 'pocketLHoldR' : 'pocketRHoldL') : (side === 'L' ? 'pocketL' : 'pocketR'), .45, false, .9),
+            doStep(() => unpocketTicket(side, who)), wait(.3)] : []),   // hand to the holder's own pocket, stub out first: never appears in the usher's hand while Sydney reaches empty-handed
           par([staffPose(usher, 'reach', .45, .9),
             ...(side ? [procStep(who, (() => { const other = [...ACT.held.entries()]
-                .some(([q, h]) => h.person === PEOPLE[who] && q !== DYN.ticket);
+                .some(([q, h]) => h.person === PEOPLE[who] && q !== DYN.ticket && (heldSide || !isPocketable(q)));
               return side === 'L' ? (other ? 'reachLHoldR' : 'reachL')
                 : (other ? 'reachHoldL' : 'reach'); })(), .45, false, .9)] : [])])]; })(),   // stub handed to Frank: he hands it over; both holder hands full: usher collects from the pocket, no reach through a held item
       doStep(() => { if (usher.p) { attach(DYN.ticket, usher.p, 'R', [0, -.03, .05], 0, '*');
@@ -17026,7 +17034,7 @@ function buyPopcorn() {   // concessions menu item (below), not its own proximit
     procStep('sydney', sydOrderPose(plan.dests.filter(d => d.pocket).map(d => d.pocket)), 1.2),
     doStep(() => say2('One popcorn, please · 一份爆米花')),
     ...sydPocketDestSteps(plan),
-    ...pay.steps,
+    ...pay.steps, ...frkPocketDestSteps(plan, pay),
     procStep('frank', scanPose(pay.side), .55, false, 1.4),   // Frank taps: beep at scan peak, destination hand takes it; other hands keep their cocoa
     doStep(() => { paid = true; servePaidLatch(DYN.popcorn, dest.who, takeSide, [0, -.24, .14]); say2('Frank 請客 · Frank pays NT$90 嗶'); }),
     restockStep(DYN.popcorn),   // binned/set-down bucket restocks in the kettle, never arcs in from the bin
@@ -17087,7 +17095,7 @@ function buyConcession(prop, sayLine, price) {   // concessions menu item, not i
       procStep('sydney', sydOrderPose(plan.dests.filter(d => d.pocket).map(d => d.pocket)), 1.2),
       doStep(() => say2(sayLine)),
       ...sydPocketDestSteps(plan),
-      ...pay.steps,
+      ...pay.steps, ...frkPocketDestSteps(plan, pay),
       procStep('frank', scanPose(pay.side), .55, false, 1.4),   // Frank taps: beep at scan peak, never the destination hand
       doStep(() => { paid = true; servePaidLatch(prop, dest.who, takeSide, (prop === DYN.hotdog || prop === DYN.churros) ? [0, -.06, .12] : [0, -.06, .05]);   // long food held by the near end, clear of forearm/belly
         say2(`Frank 請客 · Frank pays NT$${price} 嗶`); }),
@@ -17127,9 +17135,12 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
     ...pocketHeldSteps('sydney', plan.dests.filter(d => d.pocket).map(d => d.pocket)),   // order pose both arms; dest keepsake pockets at its own step below
     procStep('sydney', sydOrderPose(plan.dests.filter(d => d.pocket).map(d => d.pocket)), 1.2),
     doStep(() => say2('Popcorn and cola combo, NT$140 · 爆米花加可樂套餐')),
-    doStep(() => { if (ACT.held.has(DYN.ticket)) { pocketTicket(); say2('Tickets pocketed · 票先放口袋'); } }),
+    ...(() => { const th = ACT.held.get(DYN.ticket);
+      const owned = plan.dests.some(d => d.pocket === DYN.ticket) || (pay.pocketed || []).includes(DYN.ticket) ||
+        th?.person === PEOPLE.sydney;   // Sydney's ticket pockets in pocketHeldSteps above / syd dest below; Frank's needs its own mime here, into HIS pocket (round37)
+      return th && !owned ? pocketSteps(DYN.ticket) : []; })(),
     ...sydPocketDestSteps(plan),
-    ...pay.steps,
+    ...pay.steps, ...frkPocketDestSteps(plan, pay),
     procStep('frank', scanPose(pay.side), .55, false, 1.4),   // Frank taps for the combo: beep at scan peak
     doStep(() => { paid = true; servePaidLatch(DYN.popcorn, popDest.who, popDest.side, [0, -.24, .14]);
       servePaidLatch(DYN.cola, colaDest.who, colaDest.side, [0, -.06, .05]); say2('Frank 請客 · Frank pays NT$140 嗶'); }),

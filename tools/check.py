@@ -878,6 +878,23 @@ def main():
                         ("both holder hands full of non-pocketables: no reach through a held item, counter collects from the pocket (scan parity)",
                          "ticket put-back both-full no reach through item")]:
         check(needle in src, f"street round36-venues: {why}", needle[:60])
+    # Round37 venues invariants: ticket holder pocket parity (scan/door
+    # stub pockets keepsake inside, stub returns to holder's pocket),
+    # buy-tickets combo both-full no reach through popcorn, concessions
+    # Frank dest keepsake/ticket pockets beyond the pay-tap pocket.
+    for needle, why in [("holder's own pocket: a Frank-held ticket/stub never teleports into Sydney's pocket (round37)",
+                         "pocketTicket holder-aware"),
+                        ("item+keepsake: keepsake pockets inside, ticket comes out into the freed hand (ticket put-back parity round37)",
+                         "scan pockets keepsake inside"),
+                        ("item+keepsake: keepsake pockets inside, stub out into the freed hand (scan parity round37)",
+                         "door stub pockets keepsake inside"),
+                        ("combo in both hands: no reach through the popcorn, tickets go straight to her pocket (round37)",
+                         "buy tickets both-full no reach through item"),
+                        ("Frank ticket+keepsake: pay tap pockets only the first keepsake, the dest keepsake/ticket must pocket too",
+                         "concessions Frank dest pocket beyond pay pocket"),
+                        ("Frank's needs its own mime here, into HIS pocket (round37)",
+                         "combo Frank ticket pocket mime holder")]:
+        check(needle in src, f"street round37-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
