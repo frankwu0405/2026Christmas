@@ -8807,12 +8807,13 @@ function walkTo(o) {
         const markNear = Math.hypot(tx - e.x, tz - e.z) < .7;   // staged beside someone: approach, don't orbit
         if (ed > .01 && ed < .95 && !markNear) { const wgt = (.95 - ed) * 1.6; ux += ex / ed * wgt; uz += ez / ed * wgt; } }
       { const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul; }
-      { const hd = clamp(angDiff(a.face(), Math.atan2(ux, uz)), -.12, .12), ha = a.face() + hd;   // crMove parity: step dir clamped to facing, corner/avoidance lateral deficit slid both-hands purchasers
+      const trueDir = Math.atan2(ux, uz);   // mark/avoidance direction BEFORE the step clamp: align + face-turn must read this, or align is cos(<=.12)~1 always and the face only chases the clamped dir at 1.2 rad/s -- a mark abeam/behind arced metres wrong-way at full speed (sim 180deg: 6.78 m path, 2.32 m off-line; 90deg: .69 m)
+      { const hd = clamp(angDiff(a.face(), trueDir), -.12, .12), ha = a.face() + hd;   // crMove parity: step dir clamped to facing, corner/avoidance lateral deficit slid both-hands purchasers
         ux = Math.sin(ha); uz = Math.cos(ha); }
       // accel + arrive + facing alignment: constant spd from frame one
       // glided backwards/sideways while the face turned (fwd stride clamped
       // to idle), and stopped dead at 1.5 m/s on the mark
-      const align = clamp(Math.cos(angDiff(a.face(), Math.atan2(ux, uz))), .06, 1);   // facing-away floor: pivot before travelling
+      const align = clamp(Math.cos(angDiff(a.face(), trueDir)), .06, 1);   // facing-away floor: pivot before travelling
       const arrive = w.i === w.pts.length - 1 ? clamp(d / .6, .07, 1) : clamp(d / .35, .35, 1);   // final creep .07: .22 stopped dead at .33 m/s into idle fade (foot drag)
       const target = spd * align * arrive;
       w.vel = (w.vel || 0) + clamp(target - (w.vel || 0), -dt * 3.4, dt * 2.4);
@@ -8831,14 +8832,14 @@ function walkTo(o) {
       else if ((h = support(x, nz, y)) !== null) { a.set(x, nz, h); w.stuck += dt; }
       if (w.stuck > 2.2) { w.i++; w.stuck = 0; }   // detouring in circles: give up on this mark, never hang the sequence
       else { w.stuck += dt; if (w.stuck > 1.6) { w.i++; w.stuck = 0; } }
-      a.setFace(a.face() + clamp(angDiff(a.face(), Math.atan2(ux, uz)) * Math.min(1, dt * 10), -4.2 * dt, 4.2 * dt));   // face actual travel (avoidance included), pivot rate
+      a.setFace(a.face() + clamp(angDiff(a.face(), trueDir) * Math.min(1, dt * 10), -4.2 * dt, 4.2 * dt));   // face the true travel dir (avoidance included), pivot rate; chasing the clamped step dir capped the turn at 1.2 rad/s
       return false;
     }
     w.done = true; return true;
   }
   return { isWalk: true, heroWalk: true, dyn: () => { const faceOk = (o.sydFace === undefined || Math.abs(angDiff(face, o.sydFace)) < .03) &&
         (o.frkFace === undefined || Math.abs(angDiff(FR.face, o.frkFace)) < .03);
-      const settled = [PEOPLE.sydney, PEOPLE.frank].every(p => !p || !p.locoW || p.locoW.walk + p.locoW.run < .05);
+      const settled = [[S, PEOPLE.sydney], [F, PEOPLE.frank]].every(([w, p]) => !w || !p || !p.locoW || p.locoW.walk + p.locoW.run < .05);   // only this walk's actors: a seated/gesturing partner's stale locoW is never driven here, so counting both stalled single-actor walks (Frank fetch / Sydney put-back) to the total+12 deadline
       return (((S && !S.done) || (F && !F.done) || !faceOk || !settled) && ACT.t < total + 12) ? ACT.t + .5 : total; },   // deadline: creeping walks end, arrivedOrCancel refuses honestly; finish the walk, however long sliding round a corner took
     start() {
       S = mk(o.syd); F = mk(o.frk);
