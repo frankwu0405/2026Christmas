@@ -11468,7 +11468,7 @@ function takeOutPocket(prop, show = false) { const who = prop.userData.pocketedI
       if (!show) say2('拿出來了 · Out of the pocket — ' + pocketLabel(prop)); }),
     wait(.3),
     ...(show ? [...approachFrankSteps(), faceEachOther(),
-      who === 'sydney' ? showHeldStep(prop, 'showitem', 2.0)
+      who === 'sydney' ? cradleShow(side, 'showitem', 2.0, other)   // landing hand + post-swap other hand: showHeldStep read the not-yet-held prop as R and swung a take-out/keepsake through the two-arm clip (round38)
         : procStep('frank', other ? (side === 'L' ? 'reachCentreLHoldR' : 'reachCentreRHoldL')
             : (side === 'L' ? 'reachCentreL' : 'reachCentreR'), 1.8, true, 1.8),   // frank.glb has NO showitem clip: emote() no-opped and he showed it standing in carry; centre reach holds it up to her, other hand cradles
       doStep(() => say2(who === 'sydney' ? '你看 · Look, Frank' : '你看 · Look, Sydney'))] : [])],
@@ -11517,12 +11517,46 @@ function putInBag(prop) {   // from hand or pocket, into a bag that is actually 
       : '還沒有袋子 · No bag here yet — Frank can carry the bags, or pocket it for now');
     refreshAct(); return false; }
   const h = ACT.held.get(prop), who = h ? (h.person === PEOPLE.frank ? 'frank' : 'sydney')
-    : prop.userData.pocketedIn || 'sydney';
+    : prop.userData.pocketedIn;
+  if (!who) { refreshAct(); return false; }   // stale row: neither held nor pocketed, nothing to bag
+  /* Pocket -> bag needs a real extraction hand (round38): the old path
+     always mimed binLowR and teleported the prop pocket -> bag mouth,
+     through whatever the owner's R hand held (both hands full included).
+     Free hand extracts; a held keepsake swaps into the pocket first;
+     Frank's bag hand frees by setting the bags beside his legs. No
+     extraction hand refuses honestly, naming the pocket owner. */
+  const bagsFirst = !h && who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide() &&
+    ![...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE.frank && isPocketable(q));   // bag+keepsake: swap the keepsake, bag stays in hand as the destination (round38)
+  const pocketFirst = !h && !freeHand(PEOPLE[who]) && !bagsFirst &&
+    [...ACT.held.entries()].find(([q, hh]) => hh.person === PEOPLE[who] && isPocketable(q))?.[0];
+  const side = h ? h.side : freeHand(PEOPLE[who]) || (bagsFirst ? frkBagSide() : null) ||
+    (pocketFirst && ACT.held.get(pocketFirst)?.side);
+  if (!side) { say2((who === 'frank' ? 'Frank 手上沒空' : 'Sydney 手上沒空') +
+    ' · Hands full — pocket, set down or hand over something first, then it can come out of the pocket into the bag');
+    return false; }   // button stays (info row): honest reason, never a silent vanish
+  const otherBusy = [...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE[who] &&
+    q !== prop && q !== pocketFirst && !(bagsFirst && BAG_PROPS().includes(q)));
+  const pocketPose = otherBusy ? (side === 'L' ? 'pocketLHoldR' : 'pocketRHoldL')
+    : (side === 'L' ? 'pocketL' : 'pocketR');
+  const bagPose = otherBusy ? (side === 'L' ? 'binLowLHoldR' : 'binLowRHoldL')
+    : (side === 'L' ? 'binLowL' : 'binLowR');
   return runSeq([...walkToBagSteps(who),
-    procStep(who, h ? (h.side === 'L'
-        ? ([...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE[who] && q !== prop) ? 'binLowLHoldR' : 'binLowL')
-        : ([...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE[who] && q !== prop) ? 'binLowRHoldL' : 'binLowR'))
-      : 'binLowR', .5, false, 1.0),   // down into the bag mouth, fist centred over the opening
+    ...(bagsFirst ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
+      doStep(() => { setBagsDown(); ACT.bagsAside = false; ACT.bagsWanted = true; say2('Bags down here · 先放這裡'); })] : []),
+    ...(pocketFirst ? pocketSteps(pocketFirst) : []),   // swap: held keepsake into the pocket, pocketed prop out into the freed hand
+    ...(!h ? [procStep(who, pocketPose, .5, false, 1.0),   // hand to the hip pocket first: pocket -> hand -> bag, never pocket -> bag teleport
+      doStep(() => { if (prop.userData.pocketedIn !== who || ACT.held.has(prop)) return;
+        const [hx, hz, hy, hf] = who === 'frank' ? [FR.x, FR.z, FR.y ?? Y, FR.face] : [P.x, P.z, Y, face];
+        const lat = (side === 'L' ? .18 : -.18) * (who === 'frank' ? 1.15 : 1);   // model L hand is +x: hip pocket on the extracting hand's side (takeOutPocket parity)
+        prop.position.set(hx + Math.cos(hf) * lat + Math.sin(hf) * .14, hy + .66,
+          hz - Math.sin(hf) * lat + Math.cos(hf) * .14);   // starts at the hip pocket the hand is on
+        if (!attach(prop, PEOPLE[who], side, prop.userData.pocketOff || [0, -.1, .06], 0,
+            prop.userData.pocketSuppress || null)) {
+          if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); return; }
+        prop.userData.pocketedIn = null;
+        ACT.pocketList = ACT.pocketList.filter(q => q !== prop); }),
+      wait(.3)] : []),
+    procStep(who, bagPose, .5, false, 1.0),   // down into the bag mouth, fist centred over the opening, other hand cradles
     doStep(() => { if (!bagReachOk(who)) { say2('袋子不在身邊 · The bag is not here'); return; }   // walk gave up: item stays in hand/pocket, never vanishes into a distant bag
       const mouth = bagMouth();
       if (ACT.held.has(prop)) { prop.userData.pocketOff = ACT.held.get(prop).off;
@@ -12285,10 +12319,10 @@ const restoreHeldState = () => {
   else if (ACT.state && ACT.state.kind === 'holding') setState(null); else refreshAct(); };
 /* two-arm show/try/hug clips only with the other hand free; otherwise the
    holding arm reaches and the busy arm cradles (checkout placeSteps shape) */
-const cradleShow = (side, clip, dur) => [...ACT.held.entries()].some(([q, h]) =>
-    h.person === PEOPLE.sydney && h.side !== side)
+const cradleShow = (side, clip, dur, otherBusy = null) => (otherBusy ?? [...ACT.held.entries()].some(([q, h]) =>
+    h.person === PEOPLE.sydney && h.side !== side))
   ? procStep('sydney', side === 'L' ? 'reachLHoldR' : 'reachHoldL', Math.min(dur, 1.8))
-  : clipStep('sydney', clip, dur);
+  : clipStep('sydney', clip, dur);   // otherBusy override: pocket take-out show is built before the prop lands / swap pockets (round38)
 const showHeldStep = (prop, clip, dur) => cradleShow(ACT.held.get(prop)?.side || 'R', clip, dur);
 const showSeq = (prop, clip, dur) => runSeq([...approachFrankSteps(), faceEachOther(), showHeldStep(prop, clip, dur)]);   // every Show/Try/Hug extra: he is actually in front of her before she holds it up
 
@@ -13021,7 +13055,7 @@ function wardrobeShow(prop, mirror) {
   const h = ACT.held.get(prop); if (!h) { refreshAct(); return false; }
   const who = h.person === PEOPLE.frank ? 'frank' : 'sydney', side = h.side;
   const otherBusy = [...ACT.held.entries()].some(([q, hh]) => hh.person === h.person && q !== prop);
-  const showStep = who === 'sydney' ? cradleShow(side, 'showclothes', 2.4)
+  const showStep = who === 'sydney' ? cradleShow(side, 'showclothes', 2.4, otherBusy)
     : otherBusy ? procStep('frank', side === 'L' ? 'reachLHoldR' : 'reachHoldL', 1.8)
     : clipStep('frank', 'showclothes', 2.4);
   if (!mirror) return runSeq([...approachFrankSteps(), faceEachOther(), showStep,
@@ -15308,7 +15342,7 @@ function shopPickup(o) { SHOP_PICKUPS.push(o);
       doStep(() => { if (!attach(item, PEOPLE[who], side, meta.off, 0, meta.suppress)) {
           if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),   // no show mime with an empty hand; cancel backstop removes the unheld instance
       wait(o.reachDur || .45), faceEachOther(),
-      who === 'sydney' ? cradleShow(side, o.clip, o.clipDur)
+      who === 'sydney' ? cradleShow(side, o.clip, o.clipDur, otherBusy)   // post-pocket other hand, not build-time keepsake (round38)
         : otherBusy || !['showclothes', 'showitem'].includes(o.clip)
           ? procStep('frank', reachPose, 1.8)   // Frank presents it; tryhat/holdplush stay Sydney's clips
           : clipStep('frank', o.clip, o.clipDur),
@@ -16096,7 +16130,7 @@ spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
     doStep(() => { if (!attach(item, PEOPLE[who], side, SHOP_META.wardrobeTop.off, 0, 'prop_hanger')) {
         if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),
     wait(.45), faceEachOther(),
-    who === 'sydney' ? cradleShow(side, 'showclothes', 2.4)
+    who === 'sydney' ? cradleShow(side, 'showclothes', 2.4, otherBusy)   // post-pocket other hand, not build-time keepsake (round38)
       : otherBusy ? procStep('frank', reachPose, 1.8) : clipStep('frank', 'showclothes', 2.4),
     doStep(() => say2(who === 'sydney'
       ? '這件好看，NT$890 · This one! Mirror by the door, pay at the till, or put it back'

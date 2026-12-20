@@ -950,6 +950,23 @@ def main():
                         ("Frank's needs its own mime here, into HIS pocket (round37)",
                          "combo Frank ticket pocket mime holder")]:
         check(needle in src, f"street round37-venues: {why}", needle[:60])
+    # Round38 venues invariants: pocket take-out Show uses the landing
+    # hand + post-swap other hand (not the not-yet-held prop read as R);
+    # pocket -> bag extracts through a real hand (free / keepsake swap /
+    # Frank bag hand) instead of binLowR through a held item + teleport.
+    for needle, why in [("landing hand + post-swap other hand: showHeldStep read the not-yet-held prop as R",
+                         "pocket take-out show landing-hand cradle"),
+                        ("otherBusy override: pocket take-out show is built before the prop lands",
+                         "cradleShow explicit post-sequence other-hand state"),
+                        ("Pocket -> bag needs a real extraction hand (round38)",
+                         "pocket-to-bag extraction hand gate"),
+                        ("pocket -> hand -> bag, never pocket -> bag teleport",
+                         "pocket-to-bag hip-pocket extraction before bag mouth"),
+                        ("then it can come out of the pocket into the bag",
+                         "pocket-to-bag both-full honest refusal names owner"),
+                        ("post-pocket other hand, not build-time keepsake (round38)",
+                         "shop/wardrobe pickup show post-pocket cradle")]:
+        check(needle in src, f"street round38-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
