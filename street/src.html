@@ -4357,7 +4357,7 @@ addEventListener('resize', () => { if (_resizePend) return; _resizePend = true; 
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
-let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0;   // _workMs: CPU ms of last render frame (miss-vs-panel discriminator); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
+let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [], _zoneDir = { x: 0, z: 0 };   // pooled zone view dir (was a fresh object per frame)   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
@@ -4365,47 +4365,51 @@ let ctxLost = false;
 function frame() {
   requestAnimationFrame(frame);  // schedule first: one exception must never freeze the game permanently
   const _now = performance.now();
-  if (_rafLast) { const _rd = _now - _rafLast;
-    if (_rd > 2 && _rd < 60) {   // panel interval = near-MINIMUM callback interval: a missed vsync doubles _rd, and the old EMA read that as a slower panel -- sustained misses on 120/144/165Hz halved the estimated Hz, dropped the divisor, and the next light moment attempted 120/144/165fps (more load, more misses, judder feedback loop)
-      /* Round27 root: the round26 miss-multiple rejection also blocks a
-         genuine refresh DROP while div>=2. Move the window 120->60Hz
-         (or 144->72, 240->120, OS/battery 120->60) with render CPU work
-         >55% of the new interval: every callback now arrives at 16.7ms,
-         ratio exactly 2, rejection holds _panelMs at 8.3 forever, div
-         stays 2 and the game renders every OTHER 60Hz callback = 30fps
-         (144->60 stalls the same way once the ratio nears 2; sim
-         30/36/40fps stuck, governor demoting tiers against a cadence
-         bug). Discriminator: with div>=2 the skipped callbacks return
-         instantly, so on the true fast panel a panel-rate _rd always
-         appears between a skip and the next render, however bound the
-         render is -- 36 consecutive STABLE _rd >1.35x _panelMs with no
-         panel-rate sample can only be a slower panel (VRR stretch is
-         unstable and resets the streak; div1 bound is untouched, its
-         callbacks are all renders). Snap _panelMs to the stable _rd
-         and prime the divisor latch so div drops the same frame. */
-      if (_div >= 2 && _rd > _panelMs * 1.35) {
+  const _cadence = _fineMQ.matches || innerWidth > innerHeight * 1.2;
+  let _rd = 0;
+  if (_rafLast && _cadence) { _rd = _now - _rafLast;
+    if (_rd > 1.2 && _rd < 60) {   // 1.2, not 2: a 540Hz panel (rd 1.85) was invisible to the estimator and rendered 135fps at div2 (round28 sim); panel interval = near-MINIMUM callback interval: a missed vsync doubles _rd, and the old EMA read that as a slower panel -- sustained misses on 120/144/165Hz halved the estimated Hz, dropped the divisor, and the next light moment attempted 120/144/165fps (more load, more misses, judder feedback loop)
+      /* Round28 root (the desktop slide that survived rounds 25-27):
+         render CPU work > panel interval eats the next callback. On
+         144Hz with 8-12ms work the render callback overruns the 6.94ms
+         vsync, the next callback arrives at 13.9ms and the old countdown
+         spent it as the SKIP, rendering at 20.8ms = 48fps (120Hz/10ms:
+         40fps, 165Hz/9ms: 55fps, 240Hz/6ms: 60fps) with the governor
+         demoting DPR/pop against a cadence bug -- even dt, but half the
+         intended rate, foot-plant judder across a wide screen. The
+         countdown below now decrements by panel intervals ELAPSED, so
+         the eaten callback counts and 144/120/165/240Hz render
+         72/60/82.5/80fps at the same work (sim round28).
+         Estimator consequence: when work > panel interval every callback
+         is a render at the period interval and _rd is NOT a panel sample
+         (round26: that interval is a missed vsync, not a slower panel).
+         A sample is valid only if the previous callback skipped (returned
+         instantly, so _rd is true vsync spacing) or the last render fit
+         inside the panel interval. Valid samples adapt fast (.5 down /
+         .25 up: monitor move 540->240Hz re-finds the panel in ~8 skip
+         samples instead of the .02 drift's ~1.25s of uneven dt); invalid
+         samples never drift _panelMs. The round27 stable-rd slow-panel
+         snap stays for the no-skip case (genuine refresh drop, or bound
+         div1): 36 consecutive STABLE _rd >1.35x _panelMs snaps _panelMs
+         to _rd and primes the divisor latch; target = _panelMs*_div is
+         unchanged by the snap (period either way) and the governor
+         ceilings still demote a bound frame interval, never promote it.
+         VRR stretch is unstable and resets the streak. Estimator frozen
+         off-cadence (portrait phone cap): _panelMs must not snap to the
+         60fps cap interval and then open at 120fps on rotate. */
+      if (_rd > _panelMs * 1.35) {
         if (Math.abs(_rd - _slowRd) < Math.max(.6, _slowRd * .04)) _slowCb++;
         else { _slowRd = _rd; _slowCb = 1; }
         if (_slowCb >= 36) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }
       } else _slowCb = 0;
-      if (_rd < _panelMs) _panelMs += (_rd - _panelMs) * .5;   // fast down: startup / move to a faster panel
-      else { const _ratio = _rd / _panelMs, _mult = Math.round(_ratio);
-        // Round26 root: on div-1 panels (75/90/100Hz, and 60Hz bound) EVERY
-        // callback is a render, so sustained bound intervals are exact
-        // multiples of the panel interval and the .02 slow-up walked
-        // _panelMs all the way to the frame interval (100Hz work15ms:
-        // panelMs 10->20, target 20, governor read 50fps as headroom and
-        // PROMOTED, never demoted -- judder with no relief, the desktop
-        // slide). An exact-multiple interval while the last render's CPU
-        // work filled >55% of it is a missed vsync, not a slower panel:
-        // do not drift. Light work (monitor move 144->60, work ~4ms of
-        // 16.7) still drifts and adapts; GPU-async bound (CPU light) may
-        // drift, but the governor ceilings below still demote it.
-        if (!(_mult >= 2 && Math.abs(_ratio - _mult) / _mult < .12 && _workMs > _rd * .55))
-          _panelMs += (_rd - _panelMs) * .02; }   // slow up: real refresh drop / monitor move adapts in ~0.3-1 s
+      if (!_prevRender || _workMs <= _panelMs)   // valid panel sample (see above)
+        _panelMs += (_rd - _panelMs) * (_rd < _panelMs ? .5 : .25);
       _panelSeen++; } }
   _rafLast = _now;
-  if (_fineMQ.matches || innerWidth > innerHeight * 1.2) {
+  { const _dpr = devicePixelRatio || 1;   // round28: monitor move / zoom / pointer change without a resize event (some browsers, same-CSS-size move) left DPR_MAX and governor tiers stale -- 2x-boot window rendered 1.6x pixels (2.56x area) on a 1x panel and the governor demoted pop instead; poll is two cheap reads per callback, resize() only on change
+    if ((_dprSeen && Math.abs(_dpr - _dprSeen) > .01) || (_fineSeen !== null && _fineMQ.matches !== _fineSeen)) resize();
+    _dprSeen = _dpr; _fineSeen = _fineMQ.matches; }
+  if (_cadence) {
     /* Desktop sliding (Frank, 2026-12-20): the 60fps due-time cap renders
        uneven dt on 75/100/144Hz panels (26.7/13.3, 20/10, 20.8/13.9/13.9ms)
        -- body and legs both scale with dt so nothing skates in formula,
@@ -4418,20 +4422,28 @@ function frame() {
        boundary flipped div every few frames), and a countdown replaces
        _rafN % div (a div change mid-count rendered back-to-back callbacks
        then skipped, one uneven dt per flip). Startup (<40 samples) latches
-       immediately so a 144Hz panel does not open at 144fps. */
-    const _want = clamp(Math.round((1000 / _panelMs) / 72), 1, 4);
+       immediately so a 144Hz panel does not open at 144fps. Round28:
+       divisor cap 8 (360Hz div5=72fps, 480Hz div7, 540Hz div7-8; cap 4
+       rendered 96fps on 480Hz and the governor demoted against it) and
+       the countdown decrements by elapsed panel intervals (biased round:
+       ratio 1.5 must skip once or the estimator starves on refresh-up). */
+    const _want = clamp(Math.round((1000 / _panelMs) / 72), 1, 8);
     if (_panelSeen < 40) { _div = _want; _divWait = 0; }
     else if (_want !== _div) { const _hz = 1000 / _panelMs, _edge = _want > _div ? 72 * _div + 36 : 72 * _div - 36;
       if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= 20) { _div = _want; _divWait = 0; } }
       else _divWait = 0; }
     else _divWait = 0;
-    _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024; if (_tickCd > _div) _tickCd = _div;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules   // genuine div drop must not leave a long countdown gap
-    if (--_tickCd > 0) return; _tickCd = _div;
+    _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules
+    if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
+    _tickCd -= Math.max(1, Math.round((_rd || _panelMs) / _panelMs - .25));   // elapsed-panel countdown (round28 eaten-callback root above): a render that overran the panel interval already consumed the skip callback
+    if (_tickCd > 0) { _prevRender = false; return; }
+    _tickCd += _div; if (_tickCd <= 0) _tickCd = _div;   // bound debt rephases, never bursts back-to-back renders
   } else { _targetMs = 1000 / 60; _tickCd = 0; _relGov = _fineMQ.matches;
-    if (_now < _nextDue - 2) return;   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
+    if (_now < _nextDue - 2) { _prevRender = false; return; }   // phase-accumulating 60fps cap: a flat 15ms gate made 90Hz panels render every 22.2ms = 45fps and poisoned the governor EMA; due-times 0,16.7,33.3.. render 0,22.2,33.3,55.5.. on 90Hz (~60), 16.7 cadence on 120Hz
     _nextDue = Math.max(_now, _nextDue + 1000 / 60);
   }
-  if (ctxLost) { clock.getDelta(); return; }   // dead context: hold still until restored, don't render into it
+  _prevRender = true;
+  if (ctxLost) { _prevRender = false; clock.getDelta(); return; }   // dead context: hold still until restored, don't render into it
   const raw = clock.getDelta(), dt = Math.min(raw, .05); T += dt;
   if (memLock && T - (PV.lockCheck || 0) > 1) { PV.lockCheck = T;
     // reconcile overlay locks with what is actually on screen: a menu/veil
