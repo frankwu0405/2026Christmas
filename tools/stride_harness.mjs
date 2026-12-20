@@ -2501,6 +2501,13 @@ scenario('DESKTOP37 anchor-stable exception / ambiguous suspect / gait', () => {
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
     `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 
+// DESKTOP39: rd>=60 tab-return reset + stable-streak reset also
+// fired on ordinary 80 ms stalls, blocking silent refresh-down
+// discovery (144->50 + stall/3-4 s: probe@167 s memory expiry,
+// tier3 ch6) until expiry; reset only on true bg return rd>=1000
+// and isolated stall rd neither counts nor resets the anchor
+// streak (discovery 65 s, tierMax1 ch2). Sweep1367 worse0
+// better9 probes+10 tierChanges-40. Old = shipped r38.
 // DESKTOP38: tab-return probe poison + resize/cadence-flip probe
 // storm. First callback back from a background tab armed the
 // evidence probe instantly and stored the whole absence as probe
@@ -2514,11 +2521,11 @@ scenario('DESKTOP37 anchor-stable exception / ambiguous suspect / gait', () => {
 // clearing slow-confirm on resize (genuine 50Hz resize/30 s tier3
 // ch25), extending probe memory (silent-up discovery delay).
 // Sweep1060 worse0 better22 probes2213->1948. Old = shipped r37.
-scenario('DESKTOP38 tab-return reset / resize-cadence probe memory / gait', () => {
+scenario('DESKTOP38+39 tab-return reset / resize-cadence probe memory / stall-tolerant stable streak / gait', () => {
   const clamp33=(v,a,b)=>Math.max(a,Math.min(b,v));
   const run34 = (o) => { if(o.fix35&&o.fix35.stickyDivMax&&o.fix34)o={...o,fix34:{...o.fix34,stickyDivMax:o.fix35.stickyDivMax}}; if(o.fix34&&o.fix34.boundaryGuard)o={...o,fix33:{...o.fix33,boundaryGuard:true,guardT:!!o.fix34.guardT}};
    const {sched,cpu=5,gpu=null,vrr=false,warm=true,dur=30000,tier0=0,relGov=true,
-          cadence=null,jitter=0,seed0=7,fix=false,resizeAt=[],cineUntil=0,fix33=null,fix34=null,fix35=null,fix36=null,fix37=null,fix38=null,stallAt=[],cineAt=null}=o; let suspect=0,suspectCb=0,oldPanel=0,guardSince=-1,guardHold=60,bndPendEff=false,trialUntil=-1,stableCb=0,prevRd36=0;
+          cadence=null,jitter=0,seed0=7,fix=false,resizeAt=[],cineUntil=0,fix33=null,fix34=null,fix35=null,fix36=null,fix37=null,fix38=null,fix39=null,stallAt=[],cineAt=null}=o; let suspect=0,suspectCb=0,oldPanel=0,guardSince=-1,guardHold=60,bndPendEff=false,trialUntil=-1,stableCb=0,prevRd36=0;
    let panelMs=16.7,seen=0,div=1,wait=0,cd=0,t=0,next=0,lastCb=null,lastR=0,workMs=0,slowCb=0,slowRd=0,prevRender=false;
    let probe=0,confirmUntil=-1,probes=0,lastProbe=-1e9,distress=0,ema=16.7,acc=0,frames=0,T=0,tier=tier0,tierMax=tier0,slow=0,fast=0,lastChange=-99,fastNeed=5,lastPromote=-99;
    let cineEndedAt=-1,wasCine=false,probePanelMem=0,probePeriodMem=0,probeMemAt=-1e9; let nextDue=0; const dts=[],perSec={},probeTimes=[]; let seed=seed0,tierChanges=0,maxDt6=0,cineProbes=0,deadWin=0; const stallDone=new Set(); const inCine=tt=>cineAt?cineAt.some(([a,b])=>tt>=a&&tt<b):tt<cineUntil;
@@ -2543,7 +2550,7 @@ scenario('DESKTOP38 tab-return reset / resize-cadence probe memory / gait', () =
     let nearMult=false,probeRender=false;
     if(cad&&rd>0){
      if(fix37&&suspect>0&&!prevRender){if(Math.abs(rd-suspect)<suspect*.06){if(++suspectCb>=36){div=clamp33(Math.round((1000/suspect)/72+.01),1,8);probePanelMem=suspect;lastProbe=t;suspect=0;suspectCb=0;}}else suspectCb=0;}
-     if(fix37&&fix36&&fix36.memBoundStable){if(rd>panelMs*1.35&&prevRd36>0&&Math.abs(rd-prevRd36)<prevRd36*.06)stableCb++;else{stableCb=rd>panelMs*1.35?1:0;prevRd36=rd;}}
+     if(fix37&&fix36&&fix36.memBoundStable){if(rd>panelMs*1.35&&prevRd36>0&&Math.abs(rd-prevRd36)<prevRd36*.06)stableCb++;else if(fix39&&fix39.stableStallTol&&stableCb>0&&rd>prevRd36*1.5){}else{stableCb=rd>panelMs*1.35?1:0;prevRd36=rd;}}
      else if(fix36&&fix36.memBoundStable){stableCb=(rd>panelMs*1.35&&prevRd36>0&&Math.abs(rd-prevRd36)<rd*.01)?stableCb+1:0;prevRd36=rd;}
      if(rd>1.2&&rd<60){
       const ratio=rd/panelMs,mult=Math.round(ratio);
@@ -2588,7 +2595,7 @@ scenario('DESKTOP38 tab-return reset / resize-cadence probe memory / gait', () =
      const confirmed=t<confirmUntil&&(!fix||ema<=confirmPanel*1.06);
      distress=T>5&&ema>(confirmed?targetMs*1.18:Math.min(targetMs*1.18,19.8))?distress+1:0;
      const _hzMem=1000/panelMs,_edgeMem=72*Math.round((_hzMem-36)/72)+36; const probeMemSuppress=fix33&&fix33.probeMem&&!(((fix35&&fix35.memDivEps)?div!==clamp33(Math.round(_hzMem/72+.01),1,8):(fix34&&fix34.boundaryDiv?div!==clamp33(Math.round(_hzMem/72),1,8):true))&&tier>=2&&Math.abs(_hzMem-_edgeMem)/_edgeMem<.02)&&probePanelMem>0&&t-probeMemAt<((fix34&&fix34.memMs)||120000)&&Math.abs(panelMs-probePanelMem)<probePanelMem*.06&&((fix36&&fix36.memBound&&probePeriodMem>probePanelMem*1.5&&!(fix36.memBoundStable&&stableCb>=(fix37?240:120)&&rd>panelMs*1.35&&Math.abs(rd-ema)<ema*.06&&(!fix37||Math.abs(rd-probePeriodMem)>probePeriodMem*.08)))?true:(fix34&&fix34.memBoth)?(Math.abs(ema-probePeriodMem)<Math.max(.6,probePeriodMem*.04)&&Math.abs(rd-probePeriodMem)<Math.max(1.2,probePeriodMem*.18)):((fix35&&fix35.memEmaOrRd)?(Math.abs(ema-probePeriodMem)<Math.max(.6,probePeriodMem*((fix35&&fix35.memEmaTol)||.06))||Math.abs(rd-probePeriodMem)<Math.max(.6,probePeriodMem*.04)):Math.abs((fix34&&fix34.memEma?ema:rd)-probePeriodMem)<Math.max(.6,probePeriodMem*((fix35&&fix35.memTol)||.04))))&&!(t>=confirmUntil&&confirmPanel>0&&ema<=confirmPanel*1.06&&confirmUntil>0&&(!(fix35&&fix35.memConfirmStale)||Math.abs(confirmPanel-probePanelMem)<confirmPanel*.06))&&!(fix36&&fix36.memBoundStable&&stableCb>=(fix37?240:120)&&rd>panelMs*1.35&&Math.abs(rd-ema)<ema*.06&&Math.abs(rd-probePeriodMem)>probePeriodMem*(fix37?.08:.03));
-     if(fix38&&rd>=60){distress=0;slowCb=0;stableCb=0;wait=0;deadWin=0;staleAt=t;} const evidenceProbe=fix&&(stale||t-evidenceAt>(fix33&&fix33.evidenceTtlLong?evidenceTtl:45000))&&T>6&&!inCine(t)&&ema>12.4&&t-staleAt>2000&&!((fix33&&(fix33.cineDefer||fix33.cineSettle))&&cineEndedAt>0&&t-cineEndedAt<2000);
+     if(fix38&&rd>=((fix39&&fix39.bgResetMs)||60)){distress=0;slowCb=0;stableCb=0;wait=0;deadWin=0;staleAt=t;} const evidenceProbe=fix&&(stale||t-evidenceAt>(fix33&&fix33.evidenceTtlLong?evidenceTtl:45000))&&T>6&&!inCine(t)&&ema>12.4&&t-staleAt>2000&&!((fix33&&(fix33.cineDefer||fix33.cineSettle))&&cineEndedAt>0&&t-cineEndedAt<2000);
      if(probe===0&&!(fix38&&rd>Math.max(ema*1.5,ema+8))&&!(fix34&&fix34.cineDeferAll&&(inCine(t)||(cineEndedAt>0&&t-cineEndedAt<2000)))&&!(fix33&&fix33.cineDefer&&inCine(t))&&!(fix&&t<confirmUntil&&!stale&&!evidenceProbe)&&(t-lastProbe>15000||(fix&&stale&&slowCb>=36))&&
         ((!probeMemSuppress&&distress>=45&&((slowCb>=120&&nearMult)||(prevRender&&ema>19.8&&Math.abs(rd-panelMs)<panelMs*.06)||
           (slowCb>=36&&rd>targetMs*1.05)))||(!probeMemSuppress&&distress>=15&&want<div)||(evidenceProbe&&!(probeMemSuppress&&(probePanelMem<probePeriodMem*.8||(fix34&&fix34.genuineMem)))))){
@@ -2654,7 +2661,13 @@ scenario('DESKTOP38 tab-return reset / resize-cadence probe memory / gait', () =
                    both({ sched: [[0, 142]], gpu: 14, vrr: true, dur: 120000, jitter: .02 })];
   const gait = [.05, .3, .72, 1.4].map(sp => { const amp = clamp33(Math.sqrt(sp / .72), .14, 1);
     return +(2 * sp / (.55 * 1.5 * amp)).toFixed(2); });
-  return { bg, rz, move, capable, gait, idleEff: 0 };
+  const both39 = o => ({ old: run34({ ...o, fix: true, fix33: ALL33, fix34: ALL34, fix35: ALL35, fix36: ALL36, fix37: true, fix38: true }),
+                       neu: run34({ ...o, fix: true, fix33: ALL33, fix34: ALL34, fix35: ALL35, fix36: ALL36, fix37: true, fix38: true, fix39: { bgResetMs: 1000, stableStallTol: true } }) });
+  const ss = [3000, 4000].map(every => both39({ sched: [[0, 144], [60000, 50]], gpu: 14, vrr: true, dur: 300000, jitter: .01,
+    stallAt: Array.from({ length: Math.floor(200000 / every) }, (_, i) => [62000 + every * i, 80]) }));
+  const bg39 = [both39({ sched: [[0, 90]], gpu: 14, dur: 250000, stallAt: [[60000, 130000]] }),
+                both39({ sched: [[0, 144]], gpu: 14, vrr: true, dur: 300000, stallAt: Array.from({ length: 9 }, (_, i) => [30000 + 25000 * i, 300]) })];
+  return { bg, rz, move, capable, gait, idleEff: 0, ss, bg39 };
 }, (r) => [[r.bg.every(m => m.neu.probes === m.old.probes - 1 && m.neu.fps >= m.old.fps - 1 && m.neu.tier === m.old.tier),
     `tab return probes once after settle, no poison repeat (${r.bg.map(m => 'probes' + m.old.probes + '->' + m.neu.probes + ' @' + m.neu.probeTimes.join('/')).join(', ')})`],
   [r.rz.every(m => m.neu.probes <= m.old.probes - 10 && m.neu.fps >= m.old.fps - 1 && m.neu.tier === m.old.tier),
@@ -2663,10 +2676,16 @@ scenario('DESKTOP38 tab-return reset / resize-cadence probe memory / gait', () =
     `dock resize-move still discovers panel (panel${r.move.neu.panelMs} tier${r.move.neu.tier} probes${r.move.old.probes}->${r.move.neu.probes})`],
   [r.capable.every(m => m.neu.fps === m.old.fps && m.neu.tier === m.old.tier),
     `capable/even60/uneven71 fps unchanged (${r.capable.map(m => m.neu.fps + 'fps').join(', ')})`],
+  [r.ss.every(m => m.neu.probeTimes[1] < m.old.probeTimes[1] - 60000 && m.neu.tier === 0 && m.neu.tierChanges <= m.old.tierChanges - 4),
+    `DESKTOP39 silent-down+periodic-stall discovery not blocked to memory expiry (${r.ss.map(m => 'probe@' + m.old.probeTimes[1] + '->' + m.neu.probeTimes[1] + ' ch' + m.old.tierChanges + '->' + m.neu.tierChanges).join(', ')})`],
+  [r.bg39.every(m => m.neu.probes === m.old.probes && m.neu.fps === m.old.fps && m.neu.tier === m.old.tier),
+    `DESKTOP39 true tab-return + short-bg unchanged (${r.bg39.map(m => 'probes' + m.neu.probes + ' ' + m.neu.fps + 'fps').join(', ')})`],
   [r.gait.join() === '0.46,1.13,1.75,3.39' && r.idleEff === 0,
     `gait cadence ${r.gait.join('/')} steps/s, sole==disp, idle static`]]);
 
 for (const [re, name] of [
+  [/round39 tab-return threshold/, 'DESKTOP39 bg reset only rd>=1000'],
+  [/round39 stable-stall tolerance/, 'DESKTOP39 stall-tolerant stable streak'],
   [/round38 tab-return reset/, 'DESKTOP38 tab-return streak/settle reset'],
   [/round38 probe-arm stall guard/, 'DESKTOP38 probe-arm stall rd guard'],
   [/round38 resize probe memory/, 'DESKTOP38 resize keeps probe memory'],
