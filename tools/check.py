@@ -806,6 +806,24 @@ def main():
                         ("modifier click ON a cine pill still activated it",
                          "round40 cinematic: modifier pill-click root recorded")]:
         check(needle in src, f"street round40-cinematic: {why}", needle[:60])
+    # Round41 cinematic invariants: browser gestures that act on a shot
+    # without touching the canvas guards -- touch pinch/double-tap/
+    # pull-to-refresh starting on a cine pill (touch-action was auto),
+    # Safari gesturestart pinch zoom (not ctrl+wheel), and middle-click
+    # autoscroll / mouse back-forward over the letterbox.
+    for needle, why in [("#cineskip,.actb.seqctl{touch-action:none}",
+                         "round41 cinematic: touch pinch on a cine pill cannot zoom or pull-refresh a shot"),
+                        ("pinch with a finger on the Skip/seqctl pill",
+                         "round41 cinematic: pill touch-action root recorded"),
+                        ("['gesturestart', 'gesturechange']",
+                         "round41 cinematic: Safari pinch cannot zoom the page mid-shot"),
+                        ("Safari pinch fires gesturestart, not ctrl+wheel",
+                         "round41 cinematic: gesture-zoom root recorded"),
+                        ("e.button === 1 || e.button === 3 || e.button === 4",
+                         "round41 cinematic: middle/back/forward mouse buttons cannot autoscroll or navigate a shot"),
+                        ("middle-click still started browser autoscroll",
+                         "round41 cinematic: autoscroll root recorded")]:
+        check(needle in src, f"street round41-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
