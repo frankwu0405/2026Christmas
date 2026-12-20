@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=9', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=10', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -282,7 +282,7 @@
   /* ---------------- films ---------------- */
   // Frank's films for the cinema: phone-sized mp4s sealed with the vault key (films/<k>.bin = 12-byte IV + AES-GCM),
   // fetched only when she presses play in her seat, decrypted in memory into a blob URL. Never cached decrypted.
-  const FILMS = { thunderwu: { url: 'films/thunderwu.bin?v=1', title: '吳雷霆特攻隊', size: 6408620 } };
+  const FILMS = { thunderwu: { url: 'films/thunderwu.bin?v=1', title: '吳雷霆特攻隊', sub: 'THUNDERWU · 2 分鐘', size: 6408620 } };
   const filmURL = {}, filmP = {};
   function film(k, onProgress) {
     if (filmURL[k]) return Promise.resolve(filmURL[k]);
@@ -487,7 +487,7 @@
   })();
 
   window.MEM = {
-    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => (KEY ? Object.keys(FILMS) : []), filmTitle: k => FILMS[k] && FILMS[k].title, playFilm,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => Object.keys(FILMS), filmReady: () => !!KEY, filmTitle: k => FILMS[k] && FILMS[k].title, filmSub: k => FILMS[k] && FILMS[k].sub, playFilm,
     get relockVisible() { return !!relockBtn; }, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
