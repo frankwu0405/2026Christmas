@@ -545,6 +545,27 @@ def main():
                         ("hang the apron with the hand NOT holding the box",
                          "baking box apron hang hand")]:
         check(needle in src, f"street round29-venues: {why}", needle[:60])
+    # Round30 venues invariants: apron hang free-hand selector (entry/
+    # leave/box) + entry bags aside, booth entry/props bags+pocket
+    # ownership, cinema armrest reattach free-hand fallback, cafe
+    # warm-hands trash cup.
+    for needle, why in [("const apronHangPoseFor = who => () => { const busy",
+                         "apron hang free-hand selector"),
+                        ("apronHangPoseFor('sydney')",
+                         "bake leave/entry Sydney free-hand hang"),
+                        ("hadBagsEntry ? [procStep('frank', () => frankPullPose()",
+                         "bake entry bags aside before apron hang"),
+                        ("進拍貼機|挑拍照道具",
+                         "booth seqs own Frank bags (bagExempt)"),
+                        ("pocketHeldSteps('sydney', [DYN.boothStrip])",
+                         "booth heart keepsakes pocket, strip feeds slot"),
+                        ("hadBagsProps ? [procStep('frank', () => frankPullPose()",
+                         "booth props bags aside before payphone/ears"),
+                        ("take-out taken out mid-sit into the original hand: armrest item lands in the free hand",
+                         "cinema armrest reattach free-hand fallback"),
+                        ("const frkCupLive = cupF && !phase.cupFTaken && !DYN.cafeCupF.userData.trash",
+                         "cafe warm-hands trash cup not sipped")]:
+        check(needle in src, f"street round30-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
