@@ -327,14 +327,22 @@ def main():
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
                         ("crew either-hero round36", "crew cap eligibility either hero/floor, local-distance priority, cap unchanged"),
-                        ("waitLine: name === 'cocoaW' ? [-2.2, -16.45, .85, 0] : [2.2, -34.45, -.85, 0]", "cocoa/globe waiter marks off hero entry + street centre"),
-                        ("waitLine: [-14.35, -4.2, .85, 0]", "cafe waiter marks off hero entry"),
+                        ("waitLine: name === 'cocoaW' ? [-1.9, -16.45, 0, -.85, .85, -.85] : [1.9, -34.45, 0, -.85, -.85, -.85]", "cocoa/globe waiter marks folded column, off hero entry + street centre (round37)"),
+                        ("waitLine: [-13.9, -2.6, .85, 0, 0, .85]", "cafe waiter marks off rejoin/exit lanes, folded (round37)"),
                         ("vacate hero guard round36", "queue vacate mark not walked into a standing hero"),
                         ("signal wall-clock round36", "MP traffic signal phase wall-clock, not load-offset local T"),
                         ("car spawn seeded round36", "MP car spawn/speed/colour own seeded PRNG"),
                         ("pool eviction rank round36", "pool eviction frame-rank stamp, near kind not evicted first"),
                         ("72 + (tier - 2) * 56 + Math.min(i2, 55)", "tier-banded rank: stream evicts before baked3/baked2/mains")]:
         check(needle in src, f"street round36-world: {why}", needle[:60])
+    # Round37 world invariants: MP car drift accumulator, crew floor/
+    # distance pairing, waitLine fold, pool saturation anti-cascade.
+    for needle, why in [("car drift round37 (protocol-safe, no wire change)", "cars wall-clock fixed-substep + 120 s catch-up, no hitch/background drift"),
+                        ("crew zone pairing round37", "crew floor+distance same hero, no through-slab cap/preload"),
+                        ("waitLine fold round37", "capacity waiter marks fold 3-wide, bounded"),
+                        ("pool saturation round37", "evicted kind not recreated same frame, no dispose/build cascade"),
+                        ("tier-aware eviction round37", "stream/baked tiers cannot evict higher-tier kind claimed last frame")]:
+        check(needle in src, f"street round37-world: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
@@ -1104,9 +1112,9 @@ def main():
     # car flank, wave split eligible/sticky hero.
     for needle, why in [("keepsakes tuck away inside (MP skips wrapper auto-pocket; round35 roamer/tree/arch parity)",
                          "inspect35 world: roamer/tree/arch/couple/selfie/corner/wish pocket keepsakes inside seq"),
-                        ("waitLine: [-9.35, -51.4, 0, .85]",
+                        ("waitLine: [-8.55, -51.4, 0, .85, .85, 0]",
                          "inspect35 world: dine capacity waiters east of rope, off hero queue marks"),
-                        ("waitLine: [-16.65, kz + 2.35, .85, 0]",
+                        ("waitLine: [-16.65, kz + 2.35, .85, 0, 0, -.85]",
                          "inspect35 world: cinema capacity waiters on vacate lane, off hero window lane"),
                         ("second-hand twin deferred to second pass (round35)",
                          "inspect35 world: pool mains claim before second-hand items at cap44 saturation"),
