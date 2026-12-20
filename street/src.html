@@ -6105,8 +6105,8 @@ const setHolding = (e, v) => {   // true/false = legacy itemKind; a string names
 function crPropOn(e, group, want) {
   if (e.staffClip === '' && ['barista', 'bobavendor', 'chef', 'bartender', 'giftclerk', 'cinema'].includes(e.m)) return false;
   const _off = e.crew && e.crew.p && e.crew.p.propOff; if (_off && (_off.has('*') || _off.has(group === 'traytop' ? 'prop_tray' : 'prop_' + group))) return false;   // traytop split mesh suppresses with the tray (round36)   // DYN prop in hand suppresses the baked twin on the FULL model (attach suppress list); slim copy ignored it: serve/placefood tray+plate regrew under menus/plates, refill/wine pot+bottle+glass+streams doubled the DYN bottle, checkout/staffFetch '*' box/ticket/cup regrew (round32)   // authored no-mime post: sushi/bake/pass/qingxin/popcorn hands stay empty on slim too, no pan/pitcher at the till
-  if (e.propBlankT > 0) return group === 'briefcase';   // just handed the item over: baked twin blanked so keeper + customer never hold duplicates
-  if (e.reactT > 0 && e.m !== 'performer') return group === 'briefcase';   // wave hides the camera too (the photographer early-return below used to sit ABOVE this, making the wave-hide unreachable: he waved with the camera in his waving hand)
+  if (e.propBlankT > 0) return group === 'briefcase' && e.seat === undefined;   // seated businessman: briefcase suppressed seated, blanking/wave must not regrow it in his lap (round37)   // just handed the item over: baked twin blanked so keeper + customer never hold duplicates
+  if (e.reactT > 0 && e.m !== 'performer') return group === 'briefcase' && e.seat === undefined;   // seated wave: same lap-briefcase regrowth (round37)   // wave hides the camera too (the photographer early-return below used to sit ABOVE this, making the wave-hide unreachable: he waved with the camera in his waving hand)
   if (e.m === 'photographer') return true;   // only ever at a photo spot doing the job: camera stays in hand through check/move/aim/shoot/relax (never wandering with it)
   switch (e.m) {
     case 'businessman': return group === 'briefcase' ? e.seat === undefined && !['photo', 'cheer', 'clap'].includes(e.pose)
@@ -7659,7 +7659,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
        hand. Seated states apply too, blended by sitA at the base. */
     const pose = e.pose, clip = (e.clipHold && e.clipHold.name) || e.clipNow || null;
     const osc = Math.sin(T * 2.4 + e.ph), mealPh = e.meal && e.meal.phase;
-    let baked = null, bakedSide = 'R', baked2 = null, baked3 = null, baked4 = null;   // baked4: pour stream fourth piece, tier-4 deferred (round36)   // baked3: tray-top third piece (wine glass / refill cup, round35)   // baked2: second-hand twin (round33 one-item cap: waiter pen/plate/pot/bottle, barista pitcher, chef spoon, security radio were missing at proxy while arms aimed at them)   // baked-prop twin for the proxy hand (crPropOn parity: every role/state the full model shows a baked prop in, the proxy shows its pooled twin in the same hand -- chef pan / bartender shaker / security torch / cinema ticket / waiter notepad / vendor gift had NO proxy twin, so they vanished at the full->proxy swap and regrew at swap-in; barista/boba cup likewise vanished for chat/scan rest beats; same hand as the baked clip, x+ = person's left)
+    let baked = null, bakedSide = 'R', baked2 = null, baked2Side = 'R', baked3 = null, baked4 = null;   // baked4: pour stream fourth piece, tier-4 deferred (round36)   // baked3: tray-top third piece (wine glass / refill cup, round35)   // baked2: second-hand twin (round33 one-item cap: waiter pen/plate/pot/bottle, barista pitcher, chef spoon, security radio were missing at proxy while arms aimed at them)   // baked-prop twin for the proxy hand (crPropOn parity: every role/state the full model shows a baked prop in, the proxy shows its pooled twin in the same hand -- chef pan / bartender shaker / security torch / cinema ticket / waiter notepad / vendor gift had NO proxy twin, so they vanished at the full->proxy swap and regrew at swap-in; barista/boba cup likewise vanished for chat/scan rest beats; same hand as the baked clip, x+ = person's left)
     if (!e.holding && !(e.propBlankT > 0)) {   // propBlankT: just handed over -- the keeper's twin blanks on the proxy too (was: proxy keeper + customer held duplicates for 3.5 s); briefcase exempt below, crPropOn parity
       if (e.m === 'businessman' && e.seat === undefined)
         if (pose === 'photo' || pose === 'cheer' || pose === 'clap') { if (clip === 'commute') baked2 = 'phone'; }   // phone stays on commute through photo/cheer/clap like slim crPropOn; pose==='lookdown' here was unreachable (round36)   // briefcase off for photo/cheer/clap, phone stays on commute (crPropOn)
@@ -7683,13 +7683,15 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';   // crPropOn parity (giftPost unset today: baked gift suppressed at vendor posts, reach/showArm poses instead)
       else if (e.m === 'giftclerk' && e.staffClip !== '' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; baked2 = 'tape'; }   // tape roll rides the R wrapping hand (slim hand.R 327 verts); proxy wrapped with an empty R fist (round34)   // box cen x+.03..+.05, both hands, L-lean
     }
+    if (e.holding && e.m === 'businessman' && e.seat === undefined &&
+        pose !== 'photo' && pose !== 'cheer' && pose !== 'clap') { baked2 = 'briefcase'; baked2Side = 'L'; }   // item in R + briefcase L is the slim GP state: holding gate vanished the briefcase at the proxy swap (round37)
     if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
         pose !== 'photo' && pose !== 'cheer' && pose !== 'clap') { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
     { const _off = e.crew && e.crew.p && e.crew.p.propOff; if (_off) { if (baked && (_off.has('*') || ((baked === 'tray' || baked === 'traybare') && _off.has('prop_tray')) || (baked === 'notepad' && _off.has('prop_notepad')) || (baked === 'cup' && _off.has('prop_mug')) || (baked === 'ticket' && _off.has('prop_ticket')))) baked = null;
       if (baked2 && (_off.has('*') || _off.has('prop_' + baked2))) baked2 = null;
       if (baked3 && (_off.has('*') || _off.has('prop_' + baked3) || !baked)) baked3 = null;
       if (baked4 && (_off.has('*') || _off.has(baked4 === 'streamwine' ? 'prop_stream_wine' : 'prop_stream_coffee') || !baked || !baked2 || !baked3)) baked4 = null; } }   // proxy twins obey the same DYN suppression: tray under menus/plates, notepad, barista mug twin beside the DYN cup (pitcher stays, like full), plate/pot/bottle under the DYN pair, '*' staffFetch/checkout items (round32/33)
-    if (e.reactT > 0) { baked2 = null; baked3 = null; baked4 = null; if (baked !== 'briefcase' && baked !== 'guitar' && baked !== 'book') baked = null; }   // second/third pieces always clear for the wave: briefcase-exempt kept the phone in the waving R hand (round35)   // caroler book stays in the L hand through the wave, like the full addons mesh; wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
+    if (e.reactT > 0) { if (baked2 !== 'briefcase') baked2 = null; baked3 = null; baked4 = null; if (baked !== 'briefcase' && baked !== 'guitar' && baked !== 'book') baked = null; }   // briefcase stays through the wave in the stiff L hand, holding or not (round37); second/third pieces always clear for the wave: briefcase-exempt kept the phone in the waving R hand (round35)   // caroler book stays in the L hand through the wave, like the full addons mesh; wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
     const handPos = _impHandPos;
     for (let sd = 0; sd < 2; sd++) { const side = sd ? 1 : -1, ft = feet[sd], other = feet[1 - sd], R = sd === 0;
       const swing = -Math.asin(clamp(other.fwd / .37, -1, 1)) * 1.1;   // contralateral, shape-matched, no warp surge
@@ -7750,6 +7752,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         { rx = -1.2 + (R ? osc : -osc) * .15; inw = .38; asy = .92; armSet = true; }   // work gesture, both hands at the counter
       else if (clip && _IMP_BAG_RE.test(clip)) { if (R) { rx = -.08; inw = -.04; asy = 1; armSet = true; } }
       if (!armSet && baked === 'book') { rx = -1.02; inw = .48; asy = .92; armSet = true; }   // songbook up in both hands, sing/idle/walk alike (wave: R armSet raised, L keeps the book)
+      else if (!armSet && baked2 === 'briefcase' && !R) { rx = -.08; inw = -.05; asy = 1; armSet = true; }   // briefcase arm stiff at the thigh while the R hand carries/gestures (round37)
       else if (!armSet && baked2 && R && (pose === 'scan' || (!clip && !pose))) { rx = -.08; inw = -.05; asy = 1; armSet = true; }   // second-hand item dangles stiff at the thigh between work beats, never swings (pitcher/spoon/radio, round33)
       else if (!armSet && baked && (bakedSide === 'R') === R) {
         if (baked === 'briefcase' || baked === 'bell' || pose === 'scan' || (pose === 'chat' && bakedSide === 'L') || (!clip && !pose)) { rx = -.08; inw = -.05; asy = 1; armSet = true; }   // chat R-only: L prop dangles (round36); stiff at the side, never swinging: briefcase, Santa bell, and the idle/scan staff prop dangling at the thigh like the slim/full model (proxy cradled it at the waist, swap popped it 20 cm)
@@ -7791,17 +7794,17 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         obj.position.set(e.x + (lp[0] * cy + lp[2] * sy) * h, e.y + lp[1] * h + bob + (kind === 'tray' || kind === 'traybare' ? .03 : 0),
           e.z + (-lp[0] * sy + lp[2] * cy) * h);
         obj.rotation.order = 'YXZ';
-        obj.rotation.set(-(e.itemPitch || 0), e.ry, kind === 'guitar' ? .45 : 0);
-        const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : e._itemK ?? 1);
+        obj.rotation.set(-(e.itemPitch || 0) + (kind === 'traybare' && !clip ? 1.35 : 0), e.ry, kind === 'guitar' ? .45 : 0);   // hall tray dangles vertical beside the thigh like slim/full idle (FK tray up -0.89y), horizontal disc clipped the leg (round37)
+        const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : (e._itemK ?? 1) * (kind === 'tray' ? e._trayGrow ?? 1 : 1));   // dine tray grows onto the palm on slim, proxy popped full-size (round37)
         obj.scale.setScalar(Math.max(.001, ks));
         if (kind === 'tray' && obj.userData.top) { obj.userData.top.visible = e._trayTop !== false; obj.userData.food.visible = e._trayFood !== false; } } }   // carried-tray state mirrors slim: hall bare, dine cleared plate without food (round36)
-    if (baked2 && !e.holding && e.reactT <= 0) {   // second-hand twin deferred to second pass (round35): interleaved claims let a near staffer's pen/pitcher steal the cap44 pool from a farther proxy's main cup/bag -- mains for everyone first, seconds only from leftover
-      const lp = handPos[0], r = _imp2[_imp2N] || (_imp2[_imp2N] = {});
+    if (baked2 && (!e.holding || baked2 === 'briefcase') && (e.reactT <= 0 || baked2 === 'briefcase')) {   // second-hand twin deferred to second pass (round35): interleaved claims let a near staffer's pen/pitcher steal the cap44 pool from a farther proxy's main cup/bag -- mains for everyone first, seconds only from leftover
+      const lp = handPos[baked2Side === 'L' ? 1 : 0], r = _imp2[_imp2N] || (_imp2[_imp2N] = {});   // briefcase rides L, every other second piece R (round37)
       r.tier = 2; r.kind = baked2; r.x = e.x + (lp[0] * cy + lp[2] * sy) * h; r.y = e.y + lp[1] * h + bob;
       r.z = e.z + (-lp[0] * sy + lp[2] * cy) * h; r.ry = e.ry;
       const _pf = e.clipHold && e.clipHold.dur ? (e.clipHold.dur - e.clipHold.t) / (e.clipHold.cd || e.clipHold.dur) : .55;
-      r.pitch = clip === 'pour' && e.m === 'barista' ? -.7 : pose === 'pourArm' ? -.55 * clamp((_pf - .28) / .17, 0, 1) * clamp((.82 - _pf) / .17, 0, 1) : 0;   // pot/bottle tilts into/out of the pour; constant -.55 popped tilted at beat start and upright at end (round36)
-      r.s = Math.max(.001, h / 1.72); _imp2N++; }
+      r.pitch = clip === 'pour' && e.m === 'barista' ? -.7 * (e.clipHold && e.clipHold.dur ? clamp((e.clipHold.dur - e.clipHold.t) / .35, 0, 1) * clamp((2 - (e.clipHold.dur - e.clipHold.t)) / .35, 0, 1) : clamp(((e.t + e.ph * 5) % 12) / .35, 0, 1) * clamp((7.5 - ((e.t + e.ph * 5) % 12)) / .35, 0, 1)) : pose === 'pourArm' ? -.55 * clamp((_pf - .28) / .17, 0, 1) * clamp((.82 - _pf) / .17, 0, 1) : 0;   // pot/bottle tilts into/out of the pour; constant -.55 popped tilted at beat start and upright at end (round36)
+      r.s = Math.max(.001, h / 1.72); _imp2N++; }   // pitcher pitch envelopes at pour-window edges, constant -.7 popped (round37)
     if (baked3 && !e.holding && e.reactT <= 0) {   // tray-top third piece deferred after baked2 (round35 integrator: npc baked3 was interleaved and could steal mains/second-hand at saturation; same L-tray spot, offset toward the pour, full glass cen tray+.05, cup likewise)
       const lp = handPos[1], r = _imp2[_imp2N] || (_imp2[_imp2N] = {});
       r.tier = 3; r.kind = baked3; r.x = e.x + ((lp[0] - .04) * cy + (lp[2] + .05) * sy) * h;
