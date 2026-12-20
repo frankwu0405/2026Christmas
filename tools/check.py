@@ -271,6 +271,14 @@ def main():
                         ("EVERY capacity waiter waits like a person",
                          "later queue waiters sway/scan, not frozen statues")]:
         check(needle in src, f"street round24: {why}", needle[:60])
+    # Round33 hands-npc invariants: exact barista mug node names, proxy
+    # second-hand twins, full hall-waiter tray arm pin.
+    for needle, why in [("'prop_mug_handle', 'prop_mug_rim'", "barista mug handle/rim suppressed with the mug"),
+                        ("'prop_steam_0', 'prop_steam_1'", "barista steam nodes suppressed (prop_steam never existed)"),
+                        ("baked2 = clip === 'placefood' ? 'plate'", "proxy waiter plate/pot/bottle second-hand twin"),
+                        ("baked = 'cup'; bakedSide = 'L'; baked2 = 'pitcher'", "proxy barista mug L + pitcher R"),
+                        ("tray arm pin: baked tray rides hand.L", "full hall waiter tray cradled, not walk-swung")]:
+        check(needle in src, f"street round33: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
