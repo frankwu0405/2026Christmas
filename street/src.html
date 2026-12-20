@@ -9026,6 +9026,17 @@ const POSES = {
     return [['upper_arm.R', L(1) + scoop, 0, L(5)], ['forearm.R', L(2) - scoop, 0, 0],
       ['upper_arm.L', .3, 0, .4], ['forearm.L', -.1, 0, 0],               // left hand down toward the table, steadying the plate
       ['head', L(3) + chew, 0, chew * .6], ['chest', L(4), 0, 0]]; },
+  seatedEatL: k => {   // mirror of seatedEat for an item that landed in the L hand (R holds a bag take-out): L item to the mouth, R cradles at CARRY values; no baked fork (the fork is R-parented, finger food / held treat needs none)
+    const keys = [[0, .35, .1, .2, .12, .25], [.22, .5, -.2, .34, .2, .4], [.38, .48, -.05, .3, .18, .4],
+      [.58, 1.05, .35, .02, .06, .55], [.72, 1.0, .3, .1, .07, .55], [.86, .55, .05, .18, .12, .35], [1, .35, .1, .2, .12, .25]];
+    let a = keys[0], b = keys[keys.length - 1];
+    for (let i = 0; i + 1 < keys.length; i++) if (k >= keys[i][0] && k <= keys[i + 1][0]) { a = keys[i]; b = keys[i + 1]; break; }
+    const u = clamp((k - a[0]) / Math.max(.001, b[0] - a[0]), 0, 1), e = u * u * (3 - 2 * u);
+    const L = j => a[j] + (b[j] - a[j]) * e;
+    const chew = k > .58 && k < .86 ? Math.sin(k * 52) * .045 : 0;
+    return [['upper_arm.L', L(1), 0, L(5)], ['forearm.L', L(2), 0, 0],
+      ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0],
+      ['head', L(3) + chew, 0, -chew * .6], ['chest', L(4), 0, 0]]; },
   sipGlass: k => { const r = Math.sin(Math.min(1, k * 1.12) * PI);   // glass to the lips and tilt, distinct from the toast reach
     return [['upper_arm.R', .45 + r * .6, 0, -.55 * r], ['forearm.R', .1 + r * .35, 0, 0],   // FK over sit base: bowl rim reaches the mouth, stem in fist
       ['upper_arm.L', .45, 0, .2], ['forearm.L', .6, 0, 0], ['head', .06 - .24 * r, 0, 0], ['chest', .05, 0, 0]]; },
@@ -9038,6 +9049,9 @@ const POSES = {
   seatedDrink: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);
     return [['upper_arm.R', .45 + r * .6, 0, -.55 * r], ['forearm.R', .1 + r * .35, 0, 0],   // cup rim to the lips over the sit base (was chest-high)
       ['upper_arm.L', .45, 0, .2], ['forearm.L', .6, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
+  seatedDrinkL: k => { const r = Math.sin(Math.min(1, k * 1.15) * PI);   // mirror of seatedDrink: cup in L to the lips, R cradles its take-out (plain seatedDrink raised the take-out to the mouth while the cup stayed cradled and the portion still counted)
+    return [['upper_arm.L', .45 + r * .6, 0, .55 * r], ['forearm.L', .1 + r * .35, 0, 0],
+      ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0], ['head', -.14 * r + .08, 0, 0], ['chest', .06, 0, 0]]; },
   warmhands: k => [['upper_arm.R', .75, 0, -.8], ['forearm.R', .75 + Math.sin(k * 14) * .08, 0, 0], ['upper_arm.L', .75, 0, .8], ['forearm.L', .75 - Math.sin(k * 14) * .08, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],   // Sydney over sit: palms rub together at chest (FK bone hh .09, no wrist cross); Frank's sit base is wider, his pose below
   warmhandsF: k => [['upper_arm.R', .7, 0, -.2], ['forearm.R', .1 + Math.sin(k * 14) * .08, 0, 0], ['upper_arm.L', .7, 0, .2], ['forearm.L', .1 - Math.sin(k * 14) * .08, 0, 0], ['head', .22, 0, 0], ['chest', .1, 0, 0]],   // Frank over sit: palms rub together (FK hh .09, was .20 apart at his chin in Sydney's angles)
   scan: k => { const r = Math.sin(Math.min(1, k * 1.3) * PI); return [['upper_arm.R', 1.0 * r, 0, -.15 * r], ['forearm.R', .35 * r + Math.sin(k * 12) * .06, 0, 0], ['head', .12 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },   // phone/item up at reader height (FK y~.92), was .85 under the counter
@@ -12159,6 +12173,21 @@ const authoredHandsSay = pairs => {
       ' · Put ' + pocketLabel(q) + ' down first — hands free for this');
       refreshAct(); return true; } }
   return false; };
+/* Which hand a seated table item (café cup/treat, sushi tea, armrest
+   concession) will really land in after pocketHeldSteps tucks keepsakes
+   away: R unless a non-pocketable take-out already owns it, then L, else
+   null (both hands full of take-outs — refuse, never mime the sip).
+   seatedEat/seatedDrink are R-arm authored, so an L landing needs the
+   mirrored pose or the take-out goes to the mouth instead of the cup. */
+const seatedTakeSide = who => {
+  const blocked = side => [...ACT.held.entries()].some(([q, h]) =>
+    h.person === PEOPLE[who] && h.side === side && !isPocketable(q));
+  return !blocked('R') ? 'R' : !blocked('L') ? 'L' : null; };
+const seatedPoseFor = (drink, side) => (drink ? 'seatedDrink' : 'seatedEat') + (side === 'L' ? 'L' : '');
+const seatedReachPose = (who, side) => {   // take with the landing hand, other hand cradles its take-out
+  const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
+    h.side !== side && !isPocketable(q));
+  return other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'); };
 /* Frank's chair pull/push pose at build time: keepsakes pocket and bags go
    beside his legs inside these seqs, so only a real held thing (his café
    cup, or one he is about to take off the table: extra) counts — pull with
@@ -12813,11 +12842,14 @@ function deliverCafe(item, cup, cupF) {
 }
 function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
   const sip = (who, prop, spotAt) => { const person = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
-    return [...pocketHeldSteps(who),   // pocket take-out in R: tuck it away, sip with the freed hand
-    procStep(who, 'reach', .4, true, .95),   // cup taken at reach peak; hold keeps the sit clip under the pose
-    doStep(() => attach(prop, person, freeHand(person) || 'R', [0, -.02, .05], 0, 'prop_cup')),
+    const side = seatedTakeSide(who);   // take-out in R: cup lands L and sips mirrored; both hands full: no mime sip
+    if (!side) return [doStep(() => say2((who === 'frank' ? 'Frank 兩手都滿了' : '兩手都滿了') +
+      ' · Both hands full — put something down first, then sip'))];
+    return [...pocketHeldSteps(who),   // keepsake in R: tuck it away, sip with the freed hand
+    procStep(who, seatedReachPose(who, side), .4, true, .95),   // cup taken at reach peak; hold keeps the sit clip under the pose
+    doStep(() => attach(prop, person, side, [0, -.02, .05], 0, 'prop_cup')),
     wait(.4),
-    procStep(who, 'seatedDrink', 2.2, true),
+    procStep(who, seatedPoseFor(true, side), 2.2, true),
     doStep(() => { if (ACT.held.get(prop)?.person === person) { consumeEdible(prop); detach(prop, spotAt, 0); } })]; };   // attach refused = no phantom sip portion
   const partialStand = () => phase.cupTaken || phase.cupFTaken || phase.frankUp || phase.sydUp ||
     PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit';
@@ -12831,10 +12863,13 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
     if (!treat.delivered) { deliverCafe({ key: Object.keys(CAFE_TREATS).find(k => DYN[CAFE_TREATS[k]] === treat.prop), name: treat.name }, cup, cupF); return; }
     const drink = treat.prop === DYN.cafeLatte || treat.prop === DYN.cafeCocoa;
     const person = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
-    runSeq([...pocketHeldSteps(who), procStep(who, 'reach', .4, true, .95),
-      doStep(() => attach(treat.prop, person, freeHand(person) || 'R', [0, -.04, .05], 0, drink ? 'prop_cup' : 'prop_plate')),
+    const side = seatedTakeSide(who);   // take-out in R: treat lands L, mirrored pose; both full: refuse, no mime bite
+    if (!side) { say2((who === 'frank' ? 'Frank 兩手都滿了' : '兩手都滿了') +
+      ' · Both hands full — put something down first'); refreshAct(); return; }
+    runSeq([...pocketHeldSteps(who), procStep(who, seatedReachPose(who, side), .4, true, .95),
+      doStep(() => attach(treat.prop, person, side, [0, -.04, .05], 0, drink ? 'prop_cup' : 'prop_plate')),
       wait(.4),
-      procStep(who, drink ? 'seatedDrink' : 'seatedEat', 2.4, true),
+      procStep(who, seatedPoseFor(drink, side), 2.4, true),
       doStep(() => { if (ACT.held.get(treat.prop)?.person === person) { consumeEdible(treat.prop, who); detach(treat.prop, CAFE.treatSpot, 0); } })], null,
       { checkpoint: true, cleanup: () => [doStep(() => {   // ✕ after attach: treat back on the table, not stuck in a hand
         if (ACT.held.get(treat.prop)?.person === person) detach(treat.prop, CAFE.treatSpot, 0); })],
@@ -12849,16 +12884,21 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
     ...(treat && treat.delivered && !phase.treatCleared && !treat.prop.userData.trash
       ? [{ info: true, label: '🙋 Ask Frank to ' + ((treat.prop === DYN.cafeLatte || treat.prop === DYN.cafeCocoa) ? 'drink' : 'eat'),
            fn: () => enjoyTreat('frank') }] : []),   // share the treat: Frank takes a bite/sip, portions count down together
-    { info: true, label: '🤲 Warm hands', fn: () => partialStand() ? standFirst() : runSeq([...pocketHeldSteps('sydney'),   // info: stand-first refusal keeps the drawer; seated pocket take-out / MP: warmhands is a two-arm pose, never through a keepsake fist
-        ...(cupF && !phase.cupFTaken
-        ? [...pocketHeldSteps('frank'), doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.02, .05], 0, 'prop_cup')),
-           par([procStep('sydney', 'warmhands', 2.4, true), procStep('frank', 'seatedDrink', 2.4, true)]),
-           doStep(() => detach(DYN.cafeCupF, CAFE.cupSpotF, 0))]
-        : [...pocketHeldSteps('frank'), par([procStep('sydney', 'warmhands', 2.4, true), procStep('frank', 'warmhandsF', 2.4, true)])])], null,
+    { info: true, label: '🤲 Warm hands', fn: () => { if (partialStand()) { standFirst(); return; }   // info: stand-first refusal keeps the drawer
+        const frkSide = cupF && !phase.cupFTaken ? seatedTakeSide('frank') : null;
+        if (authoredHandsSay(cupF && !phase.cupFTaken ? [['sydney', '*']]   // warmhands is two-arm: a bag take-out in either of her hands rubs through it; keepsakes pocket inside
+            : [['sydney', '*'], ['frank', '*']])) return;   // no cup for Frank: his warmhandsF is two-arm too
+        runSeq([...pocketHeldSteps('sydney'),
+        ...(frkSide
+        ? [...pocketHeldSteps('frank'), doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, frkSide, [0, -.02, .05], 0, 'prop_cup')),   // take-out in his R: cup lands L, mirrored sip; both full: he just watches her warm hers, no mime sip
+           par([procStep('sydney', 'warmhands', 2.4, true), procStep('frank', seatedPoseFor(true, frkSide), 2.4, true)]),
+           doStep(() => { if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })]
+        : [...pocketHeldSteps('frank'), par([procStep('sydney', 'warmhands', 2.4, true),
+            ...(cupF && !phase.cupFTaken ? [] : [procStep('frank', 'warmhandsF', 2.4, true)])])])], null,
         { checkpoint: true, cleanup: () => [doStep(() => {
           if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })],
           onCancel: () => { if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
-            detach(DYN.cafeCupF, CAFE.cupSpotF, 0); } }) },
+            detach(DYN.cafeCupF, CAFE.cupSpotF, 0); } }); } },
     ...(((cup && !phase.cupTaken && !DYN.cafeCup.userData.trash) || (cupF && !phase.cupFTaken && !DYN.cafeCupF.userData.trash)) ? [{ info: true, label: '☕ Sip cocoa', fn: () => partialStand() ? standFirst() : runSeq([   // info: stand-first refusal keeps the drawer
         ...(cup && !phase.cupTaken && !DYN.cafeCup.userData.trash ? sip('sydney', DYN.cafeCup, CAFE.cupSpot) : []),
         ...(cupF && !phase.cupFTaken && !DYN.cafeCupF.userData.trash ? sip('frank', DYN.cafeCupF, CAFE.cupSpotF) : [])], null,
@@ -14522,6 +14562,7 @@ function sushiSeatedState(phase = {}) {
     if (!SUSHI.hasPlate || plate.userData.trash) { refreshAct(); return; }
     if (handsFull(who)) { say2((who === 'frank' ? 'Frank 手上沒空' : '手上沒空') +
       ' · Hands full — pocket or set something down first'); refreshAct(); return; }
+    if (authoredHandsSay([[who, '*']])) return;   // seatedEat: fork hand R + plate-steadying L — a take-out in either eats through it (Étoile course parity); keepsakes pocket inside
     const partner = who === 'frank' ? 'sydney' : 'frank', pSide = freeHand(PEOPLE[partner]);
     const pOther = [...ACT.held.entries()].some(([, h]) => h.person === PEOPLE[partner]);
     runSeq([...pocketHeldSteps(who),   // 🍣 Eat（ is pocket-exempt: keepsake+item seated must pocket or the bite counts with both hands full
@@ -14591,8 +14632,8 @@ function sushiSeatedState(phase = {}) {
                      ...(frankTea ? [procStep('frank', teaPose('frank', frankTeaSide), .45, true, .9)] : [])]),   // hold: sit kept under the reach
           doStep(() => { attach(sushiTeaCups.sydney, PEOPLE.sydney, sydTeaSide, [0, -.02, .06], 0, 'prop_cup');
             if (frankTea) attach(sushiTeaCups.frank, PEOPLE.frank, frankTeaSide, [0, -.02, .06], 0, 'prop_cup'); }),
-          par([procStep('sydney', 'seatedDrink', 2.0, true),
-               ...(frankTea ? [procStep('frank', 'seatedDrink', 2.0, true)] : [])]),
+          par([procStep('sydney', seatedPoseFor(true, sydTeaSide), 2.0, true),   // cup in L (take-out in R): mirrored sip, take-out cradles
+               ...(frankTea ? [procStep('frank', seatedPoseFor(true, frankTeaSide), 2.0, true)] : [])]),
           doStep(() => { putCups(); say2('熱茶免費，慢慢喝 · Free tea, take your time'); })],
           () => refreshAct(),
           { label: 'sushi-tea', checkpoint: true, cleanup: () => [doStep(putCups)], onCancel: putCups }); } },
@@ -14831,7 +14872,7 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
           setTrayStage(DYN.bakeTrayF, 'decorated'); BAKE.stage = 'bake'; } })],   // ✕ mid-oven: trays back on the island, still decorated, bake again
         onCancel: () => { if (!done2) { resetBakeTrays(); setTrayStage(DYN.bakeTrayS, 'decorated');
           setTrayStage(DYN.bakeTrayF, 'decorated'); BAKE.stage = 'bake'; } } }); } }] : []),
-  ...(BAKE.stage === 'box' && !BAKE.ate ? [{ label: '🍪 先吃一塊 Eat one warm', fn: () => authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([...bakeIslandSteps(), ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // warm cookies land in R hands: a take-out there eats air, tray cookie still hides
+  ...(BAKE.stage === 'box' && !BAKE.ate ? [{ label: '🍪 先吃一塊 Eat one warm', fn: () => authoredHandsSay([['sydney', '*'], ['frank', '*']]) ? undefined : runSeq([...bakeIslandSteps(), ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // warm cookies R + two-arm eat clip: a take-out in either hand swings through it / eats air
       par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
       doStep(() => { attach(DYN.warmCookieS, PEOPLE.sydney, 'R', [0, -.02, .06], 0, 'prop_plate');   // the cookie leaves the tray into her hand; tray cookie hides only once eaten (below)
         attach(DYN.warmCookieF, PEOPLE.frank, 'R', [0, -.02, .06], 0, 'prop_plate'); }),
@@ -15547,7 +15588,7 @@ function hotpotSeatedState(phase = {}) {
     ...(HP.stage === 'order' ? [{ info: true, label: '🍲 點雙人套餐 NT$880', fn: orderFn }] : []),   // info: partial-stand refusal keeps Stand up in the drawer (café/sushi parity)
     ...(HP.stage === 'pay' ? [{ label: '🧾 結帳 NT$880', fn: () => payFn() }] : []),   // pay button: no continuation, they stay seated
     ...(HP.served ? [{ info: true, label: '🥢 開動', fn: () => partialStand() ? (say2('先站起來再說 · Stand up first'), refreshAct())
-        : authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // chopsticks land in R hands: a take-out there eats with air
+        : authoredHandsSay([['sydney', '*'], ['frank', '*']]) ? undefined : runSeq([   // chopsticks R + seatedEat steadying L: a take-out in either hand eats through it (course parity)
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // chopsticks land in real R hands, not refused into keepsake fists
         par([procStep('sydney', 'reach', .4, true, .85), procStep('frank', 'reach', .4, true, .85)]),
         doStep(() => { attach(DYN.chopS, PEOPLE.sydney, 'R', [0, -.02, .02]);
@@ -16292,9 +16333,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
            the armrest bucket, still shared. Other items refuse honestly
            when Sydney has no free/pocket-freed hand. */
         const pop = it.q === DYN.popcorn, carrier = pop ? (it.person === PEOPLE.frank ? 'frank' : 'sydney') : 'sydney';
-        const pocketSide = [...ACT.held.entries()]
-          .find(([q, h]) => h.person === PEOPLE[carrier] && isPocketable(q))?.[1].side;
-        const side = freeHand(PEOPLE[carrier]) || pocketSide;
+        const side = seatedTakeSide(carrier);   // landing hand after keepsakes pocket: take-out in R = item in L, mirrored pose below
         if (!pop && !side) { say2('手上沒空 · Hands full — pocket or set something down first'); refreshAct(); return; }
         const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[carrier] && !isPocketable(q));
         const back = () => { if (ACT.held.get(it.q)?.person === PEOPLE[carrier]) detach(it.q, it.at, 0); };
@@ -16303,9 +16342,10 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
         ...(side ? [procStep(carrier, other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')
                       : (side === 'L' ? 'reachL' : 'reach'), .8, false, 1.0),
           doStep(() => attach(it.q, PEOPLE[carrier], side, it.off, 0, it.drink ? 'prop_cup' : 'prop_plate'))] : []),
-        pop   // popcorn is already shared: both eat, one portion counts down
-          ? par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true)])
-          : procStep('sydney', it.drink ? 'seatedDrink' : 'seatedEat', 2.6, true),
+        pop   // popcorn is already shared: both eat, one portion counts down; each eats with the hand that is really free (bucket in L / take-out in R = mirrored, other hand cradles; both full = finger food as before)
+          ? par([procStep('sydney', seatedPoseFor(false, carrier === 'sydney' ? side : seatedTakeSide('sydney')), 3.0, true),
+                 procStep('frank', seatedPoseFor(false, carrier === 'frank' ? side : seatedTakeSide('frank')), 3.0, true)])
+          : procStep('sydney', seatedPoseFor(it.drink, side), 2.6, true),
         doStep(() => { if (!side || ACT.held.get(it.q)?.person === PEOPLE[carrier]) consumeEdible(it.q); back(); })],
         () => refreshAct(),
         { checkpoint: true, cleanup: () => [doStep(back)], onCancel: back }); } },
@@ -16316,21 +16356,18 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
              ? (say2('先站起來再說 · Stand up first'), refreshAct())
              : !freeHand(PEOPLE.frank) && ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank && isPocketable(q))
                ? (say2('Frank 手上沒空 · Frank has no free hand'), refreshAct())   // plush+item in his hands: no empty-hand mime + phantom portion; keepsake+item pockets instead (round17 P3)
-             : runSeq([
+             : (() => { const frkSide = seatedTakeSide('frank');   // one landing hand for reach + attach + pose (was: reach L, attach R after the pocket step, R pose)
+               return runSeq([
              ...pocketHeldSteps('frank'),
-             procStep('frank', (() => { const side = freeHand(PEOPLE.frank) ||
-                 [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE.frank && isPocketable(q))?.[1].side || 'R';
-               const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank && !isPocketable(q));
-               return other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')   // keepsake L + item R: pocket frees L, reach L cradling the item (was reach R through it)
-                 : (side === 'L' ? 'reachL' : 'reach'); })(), .8, false, 1.0),
-             doStep(() => attach(it.q, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', it.off, 0, it.drink ? 'prop_cup' : 'prop_plate')),
-             procStep('frank', it.drink ? 'seatedDrink' : 'seatedEat', 2.6, true),
+             procStep('frank', seatedReachPose('frank', frkSide), .8, false, 1.0),
+             doStep(() => attach(it.q, PEOPLE.frank, frkSide, it.off, 0, it.drink ? 'prop_cup' : 'prop_plate')),
+             procStep('frank', seatedPoseFor(it.drink, frkSide), 2.6, true),
              doStep(() => { if (ACT.held.get(it.q)?.person === PEOPLE.frank) { consumeEdible(it.q, 'frank'); detach(it.q, it.at, 0); } })],
              () => refreshAct(),
              { checkpoint: true, cleanup: () => [doStep(() => {
                  if (ACT.held.get(it.q)?.person === PEOPLE.frank) detach(it.q, it.at, 0); })],
                onCancel: () => { if (ACT.held.get(it.q)?.person === PEOPLE.frank)
-                 detach(it.q, it.at, 0); } }) }])]),
+                 detach(it.q, it.at, 0); } }); })() }])]),
     sydFreeOrPocket() && frkObserverOrPocket() ? { label: '👏 Clap', fn: () => runSeq([   // concessions sit on the armrest, hands are free: Clap survives popcorn+cola (Watch when a ticket is out in her hand)
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // never clap through a keepsake
         par([clipStep('sydney', 'clap', 2.0), clipStep('frank', 'clap', 2.0)])]) }
@@ -16908,7 +16945,8 @@ function sitPicnic(z) {
     if (ss) steps.push(standUp('sydney', [1.45, z - .55]));
     return steps; };
   const seatedState = () => ({ kind: 'seated', lockMove: true, buttons: () => [
-    { label: '🤲 Warm hands', fn: () => runSeq([...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // seated take-out / MP: two-arm pose never through a keepsake fist
+    { info: true, label: '🤲 Warm hands', fn: () => authoredHandsSay([['sydney', '*'], ['frank', '*']]) ? undefined   // two-arm pose: a bag take-out taken out mid-sit rubs through it; keepsakes pocket inside
+        : runSeq([...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),
         par([procStep('sydney', 'warmhands', 2.4, true), procStep('frank', 'warmhandsF', 2.4, true)]),
         doStep(() => say2('暖暖的 · Warm hands, warm heart'))], null,
         { checkpoint: true, cleanup: () => [] }) },
