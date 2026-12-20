@@ -4126,11 +4126,10 @@ function moveCars(dt) {
     _m4.compose(_p, _q, _s); carBody.setMatrixAt(car.i, _m4); carDet.setMatrixAt(car.i, _m4); carTail.setMatrixAt(car.i, _m4);
     if (car.taxi >= 0) taxiSign.setMatrixAt(car.taxi, _m4);
     const br = car.park ? .12 : car.brake ? 3.2 : 1.1;   // parked dark (no driver, not about to pull out), cruising lit, braking bright
-    carTail.setColorAt(car.i, _tc.setRGB(br, br * .09, br * .07));
+    if (car._tailBr !== br) { car._tailBr = br; carTail.setColorAt(car.i, _tc.setRGB(br, br * .09, br * .07)); carTail.instanceColor.needsUpdate = true; }   // 3 discrete levels: rewriting + re-uploading the colour buffer every frame for 21 cars was pure GPU churn
   }
   carBody.instanceMatrix.needsUpdate = carDet.instanceMatrix.needsUpdate = true;
   carTail.instanceMatrix.needsUpdate = taxiSign.instanceMatrix.needsUpdate = true;
-  if (carTail.instanceColor) carTail.instanceColor.needsUpdate = true;
 }
 
 /* ---------- falling snow ---------- */
@@ -4352,7 +4351,11 @@ function frame() {
     if (typeof CROWD !== 'undefined') crNeighbors({ x: P.x, z: P.z, y: Y }, e => { if (e.hero || e.tourHold) return;   // Sydney is solid too: slide round bodies via the spatial hash (queue/staff/crowd + Santa/caroler, who crHashBuild puts in the hash), never phase; hidden tour-held actors are not in the hash, so never invisible walls
       const dx = P.x - e.x, dz = P.z - e.z, d = Math.hypot(dx, dz), R = .58;
       if (d > .001 && d < R) { const px = e.x + dx / d * R, pz = e.z + dz / d * R;
-        if (support(px, pz, Y) !== null) { P.x = px; P.z = pz;
+        if (support(px, pz, Y) === null) {   // ring point inside a counter/wall clearance: radial push was skipped and she phased through the pinned body; keep only this frame's tangential travel (slide round them, never deeper)
+          const mvx = P.x - ox, mvz = P.z - oz, inw = mvx * dx / d + mvz * dz / d;
+          if (inw < 0) { const tx2 = ox + mvx - inw * dx / d, tz2 = oz + mvz - inw * dz / d;
+            if (support(tx2, tz2, Y) !== null) { P.x = tx2; P.z = tz2; } else { P.x = ox; P.z = oz; } } }
+        else { P.x = px; P.z = pz;
           const inward = PV.x * dx / d + PV.z * dz / d;   // kill the into-body velocity, keep tangential slide: undamped PV re-rammed wall/two-body pockets to net zero
           if (inward < 0) { PV.x -= inward * dx / d; PV.z -= inward * dz / d; } } } });
     // actual ground speed (after collision) drives the stride, never the stick
@@ -5048,7 +5051,10 @@ function frankTick(dt) {
     if (typeof CROWD !== 'undefined') crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, e => { if (e.hero || e.tourHold) return;   // hard boundary too: soft repulsion alone let the pair drag Frank through Santa/caroler
       const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
       if (ed > .01 && ed < .57) { const px = e.x + ex / ed * .57, pz = e.z + ez / ed * .57;
-        if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } });
+        if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; }
+        else { const mvx = FR.x - _hox, mvz = FR.z - _hoz, inw = mvx * ex / ed + mvz * ez / ed;   // ring inside furniture: slide tangentially, never drag through the body
+          if (inw < 0) { const tx2 = _hox + mvx - inw * ex / ed, tz2 = _hoz + mvz - inw * ez / ed;
+            if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = _hox; FR.z = _hoz; } } } } });
     { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // hard partner boundary, mirroring the crowd ring (mark is .58, ring .57)
       if (ed > .01 && ed < .57) { const px = P.x + ex / ed * .57, pz = P.z + ez / ed * .57;
         if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
@@ -5110,7 +5116,7 @@ function frankTick(dt) {
     if (Math.hypot(FR.vx, FR.vz) < .1) FR.vx = FR.vz = 0; }   // kill servo-freeze residual (dvLen<=1e-4 skip left v nonzero forever)
   const dvLen = Math.hypot(dvx - FR.vx, dvz - FR.vz);
   if (dvLen > 1e-4) { const k = Math.min(1, (d > 2 ? 9 : 6.2) * dt / dvLen); FR.vx += (dvx - FR.vx) * k; FR.vz += (dvz - FR.vz) * k; }
-  const ox = FR.x, oz = FR.z, _ff0 = FR.face, nx = FR.x + FR.vx * dt, nz = FR.z + FR.vz * dt; let h;
+  const ox = FR.x, oz = FR.z, ox0f = ox, oz0f = oz, _ff0 = FR.face, nx = FR.x + FR.vx * dt, nz = FR.z + FR.vz * dt; let h;
   if ((h = support(nx, nz, FR.y)) !== null && Math.hypot(nx - ox, nz - oz) > .001) { FR.x = nx; FR.z = nz; FR.y = h; FR.stuck = 0; }
   else if (Math.abs(FR.vx) > Math.abs(FR.vz) && (h = support(nx, FR.z, FR.y)) !== null) { FR.x = nx; FR.y = h; FR.vz *= .4; FR.stuck += dt; }
   else if ((h = support(FR.x, nz, FR.y)) !== null) { FR.z = nz; FR.y = h; FR.vx *= .4; FR.stuck += dt; }
@@ -5128,7 +5134,11 @@ function frankTick(dt) {
     const ox = FR.x - o.x, oz = FR.z - o.z, od = Math.hypot(ox, oz);
     if (od < .57 && od > .01) { const nx = o.x + ox / od * .57, nz = o.z + oz / od * .57;
       if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz;
-        const inw = FR.vx * ox / od + FR.vz * oz / od; if (inw < 0) { FR.vx -= inw * ox / od; FR.vz -= inw * oz / od; } } } });
+        const inw = FR.vx * ox / od + FR.vz * oz / od; if (inw < 0) { FR.vx -= inw * ox / od; FR.vz -= inw * oz / od; } }
+      else { const mvx = FR.x - ox0f, mvz = FR.z - oz0f, inw = mvx * ox / od + mvz * oz / od;   // ring inside furniture: tangential slide only, never end the step inside someone
+        if (inw < 0) { const tx2 = ox0f + mvx - inw * ox / od, tz2 = oz0f + mvz - inw * oz / od;
+          if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = ox0f; FR.z = oz0f; }
+          const vinw = FR.vx * ox / od + FR.vz * oz / od; if (vinw < 0) { FR.vx -= vinw * ox / od; FR.vz -= vinw * oz / od; } } } } });
   FR.sp += ((dt > 0 ? Math.hypot(FR.x - ox, FR.z - oz) / dt : 0) - FR.sp) * Math.min(1, dt * 14);   // total-speed EMA for state only
   if (p.hhAmt > 0) p.handholdStride(0, dt, .55);
   p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, FR.lean, 'YXZ');
@@ -5210,8 +5220,10 @@ function crewUpdate(dt) {
           if (window.__act && __act.met) __act.met[c.role] = true; } }
       if (c.p && (!held || c.p._locoSettle)) crewLoco(c, locoSpSigned(c), dt);   // always (action-legs layered legs + crew settle-under); non-layered busy loco returns itself
       if (c.p && c.p.phase !== undefined) { c._impPh = c.p.phase * 2; c._impAmp = clamp(c.p.locoW ? c.p.locoW.walk : .28, .05, 1); }   // proxy phase mirrors the hero loco while capped out beyond 44 m
-      else if (!c.p) { const amp = clamp(Math.sqrt(Math.abs(mv) / .72), .28, 1); c._impAmp = amp;
-        c._impPh = (c._impPh || 0) + Math.abs(mv) / (.55 * crK(c) * amp) * 2 * dt; }   // loading roamer proxy strides at ground speed, never frozen-split
+      else if (!c.p) { const amp = clamp(Math.sqrt(Math.abs(mv) / .72), .14, 1); c._impAmp = amp;
+        if (Math.abs(mv) > .002) c._impPh = (c._impPh || 0) + Math.abs(mv) / (.55 * crK(c) * amp) * 2 * dt;   // loading roamer proxy strides at ground speed
+        else { const ph0 = c._impPh || 0, tgtPh = Math.round(ph0 - .5) + .5;   // parked near her while loading: settle-step to passing (feet together) instead of freezing mid-straddle at the .28 amp floor
+          c._impPh = ph0 + clamp(tgtPh - ph0, -dt * 1.2, dt * 1.2); } }
     }
     if (c.homeWalk && !(window.__act && window.__act.staffHold && window.__act.staffHold.has(c))) {
       // ambient return to post (scan usher): heroes are already free; she walks her lane home
@@ -5311,7 +5323,7 @@ const clearSay = () => { sayT = 0; sayEl.classList.remove('on'); };
 function tourHoldCrowd(kinds) {   // ambient actors whose marks intersect the stop step out of the shot
   let changed = false;
   for (const e of CROWD) { const h = !!(kinds && kinds.includes(e.kind));
-    if (h !== !!e.tourHold) { e.tourHold = h; changed = true; if (h && e.obj) e.obj.visible = false; if (h) e.on = false; } }
+    if (h !== !!e.tourHold) { e.tourHold = h; changed = true; if (h && e.obj) e.obj.visible = false; if (h) { e.on = false; e._live = false; } } }   // _live too: blobTick drew a contact shadow for the hidden held actor until the next pick
   if (changed) crowdPickT = 9; }   // repick next tick: unheld actors are drawn (or cap-hidden far away) before they are solid again
 window.__tourHold = () => tourOn() && tourI >= 0 && !tourWander && !(window.__act && (__act.lock || __act.handhold));
 function tourRender() {
@@ -5541,13 +5553,13 @@ function crPropOn(e, group, want) {
     case 'hipster': return (want === 'coffee' || (e.kind === 'hipster' && e.seq && e.sitAmt < .5)) && !e.holding && e.seatAct !== 'drink';   // cafe hipster carries his cup in/out; seated it waits on the table
     case 'streetwearclerk': return want === 'show' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // wardrobe floor clerk carries the piece he is presenting between marks: it must not vanish for the walk and regrow on arrival
     case 'fashionclerk': return want === 'fold' || want === 'walk' || e.pose === 'scan' || e.pose === 'chat';   // floor clerk carries the stack between marks like the streetwear clerk: fold-only made it vanish for the walk and regrow on arrival
-    case 'barista': return want === 'pour' || e.pose === 'showArm';
-    case 'bobavendor': return want === 'serve' || e.pose === 'showArm';
+    case 'barista': return want === 'pour' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan';   // jug/cup stays in hand between pours (chef pan/bartender shaker precedent): pour-only vanished it every rest beat and regrew it on the next pour
+    case 'bobavendor': return want === 'serve' || e.pose === 'showArm' || e.pose === 'chat' || e.pose === 'scan';   // cup stays in hand between serves, same vanish/regrow as barista
     case 'chef': return want === 'stir' || e.pose === 'foldArm' || e.pose === 'chat' || e.pose === 'scan';   // pan/spoon stay in hand between stirs   // pan/spoon in hand while stirring or plating
     case 'bartender': return want === 'shake' || e.pose === 'chat' || e.pose === 'scan';   // shaker stays in hand between shakes, never vanishes mid-service
     case 'giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan' || e.pose === 'chat';   // stall keeper holds the piece between customers (chef pan / bartender shaker already stay): wrap-only vanished it for every scan/chat beat and regrew it on the next wrap; propBlankT still blanks the handed-over twin
     case 'vendor': return want === 'sell' && !!e.giftPost && e.post !== 'popcornCart';
-    case 'cinema': return want === 'usher' && e.post !== 'popcorn';
+    case 'cinema': return (want === 'usher' || e.pose === 'chat' || e.pose === 'scan') && e.post !== 'popcorn';   // programme/torch in hand at the counter between serves: usher-only popped it in for the serve clip and out again after
     default: return false;
   } }
 const CR_WAITER_SETS = { order: ['prop_notepad', 'prop_pen'], placefood: ['prop_plate', 'prop_tray'],
@@ -6147,7 +6159,8 @@ function crQueue(name, slots, o) {
     face: null, headPose: 'order', freeze: null }, o);
   return Q;
 }
-function crJoin(Q, e) { if (Q.members.length >= Q.slots.length && !Q.members.includes(e)) { e.qWait = Q; return; }   // capacity guard: extras would pile on the tail slot
+function crJoin(Q, e) { if (Q.members.includes(e)) return;   // duplicate join (leave-seq fn + capacity loop) put one body in two slots, shuffling between them
+  if (Q.members.length >= Q.slots.length) { if (e.qWait !== Q) { e.qWait = Q; e.qWaitT = T; } return; }   // capacity guard: extras would pile on the tail slot; qWaitT = arrival order for the freed slot
   e.qname = Q.name; e.qState = 'in'; e.qDelay = 0; e.qWait = null; Q.members.push(e); }   // rope lanes: inside-solid rule lets slots exit, nobody enters a solid
 /* crew server reaction: slim copy clipHold + full model serveUntil (face head + ROLE_CLIP gesture);
    matches on home hx/hz so it still finds her after she walks to the machine */
@@ -6189,7 +6202,11 @@ function crQueueTick(dt) {
       continue; }
     // anyone taken inside by the hero interaction leaves the line for good (for now)
     for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null; }
-    for (const e of CROWD) if (e.qWait === Q && Q.members.length < Q.slots.length) crJoin(Q, e);   // capacity freed: tail waiter joins in order
+    { let waiter = null; for (const e of CROWD) if (e.qWait === Q && (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0))) waiter = e;
+      if (waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
+      else if (waiter && waiter.reactT <= 0) { waiter.moving = 0; waiter.clipNow = null;   // waiting at the entry gap is a state, not a frozen statue facing the lane
+        const tail = Q.slots[Q.slots.length - 1]; crFacePt(waiter, tail[0], tail[1], dt, 1.5); waiter.homeRy = waiter.ry;
+        waiter.pose = ((waiter.t + waiter.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
     const head = Q.members[0];
     if (Q.phase === 'serving') {   // order -> make -> handover: server reacts first, item lands in the head's extended hand
       Q.phaseT -= dt;
@@ -6516,31 +6533,33 @@ function dineMealTick(e, dt) {
    from the kitchen pass (front room) or the hall sideboard, places them.
    Service mark beside the diner, approached from the aisle; the tray is
    in hand on carry legs, the baked placefood set shows at the table. */
+// authored aisle graph: straight legs only along aisles / through real openings
+// (arch, private doors, pass detour round the west diner), never across tables
+const DINE_NODES = { pass: [-16.2, -62.9], passW: [-17.7, -62.5], passN: [-18.6, -60.8],
+  archF: [-18.6, -58.6], frontMid: [-15.8, -59.3], frontE: [-12.9, -59.3], frontSE: [-12.9, -51.6],
+  frontS: [-15.8, -51.6], barS: [-17.15, -55.9], archH: [-20.9, -58.6], hallE: [-21.3, -58.3],
+  hallS: [-24.85, -58.3], hallM: [-24.85, -55.0], hallN: [-24.85, -51.0], side: [-21.15, -55.35],
+  hallW: [-27.9, -58.6], privDN: [-29.0, -60.9], privDS: [-29.0, -56.3],
+  privIN: [-31.3, -60.9], privIS: [-31.3, -56.3] };
+const DINE_EDGES = [['pass', 'passW'], ['passW', 'passN'], ['passN', 'archF'], ['archF', 'frontMid'],
+  ['frontMid', 'frontE'], ['frontE', 'frontSE'], ['frontSE', 'frontS'], ['frontS', 'barS'],
+  ['barS', 'archF'], ['archF', 'archH'], ['archH', 'hallE'], ['hallE', 'hallS'], ['hallS', 'hallM'],
+  ['hallM', 'hallN'], ['hallE', 'side'], ['side', 'hallM'], ['hallS', 'hallW'], ['hallW', 'privDN'],
+  ['hallW', 'privDS'], ['privDN', 'privIN'], ['privDS', 'privIS'], ['hallM', 'hallW']];
+const DINE_ADJ = {}; for (const [a, b] of DINE_EDGES) { (DINE_ADJ[a] ??= []).push(b); (DINE_ADJ[b] ??= []).push(a); }   // built once: dineWaiterTick rebuilt the graph + adjacency for 4 waiters every frame (GC churn on phones)
 function dineWaiterTick(e, dt) {
   const w = e.dineJob ??= { state: 'idle', t: R(.5, 2), scan: 0, job: null, legs: [], leg: null, swapped: 0 };
   e.clipNow = null;
   const tray = food => { setHolding(e, 'tray'); const tm = e.itemMeshes && e.itemMeshes.tray;
     if (tm && tm.userData.food) tm.userData.food.visible = food; };
   const goLegs = (pts, next) => { w.legs = pts.slice(); w.leg = null; w.state = 'go'; w.next = next; w.t = 0; w.retried = false; };
-  // authored aisle graph: straight legs only along aisles / through real openings
-  // (arch, private doors, pass detour round the west diner), never across tables
-  const NODES = { pass: [-16.2, -62.9], passW: [-17.7, -62.5], passN: [-18.6, -60.8],
-    archF: [-18.6, -58.6], frontMid: [-15.8, -59.3], frontE: [-12.9, -59.3], frontSE: [-12.9, -51.6],
-    frontS: [-15.8, -51.6], barS: [-17.15, -55.9], archH: [-20.9, -58.6], hallE: [-21.3, -58.3],
-    hallS: [-24.85, -58.3], hallM: [-24.85, -55.0], hallN: [-24.85, -51.0], side: [-21.15, -55.35],
-    hallW: [-27.9, -58.6], privDN: [-29.0, -60.9], privDS: [-29.0, -56.3],
-    privIN: [-31.3, -60.9], privIS: [-31.3, -56.3] };
-  const EDGES = [['pass', 'passW'], ['passW', 'passN'], ['passN', 'archF'], ['archF', 'frontMid'],
-    ['frontMid', 'frontE'], ['frontE', 'frontSE'], ['frontSE', 'frontS'], ['frontS', 'barS'],
-    ['barS', 'archF'], ['archF', 'archH'], ['archH', 'hallE'], ['hallE', 'hallS'], ['hallS', 'hallM'],
-    ['hallM', 'hallN'], ['hallE', 'side'], ['side', 'hallM'], ['hallS', 'hallW'], ['hallW', 'privDN'],
-    ['hallW', 'privDS'], ['privDN', 'privIN'], ['privDS', 'privIS'], ['hallM', 'hallW']];
+  const NODES = DINE_NODES;   // aisle graph hoisted to module scope (was rebuilt per waiter per frame)
   const route = mark => {
     const names = Object.keys(NODES);
     const near = (x, z) => names.reduce((b, n) => Math.hypot(x - NODES[n][0], z - NODES[n][1]) <
       Math.hypot(x - NODES[b][0], z - NODES[b][1]) ? n : b, names[0]);
     const start = near(e.x, e.z), dest = near(mark[0], mark[1]);
-    const adj = {}; for (const [a, b] of EDGES) { (adj[a] ??= []).push(b); (adj[b] ??= []).push(a); }
+    const adj = DINE_ADJ;
     const dist = { [start]: 0 }, prev = {}, seen = new Set();
     while (true) { let u = null, bd = 1e9;
       for (const n of names) if (!seen.has(n) && (dist[n] ?? 1e9) < bd) { bd = dist[n]; u = n; }
@@ -6668,7 +6687,7 @@ function crSeatTick(e, dt) {
   else { e.pose = cyc < 5 ? 'chat' : 'sway'; if (e.holding) setHolding(e, false); }
 }
 const MAKEQ = []; let crowdF = 0, crowdLive = [], crowdPickT = 9, crowdPickYaw = 0, crSim = false; const crowdCam = new V3(1e9, 0, 0);
-const crDrawn = e => (e.on && e.obj) || impList.includes(e);   // visible as full model OR proxy (loading full keeps its proxy, so impList membership alone covers that leg)
+const crDrawn = e => (e.on && e.obj) || e._imp;   // _imp flag mirrors impList (set at pick): includes() was O(72) per diner/table item per frame   // visible as full model OR proxy (loading full keeps its proxy, so impList membership alone covers that leg)
 /* Low-detail distant people: crowd beyond the full-model cap used to vanish in plain
    sight, then stood in as rainbow-tinted silhouettes (Frank: creative but weird).
    Now pooled 3D proxy people -- skin head, hair cap, muted winter coat, trousers,
@@ -7013,12 +7032,13 @@ function crowdTick(dt) {
     // and impR unchanged (no caps raised).
     const impScore = e => { const dx = e.x - cx, dz = e.z - cz, dl = Math.hypot(dx, dz) || 1;
       const ahead = (dx * camFx + dz * camFz) / dl;
-      return dl - (ahead > 0 ? ahead * ahead * 16 : ahead * 12); };
+      return dl - (ahead > 0 ? ahead * ahead * 16 : ahead * 12) - (e._imp ? 2.5 : 0); };   // proxy hysteresis (full pick has e.on bonus): near-equal scores flip-flopped the 72-boundary every .3 s pick, people blinked in/out in plain sight
     const roamProxy = CREW.filter(c => (c.path || c.ring) && !(c.on && c.p) && Math.hypot(c.x - cx, c.z - cz) < impR);   // Santa/caroler while loading or beyond the 44 m full cap: they were invisible-solid (hash includes them, no slim copy exists)
     impList = CROWD.filter(e => (!e.on || !e.obj) && !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&   // loading full model (e.on, no obj yet) keeps its proxy: excluded, a must-draw person was invisible-solid until MAKEQ/decode landed, then popped in close-up
       (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && Math.hypot(e.x - cx, e.z - cz) < 30)) &&   // nearHero zone exception mirrors the full pick: cap-overflow must-draw people in a zoned-off room got NEITHER full nor proxy (invisible-solid at touching distance)
       Math.hypot(e.x - cx, e.z - cz) < impR)   // no Y gate: elevated routes still see people; seated proxies sit on real chairs
       .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N - roamProxy.length).concat(roamProxy);   // IMP_N total unchanged: roamers reserve slots inside the cap
+    for (const e of CROWD) e._imp = false; for (const c of CREW) c._imp = false; for (const e of impList) e._imp = true;   // crDrawn flag + next pick's hysteresis (roamers are CREW, flag harmless)
     impColors();
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     CROWD.filter(e => !e.obj && !e.loading && !e.prefetched && !e.tourHold && heroD(e) < 18 && Math.abs(e.y - Y) < 3)
