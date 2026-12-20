@@ -8347,13 +8347,15 @@ const SFX = (() => {
       const at = smooth(XC, 10.5, ax);
       const inside = .84 * Math.exp(-depth / 3.1);
       const factor = ax <= XS ? 1 + (.84 - 1) * at : inside;
-      music *= Math.max(depth > 10 ? .03 : .07, factor);
+      music *= Math.max(.07 - .04 * smooth(9, 11, depth), factor);   // floor eases .07->.03 across depth 9-11: the old depth>10 switch halved the target in one step at ax=21.5, inside the Étoile hall
       cutoff = ax <= XS ? 10000 + (6800 - 10000) * at : Math.max(850, 6800 * Math.exp(-depth * .30));
       car *= Math.exp(-depth / 2.4);
       wind *= (1 + (.28 - 1) * at) * Math.exp(-depth / 6); // deep rooms lose the arcade wind too
     }
-    if (z <= -82 && y < 3) music *= .55; // north plaza / tree corner, arcade muffle now applies there too
-    if (z < -110 && y < 3) { music *= .18; cutoff = Math.min(cutoff, 2400); wind = .9; }   // their corner: street speakers far away, wind up
+    if (y < 3 && z < -78) music *= 1 - .45 * smooth(-78, -86, z);   // north plaza / tree corner: .55 bed eased in over 8 m (was a one-step halving at z=-82)
+    if (y < 3 && z < -104) { const corner = smooth(-104, -116, z);   // their corner: street speakers far away, wind up — gradients, not steps at z=-110
+      music *= 1 - .82 * corner; cutoff = Math.min(cutoff, 10000 + (2400 - 10000) * corner);
+      wind += (.9 - wind) * corner; }
     /* Cinema complex (Frank: leaving the theatre, the street music comes back
        slowly, muffled and quiet, through ticket / first floor / sky bridge —
        no hard cuts at any doorway). Every target below is a continuous spatial
@@ -8452,7 +8454,7 @@ const SFX = (() => {
       const escWall = zm.cine && P.x > 11.4 ? 0 : P.x < -18 ? 1 : P.x < -11.5 ? .5 : .18; // foyer/auditorium: no escalator hum through the walls (music is quiet there now, not zero, so gate on the zone)
       setParam(escGain.gain, (onEsc ? .055 : .035 * Math.exp(-escD / 5)) * escWall, .18);
       const cd = Math.hypot(P.x, P.z + 47);
-      const carouZone = zm.cine ? 0 : Math.abs(P.x) > XS ? .35 : 1; // no wash through cinema walls (quiet muffled music there is not a wall opening)
+      const carouZone = zm.cine ? 0 : 1 - .65 * smooth(XS, XS + 2.5, Math.abs(P.x)); // no wash through cinema walls; shop-door muffle eased over 2.5 m (was a 3x target step at the door plane, bell included)
       setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3) * carouZone, .3);
       const now = ac.currentTime;
       if (cd < 15 && carouZone > 0 && now > bellAt) { bellAt = now + .62;   // bell follows the wash's wall gate: it used to ring at full level inside the east shops while the carousel wash was muffled
@@ -9535,10 +9537,11 @@ const _cineFollowTgt = new V3();
    or lerps home under its own chord rule. */
 function cineCamStep(id) {
   const shot = CINE_SHOTS[id];
-  const dur = window.__comfort ? Math.min(2.6, shot.dur * .45) : shot.dur;
-  return step(dur, k => { CINE_CAM.t = k * dur; },
-    () => { cineCamStart(id); },
-    cancelled => { cineCamEnd(cancelled ? 'cancel' : 'done'); });
+  let started = false, dur = shot.dur;
+  return { dyn: () => started ? dur : 0,   // a refused start (another shot live) collapses instead of holding the pose, and its end must not kill that other shot
+    start() { started = cineCamStart(id); dur = CINE_CAM.dur; },   // comfort read at start, not at tap: toggling it during the walk-in used to strand the lens at follow / cut the shot at 45%
+    update(k) { if (started) CINE_CAM.t = k * dur; },
+    end(cancelled) { if (started) { started = false; cineCamEnd(cancelled ? 'cancel' : 'done'); } } };
 }
 /* Grand-opening trigger + standalone clock. Armed only when she starts
    south of the gate this session; edge-triggered on stepping through;
@@ -13536,7 +13539,7 @@ function rsvSeatedState() {
       main: `🍽️ Eat together · ${mainName(o)} / ${o.frank.main}`, dessert: `🍰 Eat · ${o.dessert}` }[course] || '🍽️ Eat together'; };
   return { kind: 'seated', lockMove: true, buttons: () => [
     ...(next[RSV.stage] ? [next[RSV.stage]] : []),
-    ...(RSV.wine ? [(RSV.toast && !RSV.refilled) || (DYN.glassS.userData.sips <= 0 && DYN.glassF.userData.sips <= 0) ? refillBtn : { label: '🥂 Toast', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.wine ? [(RSV.toast && !RSV.refilled) || (DYN.glassS.userData.sips <= 0 && DYN.glassF.userData.sips <= 0) ? refillBtn : { info: true, label: '🥂 Toast', fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsake in an R hand: tuck it away or the glass attach refuses and the toast sips phantom portions
         par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
@@ -13555,7 +13558,7 @@ function rsvSeatedState() {
           if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); })],
         onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.68, WALK + .77, -45.72], 0);   // force-cancel bypasses cleanup: glasses never ride out in hand
           if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); } }) }] : []),
-    ...(RSV.wine && (DYN.glassS.userData.sips > 0 || DYN.glassF.userData.sips > 0) ? [{ label: '🥂 Sip · ' + pairedOrder(RSV.order).drink, fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.wine && (DYN.glassS.userData.sips > 0 || DYN.glassF.userData.sips > 0) ? [{ info: true, label: '🥂 Sip · ' + pairedOrder(RSV.order).drink, fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // 🥂 Sip is pocket-exempt and MP skips auto-pocket: keepsake R must tuck away or both glasses sip phantom portions from the cloth
         par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
@@ -13577,7 +13580,7 @@ function rsvSeatedState() {
             if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); })],
           onCancel: () => { if (ACT.held.has(DYN.glassS)) detach(DYN.glassS, [-25.68, WALK + .77, -45.72], 0);
             if (ACT.held.has(DYN.glassF)) detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); } }) }] : []),
-    ...(RSV.course && courseLeft(RSV.course) > 0 ? [{ label: eatLabel(RSV.course), fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
+    ...(RSV.course && courseLeft(RSV.course) > 0 ? [{ info: true, label: eatLabel(RSV.course), fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
         ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // fork hands free: never eat a course through a keepsake fist
         par([procStep('sydney', 'seatedEat', 3.0, true), procStep('frank', 'seatedEat', 3.0, true),

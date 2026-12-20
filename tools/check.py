@@ -327,6 +327,18 @@ def main():
                         ("desktop churn: bonus 3 let mid-distance periphery flip",
                          "allocation incumbent hysteresis vs full/proxy flip")]:
         check(needle in src, f"street round25: {why}", needle[:60])
+    # Round25 venues invariants: music targets are gradients at every
+    # venue threshold (shop depth, north plaza, corner, carousel door),
+    # restaurant seated refusals keep the drawer, cine step cannot kill
+    # another shot or strand on a comfort toggle.
+    for needle, why in [("smooth(9, 11, depth)", "shop-depth music floor eases, no halving step in the Étoile hall"),
+                        ("smooth(-78, -86, z)", "north-plaza music bed eased in, no z=-82 step"),
+                        ("smooth(-104, -116, z)", "corner music/cutoff/wind gradients, no z=-110 steps"),
+                        ("smooth(XS, XS + 2.5, Math.abs(P.x))", "carousel wash/bell door muffle eased over 2.5 m"),
+                        ("info: true, label: '🥂 Toast'", "restaurant toast stand-first refusal keeps drawer + Stand up"),
+                        ("info: true, label: eatLabel(RSV.course)", "restaurant eat stand-first refusal keeps drawer"),
+                        ("started = cineCamStart(id); dur = CINE_CAM.dur", "cine step comfort read at start, refused start collapses")]:
+        check(needle in src, f"street round25-venues: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
