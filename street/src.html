@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220v';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220w';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4715,15 +4715,17 @@ class Person {
     if (layered) {   // action clip stays cur (prop gating/busy tail read it); loco blend runs underneath
       if (!this._locoOn) { this._locoOn = true;
         for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
-        const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;   // round21+slide2: sqrt amp heroes+NPC on phaseSp, walk/run split
-        this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; }
+        if (!(this.locoW && this.locoW.walk + this.locoW.run > .02)) {   // preserve frozen split: re-seed snapped feet to centre in one frame (till arrival pop)
+          const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;
+          this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; } }
       const la = this.acts[this.cur], lw = Math.abs(phaseSp) > .14 ? 3 : 6;   // cruise: walk arm-swing breathes through; standing: action owns arms
       if (la) la.weight += clamp(lw - la.weight, -dt * 8, dt * 8); }
     else if (this.cur !== 'loco') { for (const [n, a] of Object.entries(this.acts)) if (n !== 'idle' && n !== 'walk' && n !== 'run') fadeOutFrom(a, .06);   // stale-clip fast-fade (anim): previous transition's clip diluted loco excursion up to .3 s
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this._locoOn = true; this.cur = 'loco'; this.base = 'idle';
-      const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;   // creep-entry gate .02, walk/run split, sqrt heroes+NPC (round21)
-      this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; }   // entry at cruise: weight ramped from 0 diluted excursion and dragged the planted foot
+      if (!(this.locoW && this.locoW.walk + this.locoW.run > .02)) {   // preserve arrival split for settle step (re-seed = foot pop)
+        const amp0 = Math.abs(phaseSp) > .02 ? clamp(Math.sqrt(Math.abs(phaseSp) / .72), .34, 1) : 0;
+        this.locoW = { idle: 1 - amp0, walk: amp0 * (1 - wRun), run: amp0 * wRun }; } }
     if (this.cur === 'loco' && !this._locoOn) { this._locoOn = true;   // round21: busy expiry during ACT.lock set cur='loco' without loco() ever scheduling walk/run: weights landed on stopped actions, legs idle-glided under the next translation
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       if (!this.locoW) this.locoW = { idle: 1, walk: 0, run: 0 }; }
@@ -4941,7 +4943,7 @@ function frankTick(dt) {
   const p = FR.p; if (!p) return;
   if (window.__act && window.__act.lock) { p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.y = FR.face;
     if (p.hhAmt > 0) p.handholdStride(0, dt, .55);
-    else if (p.cur === 'loco' && !(window.__act.run && window.__act.run.isWalk)) p.loco(0, dt, { walkL: .55, runL: 1.24 }, (window.__act.base && window.__act.base.frank) || 'idle');   // non-actor settles to passing; walk actor's loco already ran in actTick
+    else if ((p.cur === 'loco' || p.cur === (window.__act.base && window.__act.base.frank)) && !(window.__act.run && window.__act.run.isWalk)) p.loco(0, dt, { walkL: .55, runL: 1.24 }, (window.__act.base && window.__act.base.frank) || 'idle');   // settle to passing under carryboth too: arrival split froze whole till beat
     p.update(dt); return; }
   if (window.__act && window.__act.handhold) { const _hox = FR.x, _hoz = FR.z, _hof = FR.face;
     const rx = -Math.cos(face), rz = Math.sin(face),
@@ -8765,7 +8767,7 @@ function walkTo(o) {
       if (w.bestI !== w.i) { w.bestI = w.i; w.best = d; w.noProg = 0; }
       if (d < w.best - .02) { w.best = d; w.noProg = 0; }
       else if ((w.noProg += dt) > 2.5) { w.i++; w.noProg = 0; w.stuck = 0; return false; }   // boundary-sliding, no progress: give up mark, never soft-lock
-      if (d < tol) { if (ty !== undefined) a.set(x, z, ty); if (tol < .09) a.set(tx, tz, ty !== undefined ? ty : y); w.i++; w.stuck = 0; continue; }
+      if (d < tol) { if (ty !== undefined) a.set(x, z, ty); w.i++; w.stuck = 0; continue; }   // no root snap onto mark (1.2 m/s displacement spike into heroStride)
       let ux = dx / d, uz = dz / d;
       if (w.stuck > .45) { const sgn = w.detour || 1; ux += -dz / d * .9 * sgn; uz += dx / d * .9 * sgn;
         const ul = Math.hypot(ux, uz); ux /= ul; uz /= ul;
@@ -8777,6 +8779,8 @@ function walkTo(o) {
         const markNear = Math.hypot(tx - e.x, tz - e.z) < .7;   // staged beside someone: approach, don't orbit
         if (ed > .01 && ed < .95 && !markNear) { const wgt = (.95 - ed) * 1.6; ux += ex / ed * wgt; uz += ez / ed * wgt; } }
       { const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul; }
+      { const hd = clamp(angDiff(a.face(), Math.atan2(ux, uz)), -.12, .12), ha = a.face() + hd;   // crMove parity: step dir clamped to facing, corner/avoidance lateral deficit slid both-hands purchasers
+        ux = Math.sin(ha); uz = Math.cos(ha); }
       // accel + arrive + facing alignment: constant spd from frame one
       // glided backwards/sideways while the face turned (fwd stride clamped
       // to idle), and stopped dead at 1.5 m/s on the mark
@@ -8804,12 +8808,15 @@ function walkTo(o) {
     }
     w.done = true; return true;
   }
-  return { isWalk: true, heroWalk: true, dyn: () => (((S && !S.done) || (F && !F.done)) && ACT.t < total + 12) ? ACT.t + .5 : total,   // deadline: creeping walks end, arrivedOrCancel refuses honestly; finish the walk, however long sliding round a corner took
+  return { isWalk: true, heroWalk: true, dyn: () => { const faceOk = (o.sydFace === undefined || Math.abs(angDiff(face, o.sydFace)) < .03) &&
+        (o.frkFace === undefined || Math.abs(angDiff(FR.face, o.frkFace)) < .03);
+      const settled = [PEOPLE.sydney, PEOPLE.frank].every(p => !p || !p.locoW || p.locoW.walk + p.locoW.run < .05);
+      return (((S && !S.done) || (F && !F.done) || !faceOk || !settled) && ACT.t < total + 12) ? ACT.t + .5 : total; },   // deadline: creeping walks end, arrivedOrCancel refuses honestly; finish the walk, however long sliding round a corner took
     start() {
       S = mk(o.syd); F = mk(o.frk);
       const len = (w, a) => { if (!w) return 0; let [x, z] = a.get(), L = 0;
         for (const [tx, tz] of w.pts) { L += Math.hypot(tx - x, tz - z); x = tx; z = tz; } return L; };
-      total = Math.max(.55, Math.max(len(S, actor.syd), len(F, actor.frk)) / spd + .45);
+      total = Math.max(.55, Math.max(len(S, actor.syd), len(F, actor.frk)) / spd + 1.2);   // travel profile exceeds len/spd+.45: step ended on arrival frame, no settle, face snapped
       // stride is driven per-frame from measured displacement in update():
       // a fixed timeScale marched in place when blocked, boundary-sliding,
       // or arrived early and waiting for the partner
@@ -8821,12 +8828,12 @@ function walkTo(o) {
     update(k, dt) {
       let sd = true, fd = true; const n = Math.max(1, Math.ceil(dt / .05));   // substep: skip fast-forward must not make boundary-oscillating steps
       for (let i = 0; i < n; i++) { sd = move(actor.syd, S, dt / n); fd = move(actor.frk, F, dt / n); if (sd && fd) break; }
-      if (sd && o.sydFace !== undefined) face += angDiff(face, o.sydFace) * Math.min(1, dt * 6);
-      if (fd && o.frkFace !== undefined) FR.face += angDiff(FR.face, o.frkFace) * Math.min(1, dt * 6);
+      if (sd && o.sydFace !== undefined) face += clamp(angDiff(face, o.sydFace) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);   // capped pivot: uncapped ease peaked 9.4 rad/s, shoe sweep 1.6 m/s at counter
+      if (fd && o.frkFace !== undefined) FR.face += clamp(angDiff(FR.face, o.frkFace) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);
       { const pv = this._prev || [P.x, P.z, FR.x, FR.z], pf = this._prevFace || [face, FR.face];
-        if (S && PEOPLE.sydney) PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, 'idle');
+        if (S && PEOPLE.sydney) PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');
         else if (PEOPLE.sydney && PEOPLE.sydney.cur === 'loco') PEOPLE.sydney.loco(0, dt, { walkL: .525, runL: 1.16 }, 'idle');
-        if (F && PEOPLE.frank) PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle');
+        if (F && PEOPLE.frank) PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, ACT.base.frank || 'idle');
         else if (PEOPLE.frank && PEOPLE.frank.cur === 'loco') PEOPLE.frank.loco(0, dt, { walkL: .55, runL: 1.24 }, 'idle');
         this._prev = [P.x, P.z, FR.x, FR.z]; this._prevFace = [face, FR.face]; }
       if (o.cam && k < .999) { const e = ease(clamp(k * 1.6, 0, 1));   // cam = [yaw, pitch, zoom, lift?]
@@ -8836,8 +8843,8 @@ function walkTo(o) {
         camLiftT = lerp(this._cam0.lift, o.cam[3] || 0, e); }
     },
     end(cancelled) {
-      if (!cancelled && o.sydFace !== undefined) face = o.sydFace;   // ✕ mid-path: bodies stop, heads must not snap to target
-      if (!cancelled && o.frkFace !== undefined) FR.face = o.frkFace;
+      if (!cancelled && o.sydFace !== undefined && Math.abs(angDiff(face, o.sydFace)) < .03) face = o.sydFace;   // no 73deg face snap at till (shoe sweep .22m one frame)
+      if (!cancelled && o.frkFace !== undefined && Math.abs(angDiff(FR.face, o.frkFace)) < .03) FR.face = o.frkFace;
       if (PEOPLE.sydney && S) PEOPLE.sydney.emote(ACT.base.sydney || 'idle', true);
       if (PEOPLE.frank && F) PEOPLE.frank.emote(ACT.base.frank || 'idle', true);
     } };
@@ -15390,8 +15397,8 @@ function peopleTick(dt, mag) {
     const fwd = heroStride(s, P.x - _pp[0] - (PV.escDx || 0), P.z - _pp[1], dt, face, angDiff(_pp[2], face));
     peopleTick._prev = [P.x, P.z, face]; PV.escDx = 0;
     if (!ACT.lock && (!ACT.handhold || FR.hhFar)) s.loco(fwd, dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');
-    else if (ACT.lock && s.cur === 'loco' && !(ACT.run && ACT.run.isWalk) && !ACT.handhold)
-      s.loco(0, dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');   // non-actor settles; walk actor already fed in actTick
+    else if (ACT.lock && (s.cur === 'loco' || s.cur === 'idle') && s.locoW && s.locoW.walk + s.locoW.run >= .05 && !(ACT.run && ACT.run.isWalk) && !ACT.handhold)
+      s.loco(0, dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');   // arrival settle: walkTo end emoted idle over frozen split stride at till
     if (ACT.handhold && !FR.hhFar && PEOPLE.frank) {   // hold clips are frozen poses: procedural legs at real ground speed (Frank's in frankTick)
       s.handholdStride(fwd, dt, .525);
       const fp = PEOPLE.frank;   // pair step sync when speeds match: ease his phase to hers, never distort planted feet while catching up
