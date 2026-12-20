@@ -52,7 +52,7 @@ body.touring #act,body.touring #seqctl{bottom:max(176px,calc(env(safe-area-inset
 #cine .bar.t{top:0}#cine .bar.b{bottom:0}
 body.cine #cine .bar{height:max(6.5dvh,env(safe-area-inset-top))}
 body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
-#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(19px,5.6vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity 1s ease,transform 1s ease;padding:0 96px 0 24px}   /* right padding clears the Skip pill */
+#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(19px,5.6vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity 1s ease,transform 1s ease;padding:0 96px 0 max(24px,env(safe-area-inset-left))}   /* right padding clears the Skip pill; left clears a landscape notch (round31) */
 #cinetitle.on{opacity:1;transform:none}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
@@ -166,7 +166,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
   P.parse = function (...a) { if (!this.__img) { this.__img = 1; this.register(p => { const l = new THREE.TextureLoader(p.options.manager); l.setCrossOrigin(p.options.crossOrigin); l.setRequestHeader(p.options.requestHeader); p.textureLoader = l; return { name: 'IMG_TEXTURES' }; }); } return parse.apply(this, a); }; }
 {
 const $ = id => document.getElementById(id); window.__beat('building the town'); const withTimeout=(p,ms,label)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(label+' timed out')),ms))]);
-const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy cap: 2 on phones, 4 desktop (was hard 4, poster 8)
+let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = new Set();   // anisotropy cap: 2 on phones, 4 desktop (was hard 4, poster 8); LIVE (round31): boot-only ANISO stranded a docked tablet at phone aniso 2 (grazing ground/poster blur on a desktop GPU) and an undocked one at 4 (phone GPU cost) while every other coarse cap went live round30 -- resize() re-aims the registered town canvas textures on pointer change, values unchanged
 /* One global GLB decode queue, concurrency 1 (parallel decode froze phones; ~12 timer chains used to
    run at once). Priority: Sydney 0, Frank 1, hero crew 2, crowd 3, near props 5, far props 6.
    Fetched bytes are cached/shared by URL (loadDyn reuses the instanced loaders' download); each
@@ -177,7 +177,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220bg';  // round30 integration (hands heroes/npc, cinematic, desktop-slide, venues, world) on round29 bf; memories v32
+const BUILD = '20261220bh';  // round31 integration (hands heroes/npc, cinematic, desktop-slide, venues, world) on round30 bg; memories v32
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -306,7 +306,7 @@ function support(x, z, y) {
 function edgeNear(x, z, y, mx, mz) { for (const d of [.9, .55]) if (surf(x + mx * d, z + mz * d, y, .3) === null) return d; return 0; }
 /* ---------- textures (painted on canvas) ---------- */
 const cv = (n, m = n) => { const c = document.createElement('canvas'); c.width = n; c.height = m; return c; };
-function toTex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; return t; }
+function toTex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; _anisoTex.add(t); return t; }   // registered for live ANISO on dock/undock (round31)
 function heightToNormal(c, str) {
   const N = c.width, src = c.getContext('2d').getImageData(0, 0, N, N).data, o = cv(N), g = o.getContext('2d'), im = g.createImageData(N, N), D = im.data;
   const h = (x, y) => src[((((y + N) % N) * N) + ((x + N) % N)) * 4] / 255;
@@ -2089,7 +2089,7 @@ const STAGE_H = .1, PIANO_SEAT = [-20.4, WALK + STAGE_H + .56, -51.7, -PI / 2]; 
     add('gloss', cyl(.025, .02, .43, 6).translate(-20.43 + x, .465, -51.7 + z), BLACK);
   add('wood', box(.34, .28, .72).translate(-20.62, .39, -51.7), '#3a2216');   // pedal plinth, top .53 = left sole
   for (const dz of [-.06, 0, .06])
-    add('gloss', box(.1, .02, .035).translate(-20.72, .53, -51.7 + dz), GOLD);   // pedal top .54 = right sole press range .535-.541
+    add('gloss', box(.1, .02, .035).translate(-20.72, .52, -51.7 + dz), GOLD);   // pedal top .53: right sole FK .533-.535 presses just over it (top .54 speared 5-7 mm into the sole, round31)
   // the stage: a low dark wood dais with a gold nosing and a red runner, a step-light strip along its front
   { const x0 = -23.3, x1 = -19.85, z0 = -52.8, z1 = -50.25; BLK.push([-23.35, -19.8, -52.85, -50.2, -1, WALK + 1.2]);
     add('wood', box(x1 - x0, STAGE_H, z1 - z0).translate((x0 + x1) / 2, WALK + STAGE_H / 2, (z0 + z1) / 2), '#3a2216');
@@ -4181,6 +4181,35 @@ function moveCars(dt) {
   carBody.instanceMatrix.needsUpdate = carDet.instanceMatrix.needsUpdate = true;
   carTail.instanceMatrix.needsUpdate = taxiSign.instanceMatrix.needsUpdate = true;
 }
+// moving cars are bodies for the heroes too (round31): parked cars already
+// sit in BLK, but a stopped taxi at the crosswalk was solid only to the
+// camera -- Sydney could walk into its flank and phase through the body,
+// Frank's follow path likewise. Least-penetration push-out on the same
+// 2.15/.9 half extents the camera uses, expanded by a .3 body radius; the
+// pushed spot must be standable, else try the other axis, else revert to
+// the pre-step spot. Returns the push normal in _carN so the caller can
+// kill the inward velocity component (no grinding along the flank).
+const _carN = [0, 0];
+function carPush(o, y, ox, oz) {
+  _carN[0] = 0; _carN[1] = 0;
+  if (y >= 1.9) return _carN;   // bridge/terrace above the roof sign: no body contact
+  for (const car of CARS) {
+    if (car.park) continue;   // parked already solid via BLK/support
+    const cx = car.ax === 'x' ? car.p : car.c, cz = car.ax === 'x' ? car.c : car.p;
+    const hx = (car.ax === 'x' ? 2.15 : .9) + .3, hz = (car.ax === 'x' ? .9 : 2.15) + .3;
+    const dx = o.x - cx, dz = o.z - cz;
+    if (Math.abs(dx) >= hx || Math.abs(dz) >= hz) continue;
+    const px = hx - Math.abs(dx), pz = hz - Math.abs(dz);
+    const sx = dx !== 0 ? Math.sign(dx) : (ox <= cx ? -1 : 1);
+    const sz = dz !== 0 ? Math.sign(dz) : (oz <= cz ? -1 : 1);
+    const tryX = () => { const nx = cx + sx * hx; if (support(nx, o.z, y) !== null) { o.x = nx; _carN[0] = sx; _carN[1] = 0; return true; } return false; };
+    const tryZ = () => { const nz = cz + sz * hz; if (support(o.x, nz, y) !== null) { o.z = nz; _carN[0] = 0; _carN[1] = sz; return true; } return false; };
+    if (!(px < pz ? (tryX() || tryZ()) : (tryZ() || tryX()))) {
+      if (Math.abs(ox - cx) >= hx || Math.abs(oz - cz) >= hz) { o.x = ox; o.z = oz; }   // both exits in furniture: never end the step inside the car
+    }
+  }
+  return _carN;
+}
 
 /* ---------- falling snow ---------- */
 // interior boxes for the snow mask: every zoned room (shops/atrium/lobby/cinema) + canopies
@@ -4296,6 +4325,7 @@ function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y 
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active) return; zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
+    if (e.button > 0) return;   // right/middle click is not a skip tap: it eased the opening home (then context menu over the return) and a second button ended the ease-home instantly (round31)
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });   // register the held finger: unregistered, it stayed dead after the shot until lift + re-touch (round28)
     if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // second tap during the ease-home ends it now: the return locked movement up to 3.2 s with the pill hidden and every exit guarded off (round30)
     return; }
@@ -4350,6 +4380,8 @@ addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = 
 addEventListener('keydown', e => { if (CINE_CAM.active &&
     /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) {
     cineHeldKeys.add(e.code);
+    if (e.ctrlKey || e.metaKey || e.altKey) { e.preventDefault(); return; }   // Ctrl+W / Alt+Arrow is a browser command, not a skip: it skipped/cancelled the shot (and Alt+Arrow navigated) (round31)
+    if (CINE_CAM.standalone || e.code !== 'Space') e.preventDefault();   // arrows/space must not scroll or re-activate hidden UI; browse Space keeps seqctl FF activation
     if (!e.repeat) {   // held-key auto-repeat is not a fresh press: walking into the gate with W held auto-skipped the opening at t=.35 (round29)
       if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // fresh key / Escape during the ease-home ends it now, same as a second tap (round30)
       else if (!CINE_CAM.standalone && e.code === 'Escape') cancelSeq(); }   // Escape = the seqctl ✕ on desktop, same cancel path (round29)
@@ -4360,7 +4392,9 @@ addEventListener('keydown', e => { if (CINE_CAM.active &&
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on') && !tourCloseBlocked()) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); };   // credits must not unhold the tour crowd / reset lift+duck under a live sequence (tourCloseBlocked, tend parity)
 $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
-function resize() { const _dm = Math.min(devicePixelRatio || 1, _coarseMQ.matches ? 1.3 : 1.6);
+function resize() { const _an = _coarseMQ.matches ? 2 : 4;
+  if (_an !== ANISO) { ANISO = _an; for (const t of _anisoTex) { t.anisotropy = ANISO; t.needsUpdate = true; } }   // live ANISO (round31): dock/undock re-aims town canvas textures once, caps unchanged; loader textures read ANISO live at load
+  const _dm = Math.min(devicePixelRatio || 1, _coarseMQ.matches ? 1.3 : 1.6);
   if (Math.abs(_dm - DPR_MAX) > .01) { DPR_MAX = _dm; GOV.dpr = [DPR_MAX, Math.max(.85, DPR_MAX - .15), Math.max(.85, DPR_MAX - .3), .85];
     DPR = GOV.dpr[GOV.tier]; renderer.setPixelRatio(DPR); }   // monitor move / zoom: tier DPRs follow the panel, caps unchanged
   camera.aspect = innerWidth / innerHeight;
@@ -4392,7 +4426,7 @@ if (_comfortMQ.addEventListener) _comfortMQ.addEventListener('change', e => { wi
     if (_f > 1) { CINE_CAM.retDur *= _f; CINE_CAM.returning *= _f; } } });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
 const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
-let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null, _probe = 0, _probeAt = -1e9, _slowConfirmUntil = -1, _govDistress = 0;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28); _probe/_probeAt/_slowConfirmUntil/_govDistress: probe-skip panel discriminator (round30, see frame)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
+let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null, _coarseSeen = null, _probe = 0, _probeAt = -1e9, _slowConfirmUntil = -1, _govDistress = 0;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28); _probe/_probeAt/_slowConfirmUntil/_govDistress: probe-skip panel discriminator (round30, see frame)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [], _zoneDir = { x: 0, z: 0 };   // pooled zone view dir (was a fresh object per frame)   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
@@ -4470,13 +4504,35 @@ function frame() {
          ~25 s is the price of telling panel from period). Healthy
          bound cadence (240Hz gpu11, ema == target) never distresses,
          never probes. */
-      if (_probe === 2) { _probe = 0; _probeRender = true; _panelMs = _rd; _slowCb = 0; _divWait = 19;   // probe-skip sample is the true panel interval (round30)
+      /* Round31 root (stable-stretch snap poison, the snap lottery):
+         a CONSTANT GPU load on VRR makes rd perfectly stable, so the
+         round27 stable-rd snap fired on the render PERIOD whenever it
+         landed in [.9x, ~1.3x] target and was not a near-multiple --
+         144Hz gpu17/18 snapped _panelMs to 17/18, target == ema, and
+         the governor held tier 0 at 59/56fps with no relief, while
+         165Hz gpu16 and 240Hz gpu15 (near-multiple, snap blocked)
+         demoted to tier 3 at the same ema; div1 panels poisoned the
+         same way (100Hz gpu16 / 75Hz gpu18 held tier 0 at 60% over
+         target). Recovery burst too: load drop after a poisoned snap
+         rendered 78fps for a second re-finding the panel. A period
+         ABOVE 1.05x target is bound/VRR stretch, never panel evidence
+         now: the snap is confined to rd ~= target (genuine refresh
+         drop 120->60 still snaps), and the probe-skip discriminates
+         the rest -- stable rd > 1.05x target under distress arms it
+         at slowCb 36 (genuine 100->60 / 120->50 panels confirm and
+         keep tier 0, VRR stretch probes back to the true panel and
+         demotes for relief). Probe truth also sets the divisor
+         directly: latch hysteresis guards estimator hover, not a
+         measured panel (144->100 trap escape no longer waits out
+         120 callbacks at 50fps once probed). */
+      if (_probe === 2) { _probe = 0; _probeRender = true; _panelMs = _rd; _slowCb = 0; _divWait = 0;
+        _div = clamp(Math.round((1000 / _panelMs) / 72), 1, 8);   // probe-skip sample is the true panel interval (round30); probe truth sets the divisor, no latch-trap wait (round31)
         if (_rd > 17) _slowConfirmUntil = _now + 25000; }
       else {
         if (_rd > _panelMs * 1.12) {
           if (Math.abs(_rd - _slowRd) < Math.max(.6, _slowRd * .04)) _slowCb++;
           else { _slowRd = _rd; _slowCb = 1; }
-          if (_slowCb >= 36 && !_nearMult && _rd >= _panelMs * _div * .9) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }   // period-multiple rd never snaps _panelMs to the period (round29); rd below .9x target is VRR stretch, not a slower panel -- snapping to it oscillated panel/div (144 VRR gpu10 cv .18, round30)
+          if (_slowCb >= 36 && !_nearMult && _rd >= _panelMs * _div * .9 && _rd <= _panelMs * _div * 1.05) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }   // period-multiple rd never snaps _panelMs to the period (round29); rd below .9x target is VRR stretch, not a slower panel -- snapping to it oscillated panel/div (144 VRR gpu10 cv .18, round30); rd above 1.05x target is stable bound/VRR period, not panel evidence -- snapping poisoned target == ema and held tier 0 with no relief (144 gpu17/18, 100 gpu16, round31)
         } else _slowCb = 0;
         if ((!_prevRender || _workMs <= _panelMs) && !(_prevRender && _rd > _panelMs * 1.12))   // valid panel sample (see above); post-render stretch is not one (round29 GPU-bound; 1.12 not 1.35, round30: VRR rd 9-11ms at 120/144Hz passed the 1.35 test, inflated _panelMs 6.94->8.17, killed render-now and held 51-59fps)
           _panelMs += (_rd - _panelMs) * (_rd < _panelMs ? .5 : .25);
@@ -4485,8 +4541,8 @@ function frame() {
   if (!_cadence || _rd >= 60 || (_probe === 2 && _rd > 0 && _rd <= 1.2)) _probe = 0;   // probe abandoned across rotate/tab-stall/sub-1.2ms panel: a stale probe must not snap _panelMs to an unrelated interval
   _rafLast = _now;
   { const _dpr = devicePixelRatio || 1;   // round28: monitor move / zoom / pointer change without a resize event (some browsers, same-CSS-size move) left DPR_MAX and governor tiers stale -- 2x-boot window rendered 1.6x pixels (2.56x area) on a 1x panel and the governor demoted pop instead; poll is two cheap reads per callback, resize() only on change
-    if ((_dprSeen && Math.abs(_dpr - _dprSeen) > .01) || (_fineSeen !== null && _fineMQ.matches !== _fineSeen)) resize();
-    _dprSeen = _dpr; _fineSeen = _fineMQ.matches; }
+    if ((_dprSeen && Math.abs(_dpr - _dprSeen) > .01) || (_fineSeen !== null && _fineMQ.matches !== _fineSeen) || (_coarseSeen !== null && _coarseMQ.matches !== _coarseSeen)) resize();   // coarse too (round31): a primary-pointer flip that leaves fine unchanged (touch laptop mouse unplug) never re-aimed DPR/ANISO/coarse caps
+    _dprSeen = _dpr; _fineSeen = _fineMQ.matches; _coarseSeen = _coarseMQ.matches; }
   if (_cadence) {
     /* Desktop sliding (Frank, 2026-12-20): the 60fps due-time cap renders
        uneven dt on 75/100/144Hz panels (26.7/13.3, 20/10, 20.8/13.9/13.9ms)
@@ -4508,18 +4564,19 @@ function frame() {
     const _want = clamp(Math.round((1000 / _panelMs) / 72), 1, 8);
     if (_panelSeen < 40) { _div = _want; _divWait = 0; }
     else if (_want !== _div) { const _hz = 1000 / _panelMs, _edge = _want > _div ? 72 * _div + 36 : 72 * _div - 36;
-      if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= 20) { _div = _want; _divWait = 0; } }
+      if (_want > _div ? _hz > _edge * 1.08 : _hz < _edge * .92) { if (++_divWait >= (Math.abs(_want - _div) >= 2 ? 3 : 20)) { _div = _want; _divWait = 0; } }   // large-ratio monitor move accepts in 3 callbacks (round31): 540->60Hz sat div7 for 20 callbacks while skip-sample adapt inflated _panelMs, countdown elapsed shrank, renders gapped 50-117ms (45fps that second); VRR hover only ever disagrees by one divisor, hysteresis unchanged there
       else if (Math.abs(_rd - _panelMs) < _panelMs * .1) { if (++_divWait >= 120) { _div = _want; _divWait = 0; } }   // round29 latch trap: monitor move to a near-boundary panel (144->100Hz, 240->170) sat inside the 8% band forever at div2/div3 = 50/57fps, governor demoting; rd==panel sustained 120 callbacks is a genuine panel, not VRR hover, so accept the boot-consistent divisor
       else _divWait = 0; }
     else _divWait = 0;
     _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules
     if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
     _tickCd -= Math.max(1, Math.round((_rd || _panelMs) / _panelMs - .25));   // elapsed-panel countdown (round28 eaten-callback root above): a render that overran the panel interval already consumed the skip callback
-    if (_prevRender && _rd > _panelMs * 1.12 && _rd >= _targetMs * .72 && !_nearMult && _workMs < _rd * .65) _tickCd = Math.min(_tickCd, 0);   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it). Round30 band: stretch 1.12 + .72x target + work<.65rd (was 1.35/.65/.55, which estimator inflation defeated: 144 VRR gpu10 59->100fps, 165 gpu9 66fps tier3->111 tier0; .72 keeps small refresh drops 144->120/120->100 on the countdown, no 120fps burst)
+    if (_prevRender && _rd > _panelMs * 1.12 && (_rd >= _targetMs || (_rd >= _targetMs * .72 && !_nearMult && _workMs < _rd * .65))) _tickCd = Math.min(_tickCd, 0);   // rd already past the whole target period renders now even near-multiple/CPU-bound (round31): skipping adds a full panel past target, never evens dt   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it). Round30 band: stretch 1.12 + .72x target + work<.65rd (was 1.35/.65/.55, which estimator inflation defeated: 144 VRR gpu10 59->100fps, 165 gpu9 66fps tier3->111 tier0; .72 keeps small refresh drops 144->120/120->100 on the countdown, no 120fps burst)
     if (_probeRender) _tickCd = Math.min(_tickCd, 0);   // render on the probe-sample callback: the probe already cost one period, a countdown skip would double the hitch
     _govDistress = T > 5 && GOV.ema > (_now < _slowConfirmUntil ? _targetMs * 1.18 : Math.min(_targetMs * 1.18, 19.8)) ? _govDistress + 1 : 0;   // sustained governor distress arms the probe-skip (round30); brief ema overshoot on healthy bound cadence never reaches 45
-    if (_probe === 0 && _govDistress >= 45 && _now - _probeAt > 15000 &&
-        ((_slowCb >= 120 && _nearMult) || (_prevRender && GOV.ema > 19.8 && Math.abs(_rd - _panelMs) < _panelMs * .06))) {
+    if (_probe === 0 && _now - _probeAt > 15000 &&
+        ((_govDistress >= 45 && ((_slowCb >= 120 && _nearMult) || (_prevRender && GOV.ema > 19.8 && Math.abs(_rd - _panelMs) < _panelMs * .06) ||
+          (_slowCb >= 36 && _rd > _targetMs * 1.05))) || (_govDistress >= 15 && _want < _div))) {   // stable period above target arms the discriminator at slowCb 36 (round31 snap-poison guard: genuine slow panel vs VRR stretch); latch-trap want<div under distress probes at 15, before the governor demotes against the trap (144->100 tier1 churn)
       _probe = 2; _probeAt = _now; _tickCd = _div; _prevRender = false; return; }   // probe-skip: one dropped render, next rd is the true panel interval (round30; integer-ratio monitor move / genuine slow panel vs bound period)
     if (_tickCd > 0) { _prevRender = false; return; }
     _tickCd += _div; if (_tickCd <= 0) _tickCd = _div;   // bound debt rephases, never bursts back-to-back renders
@@ -4598,6 +4655,8 @@ function frame() {
         else { P.x = px; P.z = pz;
           const inward = PV.x * dx / d + PV.z * dz / d;   // kill the into-body velocity, keep tangential slide: undamped PV re-rammed wall/two-body pockets to net zero
           if (inward < 0) { PV.x -= inward * dx / d; PV.z -= inward * dz / d; } } } });
+    { const cn = carPush(P, Y, ox, oz);   // moving cars are bodies too (round31): a taxi stopped at the crosswalk no longer lets her phase through its flank
+      const inw = PV.x * cn[0] + PV.z * cn[1]; if (inw < 0) { PV.x -= inw * cn[0]; PV.z -= inw * cn[1]; } }
     // actual ground speed (after collision) drives the stride, never the stick
     const inst = dt > 0 ? Math.hypot(P.x - ox, P.z - oz) / dt : 0;
     PV.sp += (inst - PV.sp) * Math.min(1, dt * 14);
@@ -5092,7 +5151,7 @@ class Person {
       else a.timeScale = 1; }
   }
   gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; }
-    procRelease(this);   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s)
+    procRelease(this, LAYER_CLIP.test(n));   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s); round31: layered clip owns the arms, so release ends at base not carry (carry is [] over layered, cradle end snapped at expiry)
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered wave rides over walking legs, never fades them out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) fadeOutFrom(this.acts[this.cur], .2);
@@ -5398,6 +5457,8 @@ function frankTick(dt) {
     { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // hard partner boundary, mirroring the crowd ring (mark is .62, ring .57)
       if (ed > .01 && ed < .57) { const px = P.x + ex / ed * .57, pz = P.z + ez / ed * .57;
         if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
+    { const cn = carPush(FR, FR.y, _hox, _hoz);   // handhold pair crossing the road: Frank is solid to a stopped taxi too (round31)
+      const inw = FR.vx * cn[0] + FR.vz * cn[1]; if (inw < 0) { FR.vx -= inw * cn[0]; FR.vz -= inw * cn[1]; } }
     FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);   // capped: uncapped exp peaked 9.4 rad/s on a 90deg handhold turn (shoe sweep 1.6 m/s)
     FR.sp += ((dt > 0 ? Math.hypot(FR.x - _hox, FR.z - _hoz) / dt : 0) - FR.sp) * Math.min(1, dt * 14);   // total-speed EMA for state only; stride feeds measured displacement below
     FR.hhSp = heroStride(p, FR.x - _hox, FR.z - _hoz, dt, FR.face, angDiff(_hof, FR.face));   // signed fwd + lat/turn shuffle: sidestep/reverse/pivot step, never glide
@@ -5432,6 +5493,7 @@ function frankTick(dt) {
           else { const mvx = FR.x - _tox, mvz = FR.z - _toz, inw = mvx * ex / ed + mvz * ez / ed;   // ring inside furniture: tangential slide only, never end the step inside someone
             if (inw < 0) { const tx2 = _tox + mvx - inw * ex / ed, tz2 = _toz + mvz - inw * ez / ed;
               if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = _tox; FR.z = _toz; } } } } });
+      carPush(FR, FR.y, _tox, _toz);   // tour mark walk crosses the road stop lane: solid to stopped taxis (round31)
       FR.face += clamp(angDiff(FR.face, Math.atan2(ux, uz)) * Math.min(1, dt * 10), -2.6 * dt, 2.6 * dt); }
     else FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 4), -2.6 * dt, 2.6 * dt);   // capped pivot (see handhold align)
     FR.sp = dt > 0 ? Math.hypot(FR.x - _tox, FR.z - _toz) / dt : 0;
@@ -5486,6 +5548,8 @@ function frankTick(dt) {
         if (inw < 0) { const tx2 = ox0f + mvx - inw * ox / od, tz2 = oz0f + mvz - inw * oz / od;
           if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = ox0f; FR.z = oz0f; }
           const vinw = FR.vx * ox / od + FR.vz * oz / od; if (vinw < 0) { FR.vx -= vinw * ox / od; FR.vz -= vinw * oz / od; } } } } });
+  { const cn = carPush(FR, FR.y, ox0f, oz0f);   // follow path never ends a step inside a moving/stopped car body (round31)
+    const inw = FR.vx * cn[0] + FR.vz * cn[1]; if (inw < 0) { FR.vx -= inw * cn[0]; FR.vz -= inw * cn[1]; } }
   FR.sp += ((dt > 0 ? Math.hypot(FR.x - ox, FR.z - oz) / dt : 0) - FR.sp) * Math.min(1, dt * 14);   // total-speed EMA for state only
   if (p.hhAmt > 0) p.handholdStride(0, dt, .55);
   p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, FR.lean, 'YXZ');
@@ -5739,6 +5803,7 @@ function tourGo(i) { if (tourBusy || !tourOn()) return;   // keyboard/AT focus o
 function tourCloseBlocked() { return memLock || CINE_CAM.active || (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))); }   // user close paths only: MP peer-join calls tourClose directly and must still close instantly
 function tourClose() { tourGen++; if (tourBusy) tourI = tourPendingPrev;   // closed mid-fade: resume at the reached stop, not the one never arrived at
   tourBusy = false; $('fade').style.opacity = 0; camLiftT = 0; SFX.duck(MIDNIGHT ? .72 : 1);
+  if (CINE_CAM.active && CINE_CAM.snap) CINE_CAM.snap.camLiftT = 0;   // MP peer-join closes the tour mid-browse-shot: restore rewrote the tour lift (tree 3.0) after camLift had settled to 0, so the look target rose 3 m post-shot and lift stuck with tour off (round31)
   $('tour').classList.remove('on'); document.body.classList.remove('touring');
   $('tourb').setAttribute('aria-pressed', 'false'); clearSay(); tourHoldCrowd(null); refreshAct();
 }   // tourI is kept: reopening resumes at the same stop
@@ -6014,7 +6079,8 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
   e._poseEff = (e._poseFade.length ? k : 1) * e.poseAmt;
   if (e._poseCur && CR_POSE[e._poseCur] && e._poseEff > .01) CR_POSE[e._poseCur](b, e._poseEff, e.t, e);
   if (['hold', 'trayArm', 'trayArmL', 'carryBoth', 'showArmL', 'lookdown', 'lookdownL',
-       'reach', 'order', 'point', 'showArm', 'fetchTray', 'counter', 'chairArm', 'carryR', 'carryL', 'carryPair'].includes(e._poseCur) &&
+       'reach', 'order', 'point', 'showArm', 'fetchTray', 'counter', 'chairArm', 'carryR', 'carryL', 'carryPair',
+       'reachHoldL', 'showArmLHoldR', 'orderHoldL', 'scanArm', 'scanArmHoldL', 'holdReachArm', 'holdReachArmHoldL', 'pointHoldL', 'pourArm', 'showwayArm'].includes(e._poseCur) &&
       e._poseEff > .01 && e.qArm && e.sitAmt < .5) {   // seq poses absolute too: additive reach/fold over the baked walk swing moved the hand +-10 cm fore-aft / +-9 cm vertical in antiphase, off the checkout item / chair back it was carrying (FK round30); seated reach (sushi) keeps the lap-base additive path
     // absolute cradle: additive rotateX over baked walk arm-swing slid both
     // hands +-12 cm fore-aft in antiphase (left hand left the item each
@@ -6029,7 +6095,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
     if (e._poseCur === 'hold') { arm('upper_armR','forearmR',.55,.58,.9); arm('upper_armL','forearmL',.55,-.58,.9); }
     else if (e._poseCur === 'trayArmL') arm('upper_armL','forearmL',.75,-.25,.85);   // tray palm-under in L, absolute like trayArm
     else if (e._poseCur === 'carryBoth') { arm('upper_armR','forearmR',.75,.25,.85); arm('upper_armL','forearmL',.75,-.25,.85); }
-    else if (e._poseCur === 'showArmL') arm('upper_armL','forearmL',.95,-.2,.3);   // garment stack in handL: absolute, additive swung it fore-aft on the walk between marks
+    else if (e._poseCur === 'showArmL') { arm('upper_armL','forearmL',.95,-.2,.3); arm('upper_armR','forearmR',.5,0,.5); }   // garment stack in handL: absolute BOTH arms (R support was additive over walk swing, hand y .415-.502 / z .073-.163 model; round31)
     else if (e._poseCur === 'lookdown') arm('upper_armR','forearmR',.5,.28,1.15);   // phone hand cradled, not swinging through queue shuffles
     else if (e._poseCur === 'lookdownL') arm('upper_armL','forearmL',.5,-.28,1.15);   // camera screen hand cradled while repositioning
     else if (e._poseCur === 'reach') arm('upper_armR','forearmR',1.0,0,.35);
@@ -6042,6 +6108,16 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
     else if (e._poseCur === 'carryR') arm('upper_armR','forearmR',.5,-.3,1.0);
     else if (e._poseCur === 'carryL') arm('upper_armL','forearmL',.5,.3,1.0);
     else if (e._poseCur === 'carryPair') { arm('upper_armR','forearmR',.35,-.35,.55); arm('upper_armL','forearmL',.35,.35,.55); }
+    else if (e._poseCur === 'reachHoldL') { arm('upper_armR','forearmR',1.0,0,.35); arm('upper_armL','forearmL',.5,.3,1.0); }   // seq grab/scan with the other hand full: full proc keeps the busy arm cradled, copy dangled/swung it under the menu/bill (round31)
+    else if (e._poseCur === 'showArmLHoldR') { arm('upper_armL','forearmL',.95,-.2,.3); arm('upper_armR','forearmR',.5,-.3,1.0); }
+    else if (e._poseCur === 'orderHoldL') { arm('upper_armR','forearmR',.95,0,.5); arm('upper_armL','forearmL',.5,.3,1.0); }
+    else if (e._poseCur === 'scanArm') arm('upper_armR','forearmR',1.0,-.15,.35);   // full POSES.scan verbatim (order pose sat the item hand 2-4 cm off the reader spot)
+    else if (e._poseCur === 'scanArmHoldL') { arm('upper_armR','forearmR',1.0,-.15,.35); arm('upper_armL','forearmL',.5,.3,1.0); }
+    else if (e._poseCur === 'holdReachArm') arm('upper_armR','forearmR',.8,-.18,.3);   // full POSES.holdReach verbatim: reader hand sustained at tap height, reach pose raised it off the full hand spot
+    else if (e._poseCur === 'holdReachArmHoldL') { arm('upper_armR','forearmR',.8,-.18,.3); arm('upper_armL','forearmL',.5,.3,1.0); }
+    else if (e._poseCur === 'pointHoldL') { arm('upper_armR','forearmR',1.15,0,.1); arm('upper_armL','forearmL',.5,.3,1.0); }
+    else if (e._poseCur === 'pourArm') { arm('upper_armR','forearmR',1.6,.45,.45); arm('upper_armL','forearmL',.4,-.15,.7); }   // refill/wine FK: R pour hand (-.02,.63,.16) L tray hand (.14,.45,.11) vs full peak R (-.02,.657,.155) L (.145,.445,.10); order pose left the tray hand dangling at the thigh (round31)
+    else if (e._poseCur === 'showwayArm') { arm('upper_armR','forearmR',1.15,0,.1); arm('upper_armL','forearmL',.6,.3,.8); }   // showway L hand stays tray-height like the full clip (.194,.549,.097), point pose dangled it
     else arm('upper_armR','forearmR',.75,.25,.85); }
   /* walk arm swing is BAKED since the neutral idle/walk rebuild
      (tools/neutralize_idle_walk.py): every role's walk hands travel
@@ -6183,6 +6259,16 @@ const CR_POSE = {
   carryL: (b, w) => { b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(1.0 * w); b.head?.rotateX(.06 * w); },
   carryPair: (b, w) => { b.upper_armR?.rotateX(.35 * w); b.upper_armR?.rotateZ(-.35 * w); b.forearmR?.rotateX(.55 * w);   // full CARRY.both verbatim (menus/bill+reader/plates, one per hand)
     b.upper_armL?.rotateX(.35 * w); b.upper_armL?.rotateZ(.35 * w); b.forearmL?.rotateX(.55 * w); b.head?.rotateX(.06 * w); },
+  reachHoldL: (b, w) => { b.upper_armR?.rotateX(1.0 * w); b.forearmR?.rotateX(.35 * w); b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(1.0 * w); b.head?.rotateX(.16 * w); b.chest?.rotateX(.1 * w); },
+  showArmLHoldR: (b, w, t, e) => { b.upper_armL?.rotateX(.95 * w); b.forearmL?.rotateX(.3 * w); b.upper_armR?.rotateX(.5 * w); b.upper_armR?.rotateZ(-.3 * w); b.forearmR?.rotateX(1.0 * w); b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },
+  orderHoldL: (b, w, t) => { b.upper_armR?.rotateX(.95 * w); b.forearmR?.rotateX(.5 * w); b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(1.0 * w); b.head?.rotateX((.1 + Math.max(0, Math.sin(t * 2.2)) * .1) * w); },
+  scanArm: (b, w) => { b.upper_armR?.rotateX(1.0 * w); b.upper_armR?.rotateZ(-.15 * w); b.forearmR?.rotateX(.35 * w); b.head?.rotateX(.12 * w); b.chest?.rotateX(.1 * w); },
+  scanArmHoldL: (b, w) => { b.upper_armR?.rotateX(1.0 * w); b.upper_armR?.rotateZ(-.15 * w); b.forearmR?.rotateX(.35 * w); b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(1.0 * w); b.head?.rotateX(.12 * w); b.chest?.rotateX(.1 * w); },
+  holdReachArm: (b, w) => { b.upper_armR?.rotateX(.8 * w); b.upper_armR?.rotateZ(-.18 * w); b.forearmR?.rotateX(.3 * w); b.head?.rotateX(.18 * w); b.chest?.rotateX(.1 * w); },
+  holdReachArmHoldL: (b, w) => { b.upper_armR?.rotateX(.8 * w); b.upper_armR?.rotateZ(-.18 * w); b.forearmR?.rotateX(.3 * w); b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(1.0 * w); b.head?.rotateX(.18 * w); b.chest?.rotateX(.1 * w); },
+  pointHoldL: (b, w) => { b.upper_armR?.rotateX(1.15 * w); b.forearmR?.rotateX(.1 * w); b.upper_armL?.rotateX(.5 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(1.0 * w); b.head?.rotateX(-.06 * w); b.chest?.rotateY(-.12 * w); },
+  pourArm: (b, w, t) => { b.upper_armR?.rotateX(1.6 * w); b.upper_armR?.rotateZ(.45 * w); b.forearmR?.rotateX((.45 + Math.sin(t * 2.2) * .06) * w); b.upper_armL?.rotateX(.4 * w); b.upper_armL?.rotateZ(-.15 * w); b.forearmL?.rotateX(.7 * w); b.head?.rotateX(.14 * w); b.chest?.rotateX(.08 * w); },
+  showwayArm: (b, w) => { b.upper_armR?.rotateX(1.15 * w); b.forearmR?.rotateX(.1 * w); b.upper_armL?.rotateX(.6 * w); b.upper_armL?.rotateZ(.3 * w); b.forearmL?.rotateX(.8 * w); b.head?.rotateX(-.06 * w); b.chest?.rotateY(-.12 * w); },
   showArm: (b, w, t, e) => { b.upper_armR?.rotateX(.95 * w); b.forearmR?.rotateX(.3 * w); b.upper_armL?.rotateX(.5 * w); b.forearmL?.rotateX(.5 * w);
     b.head?.rotateY(Math.sin(t * .7 + e.ph) * .18 * w); },
   showArmL: (b, w, t, e) => { b.upper_armL?.rotateX(.95 * w); b.forearmL?.rotateX(.3 * w); b.upper_armR?.rotateX(.5 * w); b.forearmR?.rotateX(.5 * w);
@@ -6618,6 +6704,15 @@ function crQueueKeeperHold(Q) {   // freeze/tourHold pauses phaseT, but the keep
   if (k.holdT !== undefined) k.holdT = Math.max(k.holdT, need);
   if (k.clipHold) k.clipHold.t = Math.max(k.clipHold.t, need);
   if (k.crew) k.crew.serveUntil = Math.max(k.crew.serveUntil || 0, T + need); }
+function crQueueWaitersPose(Q, dt, join) {   // capacity waiters wait like people in EVERY queue state (round31): the posing lived below the tourHold/freeze gates, so a waiter during a hero serve / tour stop stood as a statue with stale moving/av feeding gait + neighbour prediction. join=true only in the live branch: a held/frozen line never admits anyone.
+  _qWaitScratch.length = 0; let waiter = null;
+  for (const e of CROWD) if (e.qWait === Q) { _qWaitScratch.push(e); if (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0)) waiter = e; }   // one CROWD scan per queue, not three (round28 perf)
+  if (join && waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
+  for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
+    if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
+    e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29)
+    const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
+    e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
     // anyone taken inside by the hero interaction leaves the line for good (for now) --
@@ -6627,8 +6722,8 @@ function crQueueTick(dt) {
     // overrides over the act walk inside, and insideT only started at freeze-lift
     for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null;
       if (Q.phase === 'serving' && Q._serving === e) { Q.phase = 'wait'; Q.phaseT = 0; Q._serving = null; Q.timer = Q.serve * R(.8, 1.3); } }   // serving head called inside during the freeze: cancel the serve, never shift+leave-seq the NEXT member when phaseT lands this tick (round28)
-    if (Q.members.some(e => e.tourHold)) { crQueueKeeperHold(Q); continue; }   // held line freezes in place: no invisible shuffle into the tour mark
-    if (Q.freeze && Q.freeze()) { crQueueKeeperHold(Q);   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
+    if (Q.members.some(e => e.tourHold)) { crQueueKeeperHold(Q); crQueueWaitersPose(Q, dt, false); continue; }   // held line freezes in place: no invisible shuffle into the tour mark; capacity waiters still pose (round31)
+    if (Q.freeze && Q.freeze()) { crQueueKeeperHold(Q); crQueueWaitersPose(Q, dt, false);   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
       { const heroQ = !!(window.__act && window.__act.state && window.__act.state.kind === 'queue');
         Q.members.forEach((e, i) => { if (e._shuffle) return; if (e.reactT > 0) { e.moving = 0; e.avx = 0; e.avz = 0; return; }   // waving member: no sway pose over the wave, no vacate glide   // hero shuffle step owns movers this frame (actTick ran first); everyone else still waits like a person -- skipping the whole line in hero-queue state left a mid-shuffle member's moving/av stale, marching in place until the first Shuffle tap
           const vt = heroQ ? null : (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots); heroes in the lane: no vacate through them
@@ -6638,14 +6733,7 @@ function crQueueTick(dt) {
           const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;   // head faces the counter, the line faces forward
           if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 1.5); e.homeRy = e.ry; }); }
       continue; }
-    { _qWaitScratch.length = 0; let waiter = null;
-      for (const e of CROWD) if (e.qWait === Q) { _qWaitScratch.push(e); if (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0)) waiter = e; }   // one CROWD scan per queue, not three (round28 perf)
-      if (waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
-      for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
-        if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
-        e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29) (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
-        const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
-        e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
+    crQueueWaitersPose(Q, dt, true);   // live line: earliest waiter joins a freed slot, the rest pose (round31 helper, same rules under freeze/tourHold without joining)
     const head = Q.members[0];
     if (Q.phase === 'serving') {   // order -> make -> handover: server reacts first, item lands in the head's extended hand
       Q.phaseT -= dt;
@@ -7355,6 +7443,12 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
                (pose === 'dine' && (mealPh === 'lift' || mealPh === 'bite' || mealPh === 'sipLift' || mealPh === 'sipHold'))) { if (R) { rx = -2.38; inw = .68; asy = .86; armSet = true; } }   // cup/fork/glass to the mouth
       else if (pose === 'dine') { if (R) { rx = (mealPh === 'scoop' || mealPh === 'pickfork' || mealPh === 'putfork' || mealPh === 'glassReach' || mealPh === 'glassBack') ? -1.35 : -1.0; inw = .45; asy = .95; }   // hand on the plate/glass, or resting with the fork
         else { rx = -1.18; inw = .38; asy = .94; } armSet = true; }   // L hand rests forward on the cloth (slim DINE_ARM uaL 1.22/faL .5 in every non-lap phase); proxy L stayed in the lap, so the swap dropped it off the table (round29)
+      else if (pose === 'pourArm') { if (R) { rx = -2.0; inw = .6; asy = .88; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }   // proxy pour: R up/in over the glass, L tray cradle (order pose dangled the tray arm)
+      else if (pose === 'showwayArm' || pose === 'pointHoldL') { if (R) { rx = -1.5; inw = .15; asy = 1; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }
+      else if (pose === 'reachHoldL' || pose === 'scanArmHoldL' || pose === 'holdReachArmHoldL' || pose === 'orderHoldL') { if (R) { rx = pose === 'orderHoldL' ? -1.25 + osc * .12 : -1.35; inw = .28; asy = 1; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }   // busy L cradles its seq item, R works
+      else if (pose === 'showArmLHoldR') { if (!R) { rx = -1.15; inw = .4; asy = .94; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }
+      else if (pose === 'scanArm') { if (R) { rx = -1.35; inw = .28; asy = 1; armSet = true; } }
+      else if (pose === 'holdReachArm') { if (R) { rx = -1.15; inw = .25; asy = 1; armSet = true; } }   // reader sustained at tap height, not full reach
       else if (e.holding && pose !== 'reach' && pose !== 'reachLow' && pose !== 'order') { if (R) { rx = -.9; inw = .42; asy = .94; armSet = true; } }   // item in hand beats chat/clap/scan mime
       else if (pose === 'clap') { rx = -1.24; inw = .67 + Math.sin(T * 10 + e.ph) * .16; asy = .97; armSet = true; }   // hands meet at the chest and open
       else if (pose === 'chat') { if (R) { rx = -1.1 + osc * .18; inw = .5; asy = .9; armSet = true; } }   // speaker gestures, listener lap/hang
@@ -7375,6 +7469,10 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (pose === 'backpack') { rx = .38; inw = -.08; asy = .95; armSet = true; }
       else if (pose === 'bow') { rx = .22; inw = -.05; asy = .95; armSet = true; }
       else if (clip === 'strum') { if (R) { rx = -1.05 + Math.sin(T * 7 + e.ph) * .22; inw = .5; asy = .9; armSet = true; } else { rx = -1.65; inw = .25; asy = .9; armSet = true; } }
+      else if (e.m === 'waiter' && clip === 'order') { if (R) { rx = -1.35 + osc * .05; inw = .55; asy = .9; } else { rx = -1.05; inw = .48; asy = .9; } armSet = true; }   // notepad L up, pen R writes across it (generic work arm oscillated both +-0.15 rad antiphase, notepad swinging; slim FK L (.09,.5,.13) R (.033,.6,.137), round31)
+      else if (e.m === 'waiter' && clip === 'serve') { if (R) { rx = -1.05 + osc * .06; inw = .3; asy = 1; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }   // tray L cradle static, R presents (work arm swung the tray)
+      else if (e.m === 'waiter' && clip === 'placefood') { if (R) { rx = -1.35; inw = .45; asy = .95; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }   // plate R forward to the cloth, tray L cradle
+      else if (e.m === 'waiter' && clip === 'bow') { if (R) { rx = -.85; inw = .55; asy = .94; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }   // bow hands forward/belly like slim clip (L .23,.54,.13 R -.02,.445,.146); no branch dangled both at the thighs
       else if (clip && _IMP_WORK_RE.test(clip))
         { rx = -1.2 + (R ? osc : -osc) * .15; inw = .38; asy = .92; armSet = true; }   // work gesture, both hands at the counter
       else if (clip && _IMP_BAG_RE.test(clip)) { if (R) { rx = -.08; inw = -.04; asy = 1; armSet = true; } }
@@ -7423,7 +7521,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : e._itemK ?? 1);
         obj.scale.setScalar(Math.max(.001, ks)); } } }
   for (const o of impItems) if (!o.used) o.obj.visible = false;
-  if (skipSig !== _impColSig) { _impColSig = skipSig; if (skipped) impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29)
+  if (skipSig !== _impColSig) { _impColSig = skipSig; impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29). Recolour on EVERY signature change incl. back to zero skipped (round31): the old `if (skipped)` gate left compacted colours on shifted indices when the skip set emptied before the next pick
   impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
   impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shin.count = impParts.shoe.count = w * 2;
   for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
@@ -7433,6 +7531,14 @@ const crewHeldPose = e => {   // seq item(s) ride the full model's hand spot; th
   let L = false, R = false;
   for (const h of act.held.values()) if (h.person === e.crew.p && !h.putting) { if (h.side === 'L') L = true; else R = true; }
   return L && R ? 'carryPair' : L ? 'carryL' : R ? 'carryR' : null; };
+const crewSeqPose = (e, pose) => {   // one-arm seq pose + item in the OTHER hand: composite cradle pose, mirroring full proc busy-arm rule (round31). Waiter pair grabs: second grab reached with R while the L menu dangled/swung; checkout scan/holdReach likewise
+  const held = crewHeldPose(e);
+  if (!pose) return held;
+  if (!held) return pose;
+  if (pose === 'showArmL') return held === 'carryL' ? pose : 'showArmLHoldR';
+  if (['reach', 'order', 'scanArm', 'holdReachArm', 'point'].includes(pose) && held !== 'carryR')
+    return pose === 'reach' ? 'reachHoldL' : pose === 'order' ? 'orderHoldL' : pose === 'point' ? 'pointHoldL' : pose + 'HoldL';
+  return pose; };
 function crowdTick(dt) {
   if (NOCROWD) { crHashBuild(dt, true); return; }   // hero collision reads the hash: keep Santa/caroler live, never a frozen crowd of invisible walls
   if (!CROWD.length) return; const f = crowdF++;
@@ -7489,7 +7595,7 @@ function crowdTick(dt) {
     if (e.kind === 'crewCopy' && ((e.moving || 0) > .005 || (e.crew && Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .005))) {
       const heldPose = crewHeldPose(e);
       const trayWalk = e.m === 'waiter' && !(e.clipHold && e.clipHold.pose) && e.post === 'hallWaiter' && !(e.clipHold && e.clipHold.name) && !heldPose;   // carried item tray only for the ambient hall stride (wantClip walk hides the baked set): a seq clip's baked set (serve/placefood/refill/wine tray, order pad) is the visible prop now, item tray doubled it / conjured a tray for order/bow walks (round29)   // slim waiter striding the lane is the visible body: tray cradled in handL, not swinging empty arms
-      e.pose = (e.clipHold && e.clipHold.pose) || heldPose || (trayWalk ? 'trayArmL' : null);   // seq hands own the arms while walking too (round29); held cradle takes over when the grab/reach clipHold expires mid-lane -- checkout bag walk + waiter menu/bottle/plate lanes swung empty arms under the carried item (round30)
+      e.pose = crewSeqPose(e, e.clipHold && e.clipHold.pose) || (trayWalk ? 'trayArmL' : null);   // seq hands own the arms while walking too (round29); held cradle takes over when the grab/reach clipHold expires mid-lane -- checkout bag walk + waiter menu/bottle/plate lanes swung empty arms under the carried item (round30)
       e.clipNow = e.clipHold && !e.clipHold.pose ? e.clipHold.name : null;   // seq clip (serve/order/refill pose fallback above) overlays the walk legs like the standing branch
       if (trayWalk) setHolding(e, 'tray'); else if (e.holding === 'tray') setHolding(e, false);
       continue; }   // arrival creep tail .02-.05 rendered work-gesture/idle while body crept; away-from-post copy never falls into standing branch   // striding slim copy: keep synced moving, walk clip drives it below
@@ -7503,7 +7609,7 @@ function crowdTick(dt) {
     const nearSomeone = (Math.abs(Y - e.y) < 2.5 && Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z)) < (dineStaff ? 11 : 4.5)) || !!e.clipHold;   // not for a hero a floor above; restaurant staff work while the room is occupied
     const seqHeld = e.kind === 'crewCopy' && window.__act && window.__act.staffHold && window.__act.staffHold.has(e.crew);   // a sequence owns this staffer: ambient order/serve/chat/scan leaked between beats (host order pad + menus in both hands, hall serve tray over the chair hold) while the full model stood idle/cradling (round30)
     e.clipNow = !seqHeld && !e.clipHold && e.clip && (e.mode === 'work' ? cyc < (dineStaff ? 8.5 : 7.5) && nearSomeone : cyc > 8 && cyc < 11) ? e.clip : null;   // work gestures need a customer/hero near, else idle/chat/scan; a seq clipHold owns the hands, ambient work clip must not leak its prop into the proxy tier (round28)
-    e.pose = (e.clipHold && e.clipHold.pose) || (seqHeld ? crewHeldPose(e) : null) || (e.clipNow || e.clipHold ? null
+    e.pose = crewSeqPose(e, e.clipHold && e.clipHold.pose) || (seqHeld ? crewHeldPose(e) : null) || (e.clipNow || e.clipHold ? null
       : e.post === 'passChef' && nearSomeone && cyc < 8.5 ? 'foldArm'   // plating/garnishing at the pass
       : e.kind === 'cinemaWindow' ? 'counter' : seqHeld ? null : cyc < 2.4 ? 'chat' : cyc < 4 ? 'scan' : null);   // window customer keeps both hands on the counter (reach flag alone never posed him); one driver per limb
   }
@@ -9108,7 +9214,8 @@ Person.prototype.update = function (dt) {
        Attach/detach/putting of an arm the pose does not specify mid-beat
        rebases over .28 s instead of jumping 30-34 cm in one frame. */
     const poseA = {}; for (const [bone, x, y, z] of this.proc.pose(k)) poseA[bone] = [x, y, z];
-    const heldSides = (typeof ACT !== 'undefined' && ACT.held)
+    const heldSides = this.proc.toBase ? []   // round31: release into a layered clip ends at base, not carry -- carry pose is [] over layered clips, so ending at cradle snapped .20-.29 m to the clip arm at release expiry
+      : (typeof ACT !== 'undefined' && ACT.held)
       ? [...ACT.held.values()].filter(h => h.person === this && !h.putting).map(h => h.side) : [];
     const from = this.proc.from || null, wasBusy = this.proc.busy || [];
     const inP = this.proc.hold ? clamp(this.proc.t * 3.2, 0, 1) : clamp(k * 5, 0, 1);
@@ -9195,13 +9302,15 @@ function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p)
    had no carry to resume into). Release instead: pose [] from the live
    angles, two-phase tick blends start -> rest (carry if still busy, else
    base) over .38 s, ends exactly at rest. No-op on carry/release/no pose. */
-function procRelease(p) { if (!p || !p.proc || p.proc.carry || p.proc.name === 'release') return;
+function procRelease(p, toBase = false) { if (!p || !p.proc || p.proc.carry) return;
+  if (p.proc.name === 'release') {   // cancel release already decaying, then a layered clip starts: retarget its rest to base (sig rebase smooths it), else it ends at cradle and snaps to the clip arm
+    if (toBase && !p.proc.toBase) { p.proc.toBase = true; p.proc.busy = []; } return; }
   const from = p._procAngles;
   if (!from || !Object.values(from).some(a => a.some(v => Math.abs(v) > .01))) { procRestore(p); p.proc = null; return; }
-  const held = (typeof ACT !== 'undefined' && ACT.held)
+  const held = toBase ? [] : (typeof ACT !== 'undefined' && ACT.held)
     ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
   procRestore(p);
-  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release',
+  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', toBase,
     from, busy: held, carryBoth: held.length > 1 }; }
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
@@ -10483,6 +10592,7 @@ function faceEachOther(dur = .55) {
 const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, () => {},
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
     if (p && p.proc && p.proc.carry) p.proc = null;   // the clip owns both arms (show/drink/hug); carry re-applies at seq end
+    else if (p) procRelease(p, LAYER_CLIP.test(name));   // round31: a live gesture proc (procDur tail past its step, dinner-chat hold, cancel release) kept ticking its overlay over the clip arms until its own expiry -- FK hand dev .16-.46 vs clip alone (warmhands over eat .42, toast over wave .46, pull tail over payphone); release decays it over the clip fade-in instead, no snap, ending at base under a layered clip (release proc itself is a no-op here)
     if (suppress) suppressCount(ACT.suppress[who], suppress, 1); if (p) p.emote(name, loop); },
   () => { if (suppress) suppressCount(ACT.suppress[who], suppress, -1); });   // gating regrows the baked twin only in its owning clip, never at detach
 const procStep = (who, pose, dur, hold = false, procDur = dur) => step(dur, () => {},
@@ -10511,7 +10621,7 @@ function staffAtPost(post) {   // by post tag, so a moved post cannot retarget a
 const copySync = (c, clip, pose, dur) => { if (c && c.copy) c.copy.clipHold = { name: clip, pose, t: dur + .3 }; };
 const staffClip = (role, x, z, clip, dur = .1) => { const c = staffAt(role, x, z);
   return step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, clip, null, Math.max(dur, 1.2)); if (c && c.p) c.p.emote(clip); }); };
-const STAFF_POSE_CR = { reach: 'reach', reachL: 'showArmL', scan: 'order', pullchair: 'chairArm', holdReach: 'reach', holdchair: 'chairArm' };   // chairArm = full holdchair angles static; foldArm kneaded on the chair back (round30)
+const STAFF_POSE_CR = { reach: 'reach', reachL: 'showArmL', scan: 'scanArm', pullchair: 'chairArm', holdReach: 'holdReachArm', holdchair: 'chairArm' };   // scan/holdReach = full POSES angles verbatim, not order/reach approximations (round31)   // chairArm = full holdchair angles static; foldArm kneaded on the chair back (round30)
 const staffPose = (c, pose, dur, procDur = dur) => step(dur, () => {},
   () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, null, STAFF_POSE_CR[pose] || null, procDur); if (c && c.p) procEmote(c.p, procDur, POSES[pose], pose); });
 /* counter-placement handover: fetch/place/take all transfer at reach peak,
@@ -10529,8 +10639,8 @@ const heroTake = (who, prop, side = 'R', off = [0, -.02, .05], suppress = null) 
     ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'), .45, false, .9),
   doStep(() => attach(prop, who === 'frank' ? PEOPLE.frank : PEOPLE.sydney,
     side, off, 0, suppress)), wait(.45)];
-const staffEmote = (c, clip, dur) => step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, clip, clip === 'showway' ? 'point' : null, dur); if (c && c.p) c.p.emote(clip); });
-const staffEmoteHold = (c, clip, dur) => step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, clip, clip === 'showway' ? 'point' : null, dur); if (c && c.p) c.p.emote(clip, 'hold'); });
+const staffEmote = (c, clip, dur) => step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, clip, clip === 'showway' ? 'showwayArm' : clip === 'bow' && c && c.role !== 'waiter' ? 'bow' : null, dur); if (c && c.p) c.p.emote(clip); });   // slim chef has no bow clip: pose fallback bows the copy (waiter slim bow clip owns its arms, no overlay)
+const staffEmoteHold = (c, clip, dur) => step(dur, () => {}, () => { if (c) { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); } copySync(c, clip, clip === 'showway' ? 'showwayArm' : null, dur); if (c && c.p) c.p.emote(clip, 'hold'); });
 ACT.met = {};   // who they have already greeted: first hello vs welcome-back captions persist
 /* greet: turn to the couple, wave, caption — every staff sequence starts this way */
 const staffGreet = (c, tx, tz, first, again) => [
@@ -10676,7 +10786,7 @@ addEventListener('pointerup', actRelease); addEventListener('pointercancel', act
 actEl.addEventListener('lostpointercapture', actRelease);
 addEventListener('blur', clearActHold);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearActHold(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && actOpen) { actOpen = false; clearActHold(); actShown = ''; refreshAct(); if (actTabEl) actTabEl.focus(); } });   // keyboard: Esc collapses the drawer like the tab/✕
+addEventListener('keydown', e => { if (e.key === 'Escape' && actOpen) { actOpen = false; clearActHold(); actShown = ''; refreshAct(); if (actTabEl && !CINE_CAM.active) actTabEl.focus(); } });   // keyboard: Esc collapses the drawer like the tab/✕; during a cine shot Escape is skip/cancel and must not focus the hidden tab (Space/Enter then toggled the drawer open under the letterbox, round31)
 function toggleHandhold() {
   if (ACT.handhold) {   // letting go stays instant, anywhere
     ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say2('Let go · 放手');
@@ -10697,12 +10807,20 @@ function toggleHandhold() {
       const cx = P.x + rx * r + Math.sin(face) * f, cz = P.z + rz * r + Math.cos(face) * f;
       if (support(cx, cz, Y) !== null) { ax = cx; az = cz; break; } }
   const aside = ACT.bagsCarry ? [] : bagsAsideSteps();   // drawer carry splice asides after the walk; a direct call asides explicitly — never palms-meet with bags in his fist
+  /* round31: the spot gate allows pocketable-only hands, but nothing tucked
+     an inner-hand keepsake (her R / his L ticket or strip) away: applyCarry
+     cradled that arm over the handhold clip and the palms never met (FK gap
+     .047 empty -> .222 her ticket / .268 his / .319 both; outer-hand keepsake
+     is fine, gap unchanged). Pocket the inner hand first, like bags aside. */
+  const tuck = [...ACT.held.entries()]
+    .filter(([q, h]) => isPocketable(q) && ((h.person === PEOPLE.sydney && h.side === 'R') ||
+      (h.person === PEOPLE.frank && h.side === 'L'))).flatMap(([q]) => pocketSteps(q));
   if ((Math.hypot(FR.x - ax, FR.z - az) > .85 || Math.hypot(FR.x - P.x, FR.z - P.z) > 1.25) && support(ax, az, Y) !== null) {
     say2('Frank 走過來牽手 · Here he comes');
     PEOPLE.sydney.emote('idle', true);   // she waits: no marching in place while he walks over
-    runSeq([walkTo({ frk: [[ax, az]], frkFace: face }), ...aside], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
-  if (aside.length || ACT.bagsCarry) {   // already beside her but bags in hand: set them beside his legs first, then begin (splice asides at step 0 under bagsCarry)
-    runSeq([...aside, wait(.05)], begin, { checkpoint: true, cleanup: () => [] }); return; }
+    runSeq([...tuck, walkTo({ frk: [[ax, az]], frkFace: face }), ...aside], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
+  if (aside.length || tuck.length || ACT.bagsCarry) {   // already beside her but bags/keepsake in hand: set them aside first, then begin (splice asides at step 0 under bagsCarry)
+    runSeq([...tuck, ...aside, wait(.05)], begin, { checkpoint: true, cleanup: () => [] }); return; }
   begin();   // already beside her, hands free (or every fallback blocked: hhFar + steering still govern)
 }
 
@@ -11157,7 +11275,8 @@ function refreshAct() {
     actDrawerEl.append(hd, actRowsEl);
     actTabEl = document.createElement('button'); actTabEl.id = 'actTab'; actTabEl.setAttribute('aria-controls', 'actDrawer');
     actTabEl.innerHTML = '<span class="chev"></span><span class="cnt">0</span>';   // chevron drawn in CSS, flips via #act.open
-    actTabEl.onclick = () => { SFX.ui(); hideHint(); actOpen = !actOpen; clearActHold(); actShown = ''; refreshAct(); };   // actHold=false: click lands inside the 250 ms release window
+    actTabEl.onclick = () => { if (CINE_CAM.active) return;   // hidden under the letterbox: keyboard activation must not open the drawer mid-shot (round31)
+      SFX.ui(); hideHint(); actOpen = !actOpen; clearActHold(); actShown = ''; refreshAct(); };   // actHold=false: click lands inside the 250 ms release window
     actEl.append(actTabEl, actDrawerEl); }   // tab left, inner menu to its RIGHT (Frank): closed strip translates right, only tab sticks out
   actEl.classList.toggle('open', actOpen);
   actDrawerEl.inert = !actOpen;   // hidden drawer: no taps, no focus, until slid in
@@ -12515,6 +12634,7 @@ const seatedReachPose = (who, side) => {   // take with the landing hand, other 
   const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
     h.side !== side && !isPocketable(q));
   return other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'); };
+const authoredReachPose = who => () => seatedReachPose(who, 'R');   // authored R take/put (glass/chopsticks/tray/cookie): resolved at step start, after pocket steps, so an L take-out cradles instead of dropping to the thigh on plain reach (round31)
 /* Frank's chair pull/push pose at build time: keepsakes pocket and bags go
    beside his legs inside these seqs, so only a real held thing (his café
    cup, or one he is about to take off the table: extra) counts — pull with
@@ -13015,8 +13135,8 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
     hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);   // bag + his cocoa: aside east, carry round, aside west beside his chair
   const bothCupsFrank = cupFromFrank && cupF && !cupFFromSyd;   // both cups in Frank's hands: he hands hers back before the chair pull, never pulls through two cups (round21 residue)
   const cupReach = prop => { const sd = ACT.held.get(prop)?.side || 'R';
-    const other = [DYN.cafeCup, DYN.cafeCupF].some(q => q !== prop &&
-      ACT.held.get(q)?.person === ACT.held.get(prop)?.person);
+    const other = [...ACT.held.entries()].some(([q, h]) => q !== prop &&
+      h.person === ACT.held.get(prop)?.person && !isPocketable(q));   // other cup OR an L take-out cradles through the set-down reach (round31)
     return other ? (sd === 'L' ? 'reachLHoldR' : 'reachHoldL') : (sd === 'L' ? 'reachL' : 'reach'); };   // set down with the cup hand, other cup cradled (was reach R even for an L cup)
   const pullPoseSit = bothCupsFrank
     ? (ACT.held.get(DYN.cafeCupF)?.side === 'R' ? 'pullchairL' : 'pullchairR') : frankPullPose();   // after the hand-back one cup remains: pull with the free hand
@@ -13029,11 +13149,11 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
         Math.hypot(prop.position.x - spotAt[0], prop.position.z - spotAt[2]) < .4;
       // cups set down on the table go back in their owners' hands before anyone stands/leaves: never stranded with no holding state
       const cupBackS = cup && atSpot(DYN.cafeCup, CAFE.cupSpot)
-        ? [...pocketHeldSteps('sydney'), procStep('sydney', 'reach', .8, false, 1.0),
+        ? [...pocketHeldSteps('sydney'), procStep('sydney', () => seatedReachPose('sydney', freeHand(PEOPLE.sydney) || 'R'), .8, false, 1.0),   // cup back with the real free hand, other take-out cradles (round31)
            doStep(() => attach(DYN.cafeCup, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];   // cup in L + keepsake R (MP sit): pocket frees a hand, cup never strands on the table past a cancelled sit
       const cupBackF = cupF && atSpot(DYN.cafeCupF, CAFE.cupSpotF)
         ? [...pocketHeldSteps(cupFFromSyd ? 'sydney' : 'frank'),
-           procStep(cupFFromSyd ? 'sydney' : 'frank', 'reach', .8, false, 1.0),
+           procStep(cupFFromSyd ? 'sydney' : 'frank', () => seatedReachPose(cupFFromSyd ? 'sydney' : 'frank', freeHand(cupFFromSyd ? PEOPLE.sydney : PEOPLE.frank) || 'R'), .8, false, 1.0),   // his cup back likewise (round31)
            doStep(() => attach(DYN.cafeCupF, cupFFromSyd ? PEOPLE.sydney : PEOPLE.frank,
              freeHand(cupFFromSyd ? PEOPLE.sydney : PEOPLE.frank) || 'R', [0, -.02, .05], 0, 'prop_cup'))] : [];   // back to whoever carried it in, in their real free hand
       const steps = [...cupBackF];
@@ -13052,13 +13172,13 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
     ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes tuck away before the chair pull / cup set-down reach
     ...bagsAsideSteps(),   // beside Frank's legs BEFORE the chair pull: pullchair is a two-arm pose
     ...(bothCupsFrank ? [par([procStep('frank', cupReach(DYN.cafeCup), .55, false, 1.1),
-        procStep('sydney', 'reach', .55, false, 1.1)]),
+        procStep('sydney', () => seatedReachPose('sydney', freeHand(PEOPLE.sydney) || 'R'), .55, false, 1.1)]),   // hand-back into her free hand, take-out cradles (round31)
       doStep(() => { if (attach(DYN.cafeCup, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R',
           [0, -.02, .05], 0, 'prop_cup')) say2('你的那杯 · Yours — Frank needs a hand for your chair'); }),
       wait(.35)] : []),   // her cup back in her hand: she sets it on her half below, Frank pulls one-handed cradling his
     par([procStep('frank', pullPoseSit, .9), slideChair('cafeE', [-12.65, -0.9, -PI / 2], .9)]),   // cup in one hand: pull with the free hand, cradle the cup
     walkTo({ syd: [[-12.6, -0.9], [-12.95, -0.9]], frk: [[-12.15, -0.9]], sydFace: -PI / 2, frkFace: -PI / 2 }),
-    ...(cup && (!cupFromFrank || bothCupsFrank) ? [procStep('sydney', bothCupsFrank ? 'reach' : cupReach(DYN.cafeCup), .8, false, 1.0),
+    ...(cup && (!cupFromFrank || bothCupsFrank) ? [procStep('sydney', () => cupReach(DYN.cafeCup), .8, false, 1.0),   // resolved after the hand-back: cup side + L take-out cradle (round31)
       doStep(() => detach(DYN.cafeCup, CAFE.cupSpot, 0))] : []),   // reach pose over the table, then the cup is set down
     ...(cupFFromSyd ? [procStep('sydney', cupReach(DYN.cafeCupF), .8, false, 1.0),
       doStep(() => detach(DYN.cafeCupF, CAFE.cupSpotF, 0))] : []),   // Frank's cup on his half before she sits
@@ -13239,7 +13359,12 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
               detach(DYN.cafeCup, CAFE.cupSpot, 0);
             if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
               detach(DYN.cafeCupF, CAFE.cupSpotF, 0); } }) }] : []),
-    { label: '🧍 Stand up', fn: () => { let stood = false;
+    { info: true, label: '🧍 Stand up', fn: () => {   // info: cup-strand refusal keeps Stand up + remedies in the drawer
+        if (cup && !phase.cupTaken && !ACT.held.has(DYN.cafeCup) && !seatedTakeSide('sydney'))
+          { authoredHandsSay([['sydney', '*']]); return; }   // both hands take-outs mid-sit: her cup would strand on the table past the stand (round31)
+        if (cupF && !phase.cupFTaken && !ACT.held.has(DYN.cafeCupF) && !seatedTakeSide('frank'))
+          { authoredHandsSay([['frank', '*']]); return; }   // Frank's cup likewise, never left behind while he pulls chairs/bags
+        let stood = false;
         const c = staffAt('barista', -18.85, -5.7);
         const pullPose = frankPullPose(cupF && !phase.cupFTaken ? [DYN.cafeCupF] : []);   // his cup comes off the table into R: pulls cradle it
         const hadBagsStand = !!ACT.bagsDown || BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
@@ -13486,7 +13611,7 @@ const FROM_MANTEL_BOTTLE = [[-27.9, -46.9], [-25.6, -46.9], WT.tableS];
 const BOTTLE_STAGE = [-30.42, WALK + 1.61, -46.35];   // mantel shelf, staged during the starter trip
 const TOP = WALK + .77;   // reserved table top
 const hostWaiter = () => RSV.waiter ||= staffAt('waiter', WT.host[0], WT.host[1]);
-const wClip = (c, clip, dur) => step(dur, () => {}, () => { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); copySync(c, clip, clip === 'refill' || clip === 'wine' ? 'order' : clip === 'showway' ? 'point' : null, dur); if (c.p) { if (c.p.proc && c.p.proc.carry) c.p.proc = null; c.p.emote(clip); } });   // clip owns the arms; carry pose returns on the next walk; slim/proxy copy pours/points too (no refill/wine/showway clip in slim GLB)
+const wClip = (c, clip, dur) => step(dur, () => {}, () => { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); copySync(c, clip, clip === 'refill' || clip === 'wine' ? 'pourArm' : clip === 'showway' ? 'showwayArm' : null, dur); if (c.p) { if (c.p.proc && c.p.proc.carry) c.p.proc = null; c.p.emote(clip); } });   // clip owns the arms; carry pose returns on the next walk; slim/proxy copy pours/points too (no refill/wine/showway clip in slim GLB)
 /* waiter transfers happen at reach peak, like staffFetch/staffPlace: reach
    pose starts, prop changes hands at .4 s near peak, arm settles after —
    never a grab/put with hands already down at the end of a .9 s pose. */
@@ -14450,14 +14575,14 @@ function rsvSeatedState() {
         ? (say2('先站起來再說 · Stand up first'), refreshAct())
         : authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // glasses land in R hands: a take-out there toasts with air
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsake in an R hand: tuck it away or the glass attach refuses and the toast sips phantom portions
-        par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .4, true, .95), procStep('frank', authoredReachPose('frank'), .4, true, .95)]),   // L take-out cradles through the glass take/put (round31)
         doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .03]);
           attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .03]); }),   // stem in the fist, bowl above it (was .20 ahead: glass floated a hand-span in front of empty fingers)
         par([procStep('sydney', () => handBusy(PEOPLE.sydney, 'L') ? 'toastHoldL' : 'toast', 2.0, true), procStep('frank', () => handBusy(PEOPLE.frank, 'L') ? 'toastHoldL' : 'toast', 2.0, true),   // take-out in L cradles through the lean, never steadies on the cloth (round28)
           step(2.0, k => { if (k > .45 && !RSV._clinked) { RSV._clinked = 1; say2('To us · 敬我們'); RSV.toast = true;
             if (ACT.held.has(DYN.glassS)) sipGlass(DYN.glassS);   // only a glass really in hand loses a sip
             if (ACT.held.has(DYN.glassF)) sipGlass(DYN.glassF); } }, () => { RSV._clinked = 0; })]),   // clink at reach peak, sip level drops then — glasses meet, no pop
-        par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .4, true, .95), procStep('frank', authoredReachPose('frank'), .4, true, .95)]),   // L take-out cradles through the glass take/put (round31)
         doStep(() => { detach(DYN.glassS, [-25.68, WALK + .77, -45.72], 0);
           detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); }),
       ], null, { checkpoint: true, cancelSay: '稍等一下 · One moment',
@@ -14470,7 +14595,7 @@ function rsvSeatedState() {
         ? (say2('先站起來再說 · Stand up first'), refreshAct())
         : authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // sip parity with toast: R-authored glass attach
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // 🥂 Sip is pocket-exempt and MP skips auto-pocket: keepsake R must tuck away or both glasses sip phantom portions from the cloth
-        par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .4, true, .95), procStep('frank', authoredReachPose('frank'), .4, true, .95)]),   // L take-out cradles through the glass take/put (round31)
         doStep(() => { attach(DYN.glassS, PEOPLE.sydney, 'R', [0, -.05, .03]);
           attach(DYN.glassF, PEOPLE.frank, 'R', [0, -.05, .03]); }),
         par([procStep('sydney', () => handBusy(PEOPLE.sydney, 'L') ? 'sipGlassHoldL' : 'sipGlass', 2.0, true), procStep('frank', () => handBusy(PEOPLE.frank, 'L') ? 'sipGlassHoldL' : 'sipGlass', 2.0, true),
@@ -14480,7 +14605,7 @@ function rsvSeatedState() {
         doStep(() => { const a = ACT.held.has(DYN.glassS) ? sipGlass(DYN.glassS) : DYN.glassS.userData.sips,
           b = ACT.held.has(DYN.glassF) ? sipGlass(DYN.glassF) : DYN.glassF.userData.sips;   // attach refused = no phantom sip
           say2(a <= 0 && b <= 0 ? '喝完了 · Glasses empty — refill or next course' : '還剩幾口 · A few sips left'); }),
-        par([procStep('sydney', 'reach', .4, true, .95), procStep('frank', 'reach', .4, true, .95)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .4, true, .95), procStep('frank', authoredReachPose('frank'), .4, true, .95)]),   // L take-out cradles through the glass take/put (round31)
         doStep(() => { detach(DYN.glassS, [-25.68, WALK + .77, -45.72], 0);
           detach(DYN.glassF, [-25.92, WALK + .77, -45.72], 0); })],
         null, { checkpoint: true, cancelSay: '稍等一下 · One moment',
@@ -15168,13 +15293,13 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
   ...(BAKE.stage === 'bake' ? [{ info: true, label: '🔥 送進烤箱 Bake them', fn: () => { if (authoredHandsSay([['sydney', 'R'], ['frank', 'R']])) return;   // trays land in R hands: refused attach teleported the tray to the oven counter
       const c = bakeTeacher(); let done2 = false;
       runSeq([staffReady(c), ...bakeIslandSteps(), ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pocket take-outs tuck away: trays land in real R hands, not refused into a keepsake fist
-        par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .5, false, 1.0), procStep('frank', authoredReachPose('frank'), .5, false, 1.0)]),   // L take-out cradles through the tray/cookie take/put (round31)
         doStep(() => { attach(DYN.bakeTrayS, PEOPLE.sydney, 'R', [0, -.02, .17], 0, 'prop_plate');
           attach(DYN.bakeTrayF, PEOPLE.frank, 'R', [0, -.02, .17], 0, 'prop_plate'); }),
         wait(.5),
         walkTo({ syd: [[-15.8, -46.9]], frk: [[-15.8, -45.7]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2 + .4, .24, 4.2] }),
         arrivedOrCancel('sydney', -15.8, -46.9), arrivedOrCancel('frank', -15.8, -45.7, '等 Frank 過來 · Wait for Frank', 2.0),
-        par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .5, false, 1.0), procStep('frank', authoredReachPose('frank'), .5, false, 1.0)]),   // L take-out cradles through the tray/cookie take/put (round31)
         doStep(() => { detach(DYN.bakeTrayS, [-16.75, WALK + 1.06, -46.9], 0);
           detach(DYN.bakeTrayF, [-16.75, WALK + 1.1, -46.9], 0); say2('老師，麻煩烤一下 · Into the oven, please'); }),
         wait(.5),
@@ -15196,11 +15321,11 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
         doStep(() => { detach(DYN.bakeTrayS, [-16.75, WALK + 1.06, -46.9], 0);
           detach(DYN.bakeTrayF, [-16.75, WALK + 1.06, -45.7], 0); say2('烤好了，金黃金黃的 · Golden — careful, hot'); }),
         wait(.5),
-        par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .5, false, 1.0), procStep('frank', authoredReachPose('frank'), .5, false, 1.0)]),   // L take-out cradles through the tray/cookie take/put (round31)
         doStep(() => { attach(DYN.bakeTrayS, PEOPLE.sydney, 'R', [0, -.02, .17], 0, 'prop_plate');
           attach(DYN.bakeTrayF, PEOPLE.frank, 'R', [0, -.02, .17], 0, 'prop_plate'); }),
         wait(.5), ...bakeIslandSteps(),
-        par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .5, false, 1.0), procStep('frank', authoredReachPose('frank'), .5, false, 1.0)]),   // L take-out cradles through the tray/cookie take/put (round31)
         doStep(() => { detach(DYN.bakeTrayS, [DYN.bakeTrayS.userData.home.x, DYN.bakeTrayS.userData.home.y, DYN.bakeTrayS.userData.home.z], 0);
           detach(DYN.bakeTrayF, [DYN.bakeTrayF.userData.home.x, DYN.bakeTrayF.userData.home.y, DYN.bakeTrayF.userData.home.z], 0);
           BAKE.stage = 'box'; done2 = true; say2('先吃一塊熱的，剩下的裝盒 · One warm, then box the rest'); }),
@@ -15211,7 +15336,7 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
         onCancel: () => { if (!done2) { resetBakeTrays(); setTrayStage(DYN.bakeTrayS, 'decorated');
           setTrayStage(DYN.bakeTrayF, 'decorated'); BAKE.stage = 'bake'; } } }); } }] : []),
   ...(BAKE.stage === 'box' && !BAKE.ate ? [{ info: true, label: '🍪 先吃一塊 Eat one warm', fn: () => authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([...bakeIslandSteps(), ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // warm cookies R gated; a take-out in L cradles through eatR (round29, was dead code under the either-hand gate)
-      par([procStep('sydney', 'reach', .5, false, 1.0), procStep('frank', 'reach', .5, false, 1.0)]),
+      par([procStep('sydney', authoredReachPose('sydney'), .5, false, 1.0), procStep('frank', authoredReachPose('frank'), .5, false, 1.0)]),   // L take-out cradles through the tray/cookie take/put (round31)
       doStep(() => { attach(DYN.warmCookieS, PEOPLE.sydney, 'R', [0, -.02, .06], 0, 'prop_plate');   // the cookie leaves the tray into her hand; tray cookie hides only once eaten (below)
         attach(DYN.warmCookieF, PEOPLE.frank, 'R', [0, -.02, .06], 0, 'prop_plate'); }),
       wait(.4),
@@ -15954,12 +16079,12 @@ function hotpotSeatedState(phase = {}) {
     ...(HP.served ? [{ info: true, label: '🥢 開動', fn: () => partialStand() ? (say2('先站起來再說 · Stand up first'), refreshAct())
         : authoredHandsSay([['sydney', 'R'], ['frank', 'R']]) ? undefined : runSeq([   // chopsticks R gated; a take-out in L cradles instead of steadying the pot (seatedEatHoldL, round29)
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // chopsticks land in real R hands, not refused into keepsake fists
-        par([procStep('sydney', 'reach', .4, true, .85), procStep('frank', 'reach', .4, true, .85)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .4, true, .85), procStep('frank', authoredReachPose('frank'), .4, true, .85)]),   // L take-out cradles through the chopstick take/put (round31)
         doStep(() => { attach(DYN.chopS, PEOPLE.sydney, 'R', [0, -.02, .02]);
           attach(DYN.chopF, PEOPLE.frank, 'R', [0, -.02, .02]); }),   // chopsticks picked up at reach peak, never teleported into fists
         wait(.4),
         par([procStep('sydney', seatedPose('sydney', false, DYN.chopS), 2.6, true), procStep('frank', seatedPose('frank', false, DYN.chopF), 2.6, true)]),   // take-out in L cradles, never steadies the pot through it (round28)
-        par([procStep('sydney', 'reach', .4, true, .85), procStep('frank', 'reach', .4, true, .85)]),
+        par([procStep('sydney', authoredReachPose('sydney'), .4, true, .85), procStep('frank', authoredReachPose('frank'), .4, true, .85)]),   // L take-out cradles through the chopstick take/put (round31)
         doStep(() => { say2('好燙，慢慢吃 · Careful, it’s hot');
           detach(DYN.chopS, [13.82, WALK + .8, -70.98], 0); detach(DYN.chopF, [14.38, WALK + .8, -71.42], 0); }), wait(.4)], null,
         { checkpoint: true, cleanup: () => [doStep(() => {   // chopsticks have no put-back: ✕ must not occupy both hands forever
@@ -16269,13 +16394,13 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
       cam: sydIn ? [PI / 2 - .6, .22, 5.0] : [-PI / 2 + .6, .22, 5.0] }),
     arrivedOrCancel('frank', frankMark(frkIn)[0], frankMark(frkIn)[1], 'Could not reach the door · 沒走到門邊，先拿著', 1.0),   // no set-down/open mime from wherever a blocked walk gave up (detach would teleport his R item to the leaf)
     arrivedOrCancel('sydney', sydMark(sydIn)[0], sydMark(sydIn)[1], '等 Sydney 過來 · Wait for Sydney', 1.0),
-    ...(heldR ? noCancel([procStep('frank', 'reach', .5, false, 1.0),
+    ...(heldR ? noCancel([procStep('frank', authoredReachPose('frank'), .5, false, 1.0),   // L bag/item cradles through the door set-down/pick-up (round31)
       doStep(() => { detach(heldR.prop, setDownAt, 0);
         say2(heldR.isBag ? 'Bags down a moment · 先放下袋子' : 'Set it down a moment · 先放下手上的東西'); }), wait(.4)]) : []),
     par([clipStep('frank', 'opendoor', 1.6, false, 'prop_door'), doorSwing(-1.85, 1.4)]),
     Object.assign(doStep(() => say2('After you · 請先')), { noCancel: true }),
     Object.assign(walkTo({ syd: [sydMark(!sydIn)], sydFace: sydIn ? -PI / 2 : PI / 2 }), { noCancel: true }),   // leaf open, she is through it
-    ...(heldR ? noCancel([procStep('frank', 'reach', .5, false, 1.0),
+    ...(heldR ? noCancel([procStep('frank', authoredReachPose('frank'), .5, false, 1.0),   // L bag/item cradles through the door set-down/pick-up (round31)
       doStep(() => doorReattach(heldR)), wait(.4)]) : []),   // picked back up before he follows her through (or stays, when split)
     ...(split ? [] : [Object.assign(walkTo(sydIn
         ? { frk: [[21.9, -67.15, CF]], frkFace: -PI / 2 }
@@ -16750,7 +16875,13 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
               if (v) { CINE_PLAY.state = 'playing'; const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } refreshAct(); } }
           : CINE_PLAY.state === 'playing' ? { label: '⏸️ 暫停', fn: () => { if (CINE_PLAY.vid) CINE_PLAY.vid.pause(); refreshAct(); } } : null,
          { label: '⏹️ 停止播放', fn: () => cineStop() }].filter(Boolean)),
-    { label: '🧍 Stand up', fn: () => { let stood = false, down = false; runSeq([   // standing never stops the film or the credits: only walking out of the auditorium does
+    { info: true, label: '🧍 Stand up', fn: () => {   // info: armrest-strand refusal keeps Stand up + remedies in the drawer
+        for (const who of ['sydney', 'frank']) {   // armrest items need real landing hands: two items + one free hand (take-out in the other) strands the second on the armrest past the stand (round31)
+          const mine = items.filter(it => it.person === PEOPLE[who] && !ACT.held.has(it.q)).length;
+          const hands = ['R', 'L'].filter(side => ![...ACT.held.entries()].some(([q, h]) =>
+            h.person === PEOPLE[who] && h.side === side && !isPocketable(q))).length;
+          if (mine > hands) { authoredHandsSay([[who, '*']]); return; } }
+        let stood = false, down = false; runSeq([   // standing never stops the film or the credits: only walking out of the auditorium does
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pocket take-outs seated: tuck away or the armrest item's original hand refuses and it strands on the armrest past the stand
         doStep(() => { reattachItems(); FILM_SHOW = null; if (CINE_PLAY.watched) FILM_PICK = null; }),   // each item back to its own hand; a watched film's pick is spent on standing (unwatched pick survives a popcorn run)
         par([standUp('sydney', [CINE.shX, CINE.sydZ], CINE.shY), standUp('frank', [CINE.shX, CINE.frkZ], CINE.shY)]),
@@ -17510,7 +17641,7 @@ function blobTick() {
   for (const c of CREW) if (c.on && c.p) blobPut(c.x, c.y, c.z, c.ry);
   for (const e of CROWD) if (e._live && e.obj) blobPut(e.x, e.y, e.z, e.ry, e.sitAmt > .5 ? .72 : 1);   // seated: smaller/softer, still on the floor
   for (const e of impList) { if (e.tourHold || (e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // held actor: no shadow for the hidden body (round30, tourTick holds after crowdTick, blobTick runs after tourTick); stale impList entry whose full model just landed already got its blob above: double-dark shadow until the next pick
-    blobPut(e.x, e.y, e.z, e.ry, e.seat !== undefined ? .72 : 1); }   // proxies grounded too: no shadow read as floating grey ghosts
+    blobPut(e.x, e.y, e.z, e.ry, (e.sitAmt ?? (e.seat !== undefined ? 1 : 0)) > .5 ? .72 : 1); }   // proxies grounded too: no shadow read as floating grey ghosts; seated scale by sitAmt like the full tier above (round31: seat-defined seq sitters standing at their mark got the small seated blob, popping at the tier swap)
   BLOBS.count = _blobN; BLOBS.instanceMatrix.needsUpdate = true;
 }
 
