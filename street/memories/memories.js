@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=12', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=13', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -283,10 +283,11 @@
   // Frank's films for the cinema: phone-sized mp4s sealed with the vault key (films/<k>.bin = 12-byte IV + AES-GCM),
   // fetched only when she presses play in her seat, decrypted in memory into a blob URL. Never cached decrypted.
   const FILMS = { thunderwu: { url: 'films/thunderwu.bin?v=2', title: '吳雷霆特攻隊', sub: 'THUNDERWU · 2 分鐘', size: 16221657 } };
+  const EXTRA = { credits: { url: 'films/credits.bin?v=1', title: 'Credits', size: 2118007 } };   // the shared end-credits loop: not a ticket-window film
   const filmURL = {}, filmP = {};
   function film(k, onProgress) {
     if (filmURL[k]) return Promise.resolve(filmURL[k]);
-    const f = FILMS[k]; if (!f || !KEY) return Promise.reject(new Error('locked'));
+    const f = FILMS[k] || EXTRA[k]; if (!f || !KEY) return Promise.reject(new Error('locked'));
     return filmP[k] || (filmP[k] = (async () => {
       const r = await fetch(new URL(f.url, new URL('.', HERE)).href); if (!r.ok) throw new Error('film ' + r.status);
       let buf;
