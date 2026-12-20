@@ -9637,7 +9637,7 @@ function refreshAct() {
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
   for (const s of near) { const lab = typeof s.label === 'function' ? s.label() : s.label;   // dynamic labels: buy-all total incl. held pieces, sushi plates due — the drawer price is the charged price
-    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag|轉扭蛋|結帳 Pay for sushi/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
+    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|還圍裙 Return the aprons|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag|轉扭蛋|結帳 Pay for sushi/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
     btns.push({ id: s.id, label: lab, fn: s.fn, info,
       prio: s.prio ?? (/pays at the till|結帳 Pay for sushi/.test(lab) ? 1 : info ? 4 : 2),
       must: /pays at the till|結帳 Pay for sushi/.test(lab) }); }
@@ -10326,15 +10326,18 @@ function checkoutSeq(item, till = null, opts = {}) {
       (holders[a] === holders[b] ? (sides[a] === sides[b] ? a - b : sides[a] === 'R' ? -1 : 1)
         : holders[a] === 'sydney' ? -1 : 1));
     const out = []; rank.forEach((itemIdx, r) => out[itemIdx] = slots[Math.min(r, slots.length - 1)]); return out; })();
+  let apparelPlaced = 0;   // flat apparel wider than the slot spacing (top .65 / hoodie .67 vs .42-.5 slots): stagger each piece toward the clerk so overlapping sleeves layer like a pile, never coplanar z-fight at phone zoom
   const placeSteps = items.map((it, i) => [it, i]).filter(([it]) => !it.userData.collection).flatMap(([it, i]) => {
     const sd = sides[i];
+    const depthOff = ['wardrobeTop', 'garment'].includes(it.userData.shopItem)
+      ? Math.sin(T.face) * (apparelPlaced++) * .07 : 0;   // toward the clerk (west plush / east fashion): first piece at the counter centre, later pieces behind it, all on the counter top
     const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[holders[i]] &&
       h.side !== sd && !items.slice(0, i).includes(q));
     const pose = sd === 'L' ? (otherBusy ? 'reachLHoldR' : 'reachL') : (otherBusy ? 'reachHoldL' : 'reach');
     return [procStep(holders[i], pose, .45, false, .9),
       doStep(() => { if (ACT.held.get(it)?.person === PEOPLE[holders[i]]) {
           if (collItems.length) { detach(it); it.visible = false; }   // buy-all: counter holds the 15, clerk bags held pieces straight away
-          else detach(it, [T.counterX, WALK + 1.06, slotZ[i]], T.face + PI); }   // print faces the holder across the counter (was ry=0: hoodie/plush prints sideways); holder-rank slots never stack
+          else detach(it, [T.counterX + depthOff, WALK + 1.06, slotZ[i]], T.face + PI); }   // print faces the holder across the counter (was ry=0: hoodie/plush prints sideways); holder-rank slots never stack, apparel layers in depth
         if (!i) say2(collItems.length ? '手上這些也一起 · These too — straight into the bag'
           : items.length > 1 ? 'These, please · 這些，謝謝' : 'This one, please · 這個，謝謝'); }),
       wait(.45)]; });
@@ -11195,7 +11198,8 @@ function buyAllPochacco() {
       if (grp === 'plush') { const j = items.slice(0, i + 1).filter(q => q.userData.collGroup === 'plush').length - 1;
         it.position.set(-19.02, WALK + 1.06, -37.45 + j * .34); }   // spread over the counter (z-37.6..-35.2): .34 clears .28-tall plush
       else { const j = items.slice(0, i + 1).filter(q => q.userData.collGroup !== 'plush').length - 1;
-        it.position.set(-18.52, WALK + 1.06, -37.5 + j * .30); }   // .30 merch spacing (was .24: .45-tall apparel interpenetrated)
+        it.position.set(-18.52, WALK + 1.06,
+          [-37.38, -36.96, -36.54, -36.12, -35.80, -35.56, -35.34, -35.12][j]); }   // measured GLB widths (tee .41, hoodie .38, tote/cap .18): uniform .30 spacing overlapped the apparel .08-.11 coplanar and hung the first tee .11 off the counter's south end; these slots clear each other, the south end (-37.6) and the card reader (-34.95)
       it.rotation.y = PI / 2; it.visible = false; });
     const held = heldShopItems().filter(it => tillOf(it) === TILLS.plush);
     /* loading took time: she may have walked off, sat down, set the bags
@@ -12893,13 +12897,17 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
     arrivedOrCancel('frank', -17.05, -13.85),   // bags never arc from the counter to wherever Frank gave up
     arrivedOrCancel('sydney', -16.6, -14.6, null, 2.0),
     ...staffGreet(c, -17.05, -13.85, 'These two bags? · 這兩袋嗎？', 'More bags? · 還有袋子？'),
+    ...pocketHeldSteps('frank'),   // keepsake in one hand: pocket it here (MP skips the wrapper auto-pocket) or that bag's attach refuses into the keepsake fist and strands on the counter under an 'I got these' caption
     // bags rest on the counter: clerk reaches toward the handles (no attach), Frank takes both at pullchair peak
     par([staffPose(c, 'pullchair', .55, 1.1), procStep('frank', 'pullchair', .55, false, 1.1)]),
     doStep(() => { if (ACT.held.has(DYN.shopBag)) { detach(DYN.shopBag); DYN.shopBag.visible = false; }   // purchases merge into these two bags, never a third
-      attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']);
-      attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']);
-      ACT.base.frank = 'carryboth'; PEOPLE.frank.emote('carryboth', 'hold');
-      say2('I got these · 我來拿'); ACT.staffHold.delete(c); }),
+      const gotA = attach(DYN.bagA, PEOPLE.frank, 'L', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']);
+      const gotB = attach(DYN.bagB, PEOPLE.frank, 'R', [0, -.34, .02], 0, ['prop_bagL', 'prop_bagR', 'prop_bag']);
+      const nb = BAG_PROPS().filter(b => ACT.held.get(b)?.person === PEOPLE.frank).length;
+      ACT.base.frank = nb >= 2 ? 'carryboth' : nb === 1 ? 'carrybag' : null;
+      if (ACT.base.frank) PEOPLE.frank.emote(ACT.base.frank, 'hold');
+      say2(gotA && gotB ? 'I got these · 我來拿' : '先拿一袋 · Got one bag — the other is still on the counter');
+      ACT.staffHold.delete(c); }),   // caption/base from the attach truth, never carryboth over one bag
     wait(.55),
   ], () => { if (ACT.held.has(DYN.bagA) && ACT.held.has(DYN.bagB)) {
       if ([...ACT.held.values()].some(h => h.person === PEOPLE.sydney)) restoreHeldState();   // gift in her hand keeps its state; put-bags-back derives from ACT.held
@@ -14264,9 +14272,9 @@ function hotpotSeatedState(phase = {}) {
           if (!frkUp && PEOPLE.frank) { PEOPLE.frank.busy = Infinity; PEOPLE.frank.base = 'sit'; }
           if (sydUp && frkUp) { SFX.duck(.72); heroesIdle(); setState(null); } } }); };
   return { kind: 'seated', lockMove: true, buttons: () => [
-    ...(HP.stage === 'order' ? [{ label: '🍲 點雙人套餐 NT$880', fn: orderFn }] : []),
+    ...(HP.stage === 'order' ? [{ info: true, label: '🍲 點雙人套餐 NT$880', fn: orderFn }] : []),   // info: partial-stand refusal keeps Stand up in the drawer (café/sushi parity)
     ...(HP.stage === 'pay' ? [{ label: '🧾 結帳 NT$880', fn: () => payFn() }] : []),   // pay button: no continuation, they stay seated
-    ...(HP.served ? [{ label: '🥢 開動', fn: () => partialStand() ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
+    ...(HP.served ? [{ info: true, label: '🥢 開動', fn: () => partialStand() ? (say2('先站起來再說 · Stand up first'), refreshAct()) : runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // chopsticks land in real R hands, not refused into keepsake fists
         doStep(() => { attach(DYN.chopS, PEOPLE.sydney, 'R', [0, -.02, .08]);
           attach(DYN.chopF, PEOPLE.frank, 'R', [0, -.02, .08]); }),
@@ -14876,7 +14884,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
       say2(show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night'); }),
   ], () => { if (!seated && physSeated()) { seated = true; FILM_SHOW = show; }   // force-cancel in the sit par: bodies down = seated, screen keeps this show
       return seated ? setState({ kind: 'seated', lockMove: true, buttons: () => [
-    ...items.flatMap(it => [{ label: it.q.userData.trash ? '🗑️ ' + it.q.userData.edible.trashLabel + ' — ' + (it.q.userData.label || it.label) + ' (stand up to throw away)' : it.label,   // two empty cups: named, not identical trash buttons
+    ...items.flatMap(it => [{ info: true, label: it.q.userData.trash ? '🗑️ ' + it.q.userData.edible.trashLabel + ' — ' + (it.q.userData.label || it.label) + ' (stand up to throw away)' : it.label,   // two empty cups: named, not identical trash buttons
       fn: () => { if (it.q.userData.trash) { say2('站起來再丟 · Stand up, then throw it away'); refreshAct(); return; }
         if (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit') {
           say2('先站起來再說 · Stand up first'); refreshAct(); return; }
@@ -14906,7 +14914,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
         () => refreshAct(),
         { checkpoint: true, cleanup: () => [doStep(back)], onCancel: back }); } },
       ...(it.q === DYN.popcorn || it.q.userData.trash ? [] :   // ask Frank: he takes it from the armrest, one shared portion, back it goes
-        [{ label: '🙋 Ask Frank to ' + (it.drink ? 'drink' : 'eat') + ' ' +
+        [{ info: true, label: '🙋 Ask Frank to ' + (it.drink ? 'drink' : 'eat') + ' ' +
              it.label.replace(/^\S+ (Eat|Drink) /, ''),
            fn: () => (PEOPLE.sydney?.base !== 'sit' || PEOPLE.frank?.base !== 'sit')
              ? (say2('先站起來再說 · Stand up first'), refreshAct())
@@ -14930,7 +14938,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
     sydFreeOrPocket() && frkObserverOrPocket() ? { label: '👏 Clap', fn: () => runSeq([   // concessions sit on the armrest, hands are free: Clap survives popcorn+cola (Watch when a ticket is out in her hand)
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // never clap through a keepsake
         par([clipStep('sydney', 'clap', 2.0), clipStep('frank', 'clap', 2.0)])]) }
-        : { label: '🎬 Watch', fn: () => say2(show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night') },
+        : { info: true, label: '🎬 Watch', fn: () => say2(show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night') },
     { label: '🧍 Stand up', fn: () => { let stood = false, down = false; runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pocket take-outs seated: tuck away or the armrest item's original hand refuses and it strands on the armrest past the stand
         doStep(() => { reattachItems(); FILM_SHOW = null; }),   // each item back to its own hand, rim grip for the bucket
