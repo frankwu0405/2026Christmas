@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=8', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=9', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -279,6 +279,49 @@
     const h = show(p, null, null, 0); p.querySelector('.mem-btn').onclick = () => h.close(); return true;
   }
 
+  /* ---------------- films ---------------- */
+  // Frank's films for the cinema: phone-sized mp4s sealed with the vault key (films/<k>.bin = 12-byte IV + AES-GCM),
+  // fetched only when she presses play in her seat, decrypted in memory into a blob URL. Never cached decrypted.
+  const FILMS = { thunderwu: { url: 'films/thunderwu.bin?v=1', title: '吳雷霆特攻隊', size: 6408620 } };
+  const filmURL = {}, filmP = {};
+  function film(k, onProgress) {
+    if (filmURL[k]) return Promise.resolve(filmURL[k]);
+    const f = FILMS[k]; if (!f || !KEY) return Promise.reject(new Error('locked'));
+    return filmP[k] || (filmP[k] = (async () => {
+      const r = await fetch(new URL(f.url, new URL('.', HERE)).href); if (!r.ok) throw new Error('film ' + r.status);
+      let buf;
+      if (r.body && r.body.getReader) {
+        const rd = r.body.getReader(), parts = []; let got = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+          onProgress && onProgress(Math.min(.99, got / f.size)); }
+        buf = new Uint8Array(got); let o = 0; for (const q of parts) { buf.set(q, o); o += q.length; }
+      } else buf = new Uint8Array(await r.arrayBuffer());
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12) }, KEY, buf.subarray(12));
+      return filmURL[k] = URL.createObjectURL(new Blob([pt], { type: 'video/mp4' }));
+    })().finally(() => { filmP[k] = null; }));
+  }
+  // full-screen player over the town; ✕ (or the end of the film) closes it and calls onClose
+  function playFilm(k, onClose) {
+    const f = FILMS[k]; if (!f) return false;
+    const v = document.createElement('div');
+    v.style.cssText = 'position:fixed;inset:0;z-index:40;background:#000;display:grid;place-items:center;color:#f6eee2;font:700 16px ' + SANS.replace(/"/g, "'");
+    v.innerHTML = '<div class="xt-film-msg" style="text-align:center;line-height:1.9">《' + esc(f.title) + '》<br><span style="font-weight:400;font-size:14px;opacity:.75">影片準備中… <b>0%</b></span></div>' +
+      '<button aria-label="關閉" style="position:absolute;top:max(12px,env(safe-area-inset-top));right:14px;z-index:2;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font:700 20px ' + SANS.replace(/"/g, "'") + '">✕</button>';
+    document.body.appendChild(v);
+    let shut = false; const vid = document.createElement('video');
+    const close = () => { if (shut) return; shut = true; try { vid.pause(); } catch (e) {} v.remove(); onClose && onClose(); };
+    v.querySelector('button').onclick = close;
+    const pct = v.querySelector('b');
+    film(k, x => { if (pct) pct.textContent = Math.round(x * 100) + '%'; }).then(url => {
+      if (shut) return;
+      vid.src = url; vid.controls = true; vid.playsInline = true; vid.setAttribute('playsinline', '');
+      vid.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000';
+      vid.onended = close; v.querySelector('.xt-film-msg').replaceWith(vid);
+      const pr = vid.play(); if (pr && pr.catch) pr.catch(() => {});   // blocked autoplay: the controls' play button is right there
+    }).catch(() => { if (!shut) v.querySelector('.xt-film-msg').innerHTML = '影片沒載入成功<br><span style="font-weight:400;font-size:14px;opacity:.75">網路順一點再試一次</span>'; });
+    return true;
+  }
+
   /* ---------------- memory cards ---------------- */
   const seen = new Set();
   let stepsCardOwed = false;   // steps fired while locked: one-shot per session at the corner, so it is owed on unlock (mirror midnightCardOwed)
@@ -444,7 +487,7 @@
   })();
 
   window.MEM = {
-    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null,
+    lock, card, gallery, photos: id => (DATA && DATA[id] && DATA[id].photos) || null, poster: k => (POSTERS && POSTERS[k]) || null, films: () => (KEY ? Object.keys(FILMS) : []), filmTitle: k => FILMS[k] && FILMS[k].title, playFilm,
     get relockVisible() { return !!relockBtn; }, menu: (k, cb) => (k === 'cafe' ? cafeMenu(cb) : dineMenu()), midnight: goMidnight,
     clearOrder: () => { lastOrder = null; },   // the waiter consumes the pick at the order beat
     // refresh recovery (xt-state-v1 in src.html): seen cards + midnight, no replay
