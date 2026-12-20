@@ -5020,7 +5020,7 @@ let LIB = null, SKU = null;
 const libs = () => { if (!LIB) { LIB = withTimeout(import('three/addons/utils/SkeletonUtils.js'), 10000, 'SkeletonUtils')
     .then(S => { SKU = S; return S; });
   LIB.catch(() => { LIB = null; }); } return LIB; };   // a hung import must not wedge hero/crowd loads
-const SRC = {};
+const SRC = {}, SRC_FAIL = {};   // file-level load failure backoff (round39, below)
 const PRIO = { sydney: 0, frank: 1, pianist: 4 };
 function source(f) { if (!SRC[f]) { SRC[f] = loadGLB('chars/' + f + '.glb', PRIO[f] ?? 2).then(g => {
   // measure the body only: emote props ride along hidden (scale 0), and a hidden prop parked at y = -1 would
@@ -5031,8 +5031,20 @@ function source(f) { if (!SRC[f]) { SRC[f] = loadGLB('chars/' + f + '.glb', PRIO
   if (bb.isEmpty()) bb.setFromObject(g.scene);
   // a little self-light from their own paint so faces stay readable in the night street; fog:false = no fog on people (Frank), matching the proxies so full models don't pop at the swap
   g.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (!m.userData.lit && m.color) { m.userData.lit = 1; m.fog = false; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .22; } } });   // same soft self-light on textured and plain parts (hands, cuffs), so plain parts don't read dark at night
+  delete SRC_FAIL[f]; delete SRC_FAIL[f + 'n'];
   return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
-    SRC[f].catch(() => delete SRC[f]); } return SRC[f]; }   // a timed-out load must not poison every retry
+    // crew preload role backoff round39: round38 recorded the failure on
+    // the ONE crew member preload picked, so the next pick rotated to a
+    // same-role colleague (3 cinema / 2 chef / 2 waiter within preload
+    // range) with no backoff and re-fetched the same failing file --
+    // 9 fetches in ~7 s for cinema vs the sim's 5/60 s single-member
+    // count, and a fresh member reset the dead count. Record once per
+    // FILE here (shared promise): preload respects it role-wide, dead
+    // after 3 like round38; ensureCrew/live retry + hero loadHero keep
+    // their own member/hero backoff and a success clears this.
+    SRC[f].catch(() => { delete SRC[f];
+      const n = SRC_FAIL[f + 'n'] = (SRC_FAIL[f + 'n'] || 0) + 1;
+      SRC_FAIL[f] = n >= 3 ? Infinity : T + 2 ** n; }); } return SRC[f]; }   // a timed-out load must not poison every retry
 const LOOPABLE = /^(idle|walk|run|play|handhold_.+|bags_.+)$/;   // only these clips are authored to loop; other emotes clamp on end pose
 /* walk stance phase-warp: FK of the shipped clip shows the planted foot's
    fore-aft speed oscillating 0.62x-1.32x of ground speed inside every step
@@ -5755,12 +5767,11 @@ function crewUpdate(dt) {
       // and record the failure on the crew member like ensureCrew does
       // (sim: 361 fetches/60 s -> 5). Still at most 2 fetches per pick.
       CREW.filter(c => !SRC[ROLE_FILE[c.role]] && !c.dead && T >= (c.retryAt || 0) &&
+          T >= (SRC_FAIL[ROLE_FILE[c.role]] || 0) &&   // role-wide file backoff (round39): a same-role colleague must not rotate past the picked member's backoff
           Math.min(distP(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
         .sort((a, b) => dist(a) - dist(b))
         .filter(c => !seenRole.has(c.role) && seenRole.add(c.role)).slice(0, 2)
-        .forEach(c => source(ROLE_FILE[c.role]).catch(() => {
-          c.fails = (c.fails || 0) + 1; if (c.fails >= 3) c.dead = true;
-          c.retryAt = T + Math.min(30, 2 ** c.fails); })); }
+        .forEach(c => source(ROLE_FILE[c.role]).catch(() => {})); }   // failure recorded once per file in source() (round39), not per picked member
     for (const c of CREW) { const on = live.includes(c); if (on) ensureCrew(c);
       if (on && !c._wasOn && c.p && c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) {
         c.p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // hero returns at the copy's phase at ANY speed: standing copy settled to passing while the crew phase stayed split, swap popped feet apart then settle-stepped
@@ -6076,8 +6087,18 @@ function crowdSrc(n) { if (!CSRC[n]) { CSRC[n] = Promise.all([loadGLB('chars/cro
         for (const m of CFACE_MATS) { m.map = CFACE; m.needsUpdate = true; } if (old) { _anisoTex.delete(old); old.dispose(); } }, 3000); });   // round37 ANISO: disposed face texture stayed registered, a dock/undock ANISO change set needsUpdate on it and re-uploaded the dead texture
     CFACE.colorSpace = THREE.SRGBColorSpace; CFACE.flipY = false; CFACE.wrapS = THREE.RepeatWrapping; CFACE.anisotropy = ANISO; _anisoTex.add(CFACE); };
     loadFace(asset('chars/crowd/face.jpg'), true); }
-  g.scene.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g.scene); return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
-  CSRC[n].catch(() => delete CSRC[n]); } return CSRC[n]; }
+  g.scene.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g.scene);
+  delete CSRC_FAIL[n]; delete CSRC_FAIL[n + 'n'];
+  return { g, h: bb.max.y - bb.min.y, y0: bb.min.y }; });
+  // crowd fail once round39: the pick loader attaches one catch PER
+  // PERSON to the shared model promise, and each catch incremented the
+  // model fail count -- 5 students in the cap turned a first failure
+  // into 2**5 = the 30 s cap at once (proxy-only at touching distance
+  // for half a minute, the exact outcome the prefetch comment warns
+  // against), and the count never decayed. Record once per attempt
+  // here; pick/prefetch catches only clear their own loading flag.
+  CSRC[n].catch(() => { delete CSRC[n];
+    CSRC_FAIL[n] = T + Math.min(30, 2 ** (CSRC_FAIL[n + 'n'] = (CSRC_FAIL[n + 'n'] || 0) + 1)); }); } return CSRC[n]; }
 // one Lambert program for everyone: face from the shared picture, the rest from vertex colours; clothes (alpha 0) take a hue turn; fog:false = no fog on people, matching the proxies (no brightness step at the swap)
 function crowdMat(hue, val) {
   const m = new THREE.MeshLambertMaterial({ map: CFACE, vertexColors: true, fog: false }), u = { uHue: { value: hue }, uVal: { value: val }, uSelf: { value: .24 } }; CFACE_MATS.add(m);
@@ -8195,9 +8216,8 @@ function crowdTick(dt) {
     for (const e of crowdLive) if (!pick3Set.has(e)) { e.on = false; e._live = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick3) { e.on = true; e._live = true; if (e.obj) e.obj.visible = true;
       else if (!e.loading && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue
-        crowdSrc(e.m).then(s => { delete CSRC_FAIL[e.m]; delete CSRC_FAIL[e.m + 'n']; MAKEQ.push([e, s]); })
-          .catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; delete CSRC[e.m];
-            CSRC_FAIL[e.m] = T + Math.min(30, 2 ** (CSRC_FAIL[e.m + 'n'] = (CSRC_FAIL[e.m + 'n'] || 0) + 1)); }); } }
+        crowdSrc(e.m).then(s => { MAKEQ.push([e, s]); })   // fail/success recorded once per model in crowdSrc (round39)
+          .catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; }); } }
     crowdLive = pick3;
     const impR = [80, 72, 55, 55][GOV.tier];   // governor demotion must not widen the cardboard population
     // no |e.y-Y| filter: from bridge/terrace/atrium 2F the street crowd below
@@ -8221,7 +8241,7 @@ function crowdTick(dt) {
       .sort((a, b) => (a._dlCam - 20 * (a._centreW || 0)) - (b._dlCam - 20 * (b._centreW || 0)))
       .filter(e => !_preModels.has(e.m) && _preModels.add(e.m))   // per-MODEL not per-person: two people in one outfit wasted both slots; cached models need no warming
       .slice(0, GOV.tier === 0 ? 3 : 2).forEach(e => { e.prefetched = true;   // centre-first distinct models she is walking toward; decode queue serial/prio unchanged, ceiling is the same 16 cached sources   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
-        crowdSrc(e.m).catch(() => { CSRC_FAIL[e.m] = T + Math.min(30, 2 ** (CSRC_FAIL[e.m + 'n'] = (CSRC_FAIL[e.m + 'n'] || 0) + 1)); }); }); }   // same exponential backoff as the pick loader: a flat 30 s prefetch failure blocked must-draw loading for half a minute (proxy-only at touching distance)
+        crowdSrc(e.m).catch(() => {}); }); }   // same exponential backoff as the pick loader, recorded once in crowdSrc (round39): a flat 30 s prefetch failure blocked must-draw loading for half a minute (proxy-only at touching distance)
   if (MAKEQ.length > 1) MAKEQ.sort((a, b) => (a[0]._makePri ?? 2) - (b[0]._makePri ?? 2) || (a[0]._pickScore || 0) - (b[0]._pickScore || 0));   // sort closure every frame even with an empty queue
   for (let built = 0; MAKEQ.length && built < 2;) { const [e, s] = MAKEQ.shift();
     if (!e.on) { e.loading = false; continue; }   // stale (demoted/behind since pick): building a hidden model ate the frame slot a centre person needed; clear loading or they stay proxy forever

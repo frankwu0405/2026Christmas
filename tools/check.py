@@ -358,6 +358,14 @@ def main():
                         ("dine refill-clear upgrade round38", "need upgraded to clear during refill fetch swaps as a clear, no empty-fork phases"),
                         ("pool switch-recreate round38", "evicted kind recreates only against stale/previous-venue near victim, no cascade/stream break")]:
         check(needle in src, f"street round38-world: {why}", needle[:60])
+    # Round39 world invariants: file/model-level load-failure backoff
+    # recorded once (same-role crew rotation + per-person crowd catches
+    # must not multiply it), MP half-open socket watchdog.
+    for needle, why in [("crew preload role backoff round39", "failing role file backoff is role-wide, same-role colleague cannot rotate past it"),
+                        ("crowd fail once round39", "shared crowd model failure counted once per attempt, not per person in cap")]:
+        check(needle in src, f"street round39-world: {why}", needle[:60])
+    check("Half-open watchdog (round39)" in mpjs and "msg.t === 'pong'" in mpjs,
+          "mp.js round39-world: open-no-welcome + act3 ping/pong silence reconnect, pre-act3 no ping verdict")
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
