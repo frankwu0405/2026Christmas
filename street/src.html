@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220t';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220u';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -5396,10 +5396,10 @@ const CR_ONCE = /^(shoot|patrol|wave)$/;   // one-shot-shaped clips: clamp, neve
 function crowdPlay(e, n, fade = .4) { if (e.cur === n || !e.acts[n]) return; const a = e.acts[n];
   if (e.cur) { if (n === 'walk' && e.cur !== 'idle') { e.acts[e.cur].stop(); e.acts[e.cur].weight = 0; } else fadeOutFrom(e.acts[e.cur], fade); }   // action->walk: fading full-body clip dilutes leg excursion 1/(1+f) (action-legs stop); other fades preserve effective weight (anim)
   if (n === 'walk') for (const [m, b] of Object.entries(e.acts)) if (m !== 'walk' && m !== 'idle' && b !== a) fadeOutFrom(b, .03);   // stale clip from previous transition kept diluting walk excursion (anim)
-  if (n !== 'walk' && n !== 'idle' && e.acts.idle && e.cur !== 'idle') fadeOutFrom(e.acts.idle, fade);   // setWalk left idle at 1-amp: serve/placefood diluted ~50% standing (action-legs)
+  // layered action clip: idle/walk stay alive under it (legs); clip weight 6 owns arms vs idle upper sum 1
   if (!((n === 'walk' || n === 'idle') && a.time > 0)) a.reset();   // keep stride phase across queue shuffles / stop-starts
   a.setLoop(CR_ONCE.test(n) ? THREE.LoopOnce : THREE.LoopRepeat, CR_ONCE.test(n) ? 1 : Infinity);
-  a.clampWhenFinished = CR_ONCE.test(n); a.weight = 1; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }   // weight=1: setWalk left idle at 1-ampS (0 at cruise) -> bind pose on every stop
+  a.clampWhenFinished = CR_ONCE.test(n); a.weight = n === 'walk' || n === 'idle' ? 1 : 6; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; }   // layered clip weight 6 (Person parity); walk/idle weight restored by setWalk/crowdPlay
 const CR_ITEM_OFF = { fork: [0, -.02, .06], glass: [0, -.1, .05], coin: [0, -.03, .07], cup: [0, -.04, .05], tray: [0, -.03, .12] };
 function crEnsureItem(e, kind) {   // lazy per-kind item, created the first time that state needs it
   e.itemMeshes ??= {};
@@ -5452,9 +5452,13 @@ function crowdMake(e, s) {
   root.traverse(o => { if (o.isMesh) { o.material = mat; if (/^prop_/.test(o.name || '')) e.propNodes.push(o); }
     if (o.isBone && /^prop_/.test(o.name || '')) e.propBones[o.name] = o; });   // split prop meshes + waiter prop joints
   e.obj = new THREE.Group(); e.obj.add(root); scene.add(e.obj); addBlink(root, 'frank');
-  e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 31, 30) : c);
+  e.mixer = new THREE.AnimationMixer(root); e.acts = {}; for (const c of s.g.animations) e.acts[c.name] = e.mixer.clipAction(c.name === 'walk' ? THREE.AnimationUtils.subclip(c, 'walk', 0, 31, 30)
+    : c.name === 'idle' ? c : new THREE.AnimationClip(c.name, c.duration,
+        c.tracks.filter(t => !/^(hips|thigh|shin|foot)[._]/.test(t.name))));   // crowd action clips layered like Person: sell/wrap/fold/show own spine-up, idle/walk own hips/legs (full-body constants froze legs through clip pivots -- keeper/clerk purchasing slide)
   e.b = {}; for (const n of [...SIT_BONES, 'head', 'chest', 'spine', 'neck', 'handL', 'handR']) e.b[n] = root.getObjectByName(n);
-  e.cur = null; crowdPlay(e, e.mode === 'walk' ? 'walk' : e.mode === 'work' && e.clip ? e.clip : 'idle'); e.mixer.update(R(0, 4));
+  e.cur = null; crowdPlay(e, 'idle'); if (e.acts.idle) { e.acts.idle.time = 0; e.mixer.update(0); }
+  e.qArm = {}; for (const n of ['upper_armR','forearmR','upper_armL','forearmL']) if (e.b[n]) e.qArm[n] = e.b[n].quaternion.clone();   // neutral idle arms: absolute cradle target (additive hold over baked swing slid hands +-12cm)
+  crowdPlay(e, e.mode === 'walk' ? 'walk' : e.mode === 'work' && e.clip ? e.clip : 'idle'); e.mixer.update(R(0, 4));
   e._wph = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1; e._ampS = e._impAmp;   // swap in at proxy phase/amp, normalised
   // a seated pose is set outright (not added on top), so the legs can never wind round when the idle clip leaves them alone;
   // the base quaternions are kept so anyone can sit down / stand up later by blending toward them
@@ -5517,6 +5521,19 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
     const w = f.w * (1 - u); if (w > .01 && CR_POSE[f.name]) CR_POSE[f.name](b, w, e.t, e); }
   e._poseEff = (e._poseFade.length ? k : 1) * e.poseAmt;
   if (e._poseCur && CR_POSE[e._poseCur] && e._poseEff > .01) CR_POSE[e._poseCur](b, e._poseEff, e.t, e);
+  if ((e._poseCur === 'hold' || e._poseCur === 'trayArm') && e._poseEff > .01 && e.qArm) {
+    // absolute cradle: additive rotateX over baked walk arm-swing slid both
+    // hands +-12 cm fore-aft in antiphase (left hand left the item each
+    // stride -- the both-hands purchasing slide). Slerp arm bones from clip
+    // pose to neutral+cradle rotations; hands stay met under the item.
+    const w = e._poseEff, rot = (q, ax, a) => q.multiply(_crQ.setFromAxisAngle(ax, a));
+    const arm = (ua, fa, ux, uz, fx) => { if (!b[ua] || !e.qArm[ua]) return;
+      const tq = e.qArm[ua].clone(); rot(tq, _crX, ux); rot(tq, _crZ, uz);
+      b[ua].quaternion.copy(clipQ[ua]).slerp(tq, w);
+      if (b[fa] && e.qArm[fa]) { const fq = e.qArm[fa].clone(); rot(fq, _crX, fx);
+        b[fa].quaternion.copy(clipQ[fa]).slerp(fq, w); } };
+    if (e._poseCur === 'hold') { arm('upper_armR','forearmR',.55,.58,.9); arm('upper_armL','forearmL',.55,-.58,.9); }
+    else arm('upper_armR','forearmR',.75,.25,.85); }
   /* walk arm swing is BAKED since the neutral idle/walk rebuild
      (tools/neutralize_idle_walk.py): every role's walk hands travel
      ~0.138 model units fore-aft, phase-locked to the opposite foot.
@@ -6742,7 +6759,7 @@ function crowdTick(dt) {
     // tangential shoe slide) and pop its shoes inward on stops, while the
     // same kind drawn full gestured clean. Gate only when full is drawn;
     // a REAL turn (turnEff>.07) shuffle-steps even under a full clip.
-    const clipLegs = (e.clipNow || e.clipHold) && e.on && e.obj;
+    const clipLegs = false;   // crowd clips layered (leg tracks stripped): turn shuffle runs under clip like proxy
     const turnG = sitA < .5 && (!clipLegs || turnEff > .10) ? turnEff : 0;   // gate .10: clip-cap pivot eff .06 (unified .20w-.05) must not interrupt serving/sing clip with walk
     // lateral translation (hard-boundary projection/ease-out, furniture
     // axis-slide, final-mark/sit travel abeam, queue-shuffle corner):
@@ -6811,14 +6828,15 @@ function crowdTick(dt) {
     // foot like a person. Steering owns the path and absorbs the <=~5 cm
     // deviation; _gx excludes the shift so dispEff never double-counts it.
     // Not crewCopy/_shuffle (their roots are owned absolutely elsewhere).
-    if (dRyS !== 0 && Math.abs(fwd) > .25 && sitA < .5 && !e._trans && !e.tourHold &&
-        e.kind !== 'crewCopy' && !e._shuffle) {
+    if (dRyS !== 0 && (Math.abs(fwd) > .25 || e.holding || e.clipNow || e.clipHold || e.pose === 'hold') && sitA < .5 && !e._trans && !e.tourHold &&
+        e.kind !== 'crewCopy' && !e._shuffle) {   // holding/clip turns at fwd~0 (purchaser face-back 90-180deg) swept planted shoe .30-.53 m/s: comp arcs root round stance shoe there too
       const cycP = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1, ampP = e._impAmp ?? amp0;
       const sdP = cycP < .5 ? 0 : 1, qP = sdP ? cycP - .5 : cycP;
-      const lxP = (sdP ? 1 : -1) * .095 * e.h, lzP = .55 * crK(e) * ampP / 4 * (1 - 4 * qP);
+      const lxP = (sdP ? 1 : -1) * .095 * e.h, lzP = (e.clipNow || e.clipHold) && Math.abs(fwd) <= .25 ? 0 : .55 * crK(e) * ampP / 4 * (1 - 4 * qP);   // clip feet centred: phase lz would orbit the wrong shoe
       const shX = (lxP * Math.cos(ryPrev) + lzP * Math.sin(ryPrev)) - (lxP * Math.cos(e.ry) + lzP * Math.sin(e.ry));
       const shZ = (-lxP * Math.sin(ryPrev) + lzP * Math.cos(ryPrev)) - (-lxP * Math.sin(e.ry) + lzP * Math.cos(e.ry));
-      e.x += shX; e.z += shZ; e._gx += shX; e._gz += shZ; } }
+      const shL = Math.hypot(shX, shZ), shK = shL > .02 ? .02 / shL : 1;   // cap: fast face-back turn must not teleport root
+      e.x += shX * shK; e.z += shZ * shK; e._gx += shX * shK; e._gz += shZ * shK; } }
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
   if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
@@ -6950,7 +6968,11 @@ function crowdTick(dt) {
       if (!e.acts[want]) want = 'idle';   // missing-clip guard: never freeze on a clip this model does not have
       e.wantClip = want;
       crowdPlay(e, want, want === 'walk' ? .03 : e.cur === 'walk' ? .12 : want === 'wave' ? .25 : .4);   // clip->walk fade .03: the fading clip's centred legs dilute walk excursion 1/(1+f) while phase assumes full amp (3 cm planted-foot drag per start at .12); wave raise is the greeting, .4 fade ate its first fifth
-      if (want === 'walk') setWalk(); else decayAmp();
+      if (want === 'walk') setWalk();
+      else if (want !== 'idle' && (e._settling || Math.abs(e._eff || 0) > .006 || groundSp > .004)) setWalk();   // layered clip pivot/settle: legs shuffle under sell/wrap/fold instead of frozen centred
+      else if (want !== 'idle' && e.acts.idle) { e.acts.idle.enabled = true; if (!e.acts.idle.isRunning()) e.acts.idle.play();
+        e.acts.idle.weight = 1; e.acts.idle.stopFading(); if (e.acts.walk) { e.acts.walk.weight = 0; e.acts.walk.stopFading(); } }   // standing layered clip: idle owns legs (walk split-stance would freeze under it)
+      else decayAmp();
     }
     // prop visibility before the frustum skip, so it is right on re-entry
     if (e.tablePlate) e.tablePlate.visible = e.on && (!e.zone || e.zone.on);
