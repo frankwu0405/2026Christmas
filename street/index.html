@@ -8346,7 +8346,8 @@ const POSES = {
     return [['upper_arm.L', .8 * r, 0, .18 * r], ['forearm.L', .3 * r, 0, 0],
             ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0], ['head', .18 * r, 0, 0], ['chest', .1 * r, 0, 0]]; },
   smell: k => { const r = Math.sin(Math.min(1, k * 1.1) * PI); return [['upper_arm.R', .7 * r, 0, -.3 * r], ['forearm.R', 1.15 * r, 0, 0], ['head', .3 * r, 0, .08 * r], ['chest', .08 * r, 0, 0]]; },
-  order: k => [['upper_arm.R', .85, 0, -.1], ['forearm.R', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, .15, 0], ['upper_arm.L', .3, 0, .2], ['forearm.L', .6, 0, 0]],
+  order: k => [['upper_arm.R', .85, 0, -.1], ['forearm.R', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, .15, 0], ['upper_arm.L', .5, 0, .3], ['forearm.L', 1.0, 0, 0]],   // L cradles at CARRY values: a cup/plush in the non-order hand rides level, not the idle arm
+  orderL: k => [['upper_arm.L', .85, 0, .1], ['forearm.L', .15 + Math.sin(k * 10) * .1, 0, 0], ['head', -.08, -.15, 0], ['upper_arm.R', .5, 0, -.3], ['forearm.R', 1.0, 0, 0]],   // mirror: item in R, she orders with the free L instead of swinging the item at the clerk (round23)
   toast: k => { const r = Math.sin(Math.min(1, k * 1.2) * PI); return [['upper_arm.R', 1.15 * r, 0, -.5 * r], ['forearm.R', .05 * r, 0, 0], ['head', -.06 * r, 0, .06 * r], ['chest', .55 * r, 0, 0]]; },   // lean+reach sized for the 1.90 m seat spacing: glasses meet over the table centre
   /* seated at a table: forearms forward onto the tabletop, then fork/cup to mouth */
   seatedEat: k => {   // dip to the plate -> scoop -> lift to the mouth -> bite/chew -> fork back to the plate
@@ -8909,8 +8910,8 @@ function walkTo(o) {
     update(k, dt) {
       let sd = true, fd = true; const n = Math.max(1, Math.ceil(dt / .05));   // substep: skip fast-forward must not make boundary-oscillating steps
       for (let i = 0; i < n; i++) { sd = move(actor.syd, S, dt / n); fd = move(actor.frk, F, dt / n); if (sd && fd) break; }
-      if (sd && o.sydFace !== undefined) face += clamp(angDiff(face, o.sydFace) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);   // capped pivot: uncapped ease peaked 9.4 rad/s, shoe sweep 1.6 m/s at counter
-      if (fd && o.frkFace !== undefined) FR.face += clamp(angDiff(FR.face, o.frkFace) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);
+      if (sd && o.sydFace !== undefined) face += clamp(angDiff(face, o.sydFace) * Math.min(1, dt * 6), -1.6 * dt, 1.6 * dt);   // in-place counter pivot cap 1.6 (round23: 2.6 swept the planted shoe .44 m/s, turnSp capped .65; travelling face cap stays 2.6 -- slower there widens the corner arc, sim path/lat worse)
+      if (fd && o.frkFace !== undefined) FR.face += clamp(angDiff(FR.face, o.frkFace) * Math.min(1, dt * 6), -1.6 * dt, 1.6 * dt);
       { const pv = this._prev || [P.x, P.z, FR.x, FR.z], pf = this._prevFace || [face, FR.face];
         if (S && PEOPLE.sydney) PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');
         else if (PEOPLE.sydney && PEOPLE.sydney.cur === 'loco') PEOPLE.sydney.loco(0, dt, { walkL: .525, runL: 1.16 }, 'idle');
@@ -10805,6 +10806,9 @@ const restockStep = prop => doStep(() => { if (ACT.held.has(prop)) return;
     if (prop.userData.edible) resetEdible(prop); } });   // the fresh one at the machine/kettle/counter, never yesterday's trash flown in
 const sydPocketDestSteps = plan => plan.dests.filter(d => d.pocket && d.who === 'sydney')
   .flatMap(d => pocketSteps(d.pocket));   // her keepsake tucks away before the snack lands in that hand (Frank's pockets at the pay tap)
+const sydOrderPose = (except = []) => { const busy = side => [...ACT.held.entries()].some(([q, h]) =>
+    h.person === PEOPLE.sydney && h.side === side && (!isPocketable(q) || except.includes(q)));   // pocketables pocket before the order beat, except dest keepsakes that pocket after it (concessions)
+  return busy('R') && !busy('L') ? 'orderL' : 'order'; };   // gesture with the free hand, cradle the held thing (round23: order was R-only at every counter)
 const pocketHeldSteps = (who, except = []) => [...ACT.held.entries()]   // seated/class states: a pocket take-out in the R hand must tuck away before a hard-coded R attach (cup/tray/chopsticks), never phantom-consume or strand the prop; except: already pocketed earlier in the same seq (dest/pay hand), never pocket-mime twice
   .filter(([q, h]) => h.person === PEOPLE[who] && isPocketable(q) && !except.includes(q)).flatMap(([q]) => pocketSteps(q));
 /* Frank's chair pull/push pose at build time: keepsakes pocket and bags go
@@ -11237,7 +11241,7 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
       doStep(() => { setBagsDown([-17.12, -4.37, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),   // beside Frank's legs at the counter, before he needs his hands to pay
     ...staffGreet(c, -17.12, -5.85, 'Hi! Hot cocoa? · 嗨，來杯熱可可？', 'Back for more? · 再來一杯？'),
     ...pocketHeldSteps('sydney', pocketFirst),   // order pose owns both arms: a keepsake in the non-cup hand tucks away first (MP/exempt-label parity)
-    procStep('sydney', 'order', 1.8),
+    procStep('sydney', sydOrderPose(), 1.8),
     doStep(() => say2(frankCup ? '兩杯熱可可，220 · Two hot cocoas, please' : '一杯熱可可，110 · One hot cocoa, please')),
     clipStep('frank', 'payphone', 2.2),
     doStep(() => { paid = true; servePaidLatch(DYN.cafeCup, 'sydney', sydSide, [0, -.02, .05], 'prop_cup');
@@ -11524,9 +11528,13 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           ...staffPlace(c, treat.prop, [treat.prop.userData.home.x, treat.prop.userData.home.y, treat.prop.userData.home.z]),
           doStep(() => { phase.treatCleared = true; resetEdible(treat.prop); }),   // latched at the place: ✕ on her walk back never re-fetches it from the case
           staffWalk(c, [[-18.85, -5.7]], 1.3), staffFace(c, -14.1, -0.9, .4), staffRelease(c)] : []),
-        ...(cup && !phase.cupTaken ? [procStep('sydney', 'reach', .8),
+        ...(cup && !phase.cupTaken ? [procStep('sydney', (() => { const sd = freeHand(PEOPLE.sydney) || 'R';
+            const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q));
+            return other ? (sd === 'L' ? 'reachLHoldR' : 'reachHoldL') : (sd === 'L' ? 'reachL' : 'reach'); })(), .8),   // take with the free hand, seated item cradles (was plain R reach)
           doStep(() => { if (attach(DYN.cafeCup, PEOPLE.sydney, freeHand(PEOPLE.sydney) || 'R', [0, -.02, .05], 0, 'prop_cup')) phase.cupTaken = true; })] : []),   // cupTaken only on a real take: a refused attach must not strand the cup on the table past the stand
-        ...(cupF && !phase.cupFTaken ? [procStep('frank', 'reach', .8),
+        ...(cupF && !phase.cupFTaken ? [procStep('frank', (() => { const sd = freeHand(PEOPLE.frank) || 'R';
+            const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank && !isPocketable(q) && !BAG_PROPS().includes(q));
+            return other ? (sd === 'L' ? 'reachLHoldR' : 'reachHoldL') : (sd === 'L' ? 'reachL' : 'reach'); })(), .8),
           doStep(() => { if (attach(DYN.cafeCupF, PEOPLE.frank, freeHand(PEOPLE.frank) || 'R', [0, -.02, .05], 0, 'prop_cup')) phase.cupFTaken = true; })] : []),
         ...(!phase.frankUp ? [
           par([standUp('frank', [-15.38, -0.9]), slideChair('cafeW', [-15.38, -0.9, PI / 2], 1.15)]),   // rises with his chair sliding out
@@ -11948,9 +11956,9 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
       if (d < bd) { bd = d; bs = acc + l * u; } acc += l; }
     return [bd, bs]; };
   let t = 0, arcT = 0, prev = null, prevFace = null, arrived = false, frozenTgt = null, yieldT = 0;
-  const heroes = [{ gap: 1.15, lat: .12, progArc: -1e9, noProg: 0, det: 1, detT: 0 },
-                  { gap: 2.15, lat: -.12, progArc: -1e9, noProg: 0, det: -1, detT: 0 }];
-  const turn = (cur, want, dt) => cur + clamp(angDiff(cur, want), -3.4 * dt, 3.4 * dt);
+  const heroes = [{ gap: 1.15, lat: .12, progArc: -1e9, noProg: 0, det: 1, detT: 0, vel: 0 },
+                  { gap: 2.15, lat: -.12, progArc: -1e9, noProg: 0, det: -1, detT: 0, vel: 0 }];
+  const turn = (cur, want, dt, cap = 2.6) => cur + clamp(angDiff(cur, want), -cap * dt, cap * dt);   // round23: 3.4 rad/s swept the planted shoe .58 m/s on the scan/waiter lead; in-place waits pass 1.6 (walkTo counter-pivot parity)
   // trapezoid arc profile: constant arc speed stopped the heroes dead at
   // full speed when arc hit L; ramped ends decelerate into the lane end
   const arcOf = () => { if (!L) return 0; const u = clamp((arcT - .5) * speed / L, 0, 1), a = .16, vp = 1 / (1 - a);
@@ -11959,7 +11967,7 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
   const heroPos = i => i ? [FR.x, FR.z] : [P.x, P.z];
   return { isWalk: true, dyn: () => (ACT.cancelReq || (arcT > total && arrived) || t > total + 24) ? total : ACT.t + .5,   // ✕ still reaches cleanup; hard cap only as a soft-lock backstop, arrival is the real end
     start() { t = 0; arcT = 0; arrived = false; frozenTgt = null; yieldT = 0; prev = [c.x, c.z, P.x, P.z, FR.x, FR.z]; prevFace = [face, FR.face];
-      for (const h of heroes) { h.progArc = -1e9; h.noProg = 0; h.detT = 0; }
+      for (const h of heroes) { h.progArc = -1e9; h.noProg = 0; h.detT = 0; h.vel = 0; }
       ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false;
       applyCarry();   // held plates/bottle cradle level for the walk, arms pinned not swinging
       c.vel = 0; c.moving = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.turnUsed = 0; c.avHx = undefined;
@@ -12009,11 +12017,12 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
         for (let pass = 0; pass < 2; pass++) for (const e of [...CROWD, ...CREW.filter(v => v.path || v.ring)]) {
           if (e.tourHold || (e.crew && e.crew === c) || Math.abs((e.y || 0) - y) > 2) continue;
           const [hx, hz] = get(), dx = hx - e.x, dz = hz - e.z, d = Math.hypot(dx, dz), R = .58;
-          if (d > .001 && d < R) { const px = e.x + dx / d * R, pz = e.z + dz / d * R;
+          if (d > .001 && d < R) { const push = Math.min(R - d, .35 * dt + .004);   // rate-limited (walkTo parity): instant radial projection popped a hero .13 m in one frame (7.8 m/s) when a queue member stepped close on the lead lane
+            const px = hx + dx / d * push, pz = hz + dz / d * push;
             if (support(px, pz, y) !== null) set(px, pz); } } };
       const follow = (h, set, get, getF, setF) => {
         const sd = Math.min(arc - h.gap, wArc - h.gap + .2);   // desired arc: behind the waiter HIMSELF (Sydney >=.95 m of arc, Frank >=1.95), never just behind the clock
-        if (sd <= .02) { setF(turn(getF(), at(0, 0)[2], dt)); return; }   // waiter not ahead yet: wait at the greet/staging mark, never blend into his mark (inside the podium probes)
+        if (sd <= .02) { h.vel = 0; setF(turn(getF(), at(0, 0)[2], dt, 1.6)); return; }   // waiter not ahead yet: wait at the greet/staging mark, never blend into his mark (inside the podium probes)
         const [cx, cz] = get(), [, pArc] = proj(cx, cz);
         const [tx, tz, tf] = at(Math.min(sd, pArc + 1.05), h.lat);   // target at most ~1 m of arc ahead of the hero: walk the lane round corners, never pursuit-cut through walls/tables
         const dx = tx - cx, dz = tz - cz, d = Math.hypot(dx, dz);
@@ -12027,14 +12036,23 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
             const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul; }
           const [gx, gz] = at(sd, h.lat), lag = Math.hypot(cx - gx, cz - gz);
           const arrive = sd >= L - h.gap - .01 ? clamp(d / .3, .12, 1) : 1;   // settle onto the final mark, don't orbit it
-          const step = Math.min(d, (lag > 1 ? 1.65 : 1.5) * arrive * dt);
+          // walkTo parity (round23): instant 1.5 m/s toward the lane point translated
+          // heroes sideways/backward at full speed while the face caught up (sim 90deg:
+          // .45 m lateral, peak lat 1.5 m/s; 180deg: .45 m backward) -- the scan-lead
+          // start (facing east, lane north-east) and every waiter corner. Align-scaled
+          // accel + step dir clamped to facing: lat .45->.06 m, no backward travel.
+          const trueDir = Math.atan2(ux, uz), align = clamp(Math.cos(angDiff(getF(), trueDir)), .06, 1);
+          h.vel += clamp((lag > 1 ? 1.65 : 1.5) * arrive * align - h.vel, -dt * 3.4, dt * 2.4);
+          const ha = getF() + clamp(angDiff(getF(), trueDir), -.12, .12);
+          ux = Math.sin(ha); uz = Math.cos(ha);
+          const step = Math.min(d, h.vel * dt);
           const nx = cx + ux * step, nz = cz + uz * step;
           const ok = (x, z) => support(x, z, y) !== null || (support(cx, cz, y) === null && surf(x, z, y, .7) !== null);   // starting inside a footprint: walk out
           if (ok(nx, nz)) set(nx, nz);
           else if (ok(nx, cz)) set(nx, cz);   // axis slide along the wall/table face toward the opening, never freeze facing it
           else if (ok(cx, nz)) set(cx, nz);
-          setF(turn(getF(), Math.atan2(ux, uz), dt));
-        } else setF(turn(getF(), tf, dt));
+          setF(turn(getF(), trueDir, dt));
+        } else { h.vel = 0; setF(turn(getF(), tf, dt, 1.6)); }
         project(get, set); };
       follow(heroes[0], (x, z) => { P.x = x; P.z = z; Y = vy = y; }, () => [P.x, P.z], () => face, v => { face = v; });
       follow(heroes[1], (x, z) => { FR.x = x; FR.z = z; FR.y = y; }, () => [FR.x, FR.z], () => FR.face, v => { FR.face = v; });
@@ -13300,14 +13318,14 @@ spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
     if (!recv) { say2('四隻手都滿了 · All four hands are full — pocket or set something down, then turn'); return; }
     const recvPocket = !freeHand(PEOPLE[recv]) ? pocketRecv(recv) : null;
     const side = freeHand(PEOPLE[recv]) || ACT.held.get(recvPocket)?.side || 'R';
-    const other = [...ACT.held.entries()].some(([, h]) => h.person === PEOPLE[recv]);
+    const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[recv] && !isPocketable(q));   // recvPocket pockets before the handle turn: only a real held thing needs the cradle
     const pose = other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
     let prize = null;
     const sydZ = recv === 'frank' ? gz + .9 : gz, frkZ = recv === 'frank' ? gz : gz + .9;   // receiver stands at the handle
     runSeq([walkTo({ syd: [[gx + .75, sydZ]], frk: [[gx + .75, frkZ]], sydFace: -PI / 2, frkFace: -PI / 2 }),
       arrivedOrCancel('sydney', gx + .75, sydZ), arrivedOrCancel('frank', gx + .75, frkZ, '等 Frank 過來 · Wait for Frank', 2.0),
       ...(recvPocket ? pocketSteps(recvPocket) : []),
-      procStep(recv, side === 'L' ? 'reachL' : 'reach', .7, false, 1.2),   // receiver turns the handle with the hand that will take the prize
+      procStep(recv, pose, .7, false, 1.2),   // receiver turns the handle with the hand that will take the prize, other hand cradling
       doStep(() => { if (SUSHI.credit < 5 || prize) return;
         if (!freeHand(PEOPLE[recv])) { say2('手上沒空 · Hands full — the turn is still yours'); return; }
         prize = makeSushiPup();
@@ -13696,7 +13714,7 @@ for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
       doStep(() => { setBagsDown([16.7, -51.05, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),
     ...staffGreet(c, 16.7, -52.6, '清心齊全，今天喝哪一杯？ · Which one today?', '又來啦 · Back for more?'),
     ...pocketHeldSteps('sydney', pocketFirst),   // order pose owns both arms: keepsake in the free-cup hand's pair tucks away first
-    procStep('sydney', 'order', 1.6),
+    procStep('sydney', sydOrderPose(), 1.6),
     doStep(() => say2(name + '，' + sweet + ' · NT$65' + (frankCup ? ' ×2' : ''))),
     clipStep('frank', 'payphone', 2.0),
     doStep(() => { paid = true; servePaidLatch(DYN.teaCup, 'sydney', sydSide, [0, -.08, .05], 'prop_cup', name);
@@ -14184,7 +14202,7 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
     ...pocketFirst.flatMap(q => pocketSteps(q)),
     ...staffGreet(c, -5.42, -15.3, 'Hot cocoa, fresh and warm? · 熱可可，剛煮好', 'Another cocoa? · 再來一杯？'),
     ...pocketHeldSteps('sydney', pocketFirst),
-    procStep('sydney', 'order', 1.6),
+    procStep('sydney', sydOrderPose(), 1.6),
     doStep(() => say2('One, please · 一杯謝謝')),
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown([-5.42, -13.65, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),
@@ -14274,7 +14292,7 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets · Frank pays', () => {
     arrivedOrCancel('sydney', -18.6, -82.45), arrivedOrCancel('frank', -19.55, -82.35, '等 Frank 過來 · Wait for Frank', 2.0),
     ...staffGreet(c, -18.6, -82.45, 'Two tickets? · 兩張票嗎？', 'Back for another film? · 再看一場？'),
     ...pocketHeldSteps('sydney'),   // MP wrapper skips auto-pocket: order pose never runs through a keepsake fist
-    procStep('sydney', 'order', 1.4),
+    procStep('sydney', sydOrderPose(), 1.4),
     doStep(() => say2('Two, please · 兩張謝謝')),
     doStep(() => say2('兩張 NT$640 · Two tickets, NT$640')),
     ...frkKeepsakes.flatMap(q => pocketSteps(q)),   // Frank's pocketable keepsakes tuck away before he pays
@@ -14292,7 +14310,12 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets · Frank pays', () => {
          doStep(() => { pocketTicket(); DYN.ticket.userData.scanned = false;
            DYN.ticket.userData.show = MIDNIGHT ? 'midnight' : 'winter';   // show stored at pocket time: ✕ after taking keeps the right show
            say2('Tickets in her pocket · 票先放口袋，驗票時工作人員會收'); }), wait(.35)]
-      : [procStep('sydney', 'reach', .45, false, .9),
+      : [procStep('sydney', (() => { const freed = [...ACT.held.entries()]
+            .find(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))?.[1].side;
+          const other = [...ACT.held.entries()].some(([q, h]) =>
+            h.person === PEOPLE.sydney && !isPocketable(q));
+          return freed === 'L' ? (other ? 'reachLHoldR' : 'reachL')
+            : (other ? 'reachHoldL' : 'reach'); })(), .45, false, .9),   // pocket-freed hand reaches, item hand cradles (was plain R reach through a popcorn in R, keepsake L pocketed)
          doStep(() => { pocketTicket(); DYN.ticket.userData.scanned = false;
            DYN.ticket.userData.show = MIDNIGHT ? 'midnight' : 'winter';
            say2('Tickets in her pocket · 票先放口袋，驗票時工作人員會收'); }), wait(.45)]),   // never carried in hand across town; combo in both hands pockets too
@@ -14520,7 +14543,7 @@ function buyPopcorn() {   // concessions menu item (below), not its own proximit
     arrivedOrCancel('sydney', 18.55, ZM - .9), arrivedOrCancel('frank', 18.55, ZM + .15, '等 Frank 過來 · Wait for Frank', 2.0),
     ...staffGreet(c, 18.55, ZM - .9, 'Popcorn? · 爆米花嗎？', 'Popcorn again? · 再來一份爆米花？'),
     ...pocketHeldSteps('sydney', plan.dests.filter(d => d.pocket).map(d => d.pocket)),   // order pose both arms; dest keepsake pockets at its own step below
-    procStep('sydney', 'order', 1.2),
+    procStep('sydney', sydOrderPose(plan.dests.filter(d => d.pocket).map(d => d.pocket)), 1.2),
     doStep(() => say2('One popcorn, please · 一份爆米花')),
     ...sydPocketDestSteps(plan),
     ...pay.steps,
@@ -14580,7 +14603,7 @@ function buyConcession(prop, sayLine, price) {   // concessions menu item, not i
       arrivedOrCancel('sydney', 18.55, ZM - .9), arrivedOrCancel('frank', 18.55, ZM + .15, '等 Frank 過來 · Wait for Frank', 2.0),
       ...staffGreet(c, 18.55, ZM - .9, 'What can I get you? · 想吃什麼？', 'Back for more? · 再來一份？'),
       ...pocketHeldSteps('sydney', plan.dests.filter(d => d.pocket).map(d => d.pocket)),   // order pose both arms; dest keepsake pockets at its own step below
-      procStep('sydney', 'order', 1.2),
+      procStep('sydney', sydOrderPose(plan.dests.filter(d => d.pocket).map(d => d.pocket)), 1.2),
       doStep(() => say2(sayLine)),
       ...sydPocketDestSteps(plan),
       ...pay.steps,
@@ -14620,7 +14643,7 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
     arrivedOrCancel('sydney', 18.55, ZM - .9), arrivedOrCancel('frank', 18.55, ZM + .15, '等 Frank 過來 · Wait for Frank', 2.0),
     ...staffGreet(c, 18.55, ZM - .9, 'The combo? · 來份套餐？', 'Combo again? · 再來一份套餐？'),
     ...pocketHeldSteps('sydney', plan.dests.filter(d => d.pocket).map(d => d.pocket)),   // order pose both arms; dest keepsake pockets at its own step below
-    procStep('sydney', 'order', 1.2),
+    procStep('sydney', sydOrderPose(plan.dests.filter(d => d.pocket).map(d => d.pocket)), 1.2),
     doStep(() => say2('Popcorn and cola combo, NT$140 · 爆米花加可樂套餐')),
     doStep(() => { if (ACT.held.has(DYN.ticket)) { pocketTicket(); say2('Tickets pocketed · 票先放口袋'); } }),
     ...sydPocketDestSteps(plan),
@@ -15427,13 +15450,14 @@ spot(5.0, -24.55, WALK, 2.8, '🌰 Roasted chestnuts · NT$80', () => {
     doStep(() => { serve(); say2(ACT.met.chestnuts ? '又來啦 · Back for more?'
       : '熱栗子，剛出爐 · Hot chestnuts, fresh from the roaster'); ACT.met.chestnuts = true; }),
     ...pocketHeldSteps('sydney', pocketFirst),
-    procStep('sydney', 'order', 1.6),
+    procStep('sydney', sydOrderPose(), 1.6),
     doStep(() => say2('一份，謝謝 · One bag, please')),
     clipStep('frank', 'payphone', 2.0),
     doStep(() => { paid = true; servePaidLatch(DYN.chestnuts, 'sydney', side, [0, -.2, .06], 'prop_gift'); serve(); say2('NT$80 · Frank 請客'); }),
     wait(1.6),
     restockStep(DYN.chestnuts),   // binned/set-down bag restocks on the cart counter, never arcs in from the bin
-    procStep('sydney', side === 'L' ? 'reachL' : 'reach', .45, false, .9),
+    procStep('sydney', [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q))
+      ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'), .45, false, .9),   // other hand's cup/plush cradles (heroTake parity; chestnuts attach manually and missed it)
     doStep(() => { resetEdible(DYN.chestnuts);   // a fresh bag from the roaster, never yesterday's leftovers
       attach(DYN.chestnuts, PEOPLE.sydney, side, [0, -.2, .06], 0, 'prop_gift'); }),
     wait(.45),
