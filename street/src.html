@@ -5022,6 +5022,13 @@ class Person {
     if (i && !i.isRunning()) { i.weight = 1; i.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(.22).play(); } }
   play(n) { this.base = n; if (this.busy > 0 || this.cur === n || !this.acts[n]) return;
     if (!LOOPABLE.test(n)) { this.emote(n, 'hold'); return; }
+    /* round33: emote() releases a live gesture proc centrally (round32), but
+       play() loopable clips bypassed emote entirely -- handhold/bags/play
+       started under a live reach/chat overlay (FK dev .18-.40 sustained
+       until the proc's own expiry). Same release, same idle/walk/run
+       exclusion (proc-over-idle is the designed beat). No caller plays
+       these today; parity keeps a future bags/handhold base honest. */
+    if (!/^(idle|walk|run)$/.test(n)) procRelease(this, LAYER_CLIP.test(n));
     this.held = null;   // a looping clip replaces any clamped hold; never leave held stale (loco early-returned forever on stale held)
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered clip rides over loco, never fades the legs out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== this.acts[n] &&
@@ -9181,9 +9188,11 @@ Person.prototype.update = function (dt) {
       feed_sydney:['prop_plate','prop_fork'], feed_frank:['prop_plate','prop_fork'],
       selfie_frank:['prop_phone'] };   // selfie_sydney is the peace hand: no phone node, none shown
     const allow = new Set(HERO_PROP_CLIP[this.cur] || []);
-    if (this.proc && /^seatedEat(HoldL)?$/.test(this.proc.name || '')) allow.add('prop_fork');   // R-fork variants only: an L-hand item (seatedEatL*) eats from the hand, Sydney's baked fork is hand.R-parented and must not ride the cradle fist   // fork in hand for the seated courses, plate stays the DYN one on the table
-    const forkRamp = this.proc && /^seatedEat(HoldL)?$/.test(this.proc.name || '')
-      ? clamp(Math.min(this.proc.t / .4, (this.proc.dur - this.proc.t) / .4), 0, 1) : 1;   // fork is picked up / set back on the plate by scale at the dip, never pops in mid-air
+    const forkProc = this.proc && (/^seatedEat(HoldL)?$/.test(this.proc.name || '') ||
+      (this.proc.name === 'release' && /^seatedEat(HoldL)?$/.test(this.proc.fromName || '')));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay
+    if (forkProc) allow.add('prop_fork');   // R-fork variants only: an L-hand item (seatedEatL*) eats from the hand, Sydney's baked fork is hand.R-parented and must not ride the cradle fist   // fork in hand for the seated courses, plate stays the DYN one on the table
+    const forkRamp = forkProc
+      ? clamp(Math.min(this.proc.name === 'release' ? 1 : this.proc.t / .4, (this.proc.dur - this.proc.t) / .4), 0, 1) : 1;   // fork is picked up / set back on the plate by scale at the dip, never pops in mid-air
     for (const g of this.propGroups) { const on = allow.has(g.name) && !ACT.suppress[who].has(g.name);
       g.visible = on; g.scale.setScalar(on ? (g.name === 'prop_fork' ? Math.max(.001, forkRamp) : 1) : 0); }   // visible AND scale: dress/plush stayed on her body after put-back/purchase on visible alone
     for (const [n, b] of Object.entries(this.propBones))
@@ -9328,8 +9337,10 @@ Person.prototype.update = function (dt) {
     }
     if (k >= 1) { procRestore(this); this.proc = null; }
   }
-  if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc && /^seatedEat/.test(this.proc.name || '')) {
-    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name) ? 'hand.L' : 'hand.R');
+  if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc &&
+      (/^seatedEat/.test(this.proc.name || '') ||
+       (this.proc.name === 'release' && /^seatedEat(HoldL)?$/.test(this.proc.fromName || '')))) {   // round33: Frank's root-node fork follows the decaying hand too, never frozen at the mouth while the fist leaves
+    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name || '') ? 'hand.L' : 'hand.R');
     if (fork && hand && fork.parent && !fork.parent.isBone) {   // Frank's fork is a root node (sit clip parks it at y=-1: he ate with an empty fist); Sydney's is hand-parented already
       this.wrap.updateMatrixWorld(true);
       hand.getWorldPosition(_av); hand.getWorldQuaternion(_aq);
@@ -9363,14 +9374,19 @@ function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p)
    base) over .38 s, ends exactly at rest. No-op on carry/release/no pose. */
 function procRelease(p, toBase = false) { if (!p || !p.proc || p.proc.carry) return;
   if (p.proc.name === 'release') {   // cancel release already decaying, then a layered clip starts: retarget its rest to base (sig rebase smooths it), else it ends at cradle and snaps to the clip arm
-    if (toBase && !p.proc.toBase) { p.proc.toBase = true; p.proc.busy = []; } return; }
-  const from = p._procAngles;
+    if (toBase && !p.proc.toBase) { p.proc.toBase = true; p.proc.busy = []; }
+    else if (!toBase && p.proc.toBase) {   // round33 symmetric: layered clip then sit/handhold inside the .38 s decay -- release was ending at base, held prop dipped to the clip arm then bobbed back to cradle when applyCarry resumed; retarget rest to carry (sig rebase smooths it)
+      const held = (typeof ACT !== 'undefined' && ACT.held)
+        ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
+      if (held.length) { p.proc.toBase = false; p.proc.busy = held; p.proc.carryBoth = held.length > 1; } }
+    return; }
+  const from = p._procAngles, fromName = p.proc.name || null;
   if (!from || !Object.values(from).some(a => a.some(v => Math.abs(v) > .01))) { procRestore(p); p.proc = null; return; }
   const held = toBase ? [] : (typeof ACT !== 'undefined' && ACT.held)
     ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
   procRestore(p);
-  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', toBase,
-    from, busy: held, carryBoth: held.length > 1 }; }
+  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', fromName, toBase,
+    from, busy: held, carryBoth: held.length > 1 }; }   // fromName: prop gating keyed to the source pose (seatedEat fork) survives the decay instead of vanishing at the mouth on cancel/stand
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
   browse: k => [['upper_arm.R', .55 + Math.sin(k * 9) * .12, 0, -.15], ['forearm.R', .5, 0, 0], ['head', .28, Math.sin(k * 4) * .3, 0], ['chest', .12, 0, 0]],
