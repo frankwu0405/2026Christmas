@@ -31,7 +31,7 @@ export class ChristmasTown extends Server<Env> {
     for (const conn of this.getConnections()) {
       if (conn.id === exceptId) continue;
       const att = this.att(conn);
-      if (att?.role) out.push({ conn, att });
+      if (att?.role && !att.evicted) out.push({ conn, att });   // an evicted ghost seat is already replaced
     }
     return out;
   }
@@ -79,6 +79,7 @@ export class ChristmasTown extends Server<Env> {
     let msg: any;
     try { msg = JSON.parse(raw); } catch { return; }
     let me = this.att(sender);
+    if (me?.evicted) return;   // replaced ghost: its late state must not poison the partner's seq/remote
     if (!me?.role) {
       // Connection predates attachment storage (or attachment lost): recover
       // role from the client's claim if that role is still free.

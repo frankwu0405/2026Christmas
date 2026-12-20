@@ -7097,6 +7097,7 @@ const SFX = (() => {
     { src: 'assets/music-4-miniature-overture.mp3', title: 'Miniature Overture', trim: .52 }];
   const XFADE = 4; // seconds of crossfade between tracks
   let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, crossfading = false, crossfadeUntil = 0, lastPlayTry = 0;
+  let pendingResume = null;   // refresh/tab-eviction: resume the track+position she left, not Waltz from the top every time
   const badAt = new Map(); let pendingLabel = null;   // bad tracks expire: one transient MP3 error must not silence a track (or all music) for the session
   const isBad = i => badAt.has(i) && performance.now() - badAt.get(i) < 60000;
   const markBad = i => badAt.set(i, performance.now());
@@ -7399,7 +7400,7 @@ const SFX = (() => {
   function startTrack(deck, idx, fadeIn) {
     if (deck.idx !== idx) preloadTrack(deck, idx);
     const startAt = PLAYLIST[idx].start || 0;
-    if (deck.audio.currentTime < startAt || deck.audio.currentTime > startAt + 2)
+    if (!deck.resumeAt && (deck.audio.currentTime < startAt || deck.audio.currentTime > startAt + 2))
       try { deck.audio.currentTime = startAt; } catch (_) {}
     deck.retried = false; deck.lastCt = -1; deck.stallSince = 0;
     const t = ac.currentTime, target = .85 * (PLAYLIST[idx].trim || 1);
@@ -7410,10 +7411,19 @@ const SFX = (() => {
   function ensureMusic() { // first arch crossing starts track 1; never before
     if (!ac || muted || musicStarted || pianoStreetPaused) return;
     const cued = pendingCue >= 0 && !isBad(pendingCue) ? pendingCue : -1; pendingCue = -1;
-    const first = cued >= 0 ? cued : isBad(0) ? nextIdx(0) : 0;
+    const resume = cued < 0 && pendingResume && !isBad(pendingResume.idx) ? pendingResume : null;
+    pendingResume = null;   // a midnight cue (Overture) outranks the resumed track
+    const first = cued >= 0 ? cued : resume ? resume.idx : isBad(0) ? nextIdx(0) : 0;
     if (first < 0) return;
     musicStarted = true; trackIdx = first; activeDeck = 0;
+    if (resume && resume.at > 1) decks[0].resumeAt = resume.at;   // canplay seeks there; startTrack's start offset must not fight it
     startTrack(decks[0], first, 2.5);
+    if (resume && resume.at > 1 && decks[0].audio.readyState >= 1)
+      try { decks[0].audio.currentTime = resume.at; decks[0].resumeAt = 0; } catch (_) {}
+  }
+  function restoreMusic(idx, at) {   // solo save restore only; arch gate still owns the start
+    if (musicStarted || !Number.isInteger(idx) || idx < 0 || idx >= PLAYLIST.length) return;
+    pendingResume = { idx, at: Number.isFinite(at) ? Math.max(0, Math.min(900, at)) : 0 };
   }
   /* date-beat music: duck = intimacy/hush multiplier inside the existing gain path;
      cue = crossfade to a named track at a story beat, not only on track end. */
@@ -7637,9 +7647,11 @@ const SFX = (() => {
     else if (/look around|look at the tower|wave/.test(s)) { const t = ac.currentTime;
       tone(659, t, .14, .025, 'sine'); tone(880, t + .12, .18, .022, 'sine'); }
     else if (/check in|checks in|follow the waiter|head inside|holds the door/.test(s)) { paper(); door(); }
-    else if (/pay|till|ticket|scan|bill/.test(s)) register();
+    else if (/pay|till|ticket|scan|bill|結帳|付款/.test(s)) register();
     else if (/order|menu|看菜單|browse|gift|bags|book|card|hoodie|cap|chocolat|show frank|receive/.test(s)) paper();
-    else if (/drink|sip|cocoa/.test(s)) cup();
+    else if (/drink|sip|cocoa|熱茶|茶/.test(s)) cup();
+    else if (/揉麵糰|壓餅乾|裝盒|圍裙|上衣|背背看|比比看|扭蛋/.test(s)) rustle();   // baking/wardrobe/gacha hands, not a generic blip
+    else if (/送進烤箱|點雙人套餐|拿一盤|疊盤子/.test(s)) { paper(); softThump(); }
     else if (/carousel/.test(s)) { const t = ac.currentTime; [84,88,91].forEach((n,i) => musicBox(n, t + i * .16, .05)); }
     else ui();
   }
@@ -7698,7 +7710,7 @@ const SFX = (() => {
     if (pianoReady) tryPianoPlay();   // inside the tap gesture, as mobile browsers require
   };
   updateButton();
-  return { tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, pianoSeated: pianoSeatedNow, bed: () => nightBed,
+  return { tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, restoreMusic, pianoSeated: pianoSeatedNow, bed: () => nightBed,
     state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
       musicStarted, crossfading, badTracks: [...badAt.keys()].filter(isBad),
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
@@ -9589,13 +9601,13 @@ function checkoutSeq(item, till = null, opts = {}) {
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown([T.bagsAt[0], T.bagsAt[1], WALK]); ACT.bagsAside = true; })] : []),   // beside his south leg, not behind him (east); aside-flag so ✕ re-arms the bags watch
     ...(items.length ? [doStep(() => say2('一共 NT$' + total.toLocaleString('en-US') + (wrapFee ? '（含包裝）' : '') + ' · Frank 請客'))] : []),
-    doStep(() => { paid = true; }),   // ✕ during/after the tap: items come back unpaid, so the refund is said out loud (onCancel)
+    doStep(() => { paid = true; ACT.pendingPaid = items.slice(); }),   // ✕ during/after the tap: items come back unpaid, so the refund is said out loud (onCancel); pendingPaid lets a refresh in the bagging window keep what Frank paid for
     par([clipStep('frank', 'payphone', 2.2), staffPose(c, 'reach', 2.2)]),
     /* clerk bags the exact thing (never a default-model swap: the held model
        goes into the bag) and hands the bag to Frank, who carries it.
        Things only — food/drink consumables never come through the till. */
     ...(items.length ? [staffPose(c, 'reach', .9),
-      doStep(() => { for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.inBag = true; it.userData.putBack = null; it.userData.collection = false;
+      doStep(() => { ACT.pendingPaid = null; for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.inBag = true; it.userData.putBack = null; it.userData.collection = false;
           it.traverse(o => { if (o.userData.hanger) o.visible = false; });   // clerk bags the hoodie off its hanger
           (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
         if (ACT.state && items.includes(ACT.state.prop)) restoreHeldState();
@@ -9643,7 +9655,7 @@ function checkoutSeq(item, till = null, opts = {}) {
         steps.push(procStep('frank', 'pullchair', .5, false, 1.0),
           doStep(() => { ACT.bagsAside = false; attachAllBags(); }), wait(.4));
       return steps; },
-    onCancel: () => { staffHome(c);
+    onCancel: () => { staffHome(c); ACT.pendingPaid = null;   // refunded/unpaid again: no refresh copy in the bag
       for (const it of collItems) if (!it.userData.owned) scene.remove(it);   // unpaid collection back to the shelves, never owned, never stranded
       items.forEach((it, i) => { if (!it.userData.collection) recoverItem(it, i); }); recoverBag();
       if (paid && items.some(it => !it.userData.owned)) refundCaption(total);   // after the 'Cancelled' caption, so the refund (with amount) wins
@@ -10125,7 +10137,7 @@ DYN.ticket.userData.pocketable = true; DYN.ticket.userData.keepsake = true;   //
 DYN.ticket.userData.label = 'the tickets';
 DYN.ticket.userData.holdingExtra = [{ label: '🎟️ Show Frank',
   fn: () => runSeq([faceEachOther(), showHeldStep(DYN.ticket, 'showitem', 2.0)]) }];
-function pocketTicket() { const t = DYN.ticket;
+function pocketTicket() { DYN.ticket.userData.paidPending = false; const t = DYN.ticket;
   if (ACT.held.has(t)) { t.userData.pocketOff = ACT.held.get(t).off; detach(t, [P.x, CF + 1, P.z], 0); }
   t.visible = false; t.userData.pocketed = true; t.userData.pocketedIn = 'sydney';
   if (!ACT.pocketList.includes(t)) ACT.pocketList.push(t); }
@@ -12305,15 +12317,16 @@ spot(-16.9, -14.2, WALK, 3.0, '💳 結帳 Pay for sushi', () => {
     staffFace(c, -17.05, -14.3),
     doStep(() => say2(n + ' 盤，一共 NT$' + total + ' · ' + n + ' plates')),
     ...pay.steps,
-    doStep(() => { tapped = true; }),   // ✕ during/after the tap: refund said out loud, plates stay unpaid
+    doStep(() => { tapped = true; ACT.sushiPaidPending = n; }),   // ✕ during/after the tap: refund said out loud, plates stay unpaid; a refresh in the tap window must not charge Frank twice
     par([procStep('frank', pay.side === 'L' ? 'scanL' : 'scan', 2.0, true), staffPose(c, 'reach', 2.0)]),   // Frank taps with the freed hand, never Sydney, never the cocoa hand
-    doStep(() => { applied = true; SUSHI.credit += n; SUSHI.plates = 0; SUSHI.stacked = 0; sushiSyncStack();   // chef clears the stack
+    doStep(() => { applied = true; ACT.sushiPaidPending = 0; SUSHI.credit += n; SUSHI.plates = 0; SUSHI.stacked = 0; sushiSyncStack();   // chef clears the stack
       say2('Frank 請客 · Frank pays NT$' + total + ' 嗶，謝謝' + (SUSHI.credit >= 5 ? ' · 可以轉扭蛋了！' : ' · 扭蛋進度 ' + SUSHI.credit + '/5'));
       ACT.staffHold.delete(c); }),
     ...bagsAttachNowSteps(pay.bagsDown),
   ], () => refreshAct(),
   { label: 'sushi-pay', checkpoint: true, homeStaff: false, cleanup: () => [],
-    onCancel: () => { if (!applied && tapped) say2('已退款，還沒結帳 · Refunded — not paid yet: NT$' + total);
+    onCancel: () => { if (!applied) ACT.sushiPaidPending = 0;   // refunded: plates owe again, no settled refresh copy
+      if (!applied && tapped) say2('已退款，還沒結帳 · Refunded — not paid yet: NT$' + total);
       else if (!applied && n) say2('還沒結帳 · Not paid yet: NT$' + total);
       if (ACT.bagsDown && ACT.bagsAside) watchBagsPickup(); } });
 }, () => P.x < -11.8 && P.z < -11.6 && P.z > -23.6 && SUSHI.plates > 0 && !(ACT.state && ACT.state.kind === 'seated'),
@@ -13177,7 +13190,7 @@ function ticketPutBack() {
           DYN.ticket.visible = true; DYN.ticket.position.set(-18.6, CF + 1.16, -83.35); DYN.ticket.rotation.y = 0; }
         else detach(DYN.ticket, [-18.6, CF + 1.16, -83.35], 0);
         DYN.ticket.userData.scanned = false; DYN.ticket.userData.pocketed = false; DYN.ticket.userData.pocketedIn = null;
-        ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.userData.show = null;
+        ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.userData.show = null; DYN.ticket.userData.paidPending = false;   // put back/refunded: no refresh copy
         if (ACT.state && ACT.state.prop === DYN.ticket)
           if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); }),
       wait(.45)], () => refreshAct()); };
@@ -13204,7 +13217,7 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets · Frank pays', () => {
       doStep(() => { setBagsDown([-19.55, -81.55, CF]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),   // bags beside Frank's legs so his hands are free to pay
     walkTo({ frk: [[-19.15, -82.45, CF]], frkFace: PI }),   // Frank steps up to the reader himself — Sydney never pays
     par([clipStep('frank', 'payphone', 2.0), staffPose(c, 'reach', 2.0)]),   // Frank taps his phone on the reader, clerk holds it out
-    doStep(() => { paid = true; say2('Frank 付好了 · Frank paid NT$640 嗶'); }),
+    doStep(() => { paid = true; DYN.ticket.userData.paidPending = true; say2('Frank 付好了 · Frank paid NT$640 嗶'); }),   // paidPending: a refresh before pocketing keeps the tickets, Frank never pays twice
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // counted: DYN ticket is the ticket, no baked twin; released below
     staffClip('cinema', -18.6, -84.15, 'usher', 1.2),
     ...staffFetch(c, DYN.ticket, 'R', [0, -.03, .05]),
@@ -13227,7 +13240,7 @@ spot(-18.6, -81.7, CF, 3.4, '🎟️ Two tickets · Frank pays', () => {
       if (ACT.held.get(DYN.ticket)?.person === PEOPLE.sydney || DYN.ticket.userData.pocketed)
         { if (ACT.held.get(DYN.ticket)?.person === PEOPLE.sydney) pocketTicket();
           DYN.ticket.userData.putBack = ticketPutBack(); restoreHeldState(); }   // cancel after taking them: pocket, never stranded in hand
-      else { DYN.ticket.userData.scanned = false; DYN.ticket.userData.show = null;
+      else { DYN.ticket.userData.scanned = false; DYN.ticket.userData.show = null; DYN.ticket.userData.paidPending = false;
         if (paid) refundCaption(640);   // paid at the tap, no ticket taken: money back, amount said out loud
         if (ACT.held.get(DYN.popcorn)?.person === PEOPLE.sydney) setState(holdingState(DYN.popcorn, 'the popcorn')); else restoreHeldState(); }
       if (ACT.bagsDown && ACT.bagsAside) watchBagsPickup(); } });   // ✕ after the aside: watcher fetches the bags back to Frank
@@ -14365,8 +14378,10 @@ const saveState = () => { if (!XT_PERSIST) return; try {
     pos: free ? [P.x, Y, P.z, yaw, pitch, zoomT] : prev.pos,
     tourI: tourBusy ? tourPendingPrev : tourI, tourOn: tourOn() && !tourBusy,   // reload mid-fade resumes at the reached stop, not wander past the next one
     night: NIGHT.phase, mid: MIDNIGHT || !!window.__midnightFallback,   // fallback midnight (memories.js failed) and the night phase persist too, not only MEM.snapshot
-    purchases: [...(ACT.purchases || []),   // + an owned piece currently in a hand (taken out of the bag): refresh returns it to the bag, never eats it
-      ...[...ACT.held.keys()].filter(q => q.userData.owned && q.userData.shopItem && !(ACT.purchases || []).includes(q))]
+    purchases: [...(ACT.purchases || []).filter(p => p.userData.inBag ||
+        (ACT.held.has(p) && p.userData.owned && p.userData.shopItem)),   // in-bag, or held owned (returns to bag): a pocketed/set-down piece is owned by its pocket/setDown record below — purchases membership survives take-out, so recording it here too duplicated it on refresh
+      ...[...ACT.held.keys()].filter(q => q.userData.owned && q.userData.shopItem && !(ACT.purchases || []).includes(q)),
+      ...(ACT.pendingPaid || [])]   // paid at the till, clerk still bagging: refresh must not eat a paid piece
       .filter(p => p.userData.name !== 'boothStrip').map(p => p.userData.name),
     pocket: [...ACT.pocketList.filter(p => p !== DYN.ticket).map(p => [p.userData.name, p.userData.pocketedIn]),
       // held keepsakes fold into the pocket record: refresh holding the
@@ -14382,7 +14397,9 @@ const saveState = () => { if (!XT_PERSIST) return; try {
           Math.abs(DYN.boothStrip.position.x - 17.28) < .3 && Math.abs(DYN.boothStrip.position.z + 8.38) < .3
         ? [['boothStrip', 'sydney']] : [])],
     stripBag: !!DYN.boothStrip.userData.inBag,
-    sushi: { plates: SUSHI.plates, credit: SUSHI.credit, stacked: SUSHI.stacked, pups: SUSHI.pups,
+    sushi: { plates: ACT.sushiPaidPending ? 0 : SUSHI.plates,   // paid in the tap window: plates settled, gacha credit earned
+      credit: SUSHI.credit + (ACT.sushiPaidPending || 0),
+      stacked: ACT.sushiPaidPending ? 0 : SUSHI.stacked, pups: SUSHI.pups,
       hasPlate: SUSHI.hasPlate, portions: DYN.sushiPlate.userData.edible.portions,
       trash: !!DYN.sushiPlate.userData.trash },
     setDown: ACT.setDownList.filter(p => p.userData.shopItem).map(p =>
@@ -14393,11 +14410,14 @@ const saveState = () => { if (!XT_PERSIST) return; try {
       .map(([p, h]) => [p.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney', h.side,
         p.userData.edible.portions, !!p.userData.trash, p.userData.label || null,
         h.off, h.ryOff || 0, p.userData.suppress || null]),
-    ticketPocket: (DYN.ticket.userData.pocketed || DYN.ticket.userData.show ||
+    ticketPocket: (DYN.ticket.userData.pocketed || DYN.ticket.userData.show || DYN.ticket.userData.paidPending ||
         [PEOPLE.sydney, PEOPLE.frank].includes(ACT.held.get(DYN.ticket)?.person))
-      ? { scanned: !!DYN.ticket.userData.scanned, show: DYN.ticket.userData.show || null,
+      ? { scanned: !!DYN.ticket.userData.scanned, show: DYN.ticket.userData.show ||
+            (DYN.ticket.userData.paidPending ? (MIDNIGHT ? 'midnight' : 'winter') : null),
           who: ACT.held.get(DYN.ticket)?.person === PEOPLE.frank ? 'frank'
             : DYN.ticket.userData.pocketedIn || 'sydney' } : null,   // held ticket/stub (or staff-held mid-scan: show is set) returns to the pocket, Frank never pays twice
+    music: window.__sfx ? (() => { const st = __sfx.state();
+      return st.musicStarted ? [st.trackIdx, Math.round(st.currentTime)] : prev.music || null; })() : prev.music || null,
     mem: window.MEM && MEM.snapshot ? MEM.snapshot() : prev.mem }));
 } catch (e) {} };
 if (XT_PERSIST) {
@@ -14410,6 +14430,7 @@ if (XT_PERSIST) {
     if (s && s.v === 1 && Number.isFinite(s.t) && s.t <= Date.now() + 300e3 && Date.now() - s.t < 12 * 3600e3) {   // corrupt/future t must not make the blob immortal
       if (Number.isInteger(s.night)) { setNight(clamp(s.night, 0, 4)); NIGHT.t = NIGHT.target; }   // instant: no 18 s bright->dark replay, and no dusk-bright corner after reload
       if (window.MEM && MEM.restore) MEM.restore(s.mem);
+      if (Array.isArray(s.music) && window.__sfx) __sfx.restoreMusic(s.music[0], s.music[1]);   // playlist resumes where she left it (arch-gated start unchanged)
       if (s.mid && !(window.MEM && MEM.isMidnight) && !window.__midnightFallback) {
         // Midnight ran but its record did not survive (memories.js failed
         // then, or the MEM snapshot is missing now): restore the world
