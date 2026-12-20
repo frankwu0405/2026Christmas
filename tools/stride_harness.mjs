@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Stride gate: NPC locomotion simulation with drift guards against src.html.
 //
-// Round-14 + sole-root sliding audit. The harness mirrors shipped formulas
-// and FAILS if they drift:
-//   * crowd: sole cycle .55*crK, shared gait phase, sole PCHIP warp,
-//     amp slew/memory, turn shuffle, sit back-in suppression, hysteresis;
-//   * Person.loco NPC branch: signed reverse, turn shuffle, dt*7 smoothing;
-//     heroes keep sole formulas (guarded);
-//   * proxy: stance-linear shoe travel, slewed amp + ramp compensation,
+// Round-14 + sole-root sliding audit, round-15 npcworld batch. The harness
+// mirrors shipped formulas and FAILS if they drift:
+//   * crowd: sole cycle .55*crK, shared gait phase, sole PCHIP warp, ONE
+//     amp owner (gait loop slews _impAmp; proxy + full model read it),
+//     turn shuffle (proxy feet step, not feet-together pivot), stop-settle
+//     step to passing, sit back-in suppression, hysteresis;
+//   * Person.loco NPC branch: signed reverse, turn shuffle, dt*7 smoothing,
+//     stop-settle step, reverse amp-ramp compensation; heroes guarded;
+//   * crew signed stride feeds (roamers/homeWalk/staffWalk/show-way);
+//   * proxy: stance-linear shoe travel, ramp compensation both signs,
 //     swing lift, hat-model cycle via CR_MODEL_H/crK.
 // Planted-foot skate is measured numerically: foot offset rel body centre
 // is amp*cycle*(.25-h), h=phase mod .5 (FK-linearised), so world foot
@@ -27,14 +30,16 @@ const REQUIRED = [
   // crowd full model
   [/const fwdSp = locoSp\(e\), cycleL = \.55 \* crK\(e\)/, 'crowd cycleL=.55*crK sole (hat-model k)'],
   [/const CR_MODEL_H = \{ barista: 1\.0656/, 'CR_MODEL_H bbox table'],
-  [/const ampT = clamp\(Math\.abs\(walkSp\) \/ \.72, \.18, 1\), amp0 = e\._ampS \?\? ampT/, 'crowd amp clamp + remembered amp'],
-  [/e\._ampS = amp0 \+ clamp\(ampT - amp0, -dt \* 2\.2 \* mult, dt \* 2\.2 \* mult\)/, 'crowd amp slew 2.2/s'],
-  [/rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(1 - 4 \* hh\) \/ \(4 \* e\._impAmp\)/, 'shared-phase amp-ramp compensation'],
+  [/e\._ampS = e\._impAmp \?\? clamp\(Math\.abs\(walkSp\) \/ \.72, \.18, 1\)/, 'full model reads single-owner _impAmp (no second slew)'],
+  [/const settling = e\._settling = Math\.abs\(eff\) <= \.005/, 'crowd stop-settle gate'],
+  [/rate = clamp\(settleD \/ Math\.max\(dt, 1e-4\), -cap, cap\)/, 'crowd settle step rate cap'],
+  [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(1 - 4 \* h0\) \/ \(4 \* e\._impAmp\)/, 'shared-phase amp-ramp compensation both signs'],
+  [/const turnG = \(!e\.clipNow && !e\.clipHold && sitA < \.5\) \? turnEff : 0/, 'gait turn shuffle clip/seat gate'],
   [/e\.acts\.walk\.time = warpPhase\(e\._wph\)/, 'crowd walk time=sole warpPhase(_wph)'],
   [/const WALK_WARP = \[\[0,0\],\[\.062,\.117\]/, 'sole WALK_WARP table'],
   [/const backSp = rawFwd < 0 && !e\._trans/, 'sit back-in reverse-cycle suppression'],
   [/const turnSp = \(!e\.clipNow && !e\.clipHold && e\.sitAmt < \.5\) \? \(e\._turnEff \|\| 0\) : 0/, 'crowd turn shuffle gate'],
-  [/const walking = groundSp > \.02 \|\| \(e\.cur === 'walk' && groundSp > \.012\)/, 'walk hysteresis groundSp .02/.012'],
+  [/const walking = groundSp > \.02 \|\| \(e\.cur === 'walk' && groundSp > \.012\) \|\| Math\.abs\(walkSp\) > \.02 \|\| e\._settling/, 'walk hysteresis + turn/settle animate'],
   [/e\._wph = \(\(\(e\._impPh \?\? e\.ph \* 3\) \/ 2\) % 1 \+ 1\) % 1; e\._ampS = e\._impAmp/, 'swap-in phase/amp resync'],
   [/e\._wph = \(\(\(e\._impPh/, 'full phase from shared gait phase'],
   [/e\.kind === 'crewCopy' \|\| e\._shuffle/, 'queue exact velocity exempt from EMA'],
@@ -42,9 +47,8 @@ const REQUIRED = [
   [/crTurn\(e, want, dt, 3\.0\)/, 'crMove turn rate 3.0'],
   // proxy gait
   [/const feet = \[0, 1\]\.map/, 'proxy stance-linear feet'],
-  [/e\._impAmp = \(e\._impAmp \?\? ampT\) \+ clamp/, 'proxy slewed amp'],
-  [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 2, dt \* 2\)/, 'proxy amp slew 2/s'],
-  [/rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(1 - 4 \* hh\) \/ \(4 \* e\._impAmp\)/, 'proxy amp-ramp compensation'],
+  [/const ampS = e\._impAmp \?\? clamp\(sp \/ \.72, \.18, 1\)/, 'proxy ampS = single-owner _impAmp (turn shuffle visible, no rest collapse)'],
+  [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 2, dt \* 2\)/, 'gait amp slew 2/s (only owner)'],
   [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,/, 'proxy shoe at leg end'],
   [/const turnEff = e\._turnEff = clamp\(\(dt > 0 \? dRy \/ dt : 0\) \* \.16 - \.06, 0, \.55\)/, 'turn shuffle equivalent speed'],
   // Person.loco NPC branch + hero preservation
@@ -53,7 +57,10 @@ const REQUIRED = [
   [/wMove = sm\(\(Math\.abs\(sp\) - \.005\) \/ \.03\) \* amp/, 'Person low-speed weight ramp'],
   [/const wa = Math\.min\(1, dt \* \(npc \? 7 : 11\)\)/, 'weight smoothing npc dt*7 hero dt*11'],
   [/const ampEff = Math\.max\(W\.walk, \.05\)/, 'ampEff divide guard .05'],
-  [/dPhase \+= \(W\.walk - wWalk0\) \* \(\.25 - hh\)/, 'Person amp-ramp compensation'],
+  [/if \(sp !== 0 && W\.walk > \.02\) dPhase \+= \(W\.walk - wWalk0\) \* settleD/, 'Person amp-ramp compensation both signs'],
+  [/const settling = npc && Math\.abs\(sp\) <= \.02 && this\.locoW && this\.locoW\.walk >= \.15/, 'Person NPC stop-settle gate'],
+  [/function locoSpSigned\(e\)/, 'crew signed stride helper'],
+  [/crewLoco\(c, locoSpSigned\(c\), dt\)/, 'crew signed stride feeds (roamer/homeWalk/staffWalk)'],
   [/this\.acts\.walk\.time = warpPhase\(this\.phase\)/, 'Person sole warp'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
@@ -76,44 +83,49 @@ for (const [re, name] of REQUIRED) {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const rms = (a) => a.length ? Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length) : 0;
 
-// ---- crowd full-model setWalk mirror ----
+// ---- crowd gait-loop + full-model mirror (single amp owner) ----
 // profile(t) -> {sp, turn} signed forward speed + turn-shuffle equivalent.
 function crowdSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
   const cycleL = 0.55 * k;   // sole cycle
-  let cur = 'idle', ampS, phase = 0, x = 0, prevOff = null, prevH = 0;
-  let walkFrames = 0, glideFrames = 0, marchFrames = 0, maxStep = 0;
+  let cur = 'idle', ampS, phase = 0.25, x = 0, prevOff = null, prevH = 0;   // start settled at passing
+  let walkFrames = 0, glideFrames = 0, marchFrames = 0, maxStep = 0, settleFrames = 0, maxExc = 0;
   const skate = [];
   const frames = Math.round(seconds / dt);
   for (let f = 0; f < frames; f++) {
     const t = f * dt, { sp = 0, turn = 0 } = profile(t);
-    let walkSp = sp;
-    if (turn > Math.abs(walkSp)) walkSp = turn;
+    let eff = sp;
+    if (turn > Math.abs(eff)) eff = turn;
     x += sp * dt;
-    const walking = Math.abs(walkSp) > 0.02 || (cur === 'walk' && Math.abs(walkSp) > 0.012);
-    if (walking) {
-      const ampT = clamp(Math.abs(walkSp) / 0.72, 0.18, 1), amp0 = ampS ?? ampT;
-      ampS = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);   // shared-phase amp slew
-      let rate = clamp(walkSp, -1.6, 1.6) / (cycleL * ampS);
-      if (walkSp > 0) { const hh = ((phase % 1) + 1) % 1 % 0.5; rate += ((ampS - amp0) / dt) * (1 - 4 * hh) / (4 * ampS); }
-      const dPh = rate * dt;
-      maxStep = Math.max(maxStep, Math.abs(dPh));
-      phase += dPh;
-      walkFrames++;
-      const h = ((phase % 1) + 1) % 1 % 0.5;
-      const off = ampS * cycleL * (0.25 - h);
-      if (prevOff !== null && Math.abs(h - prevH) < 0.25 && t > 0.2)
-        skate.push(sp + (off - prevOff) / dt);
-      prevOff = off; prevH = h;
-    } else {
-      if (ampS !== undefined) ampS += clamp(0.18 - ampS, -dt * 1.5, dt * 1.5);
-      prevOff = null;
+    const h0 = ((phase % 1) + 1) % 1 % 0.5, settleD = 0.25 - h0;
+    const amp0 = ampS ?? clamp(Math.abs(eff) / 0.72, 0.18, 1);
+    const settling = Math.abs(eff) <= 0.005 && amp0 >= 0.18 && Math.abs(settleD) > 0.02;
+    if (settling) settleFrames++;
+    const ampT = Math.abs(eff) > 0.005 ? clamp(Math.abs(eff) / 0.72, 0.18, 1) : settling ? amp0 : 0.18;
+    ampS = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);   // gait loop: only amp owner
+    if (Math.abs(eff) > 0.005 || settling || Math.abs(ampS - amp0) > 1e-4) {
+      let rate;
+      if (settling) { const cap = 0.35 / (cycleL * Math.max(ampS, 0.18)); rate = clamp(settleD / dt, -cap, cap); }
+      else { rate = clamp(eff, -1.6, 1.6) / (cycleL * ampS);
+        if (eff !== 0) rate += ((ampS - amp0) / dt) * (1 - 4 * h0) / (4 * ampS); }
+      maxStep = Math.max(maxStep, Math.abs(rate * dt));
+      phase += rate * dt;
     }
+    const walking = Math.abs(sp) > 0.02 || (cur === 'walk' && Math.abs(sp) > 0.012) || Math.abs(eff) > 0.02 || settling;
+    if (walking) walkFrames++;
+    const h = ((phase % 1) + 1) % 1 % 0.5;
+    const off = ampS * cycleL * (0.25 - h);
+    maxExc = Math.max(maxExc, Math.abs(off));
+    if (prevOff !== null && Math.abs(h - prevH) < 0.25 && t > 0.2 && Math.abs(sp) > 0.02)
+      skate.push(sp + (off - prevOff) / dt);   // planted skate only while body translates (settle/turn shoe motion is stepping)
+    prevOff = off; prevH = h;
     cur = walking ? 'walk' : 'idle';
     if (cur !== 'walk' && Math.abs(sp) > 0.02) glideFrames++;
-    if (cur === 'walk' && Math.abs(walkSp) < 0.012 && t > 0.5) marchFrames++;
+    if (cur === 'walk' && Math.abs(eff) < 0.012 && !settling && t > 0.5) marchFrames++;
   }
+  const hEnd = ((phase % 1) + 1) % 1 % 0.5;
   return { x: +x.toFixed(3), phase: +phase.toFixed(3), cur, walkFrames,
-           glideFrames, marchFrames, maxStep: +maxStep.toFixed(4),
+           glideFrames, marchFrames, maxStep: +maxStep.toFixed(4), settleFrames,
+           maxExc: +maxExc.toFixed(3), finalOff: +(ampS * cycleL * (0.25 - hEnd)).toFixed(3),
            skateRMS: +rms(skate).toFixed(4),
            skateP95: +([...skate].map(Math.abs).sort((a, b) => a - b)[Math.floor(skate.length * 0.95)] || 0).toFixed(4) };
 }
@@ -123,7 +135,7 @@ function crowdSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
 function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
   const cycle = 0.55 * k;   // sole cycle
   const sm = (v) => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
-  let phase = 0, W = { idle: 1, walk: 0, run: 0 }, x = 0, prevOff = null, prevH = 0;
+  let phase = 0.25, W = { idle: 1, walk: 0, run: 0 }, x = 0, prevOff = null, prevH = 0, settleFrames = 0;   // start settled at passing
   const skate = [];
   const frames = Math.round(seconds / dt);
   for (let f = 0; f < frames; f++) {
@@ -136,52 +148,64 @@ function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
     }
     const amp = clamp(Math.abs(sp) / 0.72, 0.18, 1);
     const wMove = sm((Math.abs(sp) - 0.005) / 0.03) * amp;
-    const Wt = { idle: 1 - wMove, walk: wMove, run: 0 };
+    const h0 = ((phase % 0.5) + 0.5) % 0.5, settleD = 0.25 - h0;
+    const settling = Math.abs(sp) <= 0.02 && W.walk >= 0.15 && Math.abs(settleD) > 0.02;
+    if (settling) settleFrames++;
+    const Wt = settling ? { idle: 1 - W.walk, walk: W.walk, run: 0 } : { idle: 1 - wMove, walk: wMove, run: 0 };
     const wa = Math.min(1, dt * 7), wWalk0 = W.walk;
     for (const n of ['idle', 'walk', 'run']) W[n] += (Wt[n] - W[n]) * wa;
     const ampEff = Math.max(W.walk, 0.05);
-    let dPhase = sp * dt / (cycle * ampEff);
-    if (sp > 0 && W.walk > 0.02) { const hh = ((phase % 0.5) + 0.5) % 0.5; dPhase += (W.walk - wWalk0) * (0.25 - hh) / Math.max(W.walk, 0.05); }
+    let dPhase;
+    if (settling) { const cap = 0.35 / (cycle * Math.max(W.walk, 0.18)); dPhase = clamp(settleD, -cap * dt, cap * dt); }
+    else { dPhase = sp * dt / (cycle * ampEff);
+      if (sp !== 0 && W.walk > 0.02) dPhase += (W.walk - wWalk0) * settleD / Math.max(W.walk, 0.05); }
     phase += dPhase;
     const h = ((phase % 1) + 1) % 1 % 0.5;
     const off = W.walk * cycle * (0.25 - h);
-    if (prevOff !== null && Math.abs(h - prevH) < 0.25 && t > 0.2 && W.walk > 0.02)
+    if (prevOff !== null && Math.abs(h - prevH) < 0.25 && t > 0.2 && W.walk > 0.02 && Math.abs(profile(t).sp || 0) > 0.02)
       skate.push((profile(t).sp || 0) + (off - prevOff) / dt);
     prevOff = off; prevH = h;
   }
+  const hEnd = ((phase % 1) + 1) % 1 % 0.5;
   return { x: +x.toFixed(3), phase: +phase.toFixed(3),
-           Wwalk: +W.walk.toFixed(3), Widle: +W.idle.toFixed(3),
+           Wwalk: +W.walk.toFixed(3), Widle: +W.idle.toFixed(3), settleFrames,
+           finalOff: +(W.walk * cycle * (0.25 - hEnd)).toFixed(3),
            skateRMS: +rms(skate).toFixed(4) };
 }
 
 // ---- proxy triangular gait mirror ----
 function proxySim({ profile, dt = 1 / 60, seconds = 6, k = 1.66 }) {
   const cyc = 0.55 * k;   // sole cycle
-  let amp, phase = 0, x = 0, prevShoe = null, prevFp = 0;
+  let amp, phase = 0.25, x = 0, prevShoe = null, prevFp = 0, settleFrames = 0, maxExc = 0;   // start settled at passing
   const skate = [];
   const frames = Math.round(seconds / dt);
   for (let f = 0; f < frames; f++) {
     const t = f * dt, eff = profile(t);
     x += eff * dt;
-    const ampT = clamp(Math.abs(eff) / 0.72, 0.18, 1), amp0 = amp ?? ampT;
-    amp = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);
-    if (Math.abs(eff) > 0.005 || Math.abs(amp - amp0) > 1e-4) {
-      let rate = eff / (cyc * amp);
-      if (eff > 0) {
-        const hh = ((phase % 1) + 1) % 1 % 0.5;
-        rate += ((amp - amp0) / dt) * (1 - 4 * hh) / (4 * amp);
-      }
+    const h0 = ((phase % 1) + 1) % 1 % 0.5, settleD = 0.25 - h0;
+    const amp0 = amp ?? clamp(Math.abs(eff) / 0.72, 0.18, 1);
+    const settling = Math.abs(eff) <= 0.005 && amp0 >= 0.18 && Math.abs(settleD) > 0.02;
+    if (settling) settleFrames++;
+    const ampT = Math.abs(eff) > 0.005 ? clamp(Math.abs(eff) / 0.72, 0.18, 1) : settling ? amp0 : 0.18;
+    amp = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);   // single owner; impTick reads amp as ampS
+    if (Math.abs(eff) > 0.005 || settling || Math.abs(amp - amp0) > 1e-4) {
+      let rate;
+      if (settling) { const cap = 0.35 / (cyc * Math.max(amp, 0.18)); rate = clamp(settleD / dt, -cap, cap); }
+      else { rate = eff / (cyc * amp);
+        if (eff !== 0) rate += ((amp - amp0) / dt) * (1 - 4 * h0) / (4 * amp); }
       phase += rate * dt;
     }
     const fp = ((phase % 1) + 1) % 1; // foot L phase; stance [0,.5]
     const tri = fp < 0.5 ? 1 - 4 * fp : -3 + 4 * fp;
-    const shoe = x + tri * cyc * amp / 4;
-    if (prevShoe !== null && fp > 0.02 && fp < 0.48 && Math.abs(fp - prevFp) < 0.25 && t > 0.2)
+    const shoe = x + tri * cyc * amp / 4; maxExc = Math.max(maxExc, Math.abs(tri * cyc * amp / 4));
+    if (prevShoe !== null && fp > 0.02 && fp < 0.48 && Math.abs(fp - prevFp) < 0.25 && t > 0.2 && Math.abs(eff) > 0.02)
       skate.push((shoe - prevShoe) / dt);
     prevShoe = shoe; prevFp = fp;
   }
+  const fpEnd = ((phase % 1) + 1) % 1, triEnd = fpEnd < 0.5 ? 1 - 4 * fpEnd : -3 + 4 * fpEnd;
   return { x: +x.toFixed(3), phase: +phase.toFixed(3), skateRMS: +rms(skate).toFixed(4),
-           skateMax: +Math.max(0, ...skate.map(Math.abs)).toFixed(4) };
+           skateMax: +Math.max(0, ...skate.map(Math.abs)).toFixed(4), settleFrames,
+           maxExc: +maxExc.toFixed(3), finalShoeOff: +(triEnd * cyc * amp / 4).toFixed(3) };
 }
 
 const results = {};
@@ -219,7 +243,9 @@ scenario('crowd sit back-in suppressed (sp forced 0)',
 scenario('crowd turn-in-place shuffle then settle',
   () => crowdSim({ profile: (t) => ({ sp: 0, turn: t < 2 ? 0.32 : 0 }) }),
   (r) => [[r.walkFrames > 60, 'no shuffle steps while turning'],
-          [r.cur === 'idle', 'still shuffling after turn'], [r.phase > 0.5, 'phase did not advance']]);
+          [r.maxExc > 0.08, `proxy/full shoe excursion ${r.maxExc} (feet-together pivot if ~0)`],
+          [r.cur === 'idle', 'still shuffling after turn'], [r.phase > 0.5, 'phase did not advance'],
+          [Math.abs(r.finalOff) < 0.02, `feet not together after settle, off ${r.finalOff}`]]);
 for (const dt of [1 / 30, 0.05]) {
   scenario(`crowd dt=${dt.toFixed(4)}`, () => crowdSim({ profile: cruise(0.9), dt }),
     (r) => [[r.skateRMS < 0.03, `skate RMS ${r.skateRMS}`], [r.maxStep < 0.1, 'phase jump']]);
@@ -235,9 +261,10 @@ for (const v of [0.02, 0.03, 0.05]) {
 }
 scenario('Person NPC cruise 0.88 (Santa)', () => locoSim({ profile: () => ({ sp: 0.88 }) }),
   (r) => [[r.skateRMS < 0.03, `skate RMS ${r.skateRMS}`], [r.Wwalk > 0.9, 'walk weight low']]);
-scenario('Person NPC stop (amp-ramp compensation)',
+scenario('Person NPC stop (settle step to passing, then idle)',
   () => locoSim({ profile: (t) => ({ sp: t < 3 ? 0.9 : 0 }) }),
-  (r) => [[r.Widle > 0.9, 'idle weight did not recover'], [r.skateRMS < 0.16, `skate RMS ${r.skateRMS}`]]);
+  (r) => [[r.Widle > 0.9, 'idle weight did not recover'], [r.skateRMS < 0.02, `skate RMS ${r.skateRMS}`],
+          [Math.abs(r.finalOff) < 0.02, `feet not together after settle, off ${r.finalOff}`]]);
 scenario('Person NPC brake 0.9->0.2',
   () => locoSim({ profile: (t) => ({ sp: t < 3 ? 0.9 : 0.2 }) }),
   (r) => [[r.skateRMS < 0.1, `skate RMS ${r.skateRMS}`]]);
@@ -250,9 +277,10 @@ scenario('Person NPC turn shuffle (sp 0, turnSp .4)',
 
 scenario('proxy cruise 0.9 (stance-linear)', () => proxySim({ profile: () => 0.9 }),
   (r) => [[r.skateRMS < 0.01, `planted shoe RMS ${r.skateRMS}`], [r.skateMax < 0.03, `max ${r.skateMax}`]]);
-scenario('proxy start/stop/brake', () => proxySim({
+scenario('proxy start/stop/brake + settle', () => proxySim({
     profile: (t) => t < 1 ? 0 : t < 3 ? 0.9 : t < 3.6 ? 0.25 : 0 }),
-  (r) => [[r.skateRMS < 0.03, `planted shoe RMS ${r.skateRMS}`]]);
+  (r) => [[r.skateRMS < 0.03, `planted shoe RMS ${r.skateRMS}`],
+          [Math.abs(r.finalShoeOff) < 0.02, `shoes not together after settle, off ${r.finalShoeOff}`]]);
 scenario('proxy queue creep 0.05', () => proxySim({ profile: (t) => t < 1 ? 0.5 : 0.05 }),
   (r) => [[r.skateRMS < 0.02, `planted shoe RMS ${r.skateRMS}`]]);
 scenario('proxy reverse -0.3', () => proxySim({ profile: () => -0.3 }),

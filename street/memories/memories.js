@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=7', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=8', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -136,15 +136,20 @@
   let KEY = null, POSTERS = null, postersP = null;
   const HERE = (document.currentScript && document.currentScript.src) || location.href;
   const POSTERS_URL = new URL('posters.json?v=2', new URL('.', HERE)).href;   // bump when posters.json is rebuilt
+  let postersTries = 0;
   function loadPosters() {
     if (POSTERS || postersP || !KEY) return;
-    postersP = (async () => { try {
-      const r = await fetch(POSTERS_URL); if (!r.ok) return;
+    postersP = (async () => { let to = null; try {
+      const ac = new AbortController();   // a hung posters.json must not wedge placeholder posters for the session
+      to = setTimeout(() => ac.abort(), 12000);
+      const r = await fetch(POSTERS_URL, { signal: ac.signal }); if (!r.ok) throw new Error('posters ' + r.status);
       const v = await r.json();
       const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, KEY, b64(v.ct));
       POSTERS = JSON.parse(new TextDecoder().decode(pt));
       document.dispatchEvent(new CustomEvent('xt-posters'));
-    } catch (e) {} finally { postersP = null; } })();
+    } catch (e) {
+      if (++postersTries < 3) setTimeout(loadPosters, 20000);   // bounded retry: one stall is not a session-long placeholder
+    } finally { clearTimeout(to); postersP = null; } })();
   }
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   // Cache the ciphertext (already public) in Cache Storage keyed by the
