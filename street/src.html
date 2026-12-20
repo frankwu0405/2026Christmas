@@ -13397,9 +13397,13 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
             : [['sydney', '*'], ['frank', '*']])) return;   // no cup for Frank: his warmhandsF is two-arm too
         runSeq([...pocketHeldSteps('sydney'),
         ...(frkSide
-        ? [...pocketHeldSteps('frank'), doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, frkSide, [0, -.02, .05], 0, 'prop_cup')),   // take-out in his R: cup lands L, mirrored sip; both full: he just watches her warm hers, no mime sip
+        ? [...pocketHeldSteps('frank'),
+           procStep('frank', seatedReachPose('frank', frkSide), .4, true, .95),   // cup taken at reach peak, other take-out cradles (round32: warm-hands teleported the cup table->hand and back, sip parity)
+           doStep(() => attach(DYN.cafeCupF, PEOPLE.frank, frkSide, [0, -.02, .05], 0, 'prop_cup')),   // take-out in his R: cup lands L, mirrored sip; both full: he just watches her warm hers, no mime sip
+           wait(.4),
            par([procStep('sydney', 'warmhands', 2.4, true), procStep('frank', seatedPoseFor(true, frkSide, 'frank', DYN.cafeCupF), 2.4, true)]),
-           doStep(() => { if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); })]
+           procStep('frank', seatedReachPose('frank', frkSide), .4, true, .95),
+           doStep(() => { if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank) detach(DYN.cafeCupF, CAFE.cupSpotF, 0); }), wait(.4)]
         : [...pocketHeldSteps('frank'), par([procStep('sydney', 'warmhands', 2.4, true),
             ...(frkCupLive ? [] : [procStep('frank', 'warmhandsF', 2.4, true)])])])], null,
         { checkpoint: true, cleanup: () => [doStep(() => {
@@ -13421,6 +13425,10 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           { authoredHandsSay([['sydney', '*']]); return; }   // both hands take-outs mid-sit: her cup would strand on the table past the stand (round31)
         if (cupF && !phase.cupFTaken && !ACT.held.has(DYN.cafeCupF) && !seatedTakeSide('frank'))
           { authoredHandsSay([['frank', '*']]); return; }   // Frank's cup likewise, never left behind while he pulls chairs/bags
+        if ((!phase.frankUp || !phase.sydUp) && [...ACT.held.entries()].filter(([q, h]) =>
+            h.person === PEOPLE.frank && !isPocketable(q)).length +
+            (cupF && !phase.cupFTaken && !ACT.held.has(DYN.cafeCupF) ? 1 : 0) >= 2)
+          { authoredHandsSay([['frank', '*']]); return; }   // chair pulls are authored: one held thing cradles, two (take-out + his table cup, or two take-outs) leave no pull hand and rode the two-arm pullchair (round32)
         let stood = false;
         const c = staffAt('barista', -18.85, -5.7);
         const pullPose = frankPullPose(cupF && !phase.cupFTaken ? [DYN.cafeCupF] : []);   // his cup comes off the table into R: pulls cradle it
@@ -14437,7 +14445,9 @@ function rsvSeatedState() {
       staffWalk(c, laneFrom(c, FROM_WAIT, []), 1.4), staffFace(c, -25.8, -45.4, .45),
       doStep(() => say2('How is everything? · 還合胃口嗎')),
       wClip(c, 'bow', 1.5),
-      par([procStep('sydney', 'listenS', 2.0, true), procStep('frank', 'listen', 2.0, true)]),   // seated check-in: her plain listen merged hands in her lap (FK hh .033)
+      ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away before the two-arm lap pose (round32)
+      par([procStep('sydney', () => [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q)) ? 'orderSitLook' : 'listenS', 2.0, true),
+           procStep('frank', () => [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank && !isPocketable(q)) ? 'orderSitLook' : 'listen', 2.0, true)]),   // seated check-in: her plain listen merged hands in her lap (FK hh .033); a mid-sit take-out cradle-watches instead of riding both lap arms (round32)
       doStep(() => { RSV.stage = 'bill'; say2('Perfect, thank you · 完美，謝謝'); }),
       ...wWait(c) ], null, rsvOpts(c, [])) },
     bill: { info: true, label: '🧾 The bill', fn: done => { if (RSV.paid) {   // info: hands-full refusal keeps Stand up + remedies in the drawer   // tap already landed before a ✕: never charge NT$2,880 twice
@@ -14563,7 +14573,11 @@ function rsvSeatedState() {
       const leadTail = () => [
       staffFace(c, -24.6, -45.4, .5),
       wClip(c, 'bow', 1.6),   // one closing only: the good-night at the door, not a thank-you here as well
-      par([clipStep('sydney', 'wave', 1.6), clipStep('frank', 'bow', 1.6)]),
+      ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // keepsakes tuck away before wave/bow (round32)
+      par([[...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q))
+             ? procStep('sydney', 'browseLook', 1.6) : clipStep('sydney', 'wave', 1.6),
+           [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank && !isPocketable(q) && !BAG_PROPS().includes(q))
+             ? procStep('frank', 'browseLook', 1.6) : clipStep('frank', 'bow', 1.6)]),   // mid-sit take-out cradle-watches the farewell instead of waving/bowing through it; farewell never traps on hands (round32)
       staffFace(c, LANE_OUT[0][0], LANE_OUT[0][1], .9),   // face the way out BEFORE the show-way gesture
       wClip(c, 'showway', 1.6),
       leadFollow(c, LANE_OUT),
@@ -16071,7 +16085,10 @@ function hotpotSeatedState(phase = {}) {
         ? [staffWalk(c, chefHomeRoute(c), 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c)] : [],   // pay ✕ from the south/east lane goes straight home, not via the table
       onCancel: () => { if (Math.hypot(c.x - 19.0, c.z + 74.8) > .6)   // force-cancel: authored lane home, not staffHome's straight line through the counter
           staffHome(c, [], chefHomeRoute(c)); } }); };
-  const standFn = () => { const c = chef(); let stood = false;
+  const standFn = () => { if (!phase.sydUp && [...ACT.held.entries()].filter(([q, h]) =>
+        h.person === PEOPLE.frank && !isPocketable(q)).length >= 2)
+      { authoredHandsSay([['frank', '*']]); return; }   // chair pulls are authored: two take-outs leave Frank no pull hand and rode the two-arm pullchair (round32, cafe parity); pay chain reaches here with a free scan hand
+    const c = chef(); let stood = false;
     const hadBagsStand = !!ACT.bagsDown || BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
     runSeq([
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // seated take-outs tuck away before chair pulls / bags attach (café parity)

@@ -653,6 +653,23 @@ def main():
                         ("two items + one free hand (take-out in the other) strands the second on the armrest",
                          "cinema stand armrest-capacity refusal")]:
         check(needle in src, f"street round31-venues: {why}", needle[:60])
+    # Round32 venues invariants: cafe warm-hands cup is taken/put with a
+    # reach (no table<->hand teleport), cafe/hotpot stand refuses when
+    # Frank has no chair-pull hand (two held things / take-out + table
+    # cup), Etoile check-in listen and farewell wave/bow cradle-watch a
+    # mid-sit take-out instead of running two-arm authored poses through
+    # it, keepsakes pocket first.
+    for needle, why in [("warm-hands teleported the cup table->hand and back, sip parity",
+                         "cafe warm-hands cup reach take/put"),
+                        ("two (take-out + his table cup, or two take-outs) leave no pull hand",
+                         "cafe stand chair-pull-hand refusal"),
+                        ("two take-outs leave Frank no pull hand and rode the two-arm pullchair (round32, cafe parity)",
+                         "hotpot stand chair-pull-hand refusal"),
+                        ("a mid-sit take-out cradle-watches instead of riding both lap arms (round32)",
+                         "Etoile check-in listen cradle"),
+                        ("mid-sit take-out cradle-watches the farewell instead of waving/bowing through it",
+                         "Etoile farewell wave/bow cradle")]:
+        check(needle in src, f"street round32-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
