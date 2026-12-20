@@ -388,8 +388,8 @@ def main():
                          "follow march on snapshot yaw, no lens-heading feedback spiral"),
                         ("zoom/camLift ACTUALS are not rewound",
                          "cine exit keeps settled zoom/lift, no re-settle pop"),
-                        ("camera.position.distanceTo(CINE_CAM.snap.cam) > 1.5",
-                         "cancel/interrupt parks home same frame, no wide FOV-pop frame"),
+                        ("camera.position.distanceTo(camPos) > 1.5",
+                         "cancel/interrupt parks at settled follow same frame, no wide FOV-pop frame (round29: camPos, not stale snap.cam)"),
                         ("st > shot.flashAt + .6",
                          "FF past the wide fires no shutter on the return leg")]:
         check(needle in src, f"street round26-cinematic: {why}", needle[:60])
@@ -411,7 +411,7 @@ def main():
     # swell opens music muffle, trigger yaw gate.
     for needle, why in [("CINE_CAM.xOff = id === 'opening' ? clamp(P.x, 0, 4.3) : 0",
                          "east-crosswalk opening shifts authored keys, couple stays in frame"),
-                        ("clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6)",
+                        ("clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 3.2)",
                          "skip return peaks ~13.5 m/s, not the 36 m/s whip"),
                         ("clamp(CINE_CAM.pos.distanceTo(camPos) / 5, .8, 3.2)",
                          "round28 cinematic: comfort skip return peaks ~7.5 m/s, reduced motion never whips home"),
@@ -443,6 +443,27 @@ def main():
                         ("[7.6, [-7.35, 14.65, -50.6]",
                          "tower hold ends .3 s earlier, return corridor peak 10.9 -> 10.4 m/s")]:
         check(needle in src, f"street round28-cinematic: {why}", needle[:60])
+    # Round29 cinematic invariants: held-key repeat cannot skip, Escape
+    # cancels browse, right-half held finger re-anchors look, return FOV
+    # follows current aspect, skip cap keeps the /9 peak design, comfort
+    # enable mid-opening eases home, dead skip pill hidden while returning.
+    for needle, why in [("if (!e.repeat)",
+                         "round29 cinematic: held W auto-repeat cannot auto-skip the opening at t=.35"),
+                        ("e.code === 'Escape') cancelSeq()",
+                         "round29 cinematic: Escape cancels a browse shot, seqctl parity on desktop"),
+                        ("re-anchor look",
+                         "round29 cinematic: right-half finger held through a shot re-anchors look, never dead"),
+                        ("lerp(r.fov, cineCamHomeFov(), k)",
+                         "round29 cinematic: skip-return FOV follows current aspect, no 62<->68 pop on rotate"),
+                        ("clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 3.2)",
+                         "round29 cinematic: grand-hold skip peaks 13.5 m/s, 2.6 cap whipped 16.1"),
+                        ("comfort toggle mid-shot",
+                         "round29 cinematic: enabling reduced motion mid-opening eases home at comfort speed"),
+                        ("body.cine-returning #cineskip{display:none}",
+                         "round29 cinematic: committed skip hides the dead Skip pill during ease-home"),
+                        ("CINE_CAM.rendered && (reason === 'cancel'",
+                         "round29 cinematic: natural/skip ends never teleport back to the stale snapshot lens")]:
+        check(needle in src, f"street round29-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film

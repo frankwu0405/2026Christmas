@@ -56,7 +56,8 @@ body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
 #cinetitle.on{opacity:1;transform:none}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
-body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob,body.cine #tour,body.cine #cred{opacity:0;visibility:hidden;pointer-events:none!important;transition:none}
+body.cine-returning #cineskip{display:none}   /* skip already committed: a dead pill over the ease-home invited taps that did nothing (round29) */
+body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob,body.cine #tour,body.cine #cred,body.cine #say{opacity:0;visibility:hidden;pointer-events:none!important;transition:none}
 body.cine #top *,body.cine #act *{pointer-events:none!important}
 @media (prefers-reduced-motion:reduce){#cine .bar,#cinetitle{transition:opacity .3s}}
 #say{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:3;pointer-events:none;background:rgba(255,248,236,.92);color:#3a1a14;border-radius:14px;padding:8px 13px;font-weight:800;font-size:14px;opacity:0;transition:opacity .35s;white-space:normal;max-width:86vw;text-align:center}
@@ -4320,6 +4321,11 @@ canvas.addEventListener('pointermove', e => {
     // that same finger instead of leaving it dead until lift + re-touch
     joy.id = e.pointerId; joy.x0 = pp.x0; joy.y0 = pp.y0;
     stick.style.left = joy.x0 + 'px'; stick.style.top = joy.y0 + 'px'; stick.classList.add('on'); }
+  else if (look.id === null && e.pointerId !== joy.id && pp && pp.x0 >= innerWidth * .5 && !pinch) {
+    // re-anchor look: the round28 held-finger fix only re-anchored the LEFT
+    // (stick) half -- a right-half finger held through a shot (the tap that
+    // skipped the opening, held and dragged) stayed dead until lift + re-touch
+    look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; }
   if (e.pointerId === joy.id) { let dx = e.clientX - joy.x0, dy = e.clientY - joy.y0; const l = Math.hypot(dx, dy), m = 50; if (l > m) { dx *= m / l; dy *= m / l; } joy.x = dx / m; joy.y = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`; }
   else if (e.pointerId === look.id) { const _cg = window.__comfort ? .003 : .0042; yaw -= (e.clientX - look.x) * _cg; pitch = clamp(pitch + (e.clientY - look.y) * _cg * .67, -.38, .9);   /* authored finale pitch -.30/-.34 must not snap on first look-drag */ look.x = e.clientX; look.y = e.clientY; lastLook = performance.now(); }
 });
@@ -4339,7 +4345,9 @@ addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = 
   for (const k in keys) keys[k] = false; });
 addEventListener('keydown', e => { if (CINE_CAM.active &&
     /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) {
-    if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
+    if (!e.repeat) {   // held-key auto-repeat is not a fresh press: walking into the gate with W held auto-skipped the opening at t=.35 (round29)
+      if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
+      else if (!CINE_CAM.standalone && e.code === 'Escape') cancelSeq(); }   // Escape = the seqctl ✕ on desktop, same cancel path (round29)
     return; }   // no cine keypress is a walk command: browse/returning held W rescue-cancelled the shot at 1.5 s or walked her off the mark the frame it landed (round27)
   keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on') && !tourCloseBlocked()) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); };   // credits must not unhold the tour crowd / reset lift+duck under a live sequence (tourCloseBlocked, tend parity)
@@ -4359,7 +4367,13 @@ addEventListener('resize', () => { if (_resizePend) return; _resizePend = true; 
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 const _comfortMQ = matchMedia('(prefers-reduced-motion: reduce)');
 window.__comfort = _comfortMQ.matches;
-if (_comfortMQ.addEventListener) _comfortMQ.addEventListener('change', e => { window.__comfort = e.matches; });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
+if (_comfortMQ.addEventListener) _comfortMQ.addEventListener('change', e => { window.__comfort = e.matches;
+  // comfort toggle mid-shot: enabling reduced motion (often in Settings
+  // while backgrounded -- rAF pauses, the shot resumes on return) eases the
+  // standalone opening home at the comfort return speed instead of resuming
+  // the full excursion; browse shots keep their clock/clip sync (a sampler
+  // switch would jump the lens), ⏭/✕/Escape are their exits (round29)
+  if (e.matches && CINE_CAM.active && CINE_CAM.standalone && !CINE_CAM.returning) { CINE_CAM.comfort = true; cineCamSkip(); } });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
 const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
 let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
@@ -9869,6 +9883,8 @@ const CINE_SHOTS = {
     [4.6, 'follow', 'follow', 68, 0] ] },
 };
 const _cineA = new V3(), _cineB = new V3(), _cineC = new V3(), _cineD = new V3(), _cineE = new V3(), _cineF = new V3();
+function cineCamHomeFov() {   // exact-return FOV for the CURRENT aspect (.68-.72 hysteresis band keeps the snapshot FOV, round27)
+  return camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : (CINE_CAM.snap ? CINE_CAM.snap.fov : camera.fov); }
 function cineCamSnap() {
   return { yaw, pitch, zoomT, zoom, camLift, camLiftT, fov: camera.fov,
     cam: camera.position.clone(), tgt: tgt.clone() };
@@ -9883,7 +9899,7 @@ function cineCamRestore(snap) {
      Exact return is the authored framing (targets), which the settled
      actuals now match. FOV follows the CURRENT aspect: rotating the phone
      mid-shot left landscape at portrait 68 until the next resize. */
-  camera.fov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : snap.fov; camera.updateProjectionMatrix();   // round27: .68-.72 hysteresis band keeps the snapshot FOV (flat .7 threshold popped 62->68 at cine exit in a narrow desktop window, then stayed until the next resize)
+  camera.fov = cineCamHomeFov(); camera.updateProjectionMatrix();   // round27: .68-.72 hysteresis band keeps the snapshot FOV (flat .7 threshold popped 62->68 at cine exit in a narrow desktop window, then stayed until the next resize)
 }
 function cineCamResolve(v, followV, out) {
   if (v === 'follow') return out.copy(followV);
@@ -9921,7 +9937,7 @@ function cineCamSample(shot, t, followPos, followTgt) {
   const u = clamp((t - k1[0]) / dt, 0, 1);
   cineCamHermite(keys, i, 1, followPos, u, dt, CINE_CAM.pos);
   cineCamHermite(keys, i, 2, followTgt, u, dt, CINE_CAM.look);
-  const e = ease(u), snapFov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : (CINE_CAM.snap ? CINE_CAM.snap.fov : 62);   // current aspect, not the snapshot: rotating mid-shot must land on the new orientation's FOV, not pop at the exit; .68-.72 band = resize hysteresis, snapshot FOV (round27)
+  const e = ease(u), snapFov = cineCamHomeFov();   // current aspect, not the snapshot: rotating mid-shot must land on the new orientation's FOV, not pop at the exit; .68-.72 band = resize hysteresis, snapshot FOV (round27)
   /* first/last key FOV is the snapshot's, not the authored 58/68: the old
      form punched 68 -> 58 in one frame at the start and popped 68 -> 62
      on landscape at the end, breaking the exact-return promise */
@@ -9957,7 +9973,7 @@ function cineCamStart(id, opts = {}) {
   CINE_CAM.xOff = id === 'opening' ? clamp(P.x, 0, 4.3) : 0;
   CINE_CAM.standalone = !!opts.standalone;
   CINE_CAM.lockMove = !!opts.standalone;   // seq shots are already movement-locked by ACT
-  CINE_CAM.snap = cineCamSnap(); CINE_CAM.returning = 0; CINE_CAM.retFrom = null;
+  CINE_CAM.snap = cineCamSnap(); CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.rendered = false;
   /* extreme follow framing (yaw 1.2 / zoom 1 / pitch .9) puts the lens
      14-22 m from the authored first/return keys vs 7.1/13.5 m at the
      default framing: the same 11.6 s clock whipped at 14-17 m/s and
@@ -9984,6 +10000,7 @@ function cineCamStart(id, opts = {}) {
   clearSay();   // the preceding beat's caption (Say cheese / Christmas Town, 3.4 s) otherwise sits over the wide + flash; the shutter label re-speaks inside the shot
   document.body.classList.add('cine');
   document.body.classList.toggle('cine-standalone', CINE_CAM.standalone);
+  document.body.classList.remove('cine-returning');
   const title = $('cinetitle');
   title.textContent = shot.title || ''; title.classList.remove('on');
   CINE_CAM.log.push([id, 'start', Math.round(T * 10) / 10]);
@@ -9992,20 +10009,27 @@ function cineCamStart(id, opts = {}) {
 function cineCamEnd(reason) {
   if (!CINE_CAM.active) return;
   const done = CINE_CAM.onDone, id = CINE_CAM.id;
-  /* ✕/interrupt far from home: park at the snapshot framing THIS frame.
-     Browse cancel ends inside peopleTick, after the camera branch, so the
-     old form rendered one wide frame at restored FOV, then snapped/lerped
-     home next frame; natural/skip ends land on the follow spot (< 1.5 m
-     from snap.cam) and are untouched. */
-  if (CINE_CAM.snap && camera.position.distanceTo(CINE_CAM.snap.cam) > 1.5) {
-    camera.position.copy(CINE_CAM.snap.cam); tgt.copy(CINE_CAM.snap.tgt); camSnap = true; }
+  /* ✕/interrupt far from home: park at the settled marched follow spot
+     THIS frame. Browse cancel ends inside peopleTick, after the camera
+     branch, so the old form rendered one wide frame at restored FOV, then
+     snapped/lerped home next frame. Park target is camPos, not snap.cam:
+     snap.cam is the actual lens at shot start (camera-lerp lag + zoom/lift
+     actuals still settling -- a wheel-zoom just before the gate left it
+     ~7 m from the settled follow), so parking there flashed the stale
+     framing for a frame before the march snapped forward; and natural/skip
+     ends, which already land on the follow spot, must never teleport back
+     to it at all (round29). rendered guard: an end before the first cine
+     frame leaves the lens where it already is. */
+  if (CINE_CAM.rendered && (reason === 'cancel' || reason === 'interrupted' || !reason) &&
+      camera.position.distanceTo(camPos) > 1.5) {
+    camera.position.copy(camPos); tgt.set(P.x, vy + 1.5 + camLift, P.z); camSnap = true; }
   cineCamRestore(CINE_CAM.snap);
   CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false; CINE_CAM.xOff = 0;
   for (const k in keys) keys[k] = false;   // a key held through the shot must not walk her off the mark on landing (round27)
   CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = ''; CINE_CAM.tScale = 1;
   if (CINE_CAM.heldCrowd && !tourOn()) tourHoldCrowd(null);
   CINE_CAM.heldCrowd = false;
-  document.body.classList.remove('cine', 'cine-standalone');
+  document.body.classList.remove('cine', 'cine-standalone', 'cine-returning');
   $('cinetitle').classList.remove('on');
   if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(0);
   CINE_CAM.log.push([id, reason || 'end', Math.round(T * 10) / 10]);
@@ -10016,9 +10040,10 @@ function cineCamSkip() {   // standalone only: ease home from wherever the lens 
   if (!CINE_CAM.active || !CINE_CAM.standalone || CINE_CAM.returning) return;
   if (CINE_CAM.id === 'opening') cineCamMarkOpeningSeen();   // latch at the skip, not after the return: a refresh during the 2.6 s ease-home replayed the opening she just skipped (round28)
   CINE_CAM.retDur = CINE_CAM.comfort ? clamp(CINE_CAM.pos.distanceTo(camPos) / 5, .8, 3.2)
-    : clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6);   // ease peak is 1.5x mean: /9 peaks ~13.5 (round27); comfort /5 peaks ~7.5 -- reduced motion must not whip home at the full-speed rate (round28)
+    : clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 3.2);   // ease peak is 1.5x mean: /9 peaks ~13.5 (round27); comfort /5 peaks ~7.5 -- reduced motion must not whip home at the full-speed rate (round28). Cap 3.2, not 2.6: the grand hold is 27.9 m out, so the 2.6 cap peaked 16.1 m/s and broke the /9 design at exactly the widest skip (round29 numeric)
   CINE_CAM.returning = CINE_CAM.retDur;
   CINE_CAM.retFrom = { pos: CINE_CAM.pos.clone(), look: CINE_CAM.look.clone(), fov: CINE_CAM.fov, swell: CINE_CAM.swell };
+  document.body.classList.add('cine-returning');
   $('cinetitle').classList.remove('on');
 }
 $('cineskip').addEventListener('click', cineCamSkip);
@@ -10031,13 +10056,14 @@ function cineCamRender() {
     const k = ease(clamp(1 - CINE_CAM.returning / (CINE_CAM.retDur || .4), 0, 1)), r = CINE_CAM.retFrom;
     CINE_CAM.pos.lerpVectors(r.pos, followPos, k);
     CINE_CAM.look.lerpVectors(r.look, followTgt, k);
-    CINE_CAM.fov = lerp(r.fov, CINE_CAM.snap.fov, k);
+    CINE_CAM.fov = lerp(r.fov, cineCamHomeFov(), k);   // aspect-aware like the sampler/restore: rotating during the ease-home lerped to the stale snapshot FOV, then popped 62<->68 at the exit frame (round29)
     CINE_CAM.swell = lerp(r.swell, 0, k);
   } else { cineCamSample(CINE_CAM.shot, CINE_CAM.t * (CINE_CAM.tScale || 1), followPos, followTgt);   // tScale < 1 only for a stretched extreme-framing opening (see cineCamStart)
     if (CINE_CAM.t < .35 && CINE_CAM.snap) {   // blend from the ACTUAL lens: t=0 sampled the marched follow spot, popping up to the follow-lerp lag when she crossed the gate at a run
       const b = ease(CINE_CAM.t / .35);
       CINE_CAM.pos.lerpVectors(CINE_CAM.snap.cam, CINE_CAM.pos, b);
       CINE_CAM.look.lerpVectors(CINE_CAM.snap.tgt, CINE_CAM.look, b); } }
+  CINE_CAM.rendered = true;
   camera.position.copy(CINE_CAM.pos);
   tgt.copy(CINE_CAM.look);
   camera.lookAt(CINE_CAM.look);
