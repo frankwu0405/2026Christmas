@@ -4677,8 +4677,9 @@ class Person {
     // early-return, no gesture cancel. Non-layered: walking wins past .12
     // (hero+NPC), held clears past .02 creep, carry base owns near-stop.
     if (baseIdle && baseIdle !== 'idle' && LAYER_CLIP.test(baseIdle) &&
-        this.busy <= 0 && !this.held && this.cur !== baseIdle && Math.abs(phaseSp) < .14)
-      this.play(baseIdle);   // bags creep: carry clip on top, loco legs below
+        this.busy <= 0 && !this.held && this.cur !== baseIdle &&
+        (this.cur === 'loco' || this.cur === 'idle' || !this.cur))
+      this.play(baseIdle);   // bags carry resumes at ANY speed: a wave/eat gesture clears held+base, and the old sp<.14 gate left Frank following at cruise with bags swinging on plain walk arms until he slowed (layered carry owns arms, loco legs, at cruise too)
     const layered = LAYER_CLIP.test(this.cur || '') && this.base !== 'sit' &&
       (this.busy > 0 || !!this.held || this.base === this.cur);
     if (npc && !layered && this._locoSettle && this.cur !== 'loco' && this.acts.walk && this.locoW) {
@@ -4802,7 +4803,9 @@ class Person {
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) fadeOutFrom(this.acts[this.cur], .2);
     a.reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; a.weight = LAYER_CLIP.test(n) ? 6 : 1; a.fadeIn(.2).play(); this.cur = n; this.busy = Math.max(.6, a.getClip().duration - .25); return true; }   // weight: see play()
-  update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base, wasL = LAYER_CLIP.test(this.cur || ''); this.cur && fadeOutFrom(this.acts[this.cur], this.npcLoco ? .06 : .3); this.cur = null; if (wasL && b === 'idle') this.cur = 'loco'; else this.play(b); } this.mixer.update(dt); }   // layered expiry: loco already owns legs; play(idle) faded them for a frame (busy-tail drag). NPC .06: fade stack diluted resume legs
+  update(dt) { if (this.busy > 0 && (this.busy -= dt) <= 0) { this.busy = 0; const b = this.base, wasL = LAYER_CLIP.test(this.cur || ''); this.cur && fadeOutFrom(this.acts[this.cur], this.npcLoco ? .06 : .3); this.cur = null;
+      if (b === 'sit' && this.acts.sit && this.acts.sit.getEffectiveWeight() > .5) { this.cur = 'sit'; this.busy = Infinity; }   // seated layered beat (film clap): sit action never faded under it, so expiry must NOT play('sit') -- that reset+replayed the sit-down in the seat; restore the seated invariant instead
+      else if (wasL && b === 'idle') this.cur = 'loco'; else this.play(b); } this.mixer.update(dt); }   // layered expiry: loco already owns legs; play(idle) faded them for a frame (busy-tail drag). NPC .06: fade stack diluted resume legs
 }
 /* stride speed = forward component of actual velocity: sideways steering /
    boundary pushes must not cycle the legs at full ground speed while the
@@ -8386,8 +8389,8 @@ function applyCarry() { const persons = [PEOPLE.sydney, PEOPLE.frank,
   if (p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) continue;   // a live gesture owns the arm; seq end re-applies
   const pose = CARRY[sides.length > 1 ? 'both' : sides[0]];
   p.proc = { t: p.proc && p.proc.carry ? p.proc.t : 0, dur: Infinity, hold: true, carry: true,
-    pose: () => (/^(carrybag|carryboth|bags_)/.test(p.cur || '') ||
-      (p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk))) ? [] : pose() }; } }   // layered carry clip owns the arms at every speed now; proc overlay would double-bend them
+    pose: () => (LAYER_CLIP.test(p.cur || '') ||
+      (p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk))) ? [] : pose() }; } }   // ANY layered clip owns the arms (eat/drink/show/hug/try/payphone/wave/carry/serve): the carry overlay re-added by peopleTick double-bent the clip arm (+.5 upper/+1.0 forearm over eat/show, bag arm over finale wave); sit/loco/idle/handhold keep the cradle
 /* suppression is refcounted: two DYN props can suppress the same baked name
    (menus/bill/plates all suppress prop_tray/prop_plate); the first detach
    must not regrow the baked twin while the second prop is still held. */
@@ -8561,7 +8564,8 @@ function finishCheckpointCancel(cur) {   // registry cleanup, then done(true): s
   for (const [who, pp] of [['sydney', PEOPLE.sydney], ['frank', PEOPLE.frank]]) { if (!pp) continue;
     if (pp.proc && !pp.proc.carry) { procRestore(pp); pp.proc = null; }
     const seated = pp.base === 'sit' || pp.held === 'sit';   // table-for-two cancels at bothSeated with state still null: never idle a seated hero
-    if (seated) { pp.busy = Infinity; pp.base = 'sit'; }
+    if (seated) { pp.busy = Infinity; pp.base = 'sit';
+      if (pp.cur && pp.cur !== 'sit' && pp.acts[pp.cur]) { pp.acts[pp.cur].fadeOut(.25); pp.cur = 'sit'; } }   // ✕ mid seated clap/eat: busy=Infinity froze the layered clip at its clamped end pose in the seat; fade it back to the still-running sit
     else { pp.busy = 0; const b = ACT.base[who] || 'idle'; pp.base = b;
       if (pp.cur === 'walk' || pp.cur === 'run' || pp.held || !LOOPABLE.test(pp.cur || '')) pp.emote(b, true); } }
   resyncSuppress();
@@ -8605,7 +8609,8 @@ function cancelSeq(force = false) {   // default-deny: unregistered sequences ar
   resetClipScales();   // after proc teardown, covers seqStaff via CREW
   for (const inst of spawned) if (!ACT.held.has(inst) && !inst.userData.owned) scene.remove(inst);
   for (const p of [PEOPLE.sydney, PEOPLE.frank]) { if (!p) continue;
-    if (p.base === 'sit' || p.held === 'sit') { p.busy = Infinity; p.base = 'sit'; }
+    if (p.base === 'sit' || p.held === 'sit') { p.busy = Infinity; p.base = 'sit';
+      if (p.cur && p.cur !== 'sit' && p.acts[p.cur]) { p.acts[p.cur].fadeOut(.25); p.cur = 'sit'; } }   // same seated layered-clip freeze as checkpoint cancel
     else if (p.busy === Infinity) p.busy = 0;
     if (p.proc && !p.proc.carry) { procRestore(p); p.proc = null; } }
   ACT.escRiding = false;
