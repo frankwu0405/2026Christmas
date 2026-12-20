@@ -303,6 +303,17 @@ def main():
                         ("blocked/stopped mid-leg want went idle and torch+radio vanished", "slim security carryBoth props"),
                         ("capture only from the neutral standing arm with tray on", "hall tray pin target guard")]:
         check(needle in src, f"street round35: {why}", needle[:60])
+    # Round36 world invariants: crew preload/cap, other queue marks,
+    # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
+    for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
+                        ("crew either-hero round36", "crew cap eligibility either hero/floor, local-distance priority, cap unchanged"),
+                        ("waitLine: name === 'cocoaW' ? [-2.2, -16.45, .85, 0] : [2.2, -34.45, -.85, 0]", "cocoa/globe waiter marks off hero entry + street centre"),
+                        ("waitLine: [-14.35, -4.2, .85, 0]", "cafe waiter marks off hero entry"),
+                        ("vacate hero guard round36", "queue vacate mark not walked into a standing hero"),
+                        ("signal wall-clock round36", "MP traffic signal phase wall-clock, not load-offset local T"),
+                        ("car spawn seeded round36", "MP car spawn/speed/colour own seeded PRNG"),
+                        ("pool eviction rank round36", "pool eviction frame-rank stamp, near kind not evicted first")]:
+        check(needle in src, f"street round36-world: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),

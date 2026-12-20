@@ -4114,11 +4114,21 @@ const taxiSign = new THREE.InstancedMesh(box(.5, .2, .3).translate(-.2, 1.71, 0)
   new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.8, .7) }), 64);   // only yellow cars wear the lit roof sign
 {
   const COLS = ['#f2c21b', '#f2c21b', '#f2c21b', '#ecebe6', '#1c1f26', '#8a1c22', '#5d6470', '#f2c21b'];
+  // car spawn seeded round36: own PRNG, not the shared rand() sequence --
+  // MP partners must spawn the same cars (position/speed/colour) even if
+  // their rand() call counts diverged during build/role swap. Same
+  // distributions as before; stopping still reads both heroes (shared).
+  let _carSeed = 20261224;
+  const carRand = () => { _carSeed |= 0; _carSeed = _carSeed + 0x6D2B79F5 | 0;
+    let t = Math.imul(_carSeed ^ _carSeed >>> 15, 1 | _carSeed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   let n = 0;
-  for (const [c, dir] of LANES) for (let i = 0; i < 4; i++) CARS.push({ ax: 'x', c, dir, p: -170 + i * 85 + R(0, 50), v: R(6.5, 10), i: n++ });
+  for (const [c, dir] of LANES) for (let i = 0; i < 4; i++)
+    CARS.push({ ax: 'x', c, dir, p: -170 + i * 85 + carRand() * 50, v: 6.5 + carRand() * 3.5, i: n++, col: COLS[Math.floor(carRand() * COLS.length)] });
   for (const [x, z, col] of PARKED) { CARS.push({ ax: 'x', c: z, dir: z < 15 ? -1 : 1, p: x, v: 0, park: true, i: n++, col }); }
   let tn = 0;
-  for (const car of CARS) { car.col = car.col || pick(COLS); carBody.setColorAt(car.i, new THREE.Color(car.col));
+  for (const car of CARS) { car.col = car.col || COLS[0]; carBody.setColorAt(car.i, new THREE.Color(car.col));
     car.taxi = car.col === '#f2c21b' ? tn++ : -1; carTail.setColorAt(car.i, new THREE.Color(.5, .05, .04)); }
   carBody.count = carDet.count = carTail.count = CARS.length; taxiSign.count = tn;
   carBody.frustumCulled = carDet.frustumCulled = carTail.frustumCulled = taxiSign.frustumCulled = false;
@@ -4133,7 +4143,13 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 
 // the countdown hit zero with people in front of waiting cars.
 const CYC = 35; let sigPhase = -1, _crossers = null;
 function moveCars(dt) {
-  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 28 ? 2 : 3;
+  // signal wall-clock round36: phase from Date.now(), not local T --
+  // MP partners loaded seconds apart ran signals offset by their load
+  // difference (one phone green, the other red, cars stopping for a
+  // crossing the partner saw as clear). Wall clocks agree to ~1 s;
+  // SP phase was arbitrary at load either way. Crossers arm off the
+  // same sigPhase, so they start together too.
+  const ct = (Date.now() / 1000 + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 28 ? 2 : 3;
   if (ph !== sigPhase) { sigPhase = ph;
     for (const m of SIG.green) m.visible = ph === 0; for (const m of SIG.amber) m.visible = ph === 1; for (const m of SIG.red) m.visible = ph >= 2;
     for (const m of SIG.walk) m.visible = ph === 2; for (const m of SIG.stop) m.visible = ph < 2; }
@@ -5671,14 +5687,32 @@ function crewUpdate(dt) {
     // is cap-exempt within 20 m — he can no longer pop out of existence behind two shop staff.
     const heldCrew = CREW.filter(c => (window.__act && window.__act.staffHold && window.__act.staffHold.has(c)) || c.homeWalk);   // homeWalk: returning to post ambiently, never capped out mid-lane
     const dist = c => Math.hypot(c.x - P.x, c.z - P.z);
-    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) && Math.abs(c.y - Y) < 3 && dist(c) < 44)   // already-loaded roamers only: no new decode/GPU, pop beyond ~44 m fog
+    // crew either-hero round36: eligibility counts the companion on the
+    // crew floor too (split heroes / MP remote at the counter while the
+    // local hero is far or a floor away got the slim copy and no greet/
+    // serve gesture on this screen), but sorting stays LOCAL-distance so
+    // a companion-side clerk only fills a leftover cap slot and never
+    // steals the full model from the clerk in front of the camera. Cap
+    // values unchanged. Zone gate stays camera-owned (interior meshes).
+    const distF = c => Math.abs(c.y - FR.y) < 3 ? Math.hypot(c.x - FR.x, c.z - FR.z) : 99;
+    const roamers = CREW.filter(c => (c.path || c.ring) && !heldCrew.includes(c) &&
+        (Math.abs(c.y - Y) < 3 || Math.abs(c.y - FR.y) < 3) && Math.min(dist(c), distF(c)) < 44)   // already-loaded roamers only: no new decode/GPU, pop beyond ~44 m fog
       .sort((a, b) => dist(a) - dist(b));   // BOTH roamers cap-exempt: Santa and caroler never vanish behind shop staff
     const live = [...heldCrew, ...roamers, ...CREW.filter(c => !heldCrew.includes(c) && !roamers.includes(c) &&
-        (!c.zone || c.zone.on) && Math.abs(c.y - Y) < 3 && (dist(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
+        (!c.zone || c.zone.on) && (Math.abs(c.y - Y) < 3 || Math.abs(c.y - FR.y) < 3) &&
+        (dist(c) < GOV.heroR[GOV.tier] || distF(c) < GOV.heroR[GOV.tier] || T < (c.serveUntil || 0)))
       .sort((a, b) => dist(a) - dist(b)).slice(0, Math.max(1, (_coarseMQ.matches ? 2 : 3) - (GOV.tier >= 2 ? 1 : 0)))];   // live coarse cap (round30)
-    // start fetching a role's model a little before it is needed, so they are standing there when she walks in
-    CREW.filter(c => dist(c) < GOV.heroR[GOV.tier] + 8).sort((a, b) => dist(a) - dist(b)).slice(0, 2)
-      .forEach(c => source(ROLE_FILE[c.role]).catch(() => {}));
+    // crew preload round36: start fetching a role's model a little before
+    // it is needed. The old nearest-2 slice wasted both slots on roles
+    // already in SRC (source() no-ops) or the same role twice (two
+    // waiters), so the next uncached role was never warmed and popped in
+    // as the slim copy at the counter. Skip cached, dedupe by role,
+    // either-hero range, local-distance order, still at most 2 fetches.
+    { const seenRole = new Set();
+      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && Math.min(dist(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
+        .sort((a, b) => dist(a) - dist(b))
+        .filter(c => !seenRole.has(c.role) && seenRole.add(c.role)).slice(0, 2)
+        .forEach(c => source(ROLE_FILE[c.role]).catch(() => {})); }
     for (const c of CREW) { const on = live.includes(c); if (on) ensureCrew(c);
       if (on && !c._wasOn && c.p && c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) {
         c.p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // hero returns at the copy's phase at ANY speed: standing copy settled to passing while the crew phase stayed split, swap popped feet apart then settle-stepped
@@ -5773,7 +5807,7 @@ function crewUpdate(dt) {
           else c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role]
             : c.post === 'passChef' ? 'bow'
             : ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) ? (c.clip ?? ROLE_CLIP[c.role]) : 'wave'); }   // staff greet from their job: no pitcher/pan/box/programme/shaker vanishing for a wave (cinema wave presented an empty hand, programme hidden)
-          say(c.hiText || ROLE_HI[c.role], 2.6, -1);   // already singing to them: greet words only, no song restart
+          if (dist < 14) say(c.hiText || ROLE_HI[c.role], 2.6, -1);   // bubble only near the local hero (round36 either-hero cap: a companion greet across town popped the bubble on this screen); already singing to them: greet words only, no song restart
         if ((c.path || c.ring) && window.__act && __act.met) __act.met[c.role] = true; } }   // ambient hello counts: the button then uses the again-line, not a second first hello
     else if (!staged && !c.path && !c.ring && !(c.look > 0) && (c.next -= dt) <= 0) {
       const dinePost = ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(c.post);
@@ -6885,7 +6919,7 @@ function crQueueTick(dt) {
       { const heroQ = !!(window.__act && window.__act.state && window.__act.state.kind === 'queue');
         Q.members.forEach((e, i) => { if (e._shuffle) return; if (e.reactT > 0) { e.moving = 0; e.avx = 0; e.avz = 0; return; }   // waving member: no sway pose over the wave, no vacate glide   // hero shuffle step owns movers this frame (actTick ran first); everyone else still waits like a person -- skipping the whole line in hero-queue state left a mid-shuffle member's moving/av stale, marching in place until the first Shuffle tap
           const vt = heroQ ? null : (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots); heroes in the lane: no vacate through them
-          if (vt && Math.hypot(e.x - vt[0], e.z - vt[1]) > .09) { e.pose = null; e.clipNow = null; crMove(e, vt[0], vt[1], dt, .85); return; }
+          if (vt && !heroNearPt(vt[0], vt[1], e.y, .55) && Math.hypot(e.x - vt[0], e.z - vt[1]) > .09) { e.pose = null; e.clipNow = null; crMove(e, vt[0], vt[1], dt, .85); return; }   // vacate hero guard round36: a hero standing on the vacate mark (free roam) was walked into; waiter-mark branch already hero-guarded, vacate was not
           e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;
           e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan';   // waiting, not gesturing at the back of a head
           const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;   // head faces the counter, the line faces forward
@@ -7503,7 +7537,8 @@ function impColors() {   // natural colours per person, coat by role; called on 
    no per-frame allocation once warm. */
 const impItems = [];
 const _imp2 = []; let _imp2N = 0;   // deferred baked2/baked3 claims (round35), records pooled, tier-ordered second pass
-function impItem(kind) {
+let _impFrame = 0;   // pool eviction rank round36: claim stamp frame*256-rank (below)
+function impItem(kind, rank = 128) {
   let it = null; for (const o of impItems) if (o.kind === kind && !o.used) { it = o; break; }   // find closure per item per proxy per frame
   if (!it) {
     if (impItems.length >= 44) {   // pool fragmentation (round33): the 44 cap is across ALL kinds, so a long session through dine (fork/glass) + cinema (popcorn) + street (bag/cup) filled it with stale kinds and a near proxy's cup vanished while most of the pool sat unused. Round35 integrator reconciliation (hands-npc any-age vs world mains-first+1.2 s): mains claim first in centre order, baked2 second-hand then baked3 tray-top claim deferred from leftover only, and eviction is any-age oldest-unused eviction -- an item not claimed THIS frame is not drawn, so any age gate (5 s, then 1.2 s) only starved near holders after a tour/teleport venue change while stale kinds sat invisible (sim: 1.2 s denied 3124 main claim-frames on teleport, any-age 0; interleaved baked2/3 stole 13 mains/frame at saturation, deferred 0). No thrash: used-this-frame is never evicted and oldest-unused goes first, so constant demand/order is a fixed point (600-frame sim: 0 evictions steady, 0 after order-reversal settle; eviction only follows a real kind-set change, bounded by new kinds entering). Genuine saturation (all 44 claimed this frame) still returns null farthest-first; cap stays 44 / IMP_N 72 even with baked2+baked3 sharing this pool -- eviction is what a cap raise would compensate for, perf cap invariant preserved.
@@ -7513,10 +7548,18 @@ function impItem(kind) {
       it.obj.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); });
       it.kind = kind; it.obj = crItem(kind); scene.add(it.obj);
     } else { it = { kind, obj: crItem(kind), used: false, at: 0 }; scene.add(it.obj); impItems.push(it); } }
-  it.used = true; it.at = performance.now(); it.obj.visible = true; return it.obj;
+  // pool eviction rank round36: stamp frame*256-rank, not
+  // performance.now() -- claims run centre-first, so wall-time stamps
+  // made the NEAREST kind claimed last frame the oldest-unused and it
+  // was evicted first when its pose beat turned off, while far stale
+  // kinds survived; next beat the near kind recreated (dispose+build
+  // churn at saturation). Frame dominates (stale first), rank breaks
+  // ties far-first. Any-age eviction + cap44 unchanged.
+  it.used = true; it.at = _impFrame * 256 - Math.min(rank, 255); it.obj.visible = true; return it.obj;
 }
 let _impColSig = -1;   // skipped-entry identity signature colours were last compacted for (round29; count-only missed a same-frame skip swap)
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
+  _impFrame++;
   for (const o of impItems) o.used = false;
   const n = Math.min(impList.length, IMP_N); let w = 0, skipped = 0, skipSig = 0;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
@@ -7698,7 +7741,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         ft.fwd * (1 - sitA) + (.03 + kneeF - .06 - shinLen * Math.sin(pend)) * sitA, 0, 1, 1, 0); }   // shoe rides the shin end through the pendulum, never detached; centre .13h so toe (.13+.12)h matches slim toe .249k -- .23h centre put the toe .35h, 17 cm into counters/cloths (round35)
     // pooled item in the same hand the full model holds it in (swap continuity)
     const kind = typeof e.holding === 'string' ? e.holding : e._xfer || baked;
-    if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar' || kind === 'book')))) { const obj = impItem(kind);   // briefcase/guitar stay in hand through the wave, like the full model
+    if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar' || kind === 'book')))) { const obj = impItem(kind, ri);   // briefcase/guitar stay in hand through the wave, like the full model
       if (obj) { let lp;   // pooled _impLp: popcorn/midpoint arrays were per proxy per frame
         if (kind === 'popcorn') { _impLp[0] = .1 / h; _impLp[1] = seatHip + .03 / h; _impLp[2] = .3 / h; lp = _impLp; }   // slim lap bucket spot x.10 y seat+.14 z.30 m (crEnsureItem): proxy centred it and floated it seat+.28, 14 cm above the lap (round28)
         else if ((pose === 'hold' && e.holding) || (kind === 'book' && e.reactT <= 0)) {   // songbook centred between both hands; wave: L handPos via bakedSide
@@ -7723,7 +7766,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       r.z = e.z + (-(lp[0] - .04) * sy + (lp[2] + .05) * cy) * h; r.ry = e.ry; r.pitch = 0;
       r.s = Math.max(.001, h / 1.72); _imp2N++; } }
   for (let tier = 2; tier <= 3; tier++) for (let i2 = 0; i2 < _imp2N; i2++) { const r = _imp2[i2]; if (r.tier !== tier) continue;   // second pass (round35): all baked2 in centre order, then all baked3
-    const o2 = impItem(r.kind);
+    const o2 = impItem(r.kind, 128 + i2);   // deferred claims rank after every main (round36 eviction stamp)
     if (o2) { o2.position.set(r.x, r.y, r.z); o2.rotation.order = 'YXZ';
       o2.rotation.set(r.pitch, r.ry, 0); o2.scale.setScalar(r.s); } }   // pitcher/pot/bottle tilt into the pour, upright otherwise
   _imp2N = 0;
@@ -8247,6 +8290,7 @@ if (!NOCROWD) {
     ['globeE', [[5.15, -33], [4.3, -33], [3.45, -33]], [6.95, -33], STALLS['6.95,-33'].e, [2.5, -36.6], [2.15, -31.4], 'box', 'hold', 'wrap',
       [[5.2, -34.35], [3.4, -34.35]], [2.65, -33]]]) {   // straight rope lane west of the chalet; exit north-east, rejoin west entry
     const Q = crQueue(name, slots, { face, serve: 8.5, vacate: exitLane[0],   // head steps out through the exit gap, never across a rope
+      waitLine: name === 'cocoaW' ? [-2.2, -16.45, .85, 0] : [2.2, -34.45, -.85, 0],   // capacity waiters south of the rope (round36): slot-line extension marks sat on the hero entry (-2.45,-15)/(2.65,-33) and reached street centre |x|<1, in Santa's lane
       freeze: name === 'cocoaW' ? () => staffHeldQ('vendor', -7.55, -15)   // hero cocoa order holds the vendor (staffReady): queue waits; mere proximity must not starve the line
         : () => heroNearQ(slots[0][0], slots[0][1], 1.15),   // hero at the counter/head slot: line waits
       onServe: head => { Q._keeper = keeper || null; if (keeper) { keeper.clipHold = { name: serveClip, t: 2.6 };
@@ -8273,6 +8317,7 @@ if (!NOCROWD) {
     if (sides & 2) tableCup(sitAt(GS(), tx - .63, tz, PI / 2, WALK + .44, { zone: cafe.zone, seatAct: 'drink', kind: 'cafeSit', clip: '' }), -.28);
   }
   { const Q = crQueue('cafe', [[-17.05, -5.7], [-16.2, -5.7], [-15.35, -5.7]], { face: [-18.85, -5.7], serve: 9,   // straight rope lane; exit south-west, tail rejoins through east entry
+      waitLine: [-14.35, -4.2, .85, 0],   // capacity waiters north-east of the entry (round36): extension mark1 sat .15 m from the hero entry (-14.35,-5.7), mark2 in the doorway lane
       vacate: [-16.35, -4.6],   // head steps north-east clear of the hero counter marks (-17.12,-5.85/-4.95) while they order, then rejoins
       freeze: () => staffHeldQ('barista'),   // hero cocoa order holds the barista (staffReady): queue waits; mere proximity must not starve the line
       onServe: head => { Q._keeper = crewServe(-18.85, -5.7, head); },   // barista faces head, pour gesture, before the cup appears
