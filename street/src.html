@@ -158,7 +158,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220e';  // waiter show-way/chair fix
+const BUILD = '20261220f';  // seat-cancel bags reattach
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -11203,6 +11203,17 @@ function seatCancelCleanup(c, phase, leadOutHeroes, setPhase = () => {}) {
      waiter is already at the pull mark (cancel during the pull itself). */
   const chairOut = id => CHAIRS[id] && Math.hypot(CHAIRS[id].position.x - CHAIRS[id].userData.home[0],
     CHAIRS[id].position.z - CHAIRS[id].userData.home[1]) > .05;
+  /* bags set aside beside Frank's legs for the seating come back into his
+     hand on every cancel exit, while he is still beside them (attachAllBags
+     only reaches <1 m): the lead-out ends ~15 m away at the host, far past
+     watchBagsPickup's 6 m, so without this they strand at the reserved
+     table. Proximity-gated at build time (cleanup steps are built at divert
+     time, so the gate is truthful): bags aside somewhere else — he arrived
+     bagless — never mime a pick-up here or clear their aside flag. Exactly
+     one insertion per exit path: gap entry, standFrank, or before `out`. */
+  const bagSteps = () => ACT.bagsDown && ACT.bagsAside &&
+    Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 1.2 ? bagsAttachSteps() : [];
+  let bagsHandled = false;
   const gapPre = [];
   if (chairOut('rsvE') && ((!sydSat && Math.hypot(P.x - CH.sydStand[0], P.z - CH.sydStand[1]) < .6) ||
       Math.hypot(c.x - CH.eWaitPull[0], c.z - CH.eWaitPull[1]) < .7)) {
@@ -11214,8 +11225,9 @@ function seatCancelCleanup(c, phase, leadOutHeroes, setPhase = () => {}) {
         waiterSlide(c, CH.eWaitHome, .8, -PI / 2)]), releaseChair(c)); }
   if (chairOut('rsvW') && ((!frkSat && Math.hypot(FR.x - CH.frkStand[0], FR.z - CH.frkStand[1]) < .6) ||
       Math.hypot(c.x - CH.wWaitPull[0], c.z - CH.wWaitPull[1]) < .7)) {
-    if (!frkSat && Math.hypot(FR.x - CH.frkStand[0], FR.z - CH.frkStand[1]) < .6)
-      gapPre.push(walkTo({ frk: [[-26.94, -44.65], [-24.05, -44.3]], frkFace: -PI / 2 }));
+    if (!frkSat && Math.hypot(FR.x - CH.frkStand[0], FR.z - CH.frkStand[1]) < .6) {
+      gapPre.push(...bagSteps()); bagsHandled = true;   // bags back in hand in the gap, before the south-lane exit takes him ~2.5 m from them
+      gapPre.push(walkTo({ frk: [[-26.94, -44.65], [-24.05, -44.3]], frkFace: -PI / 2 })); }
     gapPre.push(staffWalk(c, c.x > -25.8 ? [[-23.9, -46.9], [-25.8, -47.05], [-27.6, -46.6], CH.wWaitPull] : [CH.wWaitPull], 1.45),
       staffFace(c, -25.8, -45.4, .4),
       par([holdChair(c), slideChair('rsvW', [CH.wHome, -45.4, PI / 2], .8),
@@ -11224,6 +11236,7 @@ function seatCancelCleanup(c, phase, leadOutHeroes, setPhase = () => {}) {
     staffFace(c, -25.8, -45.4, .45),
     par([holdChair(c), slideChair('rsvW', [CH.wPull, -45.4, PI / 2], 1.15),
       waiterSlide(c, CH.wWaitPull, 1.15, PI / 2), standUp('frank', CH.frkStand)]),
+    ...bagSteps(),   // bags back in hand at frkStand, mirroring farewell standTail, before the south-lane exit
     walkTo({ frk: [[-26.94, -44.65], [-24.05, -44.3]], frkFace: -PI / 2 }),   // out by the south side lane while he holds the chair
     par([slideChair('rsvW', [CH.wHome, -45.4, PI / 2], .8),
       waiterSlide(c, CH.wWaitHome, .8, PI / 2)]), releaseChair(c)];
@@ -11232,7 +11245,8 @@ function seatCancelCleanup(c, phase, leadOutHeroes, setPhase = () => {}) {
       slideChair('rsvE', [CH.eHome, -45.4, -PI / 2], .8), ...out];
   if (phase !== 'sydSeated')
     return [...gapPre, par([slideChair('rsvE', [CH.eHome, -45.4, -PI / 2], .8),   // a pulled chair never stays pulled out
-      slideChair('rsvW', [CH.wHome, -45.4, PI / 2], .8)]), ...out];
+      slideChair('rsvW', [CH.wHome, -45.4, PI / 2], .8)]),
+      ...(bagsHandled ? [] : bagSteps()), ...out];   // cancel after bags-aside but before either sit: Frank still beside them at his staging mark
   return [...gapPre,   // Sydney seated: stand her back up before anyone leaves (Frank first too, if he is seated)
     ...(frkSat ? standFrank : []),
     staffWalk(c, [[-25.8, -47.05], [-23.9, -46.9], CH.eWaitHome], 1.45), staffFace(c, -25.8, -45.4, .45),
@@ -11242,6 +11256,7 @@ function seatCancelCleanup(c, phase, leadOutHeroes, setPhase = () => {}) {
     par([slideChair('rsvE', [CH.eHome, -45.4, -PI / 2], .8),
       waiterSlide(c, CH.eWaitHome, .8, -PI / 2),
       slideChair('rsvW', [CH.wHome, -45.4, PI / 2], .8)]), releaseChair(c),
+    ...(!frkSat && !bagsHandled ? bagSteps() : []),   // Frank never sat (cancel at his chair pull/entry): bags back in hand at his staging mark before the lead-out; seated Frank already took them in standFrank
     ...out];
 }
 /* done-side seat truth: a checkpoint ✕ runs cleanup steps before done, but a
