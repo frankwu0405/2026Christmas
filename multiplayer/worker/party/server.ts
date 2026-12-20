@@ -12,7 +12,7 @@ interface PlayerState {
   role: Role; x: number; y: number; z: number; ry: number;
   speed: number; state: string; ts: number;
 }
-interface Attachment { role: Role; last?: PlayerState; savedAt?: number }
+interface Attachment { role: Role; last?: PlayerState; savedAt?: number; connectedAt?: number; evicted?: boolean }
 type Env = { Main: DurableObjectNamespace<ChristmasTown> };
 
 export class ChristmasTown extends Server<Env> {
@@ -38,21 +38,36 @@ export class ChristmasTown extends Server<Env> {
 
   onConnect(conn: Connection, ctx: ConnectionContext) {
     const want = new URL(ctx.request.url).searchParams.get("role") as Role | null;
-    const others = this.roster(conn.id);
+    let others = this.roster(conn.id);
     const taken = new Set(others.map((p) => p.att.role));
     let role: Role | null =
       want && !taken.has(want) ? want
       : !taken.has("sydney") ? "sydney"
       : !taken.has("frank") ? "frank"
       : null;
+    if (!role && want) {
+      // Room full, but the same-role seat may be our own ghost: a
+      // backgrounded phone whose socket close lags on mobile TCP, while
+      // the partner is present. Evict only a STALE same-role connection
+      // (no state saved for 8 s; a live player saves ~1/s) — a fresh
+      // same-role seat is a real third person and stays room-full.
+      const stale = others.find((p) => p.att.role === want &&
+        Date.now() - (p.att.savedAt || p.att.connectedAt || 0) > 8000);
+      if (stale) {
+        try { stale.conn.serializeAttachment({ ...stale.att, evicted: true } satisfies Attachment); } catch {}
+        try { stale.conn.close(4002, "replaced by reconnect"); } catch {}
+        others = others.filter((p) => p !== stale);
+        role = want;
+      }
+    }
     if (!role) {
       conn.send(JSON.stringify({ t: "error", code: "room-full" }));
       conn.close(4001, "room full");
       return;
     }
-    conn.serializeAttachment({ role } satisfies Attachment);
+    conn.serializeAttachment({ role, connectedAt: Date.now() } satisfies Attachment);
     const peers = others.filter((p) => p.att.role !== role && p.att.last).map((p) => p.att.last);
-    conn.send(JSON.stringify({ t: "welcome", role, room: this.name, peers, srv: "act1" }));
+    conn.send(JSON.stringify({ t: "welcome", role, room: this.name, peers, srv: "act2" }));
     this.broadcast(JSON.stringify({ t: "peer-join", role }), [conn.id]);
     // Ask the waiting partner to re-send state immediately so the joiner's
     // companion swaps to the real partner without waiting for movement.
@@ -70,7 +85,7 @@ export class ChristmasTown extends Server<Env> {
       const claim = msg.role as Role;
       const taken = new Set(this.roster(sender.id).map((p) => p.att.role));
       if ((claim === "frank" || claim === "sydney") && !taken.has(claim)) {
-        me = { role: claim };
+        me = { role: claim, connectedAt: Date.now() };
         sender.serializeAttachment(me);
       } else return;
     }
@@ -87,7 +102,7 @@ export class ChristmasTown extends Server<Env> {
       // Persist last state at most 1/sec for welcome snapshots.
       const now = Date.now();
       if (!me.savedAt || now - me.savedAt > 1000) {
-        sender.serializeAttachment({ role: me.role, last: msg as PlayerState, savedAt: now } satisfies Attachment);
+        sender.serializeAttachment({ role: me.role, last: msg as PlayerState, savedAt: now, connectedAt: me.connectedAt } satisfies Attachment);
       }
     } else if (msg.t === "emote") {
       if (typeof msg.name !== "string" || msg.name.length > 32) return;
@@ -108,7 +123,7 @@ export class ChristmasTown extends Server<Env> {
       // This branch was missing, so the real relay silently dropped every
       // midnight sync while the fake-relay protocol test forwarded it.
     } else if (msg.t === "ping") {
-      sender.send(JSON.stringify({ t: "pong", srv: "act1" }));
+      sender.send(JSON.stringify({ t: "pong", srv: "act2" }));
       return;
     } else {
       return;
@@ -118,6 +133,7 @@ export class ChristmasTown extends Server<Env> {
 
   onClose(conn: Connection) {
     const me = this.att(conn);
+    if (me?.evicted) return;   // replaced ghost: the reconnect already announced peer-join; a peer-leave now would kick the live seat
     if (me?.role) this.broadcast(JSON.stringify({ t: "peer-leave", role: me.role }), [conn.id]);
   }
 }

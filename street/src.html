@@ -121,12 +121,14 @@ window.__beat=function(s){ if(s)window.__stage=s; window.__stageAt=Date.now();
   var p=document.querySelector('#load p'); if(p&&!window.__loadFailed)p.textContent='Lighting up Christmas Town\u2026 ('+window.__stage+')'; };
 window.__loadFail=function(msg){ var l=document.getElementById('load');
   if(!l||l.classList.contains('off')||window.__loadFailed||window.__townReady)return; window.__loadFailed=1;
-  l.innerHTML='<div style="text-align:center;padding:24px;max-width:520px"><p>Christmas Town could not finish loading.</p><p style="font-size:14px;opacity:.85;margin:12px 0">'+msg+'</p><button class="pill" onclick="try{sessionStorage.setItem(\'xt-bust\',Date.now())}catch(e){};var u=new URL(location.href);u.searchParams.set(\'r\',Date.now());location.href=u.toString()">Try again</button></div>'; };
+  l.innerHTML='<div style="text-align:center;padding:24px;max-width:520px"><p>Christmas Town could not finish loading.</p><p style="font-size:14px;opacity:.85;margin:12px 0">'+msg+'</p><button class="pill" onclick="try{sessionStorage.setItem(\'xt-bust\',Date.now())}catch(e){};var go=function(){var u=new URL(location.href);u.searchParams.set(\'r\',Date.now());location.href=u.toString()};try{caches.delete(\'xt-vault-v1\').then(go,go);setTimeout(go,800)}catch(e){go()}">Try again</button></div>'; };
 addEventListener('error',function(e){ if(e.message&&!window.__townReady)
   window.__loadFail('Stopped while '+window.__stage+': '+e.message); });
 addEventListener('unhandledrejection',function(e){ console.warn('unhandled',e.reason);
   if(!window.__townReady&&window.__stage==='downloading engine')
     window.__loadFail('Stopped while '+window.__stage+': '+((e.reason&&e.reason.message)||e.reason)); });
+document.addEventListener('visibilitychange',function(){ if(!document.hidden)window.__beat(); });   // backgrounded >45 s mid-load is not a stall: the clock restarts on return
+addEventListener('pageshow',function(){ window.__beat(); });
 setInterval(function(){ var l=document.getElementById('load');
   if(!l||l.classList.contains('off')||document.hidden||window.__townReady)return;   // backgrounded / already-ready (context-loss restore) is not failed
   if(Date.now()-window.__stageAt>45000)   // no progress for 45 s, not 20 s total
@@ -216,7 +218,10 @@ async function loadGLB(url, prio = 5) {
     _DQ.q.push({ prio, res, rej, fn: () => {
       const l = new GLTFLoader(); l.setMeshoptDecoder(dec);
       const raw = l.parseAsync(buf.slice(0), url.split('?')[0].replace(/[^/]*$/, ''));
-      return { result: withTimeout(raw, prio <= 1 ? 20000 : 10000, url), settle: raw.then(() => {}, () => {}) }; } });
+      const cap = prio <= 1 ? 20000 : 10000;
+      return { result: withTimeout(raw, cap, url),
+        settle: Promise.race([raw.then(() => {}, () => {}),
+          new Promise(r => setTimeout(r, cap + 30000))]) }; } });   // hard cap: a truly hung parse frees the serial slot at timeout+30 s instead of wedging every later GLB
     _DQ.q.sort((a, b) => a.prio - b.prio); _pumpDQ(); });
 }
 /* zone-gated prop loads: resolve after the old timer delay AND once the camera is within dist of a
@@ -7080,7 +7085,7 @@ const SFX = (() => {
     if (ac) { // a gesture is the one moment a suspended context / rejected play() can recover
       if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {});
       if (!muted && !document.hidden) {
-        if (musicStarted && !pianoStreetPaused) tryPlay(decks[activeDeck]);
+        if (musicStarted && !pianoStreetPaused) resumeDecks();
         else if (decks[0] && decks[0].idx < 0) preloadTrack(decks[0], 0);
       }
       return; }
@@ -7159,12 +7164,17 @@ const SFX = (() => {
     decks.forEach(d => { try { d.audio.pause(); } catch (_) {} });
     if (ac && musicBus) setParam(musicBus.gain, 0, .12);
   }
+  function resumeDecks() {   // unmute/show/init/piano-return: a crossfade paused mid-fade resumes BOTH decks, never one side
+    if (!musicStarted || !decks.length) return;
+    if (performance.now() > crossfadeUntil) crossfading = false;
+    tryPlay(decks[activeDeck]);
+    if (crossfading) tryPlay(decks[1 - activeDeck]);
+  }
   function resumeStreetAfterPiano() {
     if (!pianoStreetPaused) return;
     pianoStreetPaused = false;
-    if (!ac || muted || document.hidden || !musicStarted || !decks.length) return;
-    tryPlay(decks[activeDeck]);
-    if (crossfading) tryPlay(decks[1 - activeDeck]);   // both decks were paused mid-crossfade: resume the fade, not one side of it
+    if (!ac || muted || document.hidden) return;
+    resumeDecks();
   }
   function pianoSetVolume(v) {
     pianoVol = Math.max(0, Math.min(100, v));
@@ -7579,6 +7589,10 @@ const SFX = (() => {
     else if (/photo|在我們的角落/.test(s)) shutter();
     else if (/piano/.test(s)) { if (!pianoZone || pianoFailed()) piano(); }   // real embed in the hall; synth phrase only as fallback/outside
     else if (/clap/.test(s)) clap();
+    else if (/throw away|throws away/.test(s)) { rustle(); softThump(); }   // trash into the bin, not a generic ui blip
+    else if (/give .* to frank|hand back|show sydney/.test(s)) rustle();
+    else if (/pocket|in the bag|out of the bag|set .* down here|pick up/.test(s)) rustle();
+    else if (/清心|珍奶|太妃紅茶|波霸|梔子花|梨仔青|普洱|紅豆粉粿/.test(s)) cup();   // Sydney's tea list orders/drinks like a cup, not paper
     else if (/popcorn|eat|taste|sample|開動/.test(s)) crunch();
     else if (/serve dinner/.test(s)) { paper(); glass(); }
     else if (/toast|wine|refill|pour/.test(s)) glass();
@@ -7620,7 +7634,7 @@ const SFX = (() => {
     if (!muted) init();
     if (ac) { master.gain.setTargetAtTime(muted ? 0 : .9, ac.currentTime, .06);
       if (muted) { decks.forEach(d => d.audio.pause()); pianoSetVolume(0); pianoPausePlayer(); }
-      else { ac.resume(); if (musicStarted && !pianoStreetPaused) tryPlay(decks[activeDeck]); else if (decks[0] && decks[0].idx < 0) preloadTrack(decks[0], 0); ui(); } }
+      else { ac.resume(); if (musicStarted && !pianoStreetPaused) resumeDecks(); else if (decks[0] && decks[0].idx < 0) preloadTrack(decks[0], 0); ui(); } }
     pianoButton();
     updateButton();
   }
@@ -7630,9 +7644,8 @@ const SFX = (() => {
     master.gain.setTargetAtTime(0, ac.currentTime, .05); // ambience loops too, not just the decks
     decks.forEach(d => d.audio.pause()); }
   const showAudio = () => { if (!ac || muted || document.hidden) return;
-    if (performance.now() > crossfadeUntil) crossfading = false;
     master.gain.setTargetAtTime(.9, ac.currentTime, .08);
-    ac.resume().catch(() => {}); if (musicStarted && !pianoStreetPaused) tryPlay(decks[activeDeck]); pianoLastPlayTry = 0; pianoButton(); };
+    ac.resume().catch(() => {}); if (!pianoStreetPaused) resumeDecks(); pianoLastPlayTry = 0; pianoButton(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideAudio(); else showAudio(); });
   addEventListener('pagehide', hideAudio);
   addEventListener('pageshow', showAudio);   // bfcache restore: pagehide muted the master, no visibility flip follows
@@ -14252,7 +14265,19 @@ const saveState = () => { if (!XT_PERSIST) return; try {
     purchases: [...(ACT.purchases || []),   // + an owned piece currently in a hand (taken out of the bag): refresh returns it to the bag, never eats it
       ...[...ACT.held.keys()].filter(q => q.userData.owned && q.userData.shopItem && !(ACT.purchases || []).includes(q))]
       .filter(p => p.userData.name !== 'boothStrip').map(p => p.userData.name),
-    pocket: ACT.pocketList.filter(p => p !== DYN.ticket).map(p => [p.userData.name, p.userData.pocketedIn]),
+    pocket: [...ACT.pocketList.filter(p => p !== DYN.ticket).map(p => [p.userData.name, p.userData.pocketedIn]),
+      // held keepsakes fold into the pocket record: refresh holding the
+      // booth strip / gacha puppy returns it to that pocket, never eats it
+      // (owned ornament already returns via purchases; ticket has its own record)
+      ...[...ACT.held.entries()]
+        .filter(([q, h]) => (q === DYN.boothStrip || q.userData.name === 'sushiPup') &&
+          (h.person === PEOPLE.sydney || h.person === PEOPLE.frank))
+        .map(([q, h]) => [q.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney']),
+      // printed strip still in the booth slot is hers too, not machine stock
+      ...(DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
+          !DYN.boothStrip.userData.inBag &&
+          Math.abs(DYN.boothStrip.position.x - 17.28) < .3 && Math.abs(DYN.boothStrip.position.z + 8.38) < .3
+        ? [['boothStrip', 'sydney']] : [])],
     stripBag: !!DYN.boothStrip.userData.inBag,
     sushi: { plates: SUSHI.plates, credit: SUSHI.credit, stacked: SUSHI.stacked, pups: SUSHI.pups,
       hasPlate: SUSHI.hasPlate, portions: DYN.sushiPlate.userData.edible.portions,
@@ -14265,8 +14290,11 @@ const saveState = () => { if (!XT_PERSIST) return; try {
       .map(([p, h]) => [p.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney', h.side,
         p.userData.edible.portions, !!p.userData.trash, p.userData.label || null,
         h.off, h.ryOff || 0, p.userData.suppress || null]),
-    ticketPocket: DYN.ticket.userData.pocketed
-      ? { scanned: !!DYN.ticket.userData.scanned, show: DYN.ticket.userData.show || null } : null,
+    ticketPocket: (DYN.ticket.userData.pocketed || DYN.ticket.userData.show ||
+        [PEOPLE.sydney, PEOPLE.frank].includes(ACT.held.get(DYN.ticket)?.person))
+      ? { scanned: !!DYN.ticket.userData.scanned, show: DYN.ticket.userData.show || null,
+          who: ACT.held.get(DYN.ticket)?.person === PEOPLE.frank ? 'frank'
+            : DYN.ticket.userData.pocketedIn || 'sydney' } : null,   // held ticket/stub (or staff-held mid-scan: show is set) returns to the pocket, Frank never pays twice
     mem: window.MEM && MEM.snapshot ? MEM.snapshot() : prev.mem }));
 } catch (e) {} };
 if (XT_PERSIST) {
@@ -14291,6 +14319,16 @@ if (XT_PERSIST) {
       if (supH !== null)   // clamped pitch/zoom + support height: a corrupt/huge saved zoom must not hang the camera march
         window.__town.place(s.pos[0], s.pos[2], s.pos[3], clamp(s.pos[4] ?? .16, -.38, .9),
           supH, null, clamp(s.pos[5] ?? 6.2, 1, 15));
+      const recloneWhenLoaded = (item, name) => {   // GLB template not in yet: the spawn cloned empty — re-clone its children once it lands (purchases / pocket ornament / set-down share this; an invisible clone with a live button must not last the session)
+        if (item.userData.loaded !== false) return;
+        const tpl = DYN[name]; if (!tpl) return; let tries = 0;
+        const iv = setInterval(() => { if (!tpl.userData.loaded) {
+            if (++tries > 30) clearInterval(iv); return; }   // GLB exhausted its retries: stop polling forever, loaded stays false (inspect gate says so)
+          clearInterval(iv); item.clear();
+          for (const ch of [...tpl.children]) item.add(ch.clone(true));
+          item.traverse(o => { o.visible = true; });
+          item.visible = ACT.held.has(item) || ACT.setDownList.includes(item);   // in a hand / set down: visible; in bag/pocket: stays hidden
+          item.userData.loaded = true; refreshAct(); }, 1000); };
       for (const name of Array.isArray(s.purchases) ? s.purchases : []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
         if (name === 'sushiPup') { const pup = makeSushiPup();
           pup.visible = false; pup.userData.inBag = true;
@@ -14298,7 +14336,7 @@ if (XT_PERSIST) {
         if (POCHA_META[name]) { const item = spawnCatalogItem(name);
           item.visible = false; item.userData.owned = true; item.userData.inBag = true;
           item.userData.collection = false; item.userData.putBack = null;
-          item.userData.ready.then(() => { item.visible = false; refreshAct(); }).catch(() => {});
+          item.userData.ready.then(() => { item.visible = ACT.held.has(item) || ACT.setDownList.includes(item); refreshAct(); }).catch(() => {});
           (ACT.purchases ??= []).push(item); continue; }
         if (!SHOP_META[name]) continue;
         const item = spawnShopItem(name);
@@ -14306,14 +14344,7 @@ if (XT_PERSIST) {
         item.visible = false; item.userData.owned = true; item.userData.inBag = true; item.userData.putBack = null;
         // holdingExtra kept on restore: owned handbag still 背背看, ornament still Shows (extrasOf already filters the pay button for owned)
         (ACT.purchases ??= []).push(item);
-        if (item.userData.loaded === false) {   // GLB template not in yet: re-clone its children once it lands, name already saved-safe in purchases
-          const tpl = DYN[name]; let tries = 0;
-          const iv = setInterval(() => { if (!tpl.userData.loaded) {
-              if (++tries > 30) clearInterval(iv); return; }   // GLB exhausted its retries: stop polling forever, loaded stays false (inspect gate says so)
-            clearInterval(iv); item.clear();
-            for (const ch of [...tpl.children]) item.add(ch.clone(true));
-            item.traverse(o => { o.visible = true; }); item.visible = false;
-            item.userData.loaded = true; refreshAct(); }, 1000); } }
+        recloneWhenLoaded(item, name); }
       for (const e of Array.isArray(s.pocket) ? s.pocket : []) { if (!Array.isArray(e)) continue; const [name, who] = e;   // keepsake pocket survives refresh; a corrupt entry must not abort the rest of restore
         if (name === 'sushiPup') { const pup = makeSushiPup();
           pup.visible = false; pup.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
@@ -14326,25 +14357,33 @@ if (XT_PERSIST) {
           ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
           item.visible = false; item.userData.owned = true; item.userData.inBag = false;
           item.userData.putBack = null; item.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
-          ACT.pocketList.push(item); } }
+          ACT.pocketList.push(item); recloneWhenLoaded(item, name); } }
       if (s.stripBag && !DYN.boothStrip.userData.pocketedIn) {   // strip in the bag survives refresh, inspectable
         DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = true;
         (ACT.purchases ??= []); if (!ACT.purchases.includes(DYN.boothStrip)) ACT.purchases.push(DYN.boothStrip); }
       if (s.ticketPocket && typeof s.ticketPocket === 'object') {   // ticket/stub stays pocketed across refresh
         DYN.ticket.visible = false; DYN.ticket.userData.pocketed = true;
-        DYN.ticket.userData.pocketedIn = 'sydney';
+        DYN.ticket.userData.pocketedIn = s.ticketPocket.who === 'frank' ? 'frank' : 'sydney';
         DYN.ticket.userData.scanned = !!s.ticketPocket.scanned;
         DYN.ticket.userData.show = s.ticketPocket.show || null;
         if (!ACT.pocketList.includes(DYN.ticket)) ACT.pocketList.push(DYN.ticket);
         if (!DYN.ticket.userData.scanned) DYN.ticket.userData.putBack = ticketPutBack(); }
       for (const e of Array.isArray(s.setDown) ? s.setDown : []) { if (!Array.isArray(e)) continue; const [name, x, y, z, ry, owned] = e;
-        if (!SHOP_META[name] || ![x, y, z, ry].every(Number.isFinite)) continue;
+        if (![x, y, z, ry].every(Number.isFinite)) continue;
+        if (POCHA_META[name]) {   // set-down Pochacco catalog piece: exact model back where she left it, never skipped
+          const item = spawnCatalogItem(name);
+          item.position.set(x, y, z); item.rotation.y = ry; item.visible = true;   // empty group until the GLB lands, then it appears in place
+          item.userData.setDownAt = [x, y, z]; item.userData.collection = false;
+          if (owned) item.userData.owned = true;
+          item.userData.ready.then(() => { item.visible = ACT.held.has(item) || ACT.setDownList.includes(item); refreshAct(); }).catch(() => {});
+          ACT.setDownList.push(item); continue; }
+        if (!SHOP_META[name]) continue;
         const item = spawnShopItem(name);   // set down here survives refresh, pick-up button and all
         ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
         item.position.set(x, y, z); item.rotation.y = ry; item.visible = true;
         item.userData.setDownAt = [x, y, z];
         if (owned) { item.userData.owned = true; item.userData.putBack = null; }
-        ACT.setDownList.push(item); }
+        ACT.setDownList.push(item); recloneWhenLoaded(item, name); }
       if (s.sushi && typeof s.sushi === 'object') {   // unpaid plates, stack, gacha credit survive a refresh
         const su = s.sushi, num = v => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
         SUSHI.plates = num(su.plates); SUSHI.credit = num(su.credit);
