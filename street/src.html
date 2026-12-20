@@ -52,7 +52,7 @@ body.touring #act,body.touring #seqctl{bottom:max(176px,calc(env(safe-area-inset
 #cine .bar.t{top:0}#cine .bar.b{bottom:0}
 body.cine #cine .bar{height:max(6.5dvh,env(safe-area-inset-top))}
 body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
-#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(17px,5.2vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .3s ease;padding:0 84px 0 max(24px,env(safe-area-inset-left));white-space:nowrap}   /* right padding clears the Skip pill; left clears a landscape notch (round31); nowrap + 5.2vw floor: the 96px padding wrapped the title to two lines at phone width, and the symmetric 1 s transition left it fading over the ease-home/gameplay for a full second after a skip -- fade-in stays 1 s (.on), fade-out is .3 s (round33) */
+#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(17px,5.2vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .3s ease;padding:0 calc(84px + env(safe-area-inset-right)) 0 max(24px,env(safe-area-inset-left));white-space:nowrap}   /* right padding clears the Skip pill incl. its safe-area offset (landscape notch on the right pushed the pill left under the title, round34); left clears a landscape notch (round31); nowrap + 5.2vw floor: the 96px padding wrapped the title to two lines at phone width, and the symmetric 1 s transition left it fading over the ease-home/gameplay for a full second after a skip -- fade-in stays 1 s (.on), fade-out is .3 s (round33) */
 #cinetitle.on{opacity:1;transform:none;transition:opacity 1s ease,transform 1s ease}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
@@ -4327,6 +4327,7 @@ canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
     if (e.button > 0) return;   // right/middle click is not a skip tap: it eased the opening home (then context menu over the return) and a second button ended the ease-home instantly (round31)
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });   // register the held finger: unregistered, it stayed dead after the shot until lift + re-touch (round28)
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}   // mouse has no implicit capture (touch does): a mouse drag landing during the shot and held through landing lost pointermove over the seqctl/act pills, look froze then jumped by the pill-crossing delta on re-entry (round34)
     if (CINE_CAM.standalone && ptrs.size === 1 && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // second tap during the ease-home ends it now: the return locked movement up to 3.2 s with the pill hidden and every exit guarded off (round30); ptrs.size===1: a second finger landing while the first is still held is a pinch attempt, and it instant-ended the return the first finger had just skipped to (round33) -- lift + tap still ends it
     return; }
   const now = performance.now(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now });
@@ -4350,8 +4351,8 @@ canvas.addEventListener('pointermove', e => {
   const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
   if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
-  if (ptrs.size === 2) { const [_ia, _a] = [...ptrs][0], [_ib, _b] = [...ptrs][1];
-    if ((_a.x0 < innerWidth * .5) === (_b.x0 < innerWidth * .5)) { startPinch(_ia, _ib); return; } }   // two same-half fingers held through a shot (registered during cine, round30/32) re-form the pinch on the first move after landing: before, the second finger stayed dead until lift and pinch never re-formed; origins (x0), not current x, so a walk thumb + look finger dragged across the midline never collapses into a pinch; opposite halves still re-anchor as walk + look below, same rule as pointerdown (round33)
+  if (ptrs.size >= 2) { const [_ia, _a] = [...ptrs][0], [_ib, _b] = [...ptrs][1];
+    if ((_a.x0 < innerWidth * .5) === (_b.x0 < innerWidth * .5)) { startPinch(_ia, _ib); return; } }   // two same-half fingers held through a shot (registered during cine, round30/32) re-form the pinch on the first move after landing: before, the second finger stayed dead until lift and pinch never re-formed; origins (x0), not current x, so a walk thumb + look finger dragged across the midline never collapses into a pinch; opposite halves still re-anchor as walk + look below, same rule as pointerdown (round33); >=2: three same-half fingers held through a shot left two dead under the size===2 gate (round34)
   if (joy.id === null && e.pointerId !== look.id && pp && pp.x0 < innerWidth * .5 && !pinch) {
     // tour fade / veil zeroed joy.id under a still-held thumb: re-anchor
     // that same finger instead of leaving it dead until lift + re-touch
@@ -10594,8 +10595,8 @@ function cineCamRender() {
   if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(CINE_CAM.swell);
   const shot = CINE_CAM.shot;
   const st = CINE_CAM.t * (CINE_CAM.tScale || 1);   // authored-clock time (stretched opening: flash/title ride the shot, not the wall)
-  if (CINE_CAM.heldCrowd && camera.position.distanceTo(camPos) > 4.5 &&
-      (CINE_CAM.returning > 0 || st >= shot.dur - 1.8)) {   // photo pair steps back in while the lens is still wide on the return leg (opening t9.8/13.5 m out, tree t3.8/5.4 m after the flash, arch t3.0/9.0 m after the flash): releasing at landing popped them in beside the couple at close follow framing, no crowd fade exists (round33)
+  if (CINE_CAM.heldCrowd &&
+      (CINE_CAM.returning > 0 || st >= shot.dur - 1.8)) {   // photo pair steps back in while the lens is still wide on the return leg (opening t9.8, tree t3.8 after the flash, arch t3.0 after the flash), never at landing beside the couple at close follow framing, no crowd fade exists (round33); no >4.5 m lens gate: comfort tree/arch excursion is damped inside 4.5 m and an early skip eases home from inside it, so the gate left both popping at landing -- release under the letterbox while the lens is still travelling instead (round34)
     CINE_CAM.heldCrowd = false; tourHoldCrowd(null, 'cine'); }
   if (shot.flashAt && !CINE_CAM.flashDone && !CINE_CAM.returning && st >= shot.flashAt) {
     CINE_CAM.flashDone = true;   // the photo actually happens at the wide hold: the held NPC photographer never shoots, so without this the pose had no shutter or flash at all
