@@ -745,5 +745,31 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 23. round34: SHORT prior session (idle heartbeat seq ~12, under the old
+// >=40 gate) + partner reload + lost peer-join. Catch-up at 2 Hz would take
+// ~6 s with _lastRemoteAt frozen, so the 4 s stale kick fired on a live
+// partner. Near-zero seq after seq>=8 is a new sender; a replay just behind
+// the mark still drops, and a tiny session (seq<8) still catches up fast
+// enough to keep the old path.
+{
+  const a = makeClient({ role: 'frank', room: 'seqreset2' });
+  const b = makeClient({ role: 'sydney', room: 'seqreset2' });
+  await sleep(10);
+  for (let i = 0; i < 12; i++) b.MP.sendState(state(1, 20, 0), true);
+  await sleep(10);
+  ok(a.MP.peerPresent && a.MP._peerSeq >= 8 && a.MP._peerSeq < 40,
+     'short-session setup: peer seq in the old dead zone');
+  const joins = a.events.filter((e) => e.t === 'peer-join').length;
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: a.MP._peerSeq - 2, x: 9, y: 0.2, z: 9, ry: 0, speed: 0 });
+  ok(a.events.filter((e) => e.t === 'peer-join').length === joins,
+     'short session: near replay still dropped, no phantom rejoin');
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 1, x: -3, y: 0.2, z: 24, ry: 0, speed: 0 });
+  ok(a.MP.peerPresent && a.MP._peerSeq === 1 &&
+     a.events.filter((e) => e.t === 'peer-join').length === joins + 1 &&
+     !a.events.some((e) => e.t === 'peer-stale'),
+     'short-session seq reset recovers as rejoin, no stale kick');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

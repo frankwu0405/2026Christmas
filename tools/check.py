@@ -215,8 +215,8 @@ def main():
                          "fashion clerk garment carried between marks"),
                         ("giftclerk': return want === 'wrap' || e.pose === 'showArm' || e.pose === 'scan'",
                          "gift clerk piece held between customers"),
-                        ("Math.abs(c.y - Y) < 2.5 && dist < 3.0",
-                         "crew greet floor-gated (no wave through slab)"),
+                        ("gDist < 3.0 && T - c.hi > 14",
+                         "crew greet per-hero floor-gated (no wave through slab, either hero round34)"),
                         ("Math.abs(angDiff(yaw, crowdPickYaw)) > .35",
                          "yaw flick repicks crowd (no .25 s invisible view; proxy-preload cadence)"),
                         ("lod-scarf", "proxy scarf/hands/hem parts (grey mannequin fix)"),
@@ -884,6 +884,19 @@ def main():
         check(needle in src, f"street round33: {why}", needle[:60])
     check("Seq-reset recovery (round33)" in mpjs and "pushed === 'reset'" in mpjs,
           "mp round33: partner reload + lost peer-join recovers without stale kick")
+    # Round34 world invariants: short-session seq reset, queue capacity
+    # waiter stagger, roamer/full-staff either-hero awareness.
+    for needle, why in [("Capacity waiters queue BEHIND the tail, staggered (round34)",
+                         "inspect34 world: returning inside guests no longer stack on one approach mark"),
+                        ("heroNearPt(mx, mz, e.y, 1.0)",
+                         "inspect34 world: waiter never walks into a hero on its mark / tour-held"),
+                        ("either hero on the roamer's floor (round34)",
+                         "inspect34 world: Santa/caroler freeze/face/ho-ho for Frank split-floor"),
+                        ("either hero on the staff floor (round34)",
+                         "inspect34 world: full-model clerk greets/works for Frank at the counter")]:
+        check(needle in src, f"street round34: {why}", needle[:60])
+    check("MP._peerSeq >= 8 && s.seq <= 3" in mpjs,
+          "mp round34: short/idle-session seq reset recovers, no stale kick on live partner")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
