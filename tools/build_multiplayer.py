@@ -1059,10 +1059,10 @@ def main():
          "    walkTo({ syd: [[-.45, -75.3, CF]], frk: [[.45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,",
          "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? .45 : -.45, -75.3, CF]], frk: [[window.__MP_ROLE === 'frank' ? -.45 : .45, -75.3, CF]], sydFace: 2.87, frkFace: 2.87,"),
         ("tower point gesture by identity",
-         "    par([procStep('sydney', 'lookout', 6.0, false, 6.0), clipStep('frank', 'point', 6.0, 'pingpong'),\n"
-         "      cineCamStep('tower')]),   // cinematic browse: lateral dolly inside the bridge, couple + truss + 101\n"
+         "    par([procStep('sydney', 'lookout', 13.0, false, 13.0), clipStep('frank', 'point', 13.0, 'pingpong'),\n"
+         "      cineCamStep('tower')]),   // cinematic browse: inside behind the couple, out the west end to the exterior establishing view, back inside\n"
          "    doStep(() => { if (PEOPLE.frank) { PEOPLE.frank.base = 'idle'; PEOPLE.frank.emote('idle', true); } say2('Taipei 101 · 好美'); }),",
-         "    par([procStep(window.__MP_ROLE === 'frank' ? 'frank' : 'sydney', 'lookout', 6.0, false, 6.0), clipStep(window.__MP_ROLE === 'frank' ? 'sydney' : 'frank', 'point', 6.0, 'pingpong'),\n"
+         "    par([procStep(window.__MP_ROLE === 'frank' ? 'frank' : 'sydney', 'lookout', 13.0, false, 13.0), clipStep(window.__MP_ROLE === 'frank' ? 'sydney' : 'frank', 'point', 13.0, 'pingpong'),\n"
          "      cineCamStep('tower')]),   // MP: Frank points, whichever slot he sits in; cine camera is local-only, same shot each phone\n"
          "    doStep(() => { const __pp = window.__MP_ROLE === 'frank' ? PEOPLE.sydney : PEOPLE.frank; if (__pp) { __pp.base = 'idle'; __pp.emote('idle', true); } say2('Taipei 101 · 好美'); }),"),
         ("roamer sides by identity",
