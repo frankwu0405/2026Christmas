@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220av';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220aw';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -5345,7 +5345,9 @@ function crewUpdate(dt) {
     if (!staged && !c.path && !c.ring) {   // face whoever they are greeting, then settle back to their post (turn capped: exp dt*5 pivoted feet at up to 5 rad/s on idle legs)
       const piv = c.p.busy > 0 || c.p.held ? .55 : 1.35, turnCap = d => clamp(d, -piv * dt, piv * dt);   // serving/greeting gesture owns legs: slow pivot; round22 greet/home return 2.6->1.35 (every shop entry clerk pivoted at tangential .44 m/s)
       if (serving) { c.ry += turnCap(angDiff(c.ry, Math.atan2(c.serveX - c.x, c.serveZ - c.z)) * Math.min(1, dt * 5));
-        if (!c.serveGestured && c.clip !== '') c.serveGestured = c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // retry next tick if busy greeting: serve gesture is not dropped
+        if (!c.serveGestured && c.clip !== '') {   // vendor sell cradles a suppressed gift: reach the cup over instead
+          if (c.role === 'vendor') { procEmote(c.p, 2.2, POSES.holdReach, 'holdReach'); c.serveGestured = true; }
+          else c.serveGestured = c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); } }   // retry next tick if busy greeting: serve gesture is not dropped
       else if (c.look > 0) { c.look -= dt; c.ry += turnCap(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 5)); }
       else c.ry += turnCap(angDiff(c.ry, c.homeRy) * Math.min(1, dt * 2.5));
       c.moving = 0; c.avx = 0; c.avz = 0;   // ambient post: no translator this frame, stale lane velocity must not feed legs
@@ -5365,7 +5367,9 @@ function crewUpdate(dt) {
       const dinePost = ['potChef', 'passChef', 'bartender', 'hostWaiter', 'hallWaiter'].includes(c.post);
       c.next = dinePost ? R(3.5, 6.5) : R(6, 12);
       if (serving && c.post === 'passChef') procEmote(c.p, 2.2, POSES.pullchair, 'pullchair');   // plating/garnishing at the pass, hands over the dishes
-      else if (!serving && c.clip !== '' && Math.abs(c.y - Y) < 2.5 && dist < (dinePost ? 10 : 4.5)) c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // same floor gate for the ambient work gesture; restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
+      else if (!serving && c.clip !== '' && Math.abs(c.y - Y) < 2.5 && dist < (dinePost ? 10 : 4.5)) {
+        if (c.role === 'vendor') procEmote(c.p, 1.8, POSES.reach, 'reach');   // present toward the cart counter, no empty gift cradle
+        else c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); } }   // same floor gate for the ambient work gesture; restaurant staff work while the room is occupied, not only at touching distance; no tray/shake/stir performed to an empty room elsewhere
     if (staged && (c.moving || 0) < .03 && !(window.__act && __act.run && __act.run.isWalk && !__act.run.heroWalk))
       crewLoco(c, (c.moving || 0) > .002 ? locoSpSigned(c) : 0, dt);   // STRICT23 staged creep feeds measured speed, not 0 (lane-end tail under a layered clip glided)   // staged between walk beats / under layered clip / after any clip: settle+shuffle, never pivot on clip legs or freeze split (loco gates non-layered busy/held itself; only his OWN lane excluded; hero walkTo must not freeze waiter chair-hold split (round22 restaurant))
     c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt);
@@ -5630,7 +5634,8 @@ function crEnsureItem(e, kind) {   // lazy per-kind item, created the first time
   if (!e.itemMeshes[kind] && e.obj) { const m = crItem(kind); e.itemMeshes[kind] = m;
     if (kind === 'popcorn') { m.position.set(.1, (e.seat ?? e.y) - e.y + .14, .3); e.obj.add(m); }   // lap bucket, not a hand prop
     else if (e.b && e.b.handR) { const k = e._k || 1, o = CR_ITEM_OFF[kind] || [0, -.04, .05];
-      m.scale.setScalar(1 / k); m.userData.baseScale = 1 / k; m.position.set(o[0] / k, o[1] / k, o[2] / k); e.b.handR.add(m); } }
+      m.scale.setScalar(1 / k); m.userData.baseScale = 1 / k; m.position.set(o[0] / k, o[1] / k, o[2] / k);
+      (kind === 'tray' && e.b.handL ? e.b.handL : e.b.handR).add(m); } }   // baked waiter tray rides handL (serve handL x+.23, tray cen x+.22): carried tray in handR swapped hands at every serve/placefood
   return e.itemMeshes[kind]; }
 const setHolding = (e, v) => {   // true/false = legacy itemKind; a string names the exact item in hand
   e.holding = v === true ? (e.itemKind || true) : v || false;
@@ -5743,7 +5748,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
     const w = f.w * (1 - u); if (w > .01 && CR_POSE[f.name]) CR_POSE[f.name](b, w, e.t, e); }
   e._poseEff = (e._poseFade.length ? k : 1) * e.poseAmt;
   if (e._poseCur && CR_POSE[e._poseCur] && e._poseEff > .01) CR_POSE[e._poseCur](b, e._poseEff, e.t, e);
-  if (['hold', 'trayArm', 'showArmL', 'lookdown', 'lookdownL'].includes(e._poseCur) && e._poseEff > .01 && e.qArm) {
+  if (['hold', 'trayArm', 'trayArmL', 'carryBoth', 'showArmL', 'lookdown', 'lookdownL'].includes(e._poseCur) && e._poseEff > .01 && e.qArm) {
     // absolute cradle: additive rotateX over baked walk arm-swing slid both
     // hands +-12 cm fore-aft in antiphase (left hand left the item each
     // stride -- the both-hands purchasing slide). Slerp arm bones from clip
@@ -5755,6 +5760,8 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
       if (b[fa] && e.qArm[fa]) { const fq = e.qArm[fa].clone(); rot(fq, _crX, fx);
         b[fa].quaternion.copy(clipQ[fa]).slerp(fq, w); } };
     if (e._poseCur === 'hold') { arm('upper_armR','forearmR',.55,.58,.9); arm('upper_armL','forearmL',.55,-.58,.9); }
+    else if (e._poseCur === 'trayArmL') arm('upper_armL','forearmL',.75,-.25,.85);   // tray palm-under in L, absolute like trayArm
+    else if (e._poseCur === 'carryBoth') { arm('upper_armR','forearmR',.75,.25,.85); arm('upper_armL','forearmL',.75,-.25,.85); }
     else if (e._poseCur === 'showArmL') arm('upper_armL','forearmL',.95,-.2,.3);   // garment stack in handL: absolute, additive swung it fore-aft on the walk between marks
     else if (e._poseCur === 'lookdown') arm('upper_armR','forearmR',.5,.28,1.15);   // phone hand cradled, not swinging through queue shuffles
     else if (e._poseCur === 'lookdownL') arm('upper_armL','forearmL',.5,-.28,1.15);   // camera screen hand cradled while repositioning
@@ -5833,14 +5840,14 @@ function crItem(kind) {
   else if (kind === 'plate') { cyl(.11, .025, '#fbf6ef'); const f = new THREE.Mesh(new THREE.SphereGeometry(.045, 8, 6), mat('#f08a5d')); f.position.y = .03; f.scale.set(1.3, .55, 1); g.add(f); }
   else if (kind === 'cake') { cyl(.09, .07, '#f5bfd0', 0, .01); const b = new THREE.Mesh(new THREE.SphereGeometry(.025, 8, 6), mat('#d8283a')); b.position.y = .07; g.add(b); }
   else if (kind === 'coin') { const m = cyl(.032, .008, '#f2d27a'); m.rotation.x = PI / 2; }
+  else if (kind === 'torch') { const m = cyl(.028, .13, '#2a2c30', 0, 0, .03); m.rotation.x = PI / 2; const hd = cyl(.042, .05, '#3a3d42', 0, 0, .11); hd.rotation.x = PI / 2; cyl(.034, .012, '#ffe9a8', 0, 0, .14).rotation.x = PI / 2; }   // security flashlight, lens forward
+  else if (kind === 'pan') { cyl(.11, .025, '#2e2a26', 0, 0, .1); box(.035, .015, .14, '#2e2a26', 0, 0, -.03); const fd = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 7), mat('#d88a4a')); fd.position.set(0, .025, .1); fd.scale.y = .45; g.add(fd); }   // chef pan in L, handle in the fist
+  else if (kind === 'shaker') { cyl(.04, .15, '#c9ccd2', 0, .03); cyl(.028, .05, '#8a8f96', 0, .13); }   // bartender shaker
   else if (kind === 'chopsticks') { for (const s of [-1, 1]) { const m = box(.008, .24, .008, '#7a4a2a', s * .014, .05); m.rotation.z = s * .09; }
     const f = new THREE.Mesh(new THREE.SphereGeometry(.03, 8, 6), mat('#f08a5d')); f.position.y = .18; f.scale.set(1.25, .55, 1); g.add(f); }
   else if (kind === 'briefcase') { box(.34, .26, .09, '#4a3226', 0, -.16); box(.16, .03, .03, '#2e2018', 0, -.015); box(.34, .035, .095, '#c9a24a', 0, -.1); }
   else if (kind === 'phone') { box(.075, .15, .012, '#22262e', 0, .03); box(.065, .135, .014, '#bcd6e8', 0, .03, .002); }
   else if (kind === 'camera') { box(.17, .11, .09, '#2a2c30'); cyl(.038, .07, '#17181c', 0, 0, .07).rotation.x = PI / 2; box(.06, .035, .05, '#3a3d42', 0, .07); }
-  else if (kind === 'pan') { cyl(.11, .035, '#2e2e34', 0, 0); box(.16, .02, .035, '#1c1c20', -.16, .01); const f = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 7), mat('#d88a4a')); f.position.y = .035; f.scale.y = .5; g.add(f); }
-  else if (kind === 'shaker') { cyl(.045, .16, '#c9ccd2', 0, .02); cyl(.03, .05, '#9aa0a8', 0, .125); }
-  else if (kind === 'torch') { const b = cyl(.028, .15, '#22262e', 0, .02); b.rotation.x = PI / 2.4; const lens = cyl(.04, .03, '#ffe8a8', 0, .075, .045); lens.rotation.x = PI / 2.4; }
   else if (kind === 'programme') { box(.15, .21, .02, '#9c2f3c'); box(.13, .19, .022, '#f4ead7', .006); box(.09, .05, .024, '#e0a83c', .006, .05); }
   else if (kind === 'notepad') { box(.13, .18, .018, '#f4efe6'); box(.13, .03, .02, '#3d3d48', 0, .085); }
   else if (kind === 'guitar') { const b = new THREE.Mesh(new THREE.SphereGeometry(.17, 12, 9), mat('#b07a3e')); b.scale.set(1, 1.15, .42); b.position.set(0, -.1, 0); g.add(b);
@@ -5878,7 +5885,11 @@ const CR_POSE = {
     b.upper_armL?.rotateX((a.uaL - .45) * w); b.upper_armL?.rotateZ((a.adL + .32) * w); b.forearmL?.rotateX((a.faL - 1.1) * w);
     b.chest?.rotateX(a.lean * w); b.spine?.rotateX(a.lean * .7 * w);
     b.head?.rotateX(a.head * w); if (a.headZ) b.head?.rotateZ(a.headZ * w); if (a.headY) b.head?.rotateY(a.headY * w); },
-  trayArm: (b, w) => { b.upper_armR?.rotateX(.75 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // tray carried flat at waist height while walking (re-aimed from neutral idle)
+  trayArm: (b, w) => { b.upper_armR?.rotateX(.75 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // cup carried flat at waist height while walking (re-aimed from neutral idle)
+  trayArmL: (b, w) => { b.upper_armL?.rotateX(.75 * w); b.upper_armL?.rotateZ(-.25 * w); b.forearmL?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // waiter tray is a LEFT-hand prop (baked serve/placefood handL under it); trayArm cradled it in R and the free L swung the tray arm
+  carryBoth: (b, w) => { b.upper_armR?.rotateX(.75 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.85 * w);
+    b.upper_armL?.rotateX(.75 * w); b.upper_armL?.rotateZ(-.25 * w); b.forearmL?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // security patrol leg: flashlight L + radio R both cradled, neither swings
+  reachLow: (b, w) => { b.upper_armR?.rotateX(.55 * w); b.forearmR?.rotateX(.12 * w); b.chest?.rotateX(.3 * w); b.head?.rotateX(.34 * w); },   // down to a ground-level case/bin: chest/head bow, hand low (coin drop used counter-height reach, coin fell from waist height)
   listen: (b, w, t, e) => { b.head?.rotateZ(Math.sin(t * 1.1 + e.ph) * .06 * w); b.head?.rotateX((.05 + Math.max(0, Math.sin(t * 2.3 + e.ph)) * .07) * w);   // table partner talks: nod and listen, hands in lap
     b.chest?.rotateX(.05 * w); },
   sway: (b, w, t, e) => { b.chest?.rotateZ(Math.sin(t * 1.35 + e.ph) * .055 * w); b.head?.rotateZ(Math.sin(t * 1.35 + e.ph + .6) * .05 * w);
@@ -6194,15 +6205,15 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
 function crSeq(e, steps, loop = true) { e.seq = steps; e.si = 0; e.st = 0; e.seqLoop = loop; e.mode = 'routine'; return e; }
 function crSeqTick(e, dt) {
   if (!e.seq) return;
-  if (e.holdT > 0) { e.holdT -= dt; e.pose = null; e.clipNow = null; e.moving = 0;
+  if (e.holdT > 0) { e.holdT -= dt; e.pose = (e.clipHold && e.clipHold.pose) || null; e.clipNow = null; e.moving = 0;   // clipHold.pose: keeper reach (sell clip cradled a gift that never shows at vendor posts)
     crFacePt(e, e.holdX, e.holdZ, dt, 2.4); e.homeRy = e.ry; return; }   // serving a customer: face them, no seq overlay on clipHold
   const seq = e.seq, s = seq[e.si]; if (!s) { e.si = 0; e.moving = 0; return; }
   if (s[0] !== 'go') e.moving = 0;   // arrival leaves moving~=speed; without this the render loop picks 'walk' over clipNow/pose for the whole step (march in place)
   e.st += dt; let done = false;
   switch (s[0]) {
-    case 'go': e.pose = e.holding /* hands occupied: arms cradle item, legs walk (arms-only pose) */ ? (e.holding === 'cup' || e.holding === 'tray' ? 'trayArm' : 'hold')
+    case 'go': e.pose = e.holding /* hands occupied: arms cradle item, legs walk (arms-only pose) */ ? (e.holding === 'tray' ? 'trayArmL' : e.holding === 'cup' ? 'trayArm' : 'hold')
       : (e.kind === 'student' || e.kind === 'hipster') && e.sitAmt < .5 ? 'trayArm'   // baked cup in handR between window/bench/cafe: cradle it, walk swing sloshed it fore-aft
-      : e.kind === 'security' ? 'trayArm'   // radio in hand on the patrol leg, cradled at the waist
+      : e.kind === 'security' ? 'carryBoth'   // flashlight L + radio R on the patrol leg, both cradled (trayArm left the flashlight arm swinging)
       : e.kind === 'clerk' && (e.m === 'streetwearclerk' || e.m === 'fashionclerk') ? 'showArmL' : null;   // garment stack carried between marks in handL
       e.clipNow = null; done = crMove(e, s[1], s[2], dt, Math.min(s[3] || e.sp || 1.02, 1.12) * clamp(e.h / 1.76, .82, 1.05));   // authored 1.45 hurries read as scurry on the short cycle; speed scales with height (a 1.52 m walker at 1.0 m/s stepped 2.83/s)
       if (!done && ['browse', 'stallCustomer', 'clerk', 'student', 'hipster', 'security', 'businessman'].includes(e.kind)) {
@@ -6289,7 +6300,8 @@ function crJoin(Q, e) { if (Q.members.includes(e)) return;   // duplicate join (
 const crewServe = (hx, hz, head, dur = 2.6, clip = null) => {
   const copy = CROWD.find(e => e.crew && Math.hypot(e.crew.hx - hx, e.crew.hz - hz) < .01);
   if (!copy) return; const c = copy.crew;
-  copy.clipHold = { name: clip || ROLE_CLIP[c.role], t: dur };
+  copy.clipHold = !clip && c.role === 'vendor' ? { name: null, pose: 'reach', t: dur }   // slim vendor reaches too, no empty sell cradle
+    : { name: clip || ROLE_CLIP[c.role], t: dur };
   copy.holdX = head.x; copy.holdZ = head.z;   // slim copy faces the queue head while serving, not homeRy
   c.serveUntil = T + dur; c.serveX = head.x; c.serveZ = head.z; c.serveGestured = false;
   return copy;
@@ -6474,9 +6486,9 @@ function crPerfTick(dt) {
       a.reactCd = Math.max(a.reactCd, 2); a.clipNow = null;
       const atCase = Math.hypot(a.x - 6.65, a.z + 42.35) < .4;
       if (t >= 14.5 && t < 17) { a.pose = null; crMove(a, 6.65, -42.35, dt, .85); setHolding(a, false); }
-      else if (t >= 17 && t < 17.8) { if (atCase) { a.moving = 0; a.pose = 'reach'; crFacePt(a, 7.23, -42.47, dt, 2.4); setHolding(a, 'coin'); }
+      else if (t >= 17 && t < 17.8) { if (atCase) { a.moving = 0; a.pose = 'reachLow'; crFacePt(a, 7.23, -42.47, dt, 2.4); setHolding(a, 'coin'); }   // hand down to the open case on the ground, not counter height
         else { a.pose = null; crMove(a, 6.65, -42.35, dt, .85); setHolding(a, false); } }   // blocked on the way: keep walking, never drop a coin into empty air
-      else if (t >= 17.8 && t < 20) { a.pose = t < 18.2 && atCase ? 'reach' : null; setHolding(a, false);
+      else if (t >= 17.8 && t < 20) { a.pose = t < 18.2 && atCase ? 'reachLow' : null; setHolding(a, false);
         if (t >= 18.2) crMove(a, a.hx, a.hz, dt, .85); else { a.moving = 0; crFacePt(a, e.x, e.z, dt, 2); } }
       else { a.moving = 0; setHolding(a, false); crFacePt(a, e.x, e.z, dt, 1.5); a.homeRy = a.ry;
         a.pose = t >= 20 && t < 21.5 ? 'clap' : (a.t + a.ph) % 8 < 3 ? 'chat' : 'sway'; }
@@ -6714,7 +6726,7 @@ function dineWaiterTick(e, dt) {
   switch (w.state) {
     case 'idle': { e.moving = 0;
       if (Math.hypot(e.x - e.homeMark[0], e.z - e.homeMark[1]) < 1.2) { crTurn(e, e.homeRy, dt, 1.6); setHolding(e, false); }   // tray is set down only back at his post, never vanished at the table
-      e.pose = e.holding ? 'trayArm' : (e.t % 9) < 5 ? 'scan' : 'chat';
+      e.pose = e.holding ? 'trayArmL' : (e.t % 9) < 5 ? 'scan' : 'chat';   // tray in L like the baked serve set
       if ((w.scan -= dt) <= 0) { w.scan = .5;
         const need = DINE_NPCS.filter(d => (e.area === 'any' || d.area === e.area || (e.area === 'hall' && d.area === 'private')) && d.meal && d.meal.need && !d.meal.claimed)
           .sort((a, b) => a.meal.needAt - b.meal.needAt)[0];
@@ -6726,7 +6738,7 @@ function dineWaiterTick(e, dt) {
         else if (w.t > 7 && Math.hypot(e.x - e.homeMark[0], e.z - e.homeMark[1]) > 1.2)
           goLegs(route(e.homeMark), 'idle'); }
       break; }
-    case 'go': { e.pose = e.holding ? 'trayArm' : null;
+    case 'go': { e.pose = e.holding ? 'trayArmL' : null;
       if (!w.leg) w.leg = w.legs.shift();
       if (!w.leg) { w.state = w.next; w.t = 0; w.swapped = 0; break; }
       if (crMove(e, w.leg[0], w.leg[1], dt, 1.05, w.legs.length ? .3 : .09)) { w.leg = null; w.t = 0; }   // aisle nodes are flow, not marks: arr .09 braked him to a creep + re-accelerate at every node (stop-start scurry); final mark still settles exact
@@ -6745,7 +6757,7 @@ function dineWaiterTick(e, dt) {
     case 'swap': { const d = w.job.diner;
       if (Math.hypot(e.x - w.job.mark[0], e.z - w.job.mark[1]) > .5) {   // not at the diner: plates never clear/place remotely
         d.meal.claimed = null; w.job = null; w.state = 'idle'; w.t = 0; w.scan = 3; break; }   // tray stays in hand, no vanish mid-room
-      e.moving = 0; e.pose = 'reach';
+      e.moving = 0; e.pose = null;   // placefood clip owns both arms (tray L, plate R); reach overlay double-bent the plate arm
       crFacePt(e, d.plateX, d.plateZ, dt, 2.6); e.clipNow = 'placefood'; setHolding(e, false);
       if (w.job.kind === 'clear' && w.swapped < 1 && w.t > .8) { w.swapped = 1; d.meal.cleared = true; }   // empty plate onto the tray
       if (w.swapped < 2 && w.t > 1.7) { w.swapped = 2; d.meal.cleared = false;   // fresh course / refill placed
@@ -6753,7 +6765,7 @@ function dineWaiterTick(e, dt) {
         if (w.job.kind === 'clear') { d.meal.portions = DINE_MAX.portions; d.meal.sips = DINE_MAX.sips; d.meal.sinceChat = 0; d.meal.sinceSip = 0; }
         else d.meal.sips = DINE_MAX.sips; }
       if (w.t > 2.2) { w.job = null; w.state = 'idle'; w.t = 0; w.scan = 0;
-        tray(false); e.clipNow = null; e.pose = 'trayArm'; }   // cleared plate leaves on his tray (baked placefood set swaps to the carried tray same tick, no double/vanish); chain straight to the next table
+        tray(false); e.clipNow = null; e.pose = 'trayArmL'; }   // cleared plate leaves on his tray (baked placefood set swaps to the carried tray same tick, no double/vanish); chain straight to the next table
       break; }
   }
 }
@@ -6976,26 +6988,27 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
        hand. Seated states apply too, blended by sitA at the base. */
     const pose = e.pose, clip = (e.clipHold && e.clipHold.name) || e.clipNow || null;
     const osc = Math.sin(T * 2.4 + e.ph), mealPh = e.meal && e.meal.phase;
-    let baked = null, bakedSide = 'R';   // baked-prop twin for the proxy hand (crPropOn parity: every role/state the full model shows a baked prop in, the proxy shows its pooled twin in the same hand -- chef pan / bartender shaker / security torch / cinema programme / waiter notepad / vendor gift had NO proxy twin, so they vanished at the full->proxy swap and regrew at swap-in; barista/boba cup likewise vanished for chat/scan rest beats)
+    let baked = null, bakedSide = 'R';   // baked-prop twin for the proxy hand (crPropOn parity: every role/state the full model shows a baked prop in, the proxy shows its pooled twin in the same hand -- chef pan / bartender shaker / security torch / cinema programme / waiter notepad / vendor gift had NO proxy twin, so they vanished at the full->proxy swap and regrew at swap-in; barista/boba cup likewise vanished for chat/scan rest beats; same hand as the baked clip, x+ = person's left)
     if (!e.holding && !(e.propBlankT > 0)) {   // propBlankT: just handed over -- the keeper's twin blanks on the proxy too (was: proxy keeper + customer held duplicates for 3.5 s); briefcase exempt below, crPropOn parity
       if (e.m === 'businessman' && e.seat === undefined)
         if (pose === 'lookdown' || clip === 'commute') baked = 'phone';
         else if (!['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }
       else if (e.m === 'photographer') { baked = 'camera'; bakedSide = 'L'; }
+      else if (e.m === 'security' && e.seat === undefined &&
+          (clip === 'patrol' || pose === 'radio' || pose === 'scan' || pose === 'carryBoth' || (e.moving || 0) > .02)) { baked = 'torch'; bakedSide = 'L'; }   // flashlight cen x+.126 (L), radio x-.191 (R, arm aim only: one pooled item per proxy)
       else if ((e.kind === 'student' || e.kind === 'hipster') && e.seq && (sitA < .5 || clip === 'sip' || clip === 'coffee')) baked = 'cup';   // seated sip: table cup hides, hand cup must not
       else if ((e.m === 'streetwearclerk' || e.m === 'fashionclerk') &&
           (clip === 'show' || clip === 'fold' || pose === 'showArm' || pose === 'showArmL' || pose === 'chat' || pose === 'scan' || (e.moving || 0) > .02)) { baked = 'garment'; bakedSide = 'L'; }
       else if (e.m === 'performer' && (clip === 'strum' || clip === 'wave' || pose === 'bow' || pose === 'chat')) { baked = 'guitar'; bakedSide = 'L'; }
-      else if (e.m === 'waiter' && clip === 'order') baked = 'notepad';
-      else if (e.m === 'waiter' && (clip === 'serve' || clip === 'placefood' || e.post === 'hallWaiter')) baked = 'tray';
-      else if ((e.m === 'barista' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) ||
-               (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan'))) baked = 'cup';
-      else if (e.m === 'chef' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan')) baked = 'pan';
-      else if (e.m === 'bartender' && (clip === 'shake' || pose === 'chat' || pose === 'scan')) baked = 'shaker';
-      else if (e.m === 'security' && (clip === 'patrol' || pose === 'radio' || pose === 'scan' || (e.moving || 0) > .02)) baked = 'torch';
-      else if (e.m === 'cinema' && (clip === 'usher' || pose === 'chat' || pose === 'scan') && e.post !== 'popcorn') baked = 'programme';
-      else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';
-      else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) baked = 'box';
+      else if (e.m === 'waiter' && clip === 'order') { baked = 'notepad'; bakedSide = 'L'; }   // notepad in L, pen writes with R
+      else if (e.m === 'waiter' && (clip === 'serve' || clip === 'placefood' || e.post === 'hallWaiter')) { baked = 'tray'; bakedSide = 'L'; }   // tray cen x+.22 under handL; proxy put it in R
+      else if (e.m === 'barista' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) baked = 'cup';   // jug/cup stays between pours (chat/scan vanished it at swap)
+      else if (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) { baked = 'cup'; bakedSide = 'L'; }   // boba cup cen x+.042, presented in L
+      else if (e.m === 'chef' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan')) { baked = 'pan'; bakedSide = 'L'; }   // pan cen x+.08 in L, spoon stirs with R; proxy chef stirred empty-handed
+      else if (e.m === 'bartender' && (clip === 'shake' || pose === 'chat' || pose === 'scan')) baked = 'shaker';   // shaker stays between shakes; proxy bartender shook air
+      else if (e.m === 'cinema' && (clip === 'usher' || pose === 'chat' || pose === 'scan') && e.post !== 'popcorn') baked = 'programme';   // programme cen x-.14 in R fingers; proxy usher empty-handed
+      else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';   // crPropOn parity (giftPost unset today: baked gift suppressed at vendor posts, reach/showArm poses instead)
+      else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
     }
     if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
         !['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
@@ -7013,10 +7026,13 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (pose === 'aimCam' || clip === 'shoot') set(-1.84, .53, .94);   // both hands up on the camera
       else if (pose === 'hold') set(-.9, .62, .94);   // both hands meeting under the item
       else if (pose === 'trayArm') { if (R) cradle(); }
+      else if (pose === 'trayArmL') { if (!R) cradle(); }   // tray palm-under in L
+      else if (pose === 'carryBoth') cradle();   // flashlight L + radio R, neither swings
+      else if (pose === 'reachLow') { if (R) set(-.62, .18); }   // hand down toward the ground case
       else if (pose === 'sipArm' || pose === 'eatArm' || clip === 'sip' || clip === 'coffee' ||
                (pose === 'dine' && ['lift', 'bite', 'sipLift', 'sipHold'].includes(mealPh))) { if (R) set(-2.38, .68, .86); }   // cup/fork/glass to the mouth
       else if (pose === 'dine') { if (R) set(['scoop', 'pickfork', 'putfork', 'glassReach', 'glassBack'].includes(mealPh) ? -1.35 : -1.0, .45, .95); }   // hand on the plate/glass, or resting with the fork
-      else if (e.holding && pose !== 'reach' && pose !== 'order') { if (R) cradle(); }   // item in hand beats chat/clap/scan mime
+      else if (e.holding && pose !== 'reach' && pose !== 'reachLow' && pose !== 'order') { if (R) cradle(); }   // item in hand beats chat/clap/scan mime
       else if (pose === 'clap') set(-1.24, .67 + Math.sin(T * 10 + e.ph) * .16, .97);   // hands meet at the chest and open
       else if (pose === 'chat') { if (R) set(-1.1 + osc * .18, .5, .9); }   // speaker gestures, listener lap/hang
       else if (pose === 'lookdown' || clip === 'commute') { if (R) set(-1.05, .48, .9); }
@@ -7037,9 +7053,9 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       if (!armSet && baked && (bakedSide === 'R') === R) {
         if (baked === 'briefcase') set(-.08, -.05);   // stiff at the side, never swinging
         else if (baked === 'camera' || baked === 'garment') set(-1.2, .42, .93);
+        else if (baked === 'torch') set(-1.25, .3, .95);   // flashlight arm forward, lens ahead, not swinging at the hip
         else if (baked === 'guitar') set(-1.5, .3, .9);
         else if (baked === 'phone') set(-1.05, .48, .9);
-        else if (baked === 'torch') set(-1.35, .2, .95);   // flashlight aimed ahead on patrol/scan, not cradled
         else cradle();
       }
       const rz = inw * (R ? 1 : -1);
@@ -7059,7 +7075,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar')))) { const obj = impItem(kind);   // briefcase/guitar stay in hand through the wave, like the full model
       if (obj) { const lp = kind === 'popcorn' ? [0, seatHip + .1, .3]
           : pose === 'hold' && e.holding ? [(handPos[0][0] + handPos[1][0]) / 2, (handPos[0][1] + handPos[1][1]) / 2, (handPos[0][2] + handPos[1][2]) / 2]
-          : handPos[!e.holding && !e._xfer && bakedSide === 'L' ? 1 : 0];
+          : handPos[kind === 'tray' || (!e.holding && !e._xfer && bakedSide === 'L') ? 1 : 0];   // carried tray rides L like the baked one
         obj.position.set(e.x + (lp[0] * cy + lp[2] * sy) * h, e.y + lp[1] * h + bob + (kind === 'tray' ? .03 : 0),
           e.z + (-lp[0] * sy + lp[2] * cy) * h);
         obj.rotation.order = 'YXZ';
@@ -7127,7 +7143,7 @@ function crowdTick(dt) {
     if (e.seat !== undefined || e.mode === 'sit' || e.mode === 'eat') { crSeatTick(e, dt); continue; }
     if (e.kind === 'crewCopy' && ((e.moving || 0) > .005 || (e.crew && Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .005))) {
       const trayWalk = e.m === 'waiter' && (e.post === 'hallWaiter' || e.clipHold);   // slim waiter striding the lane is the visible body: tray cradled in handR, not swinging empty arms
-      e.pose = trayWalk ? 'trayArm' : null; e.clipNow = null;
+      e.pose = trayWalk ? 'trayArmL' : null; e.clipNow = null;   // tray cradled in L, same hand as the baked serve tray
       if (trayWalk) setHolding(e, 'tray'); else if (e.holding === 'tray') setHolding(e, false);
       continue; }   // arrival creep tail .02-.05 rendered work-gesture/idle while body crept; away-from-post copy never falls into standing branch   // striding slim copy: keep synced moving, walk clip drives it below
     // standing / working in place: keep the home facing, gesture between rests
@@ -7534,13 +7550,16 @@ if (!NOCROWD) {
     // holding garments at a toss counter)
     const e = extra(m, x, z, { ry: faceIn(s), force: 1, kind: 'stallClerk' });
     const cx = x - s * 2.7;
-    crSeq(e, [['face', cx, z, .4, clip], ['wait', 3.6, clip], ['face', 0, z - 3, .4, null, 'scan'],
-      ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, null, 'showArm']]);
+    crSeq(e, m === 'vendor'   // sell clip cradles the baked gift, suppressed at every vendor post: present with showArm instead of holding air
+      ? [['face', cx, z, .4, null, 'showArm'], ['wait', 3.6, null, 'showArm'], ['face', 0, z - 3, .4, null, 'scan'],
+         ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, null, 'showArm'], ['wait', 3, null, 'showArm']]
+      : [['face', cx, z, .4, clip], ['wait', 3.6, clip], ['face', 0, z - 3, .4, null, 'scan'],
+         ['wait', 2.2, null, 'chat'], ['face', cx, z + .5, .4, clip], ['wait', 3, null, 'showArm']]);
     STALLS[x + ',' + z] = { e, clip };
   }
   // carousel operator: west of the boarding point, clear of Sydney/Frank/bags marks; force = cap-exempt
   { const e = extra('vendor', -2.3, -42.3, { ry: PI, force: 1, kind: 'stallClerk' });
-    if (e) crSeq(e, [['face', -1.1, -43.4, .4, 'sell'], ['wait', 3.2, 'sell'], ['face', 0, -47, .4, null, 'scan'],
+    if (e) crSeq(e, [['face', -1.1, -43.4, .4, null, 'showArm'], ['wait', 3.2, null, 'showArm'], ['face', 0, -47, .4, null, 'scan'],   // operator presents the ride, no empty sell cradle
       ['wait', 2.4, null, 'chat'], ['face', -1.1, -42.3, .4, 'wave'], ['wait', 2.0, 'wave']]); }
   // stall customers: order, take the thing, step aside to enjoy it, come back for another look
   for (const [x, z, kx, kz, item] of [[4.3, -23.6, 7.4, -24, 'bag'], [-4.9, -6.4, -6.95, -6, 'box'], [-4.9, -5.6, -6.95, -6, 'box'],   // gingerbread in a box, held — not sipped from a cup
@@ -7548,7 +7567,7 @@ if (!NOCROWD) {
     const e = extra(GP(), x, z, { face: [kx, kz], kind: 'stallCustomer', itemKind: item, force: 1 });
     crSeq(e, [['face', kx, kz, .4, null, 'order'], ['wait', 2.8, null, 'point'],
       ['fn', e2 => { const k = STALLS[kx + ',' + kz];   // keeper serves THIS customer, facing them
-        if (k) { k.e.clipHold = { name: k.clip, t: 2.2 };
+        if (k) { k.e.clipHold = k.clip === 'sell' ? { name: null, pose: 'reach', t: 2.2 } : { name: k.clip, t: 2.2 };   // vendor keeper reaches the item over; sell cradled empty air
           k.e.holdT = 2.2; k.e.holdX = e2.x; k.e.holdZ = e2.z; } }],
       ['wait', 1.4, null, 'order'], ['pose', 'reach', .7],
       ['fn', e2 => { setHolding(e2, true); const k = STALLS[kx + ',' + kz]; if (k) k.e.propBlankT = 3.5; }],   // item lands in hand; keeper's baked twin blanked (no duplicate)
@@ -11771,7 +11790,8 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
     ...pocketHeldSteps('sydney', pocketFirst),   // order pose owns both arms: a keepsake in the non-cup hand tucks away first (MP/exempt-label parity)
     procStep('sydney', sydOrderPose(), 1.8),
     doStep(() => say2(frankCup ? '兩杯熱可可，220 · Two hot cocoas, please' : '一杯熱可可，110 · One hot cocoa, please')),
-    clipStep('frank', 'payphone', 2.2),
+    staffFace(c, -17.12, -4.95, .4),
+    par([clipStep('frank', 'payphone', 2.2), staffPose(c, 'holdReach', 1.0, 2.2)]),   // barista holds the reader out through Frank's tap (was: tap at nobody, hands at her sides)
     doStep(() => { paid = true; servePaidLatch(DYN.cafeCup, 'sydney', sydSide, [0, -.02, .05], 'prop_cup');
       if (frankCup) servePaidLatch(DYN.cafeCupF, 'frank', 'R', [0, -.02, .05], 'prop_cup');
       say2(frankCup ? '熱可可 220 · Frank 請客' : '熱可可 110 · Frank 請客'); }),
@@ -13549,7 +13569,7 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney · NT$880', () => {   // 
       ? [procStep('frank', 'pullchair', .5, false, 1.0),
          doStep(() => { if (BAG_PROPS().some(q => ACT.held.get(q)?.person === PEOPLE.frank)) {
            setBagsDown([16.3, -61.15, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); } })] : []),   // bag+keepsake: generic splice only fires bags-only; no-op if it already set them down
-    par([clipStep('frank', 'payphone', 1.6), staffEmote(c, 'sell', 1.6)]),   // Frank pays the florist first, like every other priced beat — never take-then-claim-paid
+    par([clipStep('frank', 'payphone', 1.6), staffPose(c, 'holdReach', .8, 1.6)]),   // Frank pays the florist first, reader held out (sell cradled empty air) — never take-then-claim-paid
     doStep(() => { paid = true; ACT.bouquetPaid = true; if (window.__xtSave) __xtSave(); say2('NT$880 · Frank 請客'); }),   // refresh mid-present: bouquet record below returns the paid bouquet, never eats NT$880
     procStep('frank', 'reach', .45, false, .9),
     doStep(() => attach(item, PEOPLE.frank, 'R', [0, -.06, .06], 0, ['prop_bouquet', 'prop_gift'])),
@@ -13559,7 +13579,7 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney · NT$880', () => {   // 
     par([clipStep('frank', 'present', 1.8),
       otherBusy ? procStep('sydney', sydSide === 'L' ? 'reachLHoldR' : 'reachHoldL', 1.8)
                 : clipStep('sydney', 'receiveflowers', 1.8),   // two-arm receive only with both hands free
-      staffClip('vendor', 18.5, -60.4, 'sell', 1.8)]),
+      staffPose(c, 'holdReach', .9, 1.8)]),   // florist presents toward the bouquet, no empty sell cradle
     par([procStep('frank', 'reach', .45, false, .9),
       procStep('sydney', otherBusy ? (sydSide === 'L' ? 'reachLHoldR' : 'reachHoldL')
         : (sydSide === 'L' ? 'reachL' : 'reach'), .45, false, .9)]),
@@ -14259,7 +14279,8 @@ for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
     ...pocketHeldSteps('sydney', pocketFirst),   // order pose owns both arms: keepsake in the free-cup hand's pair tucks away first
     procStep('sydney', sydOrderPose(), 1.6),
     doStep(() => say2(name + '，' + sweet + ' · NT$65' + (frankCup ? ' ×2' : ''))),
-    clipStep('frank', 'payphone', 2.0),
+    staffFace(c, 16.7, -51.7, .4),
+    par([clipStep('frank', 'payphone', 2.0), staffPose(c, 'holdReach', .9, 2.0)]),   // maker holds the reader out through the tap
     doStep(() => { paid = true; servePaidLatch(DYN.teaCup, 'sydney', sydSide, [0, -.08, .05], 'prop_cup', name);
       if (frankCup) servePaidLatch(DYN.teaCupF, 'frank', 'R', [0, -.08, .05], 'prop_cup', "Frank's " + name);
       say2('Frank 請客 · Frank pays NT$' + (65 * (frankCup ? 2 : 1))); }),
@@ -14494,7 +14515,7 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
     walkTo({ syd: [[16.35, -.35]], frk: [[16.35, .55]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.5, .22, 3.8] }),
     ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes away before browse/wave, his payphone and the R-hand ears take
     ...staffGreet(c, 16.35, -.35, 'Props for the booth? · 挑個道具拍照？', 'More props? · 再挑一個？'),
-    par([procStep('sydney', 'browse', 1.8, true), staffEmote(c, 'sell', 1.8)]),
+    par([procStep('sydney', 'browse', 1.8, true), staffPose(c, 'holdReach', .9, 1.8)]),   // vendor presents the props, no empty sell cradle
     ...(worn ? [doStep(() => say2('耳朵還給你 · Returning the ears')),
         procStep('frank', 'pick', .45, false, 1.0),   // ears transfer at pick peak
         doStep(() => { scene.attach(DYN.boothEars); DYN.boothEars.userData.worn = false; ACT.earsPaid = false;   // off his head into a hand first: no pop from head to counter; returned ears never resurrect on refresh
@@ -14507,7 +14528,8 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
         ...staffFetch(c, DYN.boothEars, 'R', [0, -.02, .05]),          // vendor takes the ears off the counter…
         ...staffPlace(c, DYN.boothEars, [16.78, WALK + 1.03, .28], PI / 2),   // …sets them at the counter edge for Frank
         doStep(() => { ACT.earsPaid = true; if (window.__xtSave) __xtSave(); }),   // paid window latched + saved before the tap: refresh mid-handover returns the ears worn, Frank never pays twice
-        clipStep('frank', 'payphone', 1.6),                            // Frank pays
+        staffFace(c, 16.35, .55, .4),
+        par([clipStep('frank', 'payphone', 1.6), staffPose(c, 'holdReach', .8, 1.6)]),   // Frank pays, vendor holds the reader out
         doStep(() => say2('Frank 請客 · On Frank')),
         ...heroTake('frank', DYN.boothEars, 'R', [0, -.02, .05]),      // Frank picks them up…
         procStep('frank', 'pick', .45, false, 1.0),   // ears transfer at pick peak
@@ -14753,7 +14775,8 @@ spot(-5.0, -15.2, WALK, 2.8, '🥤 Vendor cocoa', () => {
     doStep(() => say2('One, please · 一杯謝謝')),
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown([-5.42, -13.65, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); })] : []),
-    clipStep('frank', 'payphone', 2.0),
+    staffFace(c, -5.42, -14.25, .4),
+    par([clipStep('frank', 'payphone', 2.0), staffPose(c, 'holdReach', .9, 2.0)]),   // vendor holds the reader out through the tap
     doStep(() => { paid = true; servePaidLatch(DYN.vendorCup, 'sydney', sydSide, [0, -.02, .05], 'prop_cup'); say2('Frank 請客 · Pouring · 倒熱可可中'); }),
     staffPose(c, 'pullchair', .8, 1.6),   // both hands working the urn tap: sell was an empty gift cradle (baked gift never shows at vendor posts)
     restockStep(DYN.vendorCup),   // binned/set-down cup restocks on the cart counter, never arcs in from the bin
@@ -15757,7 +15780,9 @@ spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel toget
     ...bagsAsideSteps([2.18, -42.3, WALK]),
     ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes tuck away before his payphone + both rail holds / hi waves
     ...(ACT.carouselPaid ? [doStep(() => { paid = true; say2('已付過了 · Already paid — hop on'); })]   // refresh ate the paid ride: this one is the make-up, Frank never pays twice
-      : [clipStep('frank', 'payphone', 2.0),   // Frank pays the operator before boarding, like every other priced beat
+      : [par([clipStep('frank', 'payphone', 2.0),   // Frank pays the operator before boarding, like every other priced beat
+             doStep(() => { const op = CROWD.find(e => e.m === 'vendor' && Math.hypot(e.x + 2.3, e.z + 42.3) < 1.2);
+               if (op) { op.clipHold = { name: null, pose: 'reach', t: 2.0 }; op.holdT = 2.0; op.holdX = 1.6; op.holdZ = -42.3; } })]),   // operator reaches the reader out; tap was at nobody
          doStep(() => { paid = true; ACT.carouselPaid = true; if (window.__xtSave) __xtSave(); say2('NT$100 · Frank 請客'); })]),   // credit latched at the tap, cleared only on a completed get-off / refund
     waitHorse(),
     walkTo({ syd: [[0, -43.6, WALK + .35], [0, -44.4, WALK + .35]],
@@ -16106,7 +16131,7 @@ spot(5.0, -24.55, WALK, 2.8, '🌰 Roasted chestnuts · NT$80', () => {
   const pocketFirst = [...ACT.held.entries()].filter(([q, h]) => isPocketable(q) &&
     (h.person === PEOPLE.frank || (h.person === PEOPLE.sydney && !freeHand(PEOPLE.sydney)))).map(([q]) => q);
   const keeper = CROWD.find(e => e.m === 'vendor' && Math.hypot(e.x - 7.4, e.z + 24) < .6);
-  const serve = () => { if (keeper) { keeper.clipHold = { name: 'sell', t: 2.6 }; keeper.holdT = 2.6;
+  const serve = () => { if (keeper) { keeper.clipHold = { name: null, pose: 'reach', t: 2.6 }; keeper.holdT = 2.6;   // keeper reaches over the roaster/counter; sell cradled a suppressed gift while the bag arced counter->Sydney untouched
     keeper.holdX = 5.35; keeper.holdZ = -24.55; keeper.propBlankT = 3.5; } };   // holdT pauses ambient seq like globe queue: keeper faces heroes, no seq overlay while serving
   let paid = false;
   runSeq([
