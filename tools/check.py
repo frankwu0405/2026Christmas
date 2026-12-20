@@ -243,7 +243,7 @@ def main():
                          "barista prop carried between beats"),
                         ("cup stays in hand between serves",
                          "bobavendor prop carried between beats"),
-                        ("programme/torch in hand at the counter between serves",
+                        ("ticket in hand at the counter between serves",
                          "cinema prop carried between serves"),
                         ("settle to passing at standstill, no split-leg statue",
                          "loading Santa/caroler proxy not frozen mid-straddle"),
@@ -262,7 +262,7 @@ def main():
     # (chef/bartender/security/cinema/waiter/vendor twins, barista/boba
     # rest-beat cup), propBlankT duplicate blanking on proxies, wave
     # briefcase/guitar carry, every queue capacity waiter posed.
-    for needle, why in [("chef pan / bartender shaker / security torch / cinema programme",
+    for needle, why in [("chef pan / bartender shaker / security torch / cinema ticket",
                          "proxy baked twins for every crPropOn role/state"),
                         ("proxy keeper + customer held duplicates for 3.5 s",
                          "propBlankT blanks the proxy keeper twin at handover"),
@@ -288,6 +288,21 @@ def main():
                         ("claim pooled items in centre order", "roamer bell/book pool claim not appended last"),
                         ("the idle-only capture never fired", "hall tray pin captures on standing loco")]:
         check(needle in src, f"street round34: {why}", needle[:60])
+    # Round35 hands-npc invariants: waiter stream duplicate/envelope, proxy
+    # potChef/businessman/cinema parity, tray-top third piece, pool eviction,
+    # seated toe/sushi counter, slim go-pose props, tray-pin capture guard.
+    for needle, why in [("no stream_wine: refill clip keys it 0", "refill one stream, not coffee+wine"),
+                        ("stream keys .38-.72 of the pour clip", "full stream envelope"),
+                        ("briefcase L + phone R together like slim commute", "proxy businessman both hands"),
+                        ("proxy pan was the second vessel full/slim hide", "proxy potChef spoon only"),
+                        ("proxy held a programme book the model never carries", "proxy cinema ticket"),
+                        ("tray-top glass/cup rides too", "proxy waiter third piece"),
+                        ("any-age oldest-unused eviction", "pool cap44 near holder wins after venue change"),
+                        ("centre .13h so toe (.13+.12)h matches slim toe .249k", "proxy seated toe parity"),
+                        ("toe .428 m ahead clipped the counter face", "sushi sitter clear of counter, no footrest"),
+                        ("blocked/stopped mid-leg want went idle and torch+radio vanished", "slim security carryBoth props"),
+                        ("capture only from the neutral standing arm with tray on", "hall tray pin target guard")]:
+        check(needle in src, f"street round35: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
