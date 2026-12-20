@@ -600,6 +600,16 @@ def main():
                         ("calc(84px + env(safe-area-inset-right))",
                          "round34 cinematic: cine title clears Skip pill under a right landscape notch")]:
         check(needle in src, f"street round34-cinematic: {why}", needle[:60])
+    # Round35 cinematic invariants: tower lookout/point pockets keepsakes
+    # and asides bag+keepsake inside the sequence (MP wrapper skips
+    # auto-pocket; bag splice only fires bags-only), bags reattach /
+    # watcher on cancel. Carousel-wave pattern (round34 venues).
+    for needle, why in [("keepsakes tuck away before lookout/point (MP skips wrapper auto-pocket; round35)",
+                         "round35 cinematic: tower lookout/point pockets keepsakes, bag beside legs"),
+                        ("hadBagsTower", "round35 cinematic: tower bag+keepsake internal aside gate"),
+                        ("bag beside his legs, never pointed through",
+                         "round35 cinematic: tower bag aside before point, reattach after")]:
+        check(needle in src, f"street round35-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
