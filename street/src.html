@@ -4354,7 +4354,7 @@ addEventListener('resize', () => { if (_resizePend) return; _resizePend = true; 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
-let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false;   // _workMs: CPU ms of last render frame (miss-vs-panel discriminator); _relGov: relative governor active (fine pointer or wide cadence window)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
+let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0;   // _workMs: CPU ms of last render frame (miss-vs-panel discriminator); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [], _zoneDir = { x: 0, z: 0 };   // pooled zone view dir (was a fresh object per frame)   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
@@ -4364,6 +4364,27 @@ function frame() {
   const _now = performance.now();
   if (_rafLast) { const _rd = _now - _rafLast;
     if (_rd > 2 && _rd < 60) {   // panel interval = near-MINIMUM callback interval: a missed vsync doubles _rd, and the old EMA read that as a slower panel -- sustained misses on 120/144/165Hz halved the estimated Hz, dropped the divisor, and the next light moment attempted 120/144/165fps (more load, more misses, judder feedback loop)
+      /* Round27 root: the round26 miss-multiple rejection also blocks a
+         genuine refresh DROP while div>=2. Move the window 120->60Hz
+         (or 144->72, 240->120, OS/battery 120->60) with render CPU work
+         >55% of the new interval: every callback now arrives at 16.7ms,
+         ratio exactly 2, rejection holds _panelMs at 8.3 forever, div
+         stays 2 and the game renders every OTHER 60Hz callback = 30fps
+         (144->60 stalls the same way once the ratio nears 2; sim
+         30/36/40fps stuck, governor demoting tiers against a cadence
+         bug). Discriminator: with div>=2 the skipped callbacks return
+         instantly, so on the true fast panel a panel-rate _rd always
+         appears between a skip and the next render, however bound the
+         render is -- 36 consecutive STABLE _rd >1.35x _panelMs with no
+         panel-rate sample can only be a slower panel (VRR stretch is
+         unstable and resets the streak; div1 bound is untouched, its
+         callbacks are all renders). Snap _panelMs to the stable _rd
+         and prime the divisor latch so div drops the same frame. */
+      if (_div >= 2 && _rd > _panelMs * 1.35) {
+        if (Math.abs(_rd - _slowRd) < Math.max(.6, _slowRd * .04)) _slowCb++;
+        else { _slowRd = _rd; _slowCb = 1; }
+        if (_slowCb >= 36) { _panelMs = _slowRd; _slowCb = 0; _divWait = 19; }
+      } else _slowCb = 0;
       if (_rd < _panelMs) _panelMs += (_rd - _panelMs) * .5;   // fast down: startup / move to a faster panel
       else { const _ratio = _rd / _panelMs, _mult = Math.round(_ratio);
         // Round26 root: on div-1 panels (75/90/100Hz, and 60Hz bound) EVERY
@@ -9702,7 +9723,7 @@ function cineCamRestore(snap) {
      Exact return is the authored framing (targets), which the settled
      actuals now match. FOV follows the CURRENT aspect: rotating the phone
      mid-shot left landscape at portrait 68 until the next resize. */
-  camera.fov = camera.aspect < .7 ? 68 : 62; camera.updateProjectionMatrix();
+  camera.fov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : snap.fov; camera.updateProjectionMatrix();   // round27: .68-.72 hysteresis band keeps the snapshot FOV (flat .7 threshold popped 62->68 at cine exit in a narrow desktop window, then stayed until the next resize)
 }
 function cineCamResolve(v, followV, out) {
   if (v === 'follow') return out.copy(followV);
@@ -9740,7 +9761,7 @@ function cineCamSample(shot, t, followPos, followTgt) {
   const u = clamp((t - k1[0]) / dt, 0, 1);
   cineCamHermite(keys, i, 1, followPos, u, dt, CINE_CAM.pos);
   cineCamHermite(keys, i, 2, followTgt, u, dt, CINE_CAM.look);
-  const e = ease(u), snapFov = camera.aspect < .7 ? 68 : 62;   // current aspect, not the snapshot: rotating mid-shot must land on the new orientation's FOV, not pop at the exit
+  const e = ease(u), snapFov = camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : (CINE_CAM.snap ? CINE_CAM.snap.fov : 62);   // current aspect, not the snapshot: rotating mid-shot must land on the new orientation's FOV, not pop at the exit; .68-.72 band = resize hysteresis, snapshot FOV (round27)
   /* first/last key FOV is the snapshot's, not the authored 58/68: the old
      form punched 68 -> 58 in one frame at the start and popped 68 -> 62
      on landscape at the end, breaking the exact-return promise */
