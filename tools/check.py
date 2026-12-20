@@ -537,6 +537,20 @@ def main():
                         ("CINE_CAM.swell = 0;   // swell is sampler-written",
                          "round32 cinematic: pre-render skip cannot swell music from the previous shot")]:
         check(needle in src, f"street round32-cinematic: {why}", needle[:60])
+    # Round33 cinematic invariants: pinch intent is not a second tap,
+    # pinch re-forms after landing, pending dwell cannot ambush, title
+    # one line + fast fade-out, photo pair releases while wide.
+    for needle, why in [("CINE_CAM.standalone && ptrs.size === 1 && (CINE_CAM.returning || CINE_CAM.t > .35)",
+                         "round33 cinematic: second held finger (pinch) cannot instant-end the ease-home"),
+                        ("two same-half fingers held through a shot",
+                         "round33 cinematic: same-half fingers held through a shot re-form pinch on landing"),
+                        ("CINE_CAM.dwell = Math.min(CINE_CAM.dwell, (CINE_CAM.approach ? .45 : 1.2) - .35)",
+                         "round33 cinematic: blocker clear cannot fire opening on preserved dwell, .35 s fresh dwell"),
+                        ("white-space:nowrap",
+                         "round33 cinematic: cine title one line at phone width, no two-line wrap"),
+                        ("photo pair steps back in while the lens is still wide",
+                         "round33 cinematic: photo-pair hold releases on the wide return leg, no landing pop")]:
+        check(needle in src, f"street round33-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
