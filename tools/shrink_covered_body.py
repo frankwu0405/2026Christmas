@@ -37,11 +37,15 @@ COVER = ('sleeve', 'jacket', 'blazer', 'flannel', 'hoodie', 'sweater',
 SKIP = ('collar', 'cuff', 'hem', 'piping', 'placket', 'button', 'pocket',
         'lapel', 'strap', 'yoke')
 # round23 over-layer outward offsets (first match wins, metres at h=1.0)
-OFFSET = (('bib_apron', 0.0018), ('waist_apron', 0.0018),
-          ('apron_strap', 0.0020), ('apron_edge', 0.0020), ('apron_', 0.0018),
-          ('gold_stripe', 0.0010), ('piping', 0.0020), ('vest_edge', 0.0020),
-          ('_trim', 0.0016), ('sleeve_hem', 0.0016), ('sleeve_cuff', 0.0016),
-          ('_cuff', 0.0016), ('belt', 0.0014), ('strap', 0.0018))
+# +0.0008 vs armmesh branch on garment over-layers: main fix_arm_shells
+# moved outer-garment source shells +0.8mm after the branch point.
+# sleeve_hem/cuff unchanged (sleeve shells already +1.0mm in source);
+# vest exact unchanged (outer shell, already +0.8mm in source).
+OFFSET = (('bib_apron', 0.0026), ('waist_apron', 0.0026),
+          ('apron_strap', 0.0028), ('apron_edge', 0.0028), ('apron_', 0.0026),
+          ('gold_stripe', 0.0018), ('piping', 0.0028), ('vest_edge', 0.0028),
+          ('_trim', 0.0024), ('sleeve_hem', 0.0016), ('sleeve_cuff', 0.0016),
+          ('_cuff', 0.0024), ('belt', 0.0022), ('strap', 0.0026))
 OFFSET_EXACT = {'vest': 0.0016}
 
 

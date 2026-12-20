@@ -73,9 +73,9 @@ def classify(name, tris, role_objs):
             tris if tris <= 200 else min(340, max(160, int(tris*0.3)))
         return (0.5, t, 'shaft' not in n, 0.0)
     if 'graphic' in n or 'emblem' in n or '_logo' in n or 'patch' in n and 'cargo' not in n:
-        return (0.5, tris if tris<=200 else min(240,max(120,int(tris*0.24))), False, 0.0022)  # round23: proud of main +0.0016
+        return (0.5, tris if tris<=200 else min(240,max(120,int(tris*0.24))), False, 0.0030)  # round23: proud of main +0.0016 (+0.0008 arm-shell source separation)
     if any(k in n for k in ('backpack','tote_')):
-        return (0.5, tris if tris<=200 else min(420, max(200,int(tris*0.32))), False, 0.0022)
+        return (0.5, tris if tris<=200 else min(420, max(200,int(tris*0.32))), False, 0.0030)
     if n.startswith(('tag_','badge','watch','cufflink','holly')):
         return (0.5, tris if tris<=220 else min(300,max(140,int(tris*0.2))), True, 0.0)
     if 'button' in n or '_btn' in n or 'buckle' in n or 'rivet' in n or 'aglet' in n or 'drawstring' in n:
@@ -88,7 +88,7 @@ def classify(name, tris, role_objs):
     if 'sleeve' in n:              return (0.0, 1800, False, float(os.environ.get('CROWD_SLEEVE_OFF', 0.0020)))  # was 560
     if 'trouser_leg' in n:         return (0.0, 1500, False, 0.0014)
     if 'trouser_hips' in n:        return (0.0, 900, False, 0.0014)
-    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 1400, False, 0.0026)  # apron fixed, shirt rotates; round23 proud of main +0.0016 (was +0.0012, apron front shredded)
+    if 'bib_apron' in n or 'waist_apron' in n: return (0.5, 1400, False, 0.0034)  # apron fixed, shirt rotates; round23 proud of main +0.0016 (was +0.0012, apron front shredded)
     main = ('jacket','blazer','hoodie','flannel','polo','shirt','tee','turtleneck',
             'sweater','vest','coat','chef_coat','striped_shirt','uniform')
     if any(base == m or base.startswith(m+'_') and not any(k in n for k in
@@ -97,24 +97,28 @@ def classify(name, tris, role_objs):
         inner = any(k in base for k in ('shirt','tee','turtleneck')) and \
                 any(any(o.lower().startswith(x) for x in ('jacket','blazer','vest','flannel','coat')) for o in role_objs)
         return (0.5 if inner else 0.0, 1200 if inner else 2500, False, -0.0030 if inner else 0.0016)  # round23: inner shirt deeper, shoulder-seam gap read white shirt patches on businessman back
-    if 'apron' in n:               return (0.5, tris if tris<=300 else min(600,max(260,int(tris*0.4))), False, 0.0024)
-    if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0022)
+    if 'apron' in n:               return (0.5, tris if tris<=300 else min(600,max(260,int(tris*0.4))), False, 0.0032)
+    if 'scarf' in n:               return (0.5, tris if tris<=300 else min(520,max(240,int(tris*0.4))), False, 0.0030)
     if 'tie_' in n or 'bowtie' in n or 'neckerchief' in n or 'lanyard' in n:
-        return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0022)
-    if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0020)
-    if 'strap' in n:               return (0.5, tris if tris<=300 else 480, False, 0.0022)  # two-bone weights kept (rigid=False); proud of shirt/apron
+        return (0.5, tris if tris<=300 else 300, 'bowtie' in n, 0.0030)
+    if 'belt' in n:                return (0.5, tris if tris<=300 else 340, False, 0.0028)
+    if 'strap' in n:               return (0.5, tris if tris<=300 else 480, False, 0.0030)  # two-bone weights kept (rigid=False); proud of shirt/apron
     # garment details / everything else: trim/piping/stripe/hem/shoulder
+    # (+0.0008 on every over-layer offset below vs armmesh branch: main's
+    # fix_arm_shells moved outer-garment source shells +0.8mm after the
+    # branch point, which ate the proud margin -- cinema gold stripe
+    # fringed again in the merged rebuild render)
     # shells sit ON the main garment, so they must offset proud of its
     # +0.0016 (round23: +0.0008 buried cinema gold_stripe into dashes,
     # businessman shoulder shirt patches, barista red hem shred).
     # Thin trim rings also keep their tris: decimating a 384-tri gold
     # stripe to 220 zigzags the band edge.
     if 'stripe' in n:  # round23: gold ring must survive usher torso twist
-        return (0.5, tris if tris <= 480 else 480, False, 0.0040)
+        return (0.5, tris if tris <= 480 else 480, False, 0.0065)
     if any(k in n for k in ('piping','trim')):
-        return (0.5, tris if tris <= 480 else 480, False, 0.0022)
-    if tris <= 200:                return (0.0, tris, False, 0.0020)
-    return (0.0, min(420, max(220, int(tris*0.35))), False, 0.0020)
+        return (0.5, tris if tris <= 480 else 480, False, 0.0030)
+    if tris <= 200:                return (0.0, tris, False, 0.0028)
+    return (0.0, min(420, max(220, int(tris*0.35))), False, 0.0028)
 
 # ---------- material colour ----------
 _img_cache = {}
