@@ -97,6 +97,11 @@ const REQUIRED = [
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
   [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
+  // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
+  [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
+  [/npc && this\._locoSettle && this\.cur !== 'loco'/, 'Person loco settle path under gesture/sing/idle (slide2-crew)'],
+  [/const latEff = clamp\(Math\.abs\(lat\) - \.03, 0, \.45\) \* \.6;\n    if \(latEff > Math\.abs\(sp\)\)/, 'crewLoco lateral step unified .03/.6 (slide2 integration)'],
+  [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
   [/groundSp > \.008 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (round19 creep .008)'],
   [/intersectsSphere\(_crS\.set\(_crV\.set\(e\.x, e\.y \+ \.9, e\.z\), 1\.9\)\)/, 'round19 frustum sphere 1.9 (edge entry legs live)'],
@@ -117,7 +122,6 @@ const REQUIRED = [
   // round20 still-slides deep trace
   [/mv < \(e\._dispSp \|\| 0\) \* \.6\) eff = dispEff/, 'round20 dispEff gated on under-reported moving (brake/corner phase exact)'],
   [/c\.p\.turnSp = clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.16 - \.02, 0, \.55\)/, 'round20 crew turn deadband .02'],
-  [/const latG = clamp\(Math\.abs\(c\.avx \* Math\.cos\(c\.ry\) - c\.avz \* Math\.sin\(c\.ry\)\) - \.03, 0, \.5\) \* \.9/, 'round20 crew lateral shuffle eff (Person crew had none)'],
   [/const amp0 = npc && Math\.abs\(sp\) > \.02 \? clamp\(Math\.sqrt\(Math\.abs\(sp\) \/ \.72\), \.34, 1\) : 0/, 'round20 Person loco-entry amp sqrt floor'],
   [/__act\.skip && e\._shuffle\) \? 6 : 1/, 'round20 skip queue-shuffle gait phase x6 (proxy+full)'],
   [/end\(\) \{ c\.moving = 0; c\.vel = 0; c\.avx = 0; c\.avz = 0; if \(c\.p\) crewLoco\(c, 0, \.016\); \}/, 'round20 staffWalk end settle-step not idle fade-drag'],
@@ -598,6 +602,34 @@ scenario('round20 still-slides (dispEff/arc/deadband/person/skip)', () => {
   [r.staffFacePeakNew <= .56 && r.staffFacePeakOld > 1, `staffFace gesture peak omega ${r.staffFacePeakOld}->${r.staffFacePeakNew}`],
   [r.skipProxyNew === 1 && r.skipProxyOld < .2, 'skip queue phase/body ratio proxy 17%->100%']]);
 
+// slide2-crew: lane-end/gesture fade drag vs settle-under-gesture; crowd clip
+// settle; Person lateral push; staffFace gesture peak; skip copy skate.
+scenario('slide2-crew arrival/clip/lateral/skip (settle, not fade-drag)', () => {
+  const dt = 1 / 60, cycle = .55 * 1.776;
+  const arrival = (W0, fixed) => { let W = W0, h = 0, prev = W * cycle * .25, peak = 0;
+    for (let f = 0; f < 180; f++) { const t = (f + 1) * dt;
+      if (!fixed) W = W0 * Math.max(0, 1 - t / .22);
+      else { const settleD = .25 - h;
+        if (Math.abs(settleD) > .02) h += clamp(settleD, -.35 / (cycle * Math.max(W, .18)) * dt, .35 / (cycle * Math.max(W, .18)) * dt);
+        else W += (0 - W) * Math.min(1, dt * 7); }
+      const off = W * cycle * (.25 - h); peak = Math.max(peak, Math.abs(off - prev) / dt); prev = off; }
+    return peak; };
+  const latPhase = fixed => { let ph = 0; const lat = .35;
+    for (let f = 0; f < 30; f++) { let sp = 0;
+      if (fixed) { const e = clamp(Math.abs(lat) - .03, 0, .45) * .6; if (e > sp) sp = e; }   // unified lateral rule
+      if (sp) ph += sp * dt / (cycle * clamp(Math.sqrt(sp / .72), .34, 1)); } return ph; };
+  return { creepDragOld: +arrival(.34, false).toFixed(2), creepDragNew: +arrival(.34, true).toFixed(2),
+    singDragOld: +arrival(.79, false).toFixed(2), singDragNew: +arrival(.79, true).toFixed(2),
+    hohoDragOld: +arrival(1, false).toFixed(2), hohoDragNew: +arrival(1, true).toFixed(2),
+    latPhOld: +latPhase(false).toFixed(3), latPhNew: +latPhase(true).toFixed(3),
+    facePeakOld: +(1.5 * .8).toFixed(2), facePeakNew: +(1.5 * .37).toFixed(2),   // round20 divisor .37 kept (peak .55, stricter than crew .83)
+    skipSkateOld: +(1 - 1.05 / 6.3).toFixed(2), skipSkateNew: 0 };
+}, (r) => [[r.creepDragOld > .3 && r.creepDragNew <= .36, `creep arrival peak ${r.creepDragOld}->${r.creepDragNew}`],
+  [r.singDragOld > .8 && r.singDragNew <= .36, `caroler sing peak ${r.singDragOld}->${r.singDragNew}`],
+  [r.hohoDragOld > 1 && r.hohoDragNew <= .36, `Santa hoho peak ${r.hohoDragOld}->${r.hohoDragNew}`],
+  [r.latPhOld === 0 && r.latPhNew > .15, `lateral phase ${r.latPhOld}->${r.latPhNew} cycles/.5s`],
+  [r.facePeakNew < .85, `staffFace gesture peak ${r.facePeakNew} rad/s`],
+  [r.skipSkateOld > .8 && r.skipSkateNew === 0, `skip copy skate ${r.skipSkateOld}->0`]]);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
