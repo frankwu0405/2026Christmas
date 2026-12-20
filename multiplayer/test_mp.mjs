@@ -695,5 +695,27 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 21. round32: socket wedged in CONNECTING (readyState 0, radio handover
+// mid-handshake) never fires onclose and the closed-socket watchdog cannot
+// replace it -- tick must recycle it after 10 s, never before.
+{
+  const a = makeClient({ role: 'frank', room: 'wedge1' });
+  const b = makeClient({ role: 'sydney', room: 'wedge1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  ok(a.MP.peerPresent && a.MP.connected, 'wedge setup: connected with partner');
+  const wedged = a.MP._ws;
+  wedged.readyState = 0;                 // handshake wedged, no onclose coming
+  a.MP._connectAt = a.clock.now - 5000;  // 5 s in: a slow handshake, leave it
+  a.tick(); await sleep(10);
+  ok(a.MP._ws === wedged, 'connecting 5 s: watchdog leaves the handshake alone');
+  a.MP._connectAt = a.clock.now - 11000; // 11 s: wedged for good
+  a.tick(); await sleep(20);             // recycled socket welcomes
+  ok(a.MP._ws !== wedged && a.MP.connected && a.MP.peerPresent,
+     'connecting 11 s: tick recycles the wedged socket, welcome restores partner');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

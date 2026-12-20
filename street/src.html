@@ -4145,8 +4145,8 @@ function moveCars(dt) {
   // CROWD.filter + spread array rebuilt every frame for one boolean
   if (!_crossers && typeof CROWD !== 'undefined' && CROWD.length) _crossers = CROWD.filter(e => e.crosser);
   const crossers = _crossers || [];
-  let onRoad = (P.z > ROAD[0] - .6 && P.z < ROAD[1] + .6 && Math.abs(P.x) < 6) ||
-    (FR.z > ROAD[0] - .6 && FR.z < ROAD[1] + .6 && Math.abs(FR.x) < 6);
+  let onRoad = (Y < 1.9 && P.z > ROAD[0] - .6 && P.z < ROAD[1] + .6 && Math.abs(P.x) < 6) ||
+    (FR.y < 1.9 && FR.z > ROAD[0] - .6 && FR.z < ROAD[1] + .6 && Math.abs(FR.x) < 6);   // floor-aware (round32): the skybridge deck (y 6.4) crosses every lane -- a hero up there watching traffic held the stop line forever / phantom-braked cars 2.7 m short of her x, same 1.9 roof-sign gate as carPush/camera
   if (!onRoad) for (const q of crossers)
     if (q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6) { onRoad = true; break; }   // cars also wait for the ambient crossers
   for (const car of CARS) {
@@ -4156,8 +4156,8 @@ function moveCars(dt) {
       let ahead = 99;
       for (const q of crossers) { const a = (q.x - car.p) * car.dir;
         if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
-      { const a = (P.x - car.p) * car.dir; if (Math.abs(P.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a;
-        const b = (FR.x - car.p) * car.dir; if (Math.abs(FR.z - car.c) < 1.8 && b > 0 && b < ahead) ahead = b; }
+      { const a = (P.x - car.p) * car.dir; if (Y < 1.9 && Math.abs(P.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a;   // skybridge hero is not in the lane (round32)
+        const b = (FR.x - car.p) * car.dir; if (FR.y < 1.9 && Math.abs(FR.z - car.c) < 1.8 && b > 0 && b < ahead) ahead = b; }
       const near = ahead < 8;
       let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
       const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
@@ -6726,7 +6726,7 @@ function crQueueTarget(Q, e, sx, sz, i) {
   if (vi < Q.vias.length) return Q.vias[vi];
   _qTgt[0] = sx; _qTgt[1] = sz; return _qTgt;
 }
-const heroNearQ = (x, z, r) => Math.abs(Y - WALK) < 2.5 && (Math.hypot(P.x - x, P.z - z) < r || Math.hypot(FR.x - x, FR.z - z) < r);   // stall queues are ground-floor: a hero on the terrace above does not freeze the line
+const heroNearQ = (x, z, r) => (Math.abs(Y - WALK) < 2.5 && Math.hypot(P.x - x, P.z - z) < r) || (Math.abs(FR.y - WALK) < 2.5 && Math.hypot(FR.x - x, FR.z - z) < r);   // stall queues are ground-floor, per hero (round32): Sydney on the terrace must not unfreeze the line Frank is standing in (MP), nor Frank above freeze it for her
 const staffHeldQ = (role, hx, hz) => !!(window.__act && window.__act.staffHold &&
   [...window.__act.staffHold].some(c => c.role === role && (hx === undefined || Math.hypot((c.hx ?? c.x) - hx, (c.hz ?? c.z) - hz) < 1.5)));
 function crQueueKeeperHold(Q) {   // freeze/tourHold pauses phaseT, but the keeper's gesture timers kept running: after a long hero serve / tour stop the item landed with the keeper already back to idle/seq, facing away
@@ -6828,8 +6828,9 @@ function crPhotoTick(dt) {
   for (const g of PHOTOS) { const cam = g.cam, spot = g.spots[g.spot];
     if (cam.tourHold) continue;   // held shoot freezes whole: no invisible photographer/subjects crossing the shot
     g.phaseT -= dt;
-    if ((g.phase === 'aim' || g.phase === 'shoot') && Math.abs(cam.y - Y) < 2.5) {   // a hero standing in the shot: photographer waits, subjects relax, nobody poses/shoots through them
-      const inShot = [P, FR].some(q => { const vx = g.sx - cam.x, vz = g.sz - cam.z, L2 = vx * vx + vz * vz;
+    if (g.phase === 'aim' || g.phase === 'shoot') {   // a hero standing in the shot: photographer waits, subjects relax, nobody poses/shoots through them
+      const inShot = [[P, Y], [FR, FR.y]].some(([q, qy]) => { if (Math.abs(cam.y - qy) >= 2.5) return false;   // per-hero floor (round32): Frank on the bridge above the sightline phantom-held the shoot, Sydney a floor away unheld it while Frank stood in frame
+        const vx = g.sx - cam.x, vz = g.sz - cam.z, L2 = vx * vx + vz * vz;
         const t = L2 ? ((q.x - cam.x) * vx + (q.z - cam.z) * vz) / L2 : 0;
         return t > .15 && t < .92 && Math.hypot(q.x - (cam.x + vx * t), q.z - (cam.z + vz * t)) < .65; });
       if (inShot) { g.phaseT += dt; cam.pose = 'lookdownL'; cam.clipNow = null; cam.moving = 0;
@@ -6951,7 +6952,7 @@ function crReactTick(e, dt) {
     // ~.8 s from behind at 2.8 rad/s) truncated the 2 s clip to a stub raise
     e.reactT -= dt * (Math.abs(angDiff(e.ry, Math.atan2(nearHero.x - e.x, nearHero.z - e.z))) < .6 ? 1 : .3);
     crFacePt(e, nearHero.x, nearHero.z, dt, 2.8); e.moving = 0; if (!e._shuffle) { e.avx = 0; e.avz = 0; } e.pose = null; e.clipNow = null; return true; }   // stale av cycled the gait under the wave until velTrack decayed it (~5 frames of march-in-place); _shuffle movers keep their exact act av
-  if (e.crew || Math.abs(e.y - Y) > 2.5) return false;
+  if (e.crew || (Math.abs(e.y - Y) > 2.5 && Math.abs(e.y - FR.y) > 2.5)) return false;   // either hero's floor (round32): gating on Sydney's floor alone killed step-aside/wave for Frank on e's floor while she was a floor away (MP: he is the player); walker-aside still runs with both heroes far on this floor
   // step aside: a hero bearing down on a standing person
   const standing = !e.seq && !e.path && !e.clipHold && !e.holding && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud' && e.mode !== 'chat' && e.mode !== 'work';   // a server mid-handover / item in hand does not sidestep away from the customer
   if (standing && dh < 1.45 && dh > .01 && e.asideT <= 0) {   // aside mark was recomputed from the hero's live pos every frame: target chased round the person, heading flipped, feet swept; commit to one mark per aside
@@ -8731,6 +8732,7 @@ const SFX = (() => {
     if (hold) { if (!(duckUntil > performance.now())) duckRestore = duckUntil ? (duckRestore ?? duckTgt) : duckTgt;   // expired hush not yet tick-restored (muted/hidden): keep its restore, never restore to the hush itself
       duckRestore = Math.min(duckRestore, nightBed);   // midnight lowers the bed under a running hush: restore to .72, not the pre-midnight 1 (reload-after-midnight too)
       duckUntil = performance.now() + hold * 1000; }
+    else if (duckUntil > performance.now()) { duckRestore = Math.min(level, nightBed); return; }   // untimed base change under a running hush (round32): tour close/frame/wander, venue ducks -- the hush (countdown/midnight/tree) keeps playing and restores to the NEW base; clearing duckUntil here cut the hush short and jumped the bed back up mid-beat
     else { duckUntil = 0; duckRestore = null; }
     duckTgt = level; }
   function cue(idx, fade = 4, restart = false) {
