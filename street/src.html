@@ -5747,10 +5747,20 @@ function crewUpdate(dt) {
     // as the slim copy at the counter. Skip cached, dedupe by role,
     // either-hero range, local-distance order, still at most 2 fetches.
     { const seenRole = new Set();
-      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && Math.min(distP(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
+      // crew preload backoff round38: a failing role file (404/corrupt)
+      // deletes its SRC entry on failure, so preload re-fetched it every
+      // pick (6/s) forever while a hero stood near -- network + decode
+      // queue hammering ensureCrew's retryAt/fails backoff never saw,
+      // because preload failures recorded nothing. Respect dead/retryAt
+      // and record the failure on the crew member like ensureCrew does
+      // (sim: 361 fetches/60 s -> 5). Still at most 2 fetches per pick.
+      CREW.filter(c => !SRC[ROLE_FILE[c.role]] && !c.dead && T >= (c.retryAt || 0) &&
+          Math.min(distP(c), distF(c)) < GOV.heroR[GOV.tier] + 8)
         .sort((a, b) => dist(a) - dist(b))
         .filter(c => !seenRole.has(c.role) && seenRole.add(c.role)).slice(0, 2)
-        .forEach(c => source(ROLE_FILE[c.role]).catch(() => {})); }
+        .forEach(c => source(ROLE_FILE[c.role]).catch(() => {
+          c.fails = (c.fails || 0) + 1; if (c.fails >= 3) c.dead = true;
+          c.retryAt = T + Math.min(30, 2 ** c.fails); })); }
     for (const c of CREW) { const on = live.includes(c); if (on) ensureCrew(c);
       if (on && !c._wasOn && c.p && c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) {
         c.p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // hero returns at the copy's phase at ANY speed: standing copy settled to passing while the crew phase stayed split, swap popped feet apart then settle-stepped
@@ -7444,10 +7454,17 @@ function dineWaiterTick(e, dt) {
         d.meal.claimed = null; w.job = null; w.state = 'idle'; w.t = 0; w.scan = 3; break; }   // tray stays in hand, no vanish mid-room
       e.moving = 0; e.pose = null;   // placefood clip owns both arms (tray L, plate R); reach overlay double-bent the plate arm
       crFacePt(e, d.plateX, d.plateZ, dt, 2.6); e.clipNow = 'placefood'; setHolding(e, false);
-      if (w.job.kind === 'clear' && w.swapped < 1 && w.t > .8) { w.swapped = 1; d.meal.cleared = true; }   // empty plate onto the tray
+      // dine refill-clear upgrade round38: portions can hit zero while the
+      // waiter is fetching a refill, upgrading meal.need to 'clear' -- the
+      // swap then placed only the refill, nulled the clear request, and
+      // the diner ate empty-fork phases from the queued scoop sequence
+      // until the next dineQueue re-asked. The fetched tray carries a
+      // fresh course either way, so an upgraded need swaps as a clear.
+      const jobKind = d.meal.need === 'clear' ? 'clear' : w.job.kind;
+      if (jobKind === 'clear' && w.swapped < 1 && w.t > .8) { w.swapped = 1; d.meal.cleared = true; }   // empty plate onto the tray
       if (w.swapped < 2 && w.t > 1.7) { w.swapped = 2; d.meal.cleared = false;   // fresh course / refill placed
-        d.meal.need = null; d.meal.claimed = null; if (w.job.kind === 'clear') d.meal.queue = [];   // refill lands mid-meal: never interrupt a loaded fork
-        if (w.job.kind === 'clear') { d.meal.portions = DINE_MAX.portions; d.meal.sips = DINE_MAX.sips; d.meal.sinceChat = 0; d.meal.sinceSip = 0; }
+        d.meal.need = null; d.meal.claimed = null; if (jobKind === 'clear') d.meal.queue = [];   // refill lands mid-meal: never interrupt a loaded fork
+        if (jobKind === 'clear') { d.meal.portions = DINE_MAX.portions; d.meal.sips = DINE_MAX.sips; d.meal.sinceChat = 0; d.meal.sinceSip = 0; }
         else d.meal.sips = DINE_MAX.sips; }
       if (w.t > 2.2) { w.job = null; w.state = 'idle'; w.t = 0; w.scan = 0;
         tray(false); e.clipNow = null; e.pose = 'trayArmL'; }   // cleared plate leaves on his tray (baked placefood set swaps to the carried tray same tick, no double/vanish); chain straight to the next table
@@ -7629,7 +7646,27 @@ function impItem(kind, rank = 128) {
     // while demand exceeded cap44 (sim: 1 new near kind + 43 far kinds
     // = 44 builds/60 frames, steady; anti-cascade = 3 builds, farthest
     // denied). Denied here, it retries next frame against stale slots.
-    if (_impEvicted.has(kind)) return null;
+    // pool switch-recreate round38: the blanket denial also ate the
+    // tour-switch frame (integrator sim: far-third main denied 1 frame
+    // on 20/40 switches, self-healing next frame) even when the pool
+    // still held previous-venue kinds nobody wants this frame. Bounded
+    // exception: recreate only if the eviction victim would be stale
+    // (2+ frames) or a near kind claimed last frame (rank < 25, the
+    // previous-venue signature; tier guard below still applies, so a
+    // baked/stream recreation can never take a main's slot and stream
+    // order is unchanged). Each recreation consumes one such victim,
+    // so it cannot cascade through far kinds. Sim (7 demand patterns):
+    // denied mains never worse, stream denial identical everywhere,
+    // builds identical except sustained new-kind-every-frame churn
+    // (+1 build/frame instead of alternate-frame far denial);
+    // near+far switch pattern denial 29 -> 0 at identical builds.
+    if (_impEvicted.has(kind) && impItems.length >= 44) {
+      const tierOf0 = r => r < 72 ? 1 : r < 128 ? 2 : r < 184 ? 3 : 4, myTier0 = tierOf0(rank);
+      let best = null;
+      for (const o of impItems) if (!o.used && (_impFrame - (o.frame || 0) >= 2 || tierOf0(o.rank ?? 128) >= myTier0) &&
+          (!best || (o.at || 0) < (best.at || 0))) best = o;
+      if (!best || !(_impFrame - (best.frame || 0) >= 2 || (best.rank ?? 99) < 25)) return null;
+    }
     if (impItems.length >= 44) {   // pool fragmentation (round33): the 44 cap is across ALL kinds, so a long session through dine (fork/glass) + cinema (popcorn) + street (bag/cup) filled it with stale kinds and a near proxy's cup vanished while most of the pool sat unused. Round35 integrator reconciliation (hands-npc any-age vs world mains-first+1.2 s): mains claim first in centre order, baked2 second-hand then baked3 tray-top claim deferred from leftover only, and eviction is any-age oldest-unused eviction -- an item not claimed THIS frame is not drawn, so any age gate (5 s, then 1.2 s) only starved near holders after a tour/teleport venue change while stale kinds sat invisible (sim: 1.2 s denied 3124 main claim-frames on teleport, any-age 0; interleaved baked2/3 stole 13 mains/frame at saturation, deferred 0). No thrash: used-this-frame is never evicted and oldest-unused goes first, so constant demand/order is a fixed point (600-frame sim: 0 evictions steady, 0 after order-reversal settle; eviction only follows a real kind-set change, bounded by new kinds entering). Genuine saturation (all 44 claimed this frame) still returns null farthest-first; cap stays 44 / IMP_N 72 even with baked2+baked3 sharing this pool -- eviction is what a cap raise would compensate for, perf cap invariant preserved.
       // tier-aware eviction round37: a lower tier (baked2/3/stream)
       // must not evict a higher tier's kind claimed last frame -- at
