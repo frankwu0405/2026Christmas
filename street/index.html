@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220o';  // round18 integration (above npcworld m; memories.js unchanged, no --memories)
+const BUILD = '20261220p';  // concurrent slide o + round19 npcworld o; integration bumps above both
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4072,11 +4072,15 @@ const taxiSign = new THREE.InstancedMesh(box(.5, .2, .3).translate(-.2, 1.71, 0)
   scene.add(carBody, carDet, carTail, taxiSign);
 }
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(1, 1, 1), _p = new V3(), _tc = new THREE.Color();
-// signal cycle: cars green 14 s, amber 3 s, then red 13 s while people cross —
-// walking figure 9 s, then flashing GREEN walking figure 4 s clearance (Taiwan: don't start, finish crossing)
-const CYC = 30; let sigPhase = -1;
+// signal cycle: cars green 14 s, amber 3 s, then red 18 s while people cross —
+// walking figure 11 s, then flashing GREEN walking figure 7 s clearance (Taiwan: don't start, finish crossing).
+// The old 13 s red could never clear the 15.8 m kerb-to-kerb crossing: at the
+// old 0.91-1.10 m/s crossers needed 15.9-18.9 s, so EVERY ambient crosser was
+// still mid-road when cars got green (held only by the onRoad/ahead caps) and
+// the countdown hit zero with people in front of waiting cars.
+const CYC = 35; let sigPhase = -1, _crossers = null;
 function moveCars(dt) {
-  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 26 ? 2 : 3;
+  const ct = (T + 6) % CYC, ph = ct < 14 ? 0 : ct < 17 ? 1 : ct < 28 ? 2 : 3;
   if (ph !== sigPhase) { sigPhase = ph;
     for (const m of SIG.green) m.visible = ph === 0; for (const m of SIG.amber) m.visible = ph === 1; for (const m of SIG.red) m.visible = ph >= 2;
     for (const m of SIG.walk) m.visible = ph === 2; for (const m of SIG.stop) m.visible = ph < 2; }
@@ -4084,19 +4088,23 @@ function moveCars(dt) {
   { const n = Math.ceil(ct < 17 ? 17 - ct : CYC - ct), key = n + (ct < 17 ? 'r' : 'g');   // red counts to the walking figure, green counts the crossing window down
     if (key !== SIG.count.last) { SIG.count.last = key; SIG.count.draw(n, ct < 17 ? '#ff5a3c' : '#7dffb0'); } }
   const carRed = ph >= 2;
-  // hoisted: this was rebuilt per moving car per frame (16 cars x CROWD.filter
-  // over ~200 = ~3,200 scans + 16 array allocs/frame for one boolean)
-  const crossers = typeof CROWD !== 'undefined' ? CROWD.filter(e => e.crosser) : [];
-  const onRoad = [P, FR, ...crossers]
-    .some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);   // cars also wait for the ambient crossers
+  // the two ambient crossers are fixed at spawn: find them once, not a
+  // CROWD.filter + spread array rebuilt every frame for one boolean
+  if (!_crossers && typeof CROWD !== 'undefined' && CROWD.length) _crossers = CROWD.filter(e => e.crosser);
+  const crossers = _crossers || [];
+  let onRoad = (P.z > ROAD[0] - .6 && P.z < ROAD[1] + .6 && Math.abs(P.x) < 6) ||
+    (FR.z > ROAD[0] - .6 && FR.z < ROAD[1] + .6 && Math.abs(FR.x) < 6);
+  if (!onRoad) for (const q of crossers)
+    if (q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6) { onRoad = true; break; }   // cars also wait for the ambient crossers
   for (const car of CARS) {
     if (!car.park) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
       const toCross = (-car.dir * 6.5 - car.p) * car.dir;
-      let ahead = 99; const aheadOf = q => { const a = (q.x - car.p) * car.dir;
-        if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; };
-      for (const q of [P, FR]) aheadOf(q);
-      for (const e of crossers) aheadOf(e);   // a delayed crosser still on the asphalt at green is never driven through
+      let ahead = 99;
+      for (const q of crossers) { const a = (q.x - car.p) * car.dir;
+        if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; }   // a delayed crosser still on the asphalt at green is never driven through
+      { const a = (P.x - car.p) * car.dir; if (Math.abs(P.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a;
+        const b = (FR.x - car.p) * car.dir; if (Math.abs(FR.z - car.c) < 1.8 && b > 0 && b < ahead) ahead = b; }
       const near = ahead < 8;
       let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
       const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
@@ -4270,7 +4278,7 @@ addEventListener('resize', resize); resize();
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
-const camPos = new V3(), tgt = new V3(); let camSnap = false;   // place(): next frame parks at the MARCHED spot, never the raw authored one
+const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [];   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
 function angDiff(a, b) { let d = (b - a) % (2 * PI); if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; return d; }
 let ctxLost = false;
 function frame() {
@@ -4368,11 +4376,18 @@ function frame() {
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
   let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2]; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
-  const camSolid = (x, y, z, pad = .3) => solidAt(x, z, y, pad, camIn ? 'in' : true) ||
-    CAMBLK.some(b => y > b[4] && y < b[5] && inR(b, x, z, .12)) || SLABS.some(b => y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2)) ||
-    (y < 1.75 && CARS.some(car => { const cx = car.ax === 'x' ? car.p : car.c, cz = car.ax === 'x' ? car.c : car.p,   // cars are solid to the camera only (Sydney collision unchanged): zoomed-out low crossing used to march straight through parked/moving cars
-      hx = (car.ax === 'x' ? 2.15 : .9) + pad, hz = (car.ax === 'x' ? .9 : 2.15) + pad;
-      return Math.abs(x - cx) < hx && Math.abs(z - cz) < hz; }));
+  // car bounds hoisted out of the march: camSolid runs ~40-60x/frame and the
+  // old form allocated a CARS.some closure (plus CAMBLK/SLABS.some closures)
+  // on every single sample
+  for (let i = 0; i < CARS.length; i++) { const car = CARS[i], b = _carBlk[i] || (_carBlk[i] = [0, 0, 0, 0]);
+    b[0] = car.ax === 'x' ? car.p : car.c; b[1] = car.ax === 'x' ? car.c : car.p;
+    b[2] = car.ax === 'x' ? 2.15 : .9; b[3] = car.ax === 'x' ? .9 : 2.15; }
+  const camSolid = (x, y, z, pad = .3) => { if (solidAt(x, z, y, pad, camIn ? 'in' : true)) return true;
+    for (const b of CAMBLK) if (y > b[4] && y < b[5] && inR(b, x, z, .12)) return true;
+    for (const b of SLABS) if (y > b[4] - .3 && y < b[5] + .3 && inR(b, x, z, .2)) return true;
+    if (y < 1.9) for (const b of _carBlk)   // cars solid to the camera only (Sydney collision unchanged); 1.9 covers the taxi roof sign (1.81), 1.75 let the lens sit inside it
+      if (Math.abs(x - b[0]) < b[2] + pad && Math.abs(z - b[1]) < b[3] + pad) return true;
+    return false; };
   // march finer near her head and NEVER place the camera past the first solid sample
   // (the old .45 floor put it inside a wall closer than .45 m)
   for (let d = .18; d <= dist; d += d < 1 ? .09 : .2) { const x = tgt.x + ox * d, y = tgt.y + oy * d, z = tgt.z + oz * d;
@@ -4434,8 +4449,17 @@ function frame() {
   renderer.render(scene, camera);
   if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
   frames++; acc += raw;
-  if (T > 5 && raw < .1) GOV.ema += (raw * 1000 - GOV.ema) * (1 - Math.exp(-raw / .35));   // time-based EMA (per-frame .05 was 3x faster at 120 Hz than 40 fps); ignore boot + decode hitches
-  if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps'; frames = 0; acc = 0;
+  if (raw > .5) { frames = 0; acc = 0; GOV.slow = GOV.fast = 0; }   // tab return / long stall: the window is not a frame-time sample, never demote for it
+  if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps';
+    // windowed frame time, NOT per-frame EMA: the 60 fps cap quantises a
+    // 90 Hz panel to alternating 22.2/11.1 ms renders, and a time-weighted
+    // per-frame EMA of that pattern sits at 18.6 ms forever -- a phone that
+    // demoted once could never promote back on a 90 Hz screen, however fast
+    // it recovered. acc/frames over the 1 s window is the true mean
+    // (16.6 ms at 90 Hz); one decode hitch in a window moves it ~2 ms and
+    // demotion still needs two consecutive slow windows.
+    if (T > 5) GOV.ema += (acc / frames * 1000 - GOV.ema) * (1 - Math.exp(-acc / .35));
+    frames = 0; acc = 0;
     if (T > 5 && T - GOV.lastChange >= 3) {
       if (GOV.ema > 22.2) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }
       else if (GOV.ema < 16.9) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }   // promote only on real 60 fps headroom: 18.2 sat inside the demoted tier's comfort zone, so DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
@@ -4584,8 +4608,10 @@ class Person {
      hat-shrunk Santa stride at their real leg length, not a fixed .83 m. */
   loco(sp, dt, nat, baseIdle) {
     const npc = !!this.npcLoco;   // crew/Santa/caroler only: heroes keep the exact old formulas below
-    if (this.busy > 0 || !this.acts.walk) { this.turnSp = 0; return; }
-    if (this.held) { if ((npc ? Math.abs(sp) : sp) < .02 && !(npc && this.turnSp > .05)) { this.turnSp = 0; return; } this.held = null; }   // .02: sustained blocked/brake creep at .04 glided indefinitely in the hold pose, never clearing held   // caroler sing pose glided below .14 on resume
+    if (this.busy > 0 && !(npc && Math.abs(sp) > .12)) { this.turnSp = 0; return; }   // NPC body translating under a gesture = frozen-leg glide: walking wins, gesture cancels (heroes unchanged)
+    if (npc && this.busy > 0) this.busy = 0;
+    if (!this.acts.walk) { this.turnSp = 0; return; }
+    if (this.held) { if ((npc ? Math.abs(sp) : sp) < (npc ? .02 : .05) && !(npc && this.turnSp > .05)) { this.turnSp = 0; return; } this.held = null; }   // NPC held creep .02-.05 glided in the sing/serve pose (concurrent .02 same); heroes keep .05   // caroler sing pose glided below .14 on resume
     if (!npc && sp < .14 && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); return; }
     if (npc && Math.abs(sp) < .14 && !(this.turnSp > .05) && baseIdle && baseIdle !== 'idle') { this.play(baseIdle); this.turnSp = 0; return; }
     // NPC turn-in-place shuffle: pivoting on planted feet skates at
@@ -4594,7 +4620,7 @@ class Person {
     // forward travel takes over (arc turns already step).
     if (npc && this.turnSp) { const tEff = this.turnSp * (1 - clamp(Math.abs(sp) / .3, 0, 1));
       if (tEff > Math.abs(sp)) sp = tEff; this.turnSp = 0; }
-    if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.1);   // .22 diluted loco excursion 1/(1+f) through every gesture->lane start (planted-foot drag); .1 halves it, arms still crossfade
+    if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.06);   // .22 diluted loco excursion 1/(1+f) through every gesture->lane start (planted-foot drag); .1 halves it, arms still crossfade
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
       this.cur = 'loco'; this.base = 'idle'; const amp0 = npc && Math.abs(sp) > .14 ? clamp(Math.abs(sp) / .72, .18, 1) : 0; this.locoW = { idle: 1 - amp0, walk: amp0, run: 0 }; }   // swap-in/gesture->lane at cruise: phase was synced but walk weight ramped from 0, diluted excursion dragged the planted foot
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
@@ -4604,7 +4630,7 @@ class Person {
     // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
     // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
     // ground-per-cycle shrink together so the planted foot still matches.
-    const amp = clamp(Math.abs(sp) / .72, .18, 1), wMove = sm((Math.abs(sp) - .005) / .03) * amp;   // low-speed ramp settles to idle at stop; ampEff floor .05 keeps creep phase matched to the smaller excursion
+    const amp = npc ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : clamp(Math.abs(sp) / .72, .18, 1), wMove = sm((Math.abs(sp) - .005) / .03) * amp;   // NPC amp sqrt: linear amp left creep/follow legs at 18-25% excursion diluted by idle (walk loop triggered, feet near-still = Frank's slide); sqrt keeps visible steps, phase denom matches excursion so planted sole still exact; heroes unchanged   // low-speed ramp settles to idle at stop; ampEff floor .05 keeps creep phase matched to the smaller excursion
     // stop-settle (NPC): at a full stop the walk weight used to decay with
     // the phase frozen, dragging the planted foot up to ~.21 m to centre at
     // ~1.7 m/s (Santa greeting, lane end, blocked staff). Hold the weight
@@ -4926,7 +4952,9 @@ function crewUpdate(dt) {
   for (const c of CREW) {
     // the two who roam the carnival
     if (c.path || c.ring) {
-      const onSlot = typeof QUEUES !== 'undefined' && Object.values(QUEUES).some(Q => Q.slots.some(([sx, sz]) => Math.hypot(c.x - sx, c.z - sz) < .9));
+      if (!crewUpdate._slots && typeof QUEUES !== 'undefined' && Object.keys(QUEUES).length)
+        crewUpdate._slots = Object.values(QUEUES).flatMap(Q => Q.slots);   // queue slots are static: flatten once, not Object.values+some closures per roamer per frame
+      const onSlot = crewUpdate._slots && crewUpdate._slots.some(([sx, sz]) => Math.hypot(c.x - sx, c.z - sz) < .9);
       const near = Math.hypot(c.x - P.x, c.z - P.z) < 4.0 && Math.abs(Y - c.y) < 1.2 && !onSlot,   // height gate: no freezing for Sydney on the 2F terrace; onSlot: keep patrolling out of a queue slot instead of parking in the line
         held = window.__act && window.__act.staffHold && window.__act.staffHold.has(c); let mv = 0;
       if (held) { c.moving = 0;   // staged by an interaction: never march in place while the couple walks up
@@ -4936,7 +4964,7 @@ function crewUpdate(dt) {
         else { const look = c.a + .28; crMove(c, c.ring[0] + Math.cos(look) * c.ring[2], c.ring[1] + Math.sin(look) * c.ring[2], dt, c.sp, .18);
           c.a = Math.atan2(c.z - c.ring[1], c.x - c.ring[0]); }   // ring angle follows where he actually is, avoidance included
         mv = c.moving; }
-      else { c.moving = 0; c.vel = 0; const piv = c.p && (c.p.busy > 0 || c.p.held) ? .9 : 2.6;   // gesture/sing owns the legs (no shuffle): 2.6 rad/s was a planted-foot pivot slide close-up; .9 reads as a deliberate ball-of-foot turn
+      else { c.moving = 0; c.vel = 0; const piv = c.p && (c.p.busy > 0 || c.p.held) ? .65 : 2.6;   // gesture/sing owns the legs (no shuffle): 2.6 rad/s was a planted-foot pivot slide close-up; .9 reads as a deliberate ball-of-foot turn
         c.ry += clamp(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 4), -piv * dt, piv * dt);   // capped pivot + crewLoco turn-shuffle: exp turn spun feet at up to 5 rad/s
         // close-up behaviour, not an idle stare: she sings (book up) while they are near, he ho-hos once
         if (c.role === 'caroler' && c.p && c.p.busy <= 0 && c.p.cur !== 'sing') c.p.emote('sing', 'hold');
@@ -4966,7 +4994,7 @@ function crewUpdate(dt) {
     const staged = window.__act && window.__act.staffHold && window.__act.staffHold.has(c);
     const serving = T < (c.serveUntil || 0);   // serving a queue head (west cocoa cart): face them, sell gesture, no ambient greet over it
     if (!staged && !c.path && !c.ring) {   // face whoever they are greeting, then settle back to their post (turn capped: exp dt*5 pivoted feet at up to 5 rad/s on idle legs)
-      const piv = c.p.busy > 0 || c.p.held ? .9 : 2.6, turnCap = d => clamp(d, -piv * dt, piv * dt);   // serving/greeting gesture owns legs: slow pivot, no shuffle under it (see roamer near-turn)
+      const piv = c.p.busy > 0 || c.p.held ? .65 : 2.6, turnCap = d => clamp(d, -piv * dt, piv * dt);   // serving/greeting gesture owns legs: slow pivot, no shuffle under it (see roamer near-turn)
       if (serving) { c.ry += turnCap(angDiff(c.ry, Math.atan2(c.serveX - c.x, c.serveZ - c.z)) * Math.min(1, dt * 5));
         if (!c.serveGestured && c.clip !== '') c.serveGestured = c.p.gesture(c.clip ?? ROLE_CLIP[c.role]); }   // retry next tick if busy greeting: serve gesture is not dropped
       else if (c.look > 0) { c.look -= dt; c.ry += turnCap(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z)) * Math.min(1, dt * 5)); }
@@ -5375,7 +5403,7 @@ function crowdPose(e) {   // seated blend, then the procedural overlay for whate
    heroes pass close. Standing people keep their home facing and return to it
    after a reaction; seated people stay seated. */
 const crTurn = (e, target, dt, rate = 2.4) => { const d = angDiff(e.ry, target);
-  if (e.clipNow || e.clipHold) rate = Math.min(rate, 1.0);   // work/serving/shoot/strum clip owns the legs (turn shuffle gated off): turning at 1.8-2.8 rad/s pivoted planted feet (proxy shoe tangential .29-.45 m/s); 1.0 = deliberate pivot, shuffle resumes with the clip
+  if (e.clipNow || e.clipHold) rate = Math.min(rate, 1.4);   // work/serving clip: small facing tweaks pivot deliberately, a real turn (>~.8 rad/s) shuffle-steps with the walk clip instead of pivoting planted feet at .17 m/s tangential (turnG threshold below)
   const budget = Math.max(0, 3.4 * dt - (e.turnUsed || 0)), m = Math.min(rate * dt, budget);   // pivot rate: 2.9 left movers strafing/backing through turns
   const step = clamp(d, -m, m); e.ry += step; e.turnUsed = (e.turnUsed || 0) + Math.abs(step);
   return Math.abs(d) < .03; };
@@ -5505,21 +5533,26 @@ function crSolid(x, z, y, p) {
 const CR_CELL = 1.6, CR_HASH = new Map(); let CR_FRAME = 0;
 const CR_HEROES = [{ x: P.x, z: P.z, y: Y, avx: 0, avz: 0, hero: 1, k: -1 },
                    { x: FR.x, z: FR.z, y: FR.y, avx: 0, avz: 0, hero: 1, k: -2 }];
-function crVelTrack(o, dt) { if (o._shuffle) { o._px = o.x; o._pz = o.z; return; }   // act-driven shuffle sets exact avx; EMA overwrote it and stride lagged accel (crewCopy exemption, same bug)
-  // measured velocity, teleport-proof (tour fades, queue-inside)
-  if (o._px === undefined || dt <= 0) { o._px = o.x; o._pz = o.z; o.avx ??= 0; o.avz ??= 0; return; }
-  let vx = (o.x - o._px) / dt, vz = (o.z - o._pz) / dt;
-  if (Math.hypot(vx, vz) > 3.6) { vx = 0; vz = 0; }
-  const a = clamp(dt * 7, 0, 1);
+function crVelTrack(o, dt) { if (o._shuffle) { o._px = o.x; o._pz = o.z; o._pdt = dt; return; }   // act-driven shuffle sets exact avx; EMA overwrote it and stride lagged accel (crewCopy exemption, same bug)
+  // measured velocity, teleport-proof (tour fades, queue-inside). The
+  // displacement was produced over LAST frame's dt, so divide by that
+  // (_pdt), not this frame's: on a jittery/low-fps phone (16/33/50 ms
+  // frames) dividing by the current dt mis-scaled neighbour velocity up
+  // to 2-3x, braking late into hard-boundary lateral pushes (slide).
+  if (o._px === undefined || dt <= 0) { o._px = o.x; o._pz = o.z; o._pdt = dt; o.avx ??= 0; o.avz ??= 0; return; }
+  const pdt = o._pdt > 0 ? o._pdt : dt;
+  let vx = (o.x - o._px) / pdt, vz = (o.z - o._pz) / pdt;
+  if (Math.hypot(vx, vz) > 3.6) { o.avx = 0; o.avz = 0; o._px = o.x; o._pz = o.z; o._pdt = dt; return; }   // teleport (tour fade, queue-inside, Frank snap): zero tracked velocity outright -- feeding 0 into EMA left 88% pre-teleport velocity, neighbours steered round a phantom ~0.5 s
+  const a = clamp(dt * 14, 0, 1);   // tau ~.07 s (was .14): neighbour prediction/braking tracks accel at 10-20 fps instead of arriving a stance late
   o.avx = (o.avx || 0) + (vx - (o.avx || 0)) * a; o.avz = (o.avz || 0) + (vz - (o.avz || 0)) * a;
   if (Math.hypot(vx, vz) < .02) { o.avx *= .55; o.avz *= .55; }
-  o._px = o.x; o._pz = o.z;
+  o._px = o.x; o._pz = o.z; o._pdt = dt;
 }
 function crHashBuild(dt = 1 / 60, crewOnly = false) {
   CR_FRAME++; for (const a of CR_HASH.values()) a.length = 0;   // pool cell arrays: clear()+recreate allocated ~100 arrays/frame (GC sawtooth on phones); keys are bounded by the town footprint
   const put = o => { const key = (Math.floor(o.x / CR_CELL) + 512) * 2048 + (Math.floor(o.z / CR_CELL) + 512);
     let a = CR_HASH.get(key); if (!a) CR_HASH.set(key, a = []); a.push(o); };
-  if (!crewOnly) for (const e of CROWD) { if (e.kind === 'crewCopy' || e._shuffle) { e._px = e.x; e._pz = e.z; } else crVelTrack(e, dt); if (!e.tourHold) put(e); }   // _shuffle: hero-queue movers set exact avx in actTick; EMA lagged their stride at start/stop/corner   // crewCopy avx/avz are synced exact from the crew member; the EMA overwrote them with lagged velocity = slim-copy stride lag at every lane start/stop/corner   // seated included: a diner is as solid as a walker; tour-held are hidden, so never solid
+  if (!crewOnly) for (const e of CROWD) { if (e.kind === 'crewCopy' || e._shuffle) { e._px = e.x; e._pz = e.z; e._pdt = dt; } else crVelTrack(e, dt); if (!e.tourHold) put(e); }   // _shuffle: hero-queue movers set exact avx in actTick; EMA lagged their stride at start/stop/corner   // crewCopy avx/avz are synced exact from the crew member; the EMA overwrote them with lagged velocity = slim-copy stride lag at every lane start/stop/corner   // seated included: a diner is as solid as a walker; tour-held are hidden, so never solid
   if (typeof CREW !== 'undefined') for (const c of CREW) if (c.path || c.ring) { crVelTrack(c, dt); put(c); }   // Santa + caroler (other crew have slim copies in CROWD)
   CR_HEROES[0].x = P.x; CR_HEROES[0].z = P.z; CR_HEROES[0].y = Y;
   CR_HEROES[1].x = FR.x; CR_HEROES[1].z = FR.z; CR_HEROES[1].y = FR.y;
@@ -5575,7 +5608,17 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     if (arr >= .2) { crTurn(e, Math.atan2(dx, dz), dt, arcRate);   // face the lane point while stepping through it (arc-yaw cap, see above)
       const st = Math.min(d, (e.vel || 0) * dt);   // take the step: returning with moving=vel but no displacement froze the body a frame per corner while legs advanced
       if (st > 0 && d > .001) { const fa = angDiff(e.ry, Math.atan2(dx, dz)), a = e.ry + clamp(fa, -.05, .05);   // step where the feet point like the main branch: unclamped, this one cruise step was up to 84% lateral slide at a corner (fa 1.0)
-        e.x += Math.sin(a) * st; e.z += Math.cos(a) * st; e.avx = Math.sin(a) * st / Math.max(dt, 1e-4); e.avz = Math.cos(a) * st / Math.max(dt, 1e-4); }
+        const nx = e.x + Math.sin(a) * st, nz = e.z + Math.cos(a) * st;
+        // the waypoint step had NO body/furniture guard (the main branch's
+        // hard boundary never ran here): a hero standing on the corner mark
+        // was stepped into, frame after frame, until the segment advanced.
+        // Blocked: hold position this frame; returning true still advances
+        // the segment, so a patrol flows round the corner instead of parking
+        // inside the person standing on it.
+        let clear = crSolid(tx, tz, e.y + .45, 0) || !crSolid(nx, nz, e.y + .45, 0);
+        if (clear) crNeighbors(e, o => { if (Math.hypot(nx - o.x, nz - o.z) < (o.hero ? .66 : .58)) clear = false; });
+        if (clear) { e.x = nx; e.z = nz; e.avx = Math.sin(a) * st / Math.max(dt, 1e-4); e.avz = Math.cos(a) * st / Math.max(dt, 1e-4); }
+        else { e.avx = 0; e.avz = 0; e.moving = 0; e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; } }
       e.moving = st / Math.max(dt, 1e-4); e._ptT = 0; e.blockedT = 0; e.detourT = 0; e._detourN = 0; return true; }
     // final approach: proportional creep onto the exact mark. The old floor
     // (.16 m/s until .015 m, then a one-frame snap at up to .9 m/s) and the
@@ -6030,10 +6073,13 @@ function crPerfTick(dt) {
 let crWaveCd = 0;
 function crReactTick(e, dt) {
   e.reactCd -= dt;
-  const heroes = [[P, Y], [FR, FR.y]].filter(([, hy]) => Math.abs(e.y - hy) < 2.5);   // heroes a floor away are not the person to wave at / step aside for
-  const dh = heroes.length ? Math.min(...heroes.map(([q]) => Math.hypot(q.x - e.x, q.z - e.z))) : 99;
-  const nearHero = heroes.length ? heroes.sort((a, b) => Math.hypot(a[0].x - e.x, a[0].z - e.z) - Math.hypot(b[0].x - e.x, b[0].z - e.z))[0][0] : P;
-  if (!heroes.length || dh > 4.5) e.reactT = 0;   // hero left the floor / walked off mid-wave: no waving through the slab or at nobody
+  // allocation-free hero scan: this runs for every crowd member every frame
+  // and the old form built two arrays + a map + a sort per person per frame
+  // (~200 x 3 allocs/frame of pure GC churn for two distances)
+  const dP = Math.abs(e.y - Y) < 2.5 ? Math.hypot(P.x - e.x, P.z - e.z) : 99;   // heroes a floor away are not the person to wave at / step aside for
+  const dF = Math.abs(e.y - FR.y) < 2.5 ? Math.hypot(FR.x - e.x, FR.z - e.z) : 99;
+  const dh = Math.min(dP, dF), nearHero = dF < dP ? FR : P;
+  if (dh > 4.5) e.reactT = 0;   // hero left the floor / walked off mid-wave: no waving through the slab or at nobody
   if (e.reactT > 0 && dh < 1.0 && !e.seq && e.seat === undefined && e.mode !== 'queue' && e.mode !== 'chat' &&
       e.mode !== 'photo' && e.mode !== 'perf' && e.mode !== 'aud') e.reactT = 0;   // hero about to walk through a waver: cancel wave, let step-aside run
   if (e.reactT > 0) { e.reactX = nearHero.x; e.reactZ = nearHero.z;
@@ -6370,7 +6416,7 @@ const impParts = (() => {
     leg:   mk(new THREE.CapsuleGeometry(.058, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
     shoe:  mk(new THREE.BoxGeometry(.095, .05, .17).translate(0, 0, .035), IMP_N * 2, 'lod-shoe') };
 })();
-const _impFeet = [{}, {}];
+const _impFeet = [{}, {}]; let _impPartList = null;
 const _impM = new THREE.Matrix4(), _impQ = new THREE.Quaternion(), _impE = new THREE.Euler(), _impC = new THREE.Color(), _impS = new V3(), _impP = new V3();
 const IMP_COAT = { waiter:'#2e2e34', chef:'#e8e4da', cinema:'#7a2430', vendor:'#8a5a34', barista:'#4a3a30',
   bartender:'#5a2e3a', bobavendor:'#2e6a66', businessman:'#2c3550', fashionclerk:'#6a4a5e', giftclerk:'#7a3a3a',
@@ -6394,7 +6440,7 @@ function impColors() {   // natural colours per person, coat by role; called on 
     _impC.set(IMP_TROU[hsh % IMP_TROU.length]);
     impParts.leg.setColorAt(i * 2, _impC); impParts.leg.setColorAt(i * 2 + 1, _impC);
     _impC.set('#242226'); impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); }
-  for (const m of Object.values(impParts)) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  for (const m of (_impPartList ??= Object.values(impParts))) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
   const n = Math.min(impList.length, IMP_N); let w = 0, skipped = false;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
@@ -6412,14 +6458,14 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     // proxy pivoted feet-together (the phone-majority sliding) and every
     // stop popped the shoes inward. Read it as-is: at rest the phase sits
     // at passing (feet together) after the settle step.
-    const ampS = e._impAmp ?? clamp(sp / .72, .18, 1);
+    const ampS = e._impAmp ?? clamp(Math.sqrt(sp / .72), .34, 1);
     /* STANCE-LINEAR gait (the old sin(warpPhase) was backwards: WALK_WARP
        linearises the CLIP, applied to a sine it surged/stall­ed the planted
        shoe -1.56v..+1.0v, RMS skate .77v on the phone-majority proxies).
        Stance shoe travels A -> -A linearly = planted world speed exactly 0;
        swing returns on smoothstep with a lift arc; shoes touch ground. */
     const cyc = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1;
-    const A = .55 * (e._k || e.h * .997) * ampS / (4 * h);   // shoe half-excursion /h: stance travel 2A*h == half-cycle ground .55k*ampS/2 (sole cycle, matches full models)
+    const A = .55 * crK(e) * ampS / (4 * h);   // shoe half-excursion /h: stance travel 2A*h == half-cycle ground .55k*ampS/2. crK (hat-model bbox), NOT h*.997: pre-load hat proxies (chef/barista/bobavendor/security/hipster) excursed 6-7% further than the phase rate assumed = .06 m/s planted skate at cruise, while the same kind already-loaded (_k set) walked clean
     const feet = _impFeet;   // pooled: [0,1].map allocated an array + 2 objects per proxy per frame (72 x 60 fps GC churn)
     for (let sd = 0; sd < 2; sd++) { const q = (cyc + sd * .5) % 1, ft = feet[sd];
       if (q < .5) { ft.fwd = A * (1 - 4 * q); ft.lift = 0; ft.stance = true; }
@@ -6429,11 +6475,14 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .08) / h, .26, .55);   // hip ON the real seat, not fixed .47 hover
     const hipY = hipWalk + (seatHip - hipWalk) * sitA, shoY = hipY + .23, headY = hipY + .44;
     const legA = Math.acos(clamp((seatHip - .03) / .40, .35, 1));   // seated leg tilt hip->floor/rung
-    const bob = sp > .02 || (e._turnEff || 0) > .02 || e._settling || sitA > 0 ? 0 : Math.sin(T * 1.4 + e.ph * 9) * .006 * h;
+    const bob = sp > .02 || Math.abs(e._eff || 0) > .02 || (e._turnEff || 0) > .02 || e._settling || sitA > 0 ? 0 : Math.sin(T * 1.4 + e.ph * 9) * .006 * h;
     const sy = Math.sin(e.ry), cy = Math.cos(e.ry);
-    const put = (mesh, idx, lx, ly, lz, rx, sx, sz, bobK = 1, syK = 1) => {
+    // idle bob rides the upper body ONLY: bobK was accepted and ignored, so
+    // every part bobbed and standing proxies' shoes sank/floated +-1 cm
+    // through the paving on the breath cycle (phone close-up at cap range)
+    const put = (mesh, idx, lx, ly, lz, rx, sx, sz, bobK = 1) => {
       _impE.set(rx, e.ry, 0, 'YXZ'); _impQ.setFromEuler(_impE);
-      _impP.set(e.x + (lx * cy + lz * sy) * h, e.y + ly * h + bob, e.z + (-lx * sy + lz * cy) * h);
+      _impP.set(e.x + (lx * cy + lz * sy) * h, e.y + ly * h + bob * bobK, e.z + (-lx * sy + lz * cy) * h);
       _impM.compose(_impP, _impQ, _impS.set(sx * h, h, sz * h)); mesh.setMatrixAt(idx, _impM); };
     put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1, .8);
     put(impParts.head, i, 0, headY, 0, 0, .96, .96);
@@ -6443,15 +6492,15 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, armRx, 1, 1);
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       const lsw = lswWalk * (1 - sitA) - legA * sitA;
-      put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1);
+      put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1, 0);   // legs/shoes grounded: no bob
       const fwdSeat = Math.sin(legA) * .40, shoeYSeat = seatHip - Math.cos(legA) * .40 + .025;
       put(impParts.shoe, i * 2 + sd, side * .095,
         (.025 + ft.lift) * (1 - sitA) + shoeYSeat * sitA,
-        ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1); } }
+        ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1, 0); } }
   if (skipped) impColors();   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker
   impParts.head.count = impParts.hair.count = impParts.torso.count = w;
   impParts.arm.count = impParts.leg.count = impParts.shoe.count = w * 2;
-  for (const m of Object.values(impParts)) m.instanceMatrix.needsUpdate = true; }
+  for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
 function crowdTick(dt) {
   if (NOCROWD) { crHashBuild(dt, true); return; }   // hero collision reads the hash: keep Santa/caroler live, never a frozen crowd of invisible walls
@@ -6473,8 +6522,9 @@ function crowdTick(dt) {
       // loco not running) froze the visible copy's feet mid-split for the
       // whole lane / blocked its stop-settle standing away from post. When
       // crew loco is not running the shared gait loop owns the copy phase.
-      if (e.crew.p && e.crew.p.phase !== undefined && e.crew.p.phase !== e._crewPh) { e._crewPh = e.crew.p.phase; e._impPh = e.crew.p.phase * 2; } }
-    else { e.x = e.crew.hx; e.z = e.crew.hz; e.y = e._homeY; e.moving = 0; e.avx = 0; e.avz = 0;
+      e._crewSync = !!(e.crew.p && e.crew.p.phase !== undefined && e.crew.p.phase !== e._crewPh);
+      if (e._crewSync) { e._crewPh = e.crew.p.phase; e._impPh = e.crew.p.phase * 2; } }
+    else { e._crewSync = false; e.x = e.crew.hx; e.z = e.crew.hz; e.y = e._homeY; e.moving = 0; e.avx = 0; e.avz = 0;
       e.homeRy = e.crew.homeRy; } }   // ry NOT snapped home (was up to a half-turn in one frame at the post): standing branch crTurns to homeRy with turn-shuffle / clip-pivot cap
   crHashBuild(dt); crQueueTick(dt); crChatTick(dt); crPhotoTick(dt); crPerfTick(dt);
   // everyone's loop keeps running whether drawn or not, so nobody freezes mid-gesture off-screen
@@ -6524,7 +6574,24 @@ function crowdTick(dt) {
     const dRy = e._ryPrev === undefined ? 0 : Math.abs(angDiff(e._ryPrev, e.ry)); e._ryPrev = e.ry;
     const sitA = clamp(e.sitAmt ?? (e.seat !== undefined ? 1 : 0), 0, 1);
     const turnEff = e._turnEff = clamp((dt > 0 ? dRy / dt : 0) * .16 - .06, 0, .55) * (1 - clamp(Math.abs(fwd) / .3, 0, 1)) * (1 - sitA);
-    const turnG = (!e.clipNow && !e.clipHold && sitA < .5) ? turnEff : 0;   // a work/serving clip owns the legs: no shuffle phase under it (matches full-model turnSp gate)
+    // a work/serving clip owns the FULL model's legs, so no shuffle phase
+    // under it there -- but the proxy's shoes are procedural: gating the
+    // shared phase on clipNow/clipHold made every proxy staff/performer/
+    // photographer pivot feet-together at the 1.0 rad/s clip cap (.21 m/s
+    // tangential shoe slide) and pop its shoes inward on stops, while the
+    // same kind drawn full gestured clean. Gate only when full is drawn;
+    // a REAL turn (turnEff>.07) shuffle-steps even under a full clip.
+    const clipLegs = (e.clipNow || e.clipHold) && e.on && e.obj;
+    const turnG = sitA < .5 && (!clipLegs || turnEff > .07) ? turnEff : 0;
+    // lateral translation (hard-boundary projection/ease-out, furniture
+    // axis-slide, final-mark/sit travel abeam, queue-shuffle corner):
+    // fwd~0 froze the phase mid-stride while the body strafed -- the
+    // walk loop literally never triggered. Step in place at a discounted
+    // lateral equivalent (like the turn shuffle) so legs cycle; the
+    // fore-aft planted match is untouched when fwd dominates.
+    const lat = e.avx === undefined ? 0 : clamp(e.avx * Math.cos(e.ry) - e.avz * Math.sin(e.ry), -mv, mv);
+    const latG = e._latEff = (sitA < .5 && !e._trans) ? clamp(Math.abs(lat) - .06, 0, .45) * .75 : 0;
+    const shuffle = Math.max(turnG, latG);
     // measured displacement is ground truth for the walk trigger: some
     // per-instance states translate the body while moving/av say 0 (stale
     // av, translator forgot moving, copy sync, boundary projection), so
@@ -6536,19 +6603,29 @@ function crowdTick(dt) {
         const df = (dx * Math.sin(e.ry) + dz * Math.cos(e.ry)) / dt;
         dispEff = (df < -.02 ? -1 : 1) * Math.min(Math.max(Math.abs(df), dsp * .85), 1.6); } }
     e._gx = e.x; e._gz = e.z;
-    let eff = Math.abs(fwd) >= turnG ? fwd * (e._trans ? 1 - sitA : 1) : turnG;
+    let eff = Math.abs(fwd) >= shuffle ? (e._trans && fwd < 0 ? fwd * (1 - sitA) : fwd)   // sit/stand: forward travel leg counts full (scaling by 1-sitA froze phase at half rate = .25 m/s skate); only backward back-in plant-suppressed
+      : (fwd < 0 ? -shuffle : shuffle);
     if (!e._trans && sitA < .5 && Math.abs(dispEff) > Math.abs(eff)) eff = dispEff;
+    e._eff = eff;
     // stop-settle: stopped with feet split, hold amp and step the phase to
     // the nearest passing point (feet meet) at <=.35 m/s-equivalent, then
     // decay amp at centre. Without it the full model idle-faded dragging
     // the planted foot ~.12-.21 m and the proxy shoe popped inward.
     const h0 = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1 % .5, settleD = .25 - h0;
-    const amp0 = e._impAmp ?? clamp(Math.abs(eff) / .72, .18, 1);
+    const amp0 = e._impAmp ?? clamp(Math.sqrt(Math.abs(eff) / .72), .34, 1);
     const settling = e._settling = Math.abs(eff) <= .005 && !e.tourHold && sitA < .5 &&
-      !e.clipNow && !e.clipHold && amp0 >= .18 && Math.abs(settleD) > .02;
-    const ampT = Math.abs(eff) > .005 ? clamp(Math.abs(eff) / .72, .18, 1) : settling ? amp0 : .18;
-    e._impAmp = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);
-    if ((Math.abs(eff) > .005 || settling || Math.abs(e._impAmp - amp0) > 1e-4) && !e.tourHold) {
+      !clipLegs && !e._crewSync && amp0 >= .18 && Math.abs(settleD) > .02;
+    const ampT = Math.abs(eff) > .005 ? clamp(Math.sqrt(Math.abs(eff) / .72), .34, 1) : settling ? amp0 : .34;   // sqrt amp (see Person.loco): cruise amp 1 while queue/arrival/follow creep slid at linear amp .18-.28 under idle dilution
+    // crewCopy phase synced from the crew Person this frame: that loco
+    // already advanced the phase at its smoothed walk weight, so the
+    // gait loop must not advance it a second time (double-rate legs on
+    // the visible copy while the model loaded / cap was stale) nor slew
+    // amp on a different clock (amp/W.walk hit .66-1.83 on lane starts =
+    // planted skate). Mirror W.walk (now sqrt-amp based); gait loop
+    // resumes when crew loco stops advancing (gesture/standing capped out).
+    if (e._crewSync && e.crew.p.locoW) e._impAmp = clamp(e.crew.p.locoW.walk, .05, 1);
+    else e._impAmp = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);
+    if (!e._crewSync && (Math.abs(eff) > .005 || settling || Math.abs(e._impAmp - amp0) > 1e-4) && !e.tourHold) {
       let rate;
       if (settling) { const cap = .35 / (.55 * crK(e) * Math.max(e._impAmp, .18));
         rate = clamp(settleD / Math.max(dt, 1e-4), -cap, cap); }
@@ -6655,13 +6732,14 @@ function crowdTick(dt) {
     let walkSp = fwdSp >= backSp ? fwdSp : -backSp;
     // turn-in-place shuffle (see accumulation): pivot steps, gated off while
     // a work/sip clip owns the body or seated; pose overlays ride on top
-    const turnSp = (!e.clipNow && !e.clipHold && e.sitAmt < .5) ? (e._turnEff || 0) : 0;
+    const turnSp = e.sitAmt < .5 && (!(e.clipNow || e.clipHold) || (e._turnEff || 0) > .07) ? (e._turnEff || 0) : 0;
     if (turnSp > Math.abs(walkSp)) walkSp = turnSp;
+    if (Math.abs(e._eff || 0) > Math.abs(walkSp)) walkSp = e._eff;   // lateral shuffle: full model cycles at the gait eff the proxy uses, never a frozen walk pose strafing
     // stride amplitude scales with speed, cycle length with it (see
     // Person.loco): full swing at queue speed was one slow scissor per
     // 1.3-2.8 s; amp ~sp/.72 keeps ~1.7 steps/s and feet planted
     const setWalk = mult => { if (!e.acts.walk) return;
-      e._ampS = e._impAmp ?? clamp(Math.abs(walkSp) / .72, .18, 1);   // single amp owner: gait loop slewed _impAmp (2/s) with the phase; a second 2.2/s slew here made shoe amp lead phase amp on every start/stop
+      e._ampS = e._impAmp ?? clamp(Math.sqrt(Math.abs(walkSp) / .72), .34, 1);   // single amp owner: gait loop slewed _impAmp (2/s) with the phase; a second 2.2/s slew here made shoe amp lead phase amp on every start/stop
       // phase from the SHARED gait phase (advanced for all crowd above):
       // full<->proxy swap keeps feet planted instead of teleporting ~16 cm.
       // Hero-queue skip mult>1 advances extra phase with the fast-forwarded body.
@@ -6672,8 +6750,8 @@ function crowdTick(dt) {
       if (e.acts.idle) { e.acts.idle.enabled = true; if (!e.acts.idle.isRunning()) e.acts.idle.play();
         e.acts.walk.weight = e._ampS; e.acts.walk.stopFading();   // direct weight: crowdPlay restores 1 on the next clip change
         e.acts.idle.weight = 1 - e._ampS; e.acts.idle.stopFading(); } };
-    const groundSp = Math.max(Math.min(Math.hypot(e.avx || 0, e.avz || 0), Math.max(e.moving || 0, Math.abs(walkSp))), e._dispSp || 0) || Math.abs(walkSp);   // stale av held walk split-legged at standstill; measured displacement (gait loop) triggers walk even if a translator forgot moving/av
-    const walking = groundSp > .02 || (e.cur === 'walk' && groundSp > .012) || Math.abs(walkSp) > .02 || e._settling;   // lateral/backward translation, turn shuffle and the stop-settle step must animate too; queue creep hysteresis
+    const groundSp = Math.max(Math.min(Math.hypot(e.avx || 0, e.avz || 0), Math.max(e.moving || 0, Math.abs(walkSp))), e._dispSp || 0) || Math.abs(walkSp);   // stale av held walk split-legged at standstill; measured displacement triggers walk even if a translator forgot moving/av
+    const walking = groundSp > .012 || (e.cur === 'walk' && groundSp > .008) || Math.abs(walkSp) > .012 || e._settling;   // creep .012-.02 (queue follow/arrival tail) played idle/clip while body translated: walk loop never triggered; lateral/backward/turn/settle animate too
     const decayAmp = () => { e._ampS = e._impAmp; };   // amp memory is the gait loop's _impAmp (decays there after the settle step); just mirror it for swap-in
     if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
       if (e.wantClip === 'walk') setWalk((window.__act && __act.skip) ? 6 : 1); else decayAmp(); }   // skip fast-forward strides with the body
@@ -6685,7 +6763,7 @@ function crowdTick(dt) {
         : e.clipHold ? e.clipHold.name : e.clipNow || 'idle';
       if (!e.acts[want]) want = 'idle';   // missing-clip guard: never freeze on a clip this model does not have
       e.wantClip = want;
-      crowdPlay(e, want, want === 'walk' ? .06 : e.cur === 'walk' ? .12 : want === 'wave' ? .25 : .4);   // clip->walk fade .06: the fading clip's centred legs dilute walk excursion 1/(1+f) while phase assumes full amp (3 cm planted-foot drag per start at .12); wave raise is the greeting, .4 fade ate its first fifth
+      crowdPlay(e, want, want === 'walk' ? .03 : e.cur === 'walk' ? .12 : want === 'wave' ? .25 : .4);   // clip->walk fade .03: the fading clip's centred legs dilute walk excursion 1/(1+f) while phase assumes full amp (3 cm planted-foot drag per start at .12); wave raise is the greeting, .4 fade ate its first fifth
       if (want === 'walk') setWalk(1); else decayAmp();
     }
     // prop visibility before the frustum skip, so it is right on re-entry
@@ -6694,10 +6772,10 @@ function crowdTick(dt) {
     if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && e.on && e.wantClip !== 'sip' && e.wantClip !== 'coffee' && (!e.zone || e.zone.on);   // seated seq drinkers: cup on table/bench during chat/backpack, in hand while sipping, never left behind on the walk
     if (e.propNodes) for (const n of e.propNodes) n.visible = crPropOn(e, n.name.slice(5), e.wantClip || 'idle');
     if (e.m === 'waiter') crWaiterSnap(e, e.wantClip || 'idle');   // snap on re-entry too, not only after the mixer (no stale tray)
-    if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.6))) {   // edge-of-screen walker: root placed every frame, mixer skipped = frozen legs sliding into view
+    if (!_crF.intersectsSphere(_crS.set(_crV.set(e.x, e.y + .9, e.z), 1.9))) {   // 1.9 sphere: edge walkers entering frame already live; beyond it root placed every frame, mixer skipped = frozen legs sliding into view, so walkers still update
       if (e.wantClip === 'walk') { e.mixer.update(Math.min(e.acc, .6)); e.acc = 0; crowdPose(e); } continue; }
     const r = (e._poseFade?.length || (e.poseAmt > 0 && e.poseAmt < 1) ||
-        groundSp > .02 || e.wantClip === 'walk') ? 1   // never throttle a pose blend or a MOVING person: body glided every frame while far legs stepped at 10-15 Hz (11-16 cm foot jumps)
+        groundSp > .008 || e.wantClip === 'walk') ? 1   // never throttle a pose blend or a MOVING person: body glided every frame while far legs stepped at 10-15 Hz (11-16 cm foot jumps)
       : (e.d < 9 ? 1 : e.d < 18 ? 2 : 3) * (e.sitAmt > .5 ? 2 : 1);
     if ((f + e.k) % r) continue;
     e.mixer.update(Math.min(e.acc, .6)); e.acc = 0;   // banked stride phase is ground truth (body kept moving off-frustum); the old .12 cap re-entered mid-skate
@@ -6772,7 +6850,7 @@ if (!NOCROWD) {
           if (Math.abs(e2.x - wantX) > .15 && sigPhase !== 2) crMove(e2, wantX, e2.z, dt, .9, .12);
           else { e2.moving = 0; crFacePt(e2, e2.x, e2.crossTz, dt, 2); e2.homeRy = e2.ry; }
           if (e2.armed && sigPhase === 2) { e2.crossing = true; e2.armed = false; } }
-        else if (crMove(e2, e2.crossTz < 15 ? 2.6 : -2.6, e2.crossTz, dt, 1.05 * clamp(e2.h / 1.76, .82, 1.05), .12)) { e2.crossing = false;   // fixed keep-right lane as target: crMove(e2.x,...) made every avoidance veer permanent (target followed the veer), drifting crossers off the zebra into the opposing lane
+        else if (crMove(e2, e2.crossTz < 15 ? 2.6 : -2.6, e2.crossTz, dt, 1.16 * clamp(e2.h / 1.76, .88, 1.05), .12)) { e2.crossing = false;   // brisk enough to clear 15.8 m inside the 18 s ped window at every height (14.6-16.7 s sim, was 15.9-18.9 in a 13 s window)   // fixed keep-right lane as target: crMove(e2.x,...) made every avoidance veer permanent (target followed the veer), drifting crossers off the zebra into the opposing lane
           e2.crossTz = e2.crossTz < 15 ? 23.1 : 7.3; e2.hx = e2.x; e2.hz = e2.z; } }; } }
   // security: patrol the lane, stop and scan the street, radio in, patrol back
   for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
@@ -7591,18 +7669,20 @@ const SFX = (() => {
         Math.max(-.38, Math.min(.38, -P.x * rx / Math.max(8, Math.abs(P.x)))), .3);
       // two loudest cars summed (a stopped car no longer masks moving ones), idle floor,
       // panned by camera-relative bearing
-      const cars = [];
+      // top-2 by volume, allocation-free (was 16 objects + array + sort + slice per zone tick)
+      let v1 = 0, v2 = 0, pan1 = 0, pan2 = 0, spd1 = 0;
       for (const c of CARS) { if (c.park) continue;
         const dx = c.p - P.x, dz = c.c - P.z, d = Math.hypot(dx, dz);
         const vol = zm.car * .16 * Math.exp(-Math.max(0, d - 7) / 24) *
           Math.max(.18, Math.min(1, (c.cur ?? c.v) / 7));
-        cars.push({ vol, pan: d > .1 ? (dx * rx + dz * rz) / d : 0, spd: c.cur ?? c.v }); }
-      cars.sort((a, b) => b.vol - a.vol);
-      const top = cars.slice(0, 2), carVol = top.reduce((a, c) => a + c.vol, 0);
+        const pan = d > .1 ? (dx * rx + dz * rz) / d : 0;
+        if (vol > v1) { v2 = v1; pan2 = pan1; v1 = vol; pan1 = pan; spd1 = c.cur ?? c.v; }
+        else if (vol > v2) { v2 = vol; pan2 = pan; } }
+      const carVol = v1 + v2;
       setParam(carGain.gain, carVol, .18);
-      setParam(carFilter.frequency, 330 + Math.min(520, (top[0] ? top[0].spd : 0) * 48), .25);
+      setParam(carFilter.frequency, 330 + Math.min(520, spd1 * 48), .25);
       if (carPan.pan && carVol > 0) setParam(carPan.pan,
-        Math.max(-.85, Math.min(.85, top.reduce((a, c) => a + c.pan * c.vol, 0) / carVol)), .12);
+        Math.max(-.85, Math.min(.85, (pan1 * v1 + pan2 * v2) / carVol)), .12);
       setParam(windGain.gain, zm.wind * .035, .4);
       const escD = Math.min(Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -81.2 - P.z),
                             Math.hypot(Math.max(-44, Math.min(-29, P.x)) - P.x, -67.8 - P.z));
@@ -7613,7 +7693,8 @@ const SFX = (() => {
       const carouZone = zm.music === 0 ? 0 : Math.abs(P.x) > XS ? .35 : 1; // no wash through shop/theatre walls
       setParam(carouGain.gain, .045 * Math.exp(-Math.max(0, cd - 4) / 9) * Math.min(1, CAR.speed / .3) * carouZone, .3);
       const now = ac.currentTime;
-      if (cd < 15 && now > bellAt) { bellAt = now + .62; musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14)); }
+      if (cd < 15 && carouZone > 0 && now > bellAt) { bellAt = now + .62;   // bell follows the wash's wall gate: it used to ring at full level inside the east shops while the carousel wash was muffled
+        musicBox(84 + [0,4,7,12][Math.floor(Math.random()*4)], now, .03 * Math.exp(-cd / 14)); }
     }
     // Footsteps from actual travelled distance — but never while the escalator belt
     // or the carousel horse is moving her (that used to crunch on every ride)
@@ -8786,8 +8867,8 @@ function pocketProp(prop) { const h = ACT.held.get(prop);
   return runSeq(pocketSteps(prop), () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 function takeOutPocket(prop, show = false) { const who = prop.userData.pocketedIn;
   if (!who || ACT.held.has(prop)) { refreshAct(); return false; }
-  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();   // four-hands parity with handOver/shopPickup: bags beside his legs, then his pocket opens
-  const side = freeHand(PEOPLE[who]) || (bagsFirst ? 'R' : null);
+  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();   // four-hands parity with handOver/shopPickup: bag beside his legs (even with a cup in the other hand), then his pocket opens
+  const side = freeHand(PEOPLE[who]) || (bagsFirst ? frkBagSide() : null);   // the hand the bag frees, never the cup hand
   if (!side) { say2((who === 'frank' ? 'Frank 手上沒空' : 'Sydney 手上沒空') +
     ' · Hands full — pocket, set down or hand over something first'); return false; }   // button stays: honest reason, never a silent vanish
   const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
@@ -8805,7 +8886,7 @@ function takeOutPocket(prop, show = false) { const who = prop.userData.pocketedI
       if (!show) say2('拿出來了 · Out of the pocket — ' + pocketLabel(prop)); }),
     wait(.3),
     ...(show ? [...approachFrankSteps(), faceEachOther(),
-      who === 'sydney' ? showHeldStep(prop, 'showitem', 2.0) : clipStep('frank', 'showitem', 2.0),
+      who === 'sydney' ? showHeldStep(prop, 'showitem', 2.0) : other ? procStep('frank', side === 'L' ? 'reachLHoldR' : 'reachHoldL', 1.8) : clipStep('frank', 'showitem', 2.0),   // cup/bag in his other hand: cradle reach, never two-arm show through it
       doStep(() => say2(who === 'sydney' ? '你看 · Look, Frank' : '你看 · Look, Sydney'))] : [])],
     () => { if (ACT.held.get(prop)?.person === PEOPLE.sydney)
         setState(holdingState(prop, pocketLabel(prop)));
@@ -8858,10 +8939,10 @@ function putInBag(prop) {   // from hand or pocket, into a bag that is actually 
 function takeOutOfBag(prop) {
   if (!bagNear()) { if (ACT.bagsDown) ACT.bagsWanted = true;
     say2('袋子不在身邊 · The bag is not here — pick the bags up first'); refreshAct(); return false; }
-  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && frkBagsOnly();   // her hands full + his bags: bags beside his legs, he takes it out (shopPickup parity)
+  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && !!frkBagSide();   // her hands full + his bag (cup in the other hand too): bag beside his legs, he takes it out (shopPickup parity)
   const who = freeHand(PEOPLE.sydney) ? 'sydney' : (freeHand(PEOPLE.frank) || bagsFirst) ? 'frank' : null;
   if (!who) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return false; }
-  const side = freeHand(PEOPLE[who]) || 'R';
+  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
   return runSeq([...walkToBagSteps(who),   // stand at the bag first (Frank-held bag: she steps to him; down bag: whoever takes it out walks to it)
     ...(bagsFirst ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; ACT.bagsWanted = true; say2('Bags down here · 先放這裡'); })] : []),
@@ -8896,12 +8977,12 @@ function setDownProp(prop) { if (!setDownAble(prop)) { refreshAct(); return fals
       if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct(); }),
     wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 function pickUpSetDown(prop) { if (!ACT.setDownList.includes(prop) || ACT.held.has(prop)) { refreshAct(); return false; }
-  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && frkBagsOnly();   // her hands full + his bags: he sets the bags beside his legs at the item and picks it up
+  const bagsFirst = !freeHand(PEOPLE.sydney) && !freeHand(PEOPLE.frank) && !!frkBagSide();   // her hands full + his bag (cup in the other hand too): he sets the bag beside his legs at the item and picks it up
   const who = freeHand(PEOPLE.sydney) ? 'sydney' : (freeHand(PEOPLE.frank) || bagsFirst) ? 'frank' : null;
   if (!who) { say2('四隻手都滿了 · All four hands are full — pocket or set something down first'); return false; }
   const [tx, ty, tz] = prop.userData.setDownAt || [prop.position.x, prop.position.y, prop.position.z];
   if (Math.abs(ty - Y) > 2.2) { say2(ty > Y ? '在樓上 · It is upstairs' : '在樓下 · It is downstairs'); return false; }
-  const side = freeHand(PEOPLE[who]) || 'R';
+  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
   const dx = tx - (who === 'frank' ? FR.x : P.x), dz = tz - (who === 'frank' ? FR.z : P.z), d = Math.hypot(dx, dz) || 1;
   const mark = [tx - dx / d * .45, tz - dz / d * .45];
   return runSeq([walkTo(who === 'frank' ? { frk: [mark] } : { syd: [mark] }),
@@ -9052,17 +9133,17 @@ function refreshAct() {
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
   for (const s of near) { const lab = typeof s.label === 'function' ? s.label() : s.label;   // dynamic labels: buy-all total incl. held pieces, sushi plates due — the drawer price is the charged price
-    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了/.test(lab);
+    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag/.test(lab);   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
     btns.push({ id: s.id, label: lab, fn: s.fn, info,
       prio: s.prio ?? (/pays at the till/.test(lab) ? 1 : info ? 4 : 2),
       must: /pays at the till/.test(lab) }); }
-  if (!locked && frkBagsOnly()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>
+  if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>
     runSeq([procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; say2('Bags down here · 先放這裡'); })], () => refreshAct()) });
   const bagsDist = ACT.bagsDown ? Math.hypot(ACT.bagsDown[0] - P.x, ACT.bagsDown[1] - P.z) : 0;
   const bagsFloor = ACT.bagsDown && Math.abs((ACT.bagsDown[2] ?? Y) - Y) > 2
     ? (ACT.bagsDown[2] > Y ? '樓上' : '樓下') : '';   // other floor: the label says so, not just a horizontal metre count
-  if (!locked && ACT.bagsDown && (frkFree() || frkBagsOnly() || ACT.bagsWanted) &&   // wanted + hands full: button stays, tap names the blocker instead of vanishing
+  if (!locked && ACT.bagsDown && (frkFree() || frkBagsOnly() || freeHand(PEOPLE.frank) || ACT.bagsWanted) &&   // one free hand (cup in the other) takes one bag; remainder stays wanted   // wanted + hands full: button stays, tap names the blocker instead of vanishing
       (bagsDist < 7 || heldShopItems().length || ACT.bagsWanted ||
        document.body.classList.contains('touring')))   // far bags still recoverable when they block the till/tour, labelled with the walk
     btns.push({ id: 'bagsup', prio: 1, must: true, tray: true,
@@ -9085,7 +9166,7 @@ function refreshAct() {
          Math.abs((ACT.bagsDown[2] ?? Y) - Y) < 2.2);
       if (!bagHere) {   // label says "from bag": no bag near/carried, no pull from nowhere (button stays discoverable)
         if (ACT.bagsDown) { ACT.bagsWanted = true; clearActHold(); refreshAct();   // click lands in the 250 ms release window   // bags down far: arm the distance-labelled pick-up button, not a gift-shop dead end (Frank-carries is gated off while bagsDown)
-          say2(frkObserver() ? '袋子不在身邊 · The bag is not here — pick the bags up first'
+          say2((frkObserver() || freeHand(PEOPLE.frank)) ? '袋子不在身邊 · The bag is not here — pick the bags up first'
             : 'Frank 先放下手上的東西 · Frank needs a free hand for the bags'); }
         else if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank))
           say2('袋子在 Frank 手上 · Frank has the bag — wait for him to come over');
@@ -9158,7 +9239,7 @@ function refreshAct() {
       /* Frank with bags in hand: set them beside his legs before any action
          that needs his hands, pick them up when it (and any hold state) ends.
          Seated/queue/till spots handle bags inside their own sequences. */
-      const bagExempt = /Throw away|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Sit together|Table for two|拿拍貼|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|宵夜還沒開|全部各一件 · One of everything — NT\$|壽司|清心齊全|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|扭蛋|蛋糕|烘焙課|比比看|背背看|Show the hoodie|Try the cap|Hug Pochacco|Pick an ornament|Pick a snow globe|試試這件上衣|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney|Show it|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥤 Drink( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|Eat one warm/;   // Sydney-only extras + vendor orders whose seq owns the bags aside/reattach + hands-any photo-wall looks: no aside+fetch cycle (concessions + share lean-in included; 背背看 already above): Frank keeps his bags in hand, no aside+fetch cycle for her bite/sip/hug
+      const bagExempt = /Throw away|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Sit together|Table for two|拿拍貼|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|Frank needs a free hand|宵夜還沒開|全部各一件 · One of everything — NT\$|壽司|清心齊全|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|扭蛋|蛋糕|烘焙課|比比看|背背看|Show the hoodie|Try the cap|Hug Pochacco|Pick an ornament|Pick a snow globe|試試這件上衣|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney|Show it|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥤 Drink( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|Eat one warm/;   // Sydney-only extras + vendor orders whose seq owns the bags aside/reattach + hands-any photo-wall looks: no aside+fetch cycle (concessions + share lean-in included; 背背看 already above): Frank keeps his bags in hand, no aside+fetch cycle for her bite/sip/hug
       const runAction = () => {
         if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
           ACT.bagsCarry = true;   // runSeq splices the aside in after the walk to the mark: bags beside his legs THERE, not stranded at the tap spot
@@ -9215,9 +9296,9 @@ function handOver(prop) {
   const giver = fromSyd ? 'sydney' : 'frank', receiver = fromSyd ? 'frank' : 'sydney';
   const label = prop.userData.label || 'it';
   if (Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }
-  const bagsFirst = receiver === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();
-  const pocketFirst = !freeHand(PEOPLE[receiver]) && !bagsFirst &&
+  const pocketFirst = !freeHand(PEOPLE[receiver]) &&
     [...ACT.held.entries()].find(([q, hh]) => hh.person === PEOPLE[receiver] && isPocketable(q))?.[0];   // receiver bag/item + keepsake: pocketing frees the receiving hand (throwAway parity, was: refused no-free-hand)
+  const bagsFirst = receiver === 'frank' && !freeHand(PEOPLE.frank) && !pocketFirst && !!frkBagSide(), bagSide0 = bagsFirst ? frkBagSide() : null;   // captured: recvSide re-runs at transfer, after the bag is already down   // bag + cup/plush: bag beside his legs frees the receiving hand (was: refused no-free-hand, throwAway already asided)
   if (!freeHand(PEOPLE[receiver]) && !bagsFirst && !pocketFirst) {
     say2(receiver === 'frank' ? 'Frank 手上沒空 · Frank has no free hand'
       : 'Sydney 手上沒空 · Sydney has no free hand'); return false; }
@@ -9238,7 +9319,7 @@ function handOver(prop) {
     doStep(() => { setBagsDown(); ACT.bagsAside = false; ACT.bagsWanted = true;   // pick-up button survives distance + the item in his hand (tap names the blocker)
       say2('Bags down here · 先放這裡'); }));
   const recvSide = () => { const mirror = h.side === 'L' ? 'R' : 'L';   // facing each other, her L meets his R (same side of the pair): mirror hand first, never cross-body
-    if (bagsFirst) return mirror;   // pose is chosen at build time, before the bags go down: both hands will be free
+    if (bagsFirst) return [...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE.frank && hh.side === mirror && !BAG_PROPS().includes(q)) ? bagSide0 : mirror;   // bag+item: receive in the hand the bag frees, never the cup hand; bags-only: mirror, both hands will be free
     const busy = side => [...ACT.held.entries()].some(([q, hh]) =>
       hh.person === PEOPLE[receiver] && hh.side === side && q !== pocketFirst);   // pocketed by reach time: its side counts free at build time too
     return !busy(mirror) ? mirror : !busy('R') ? 'R' : !busy('L') ? 'L' : null; };
@@ -9563,6 +9644,8 @@ const showSeq = (prop, clip, dur) => runSeq([...approachFrankSteps(), faceEachOt
 const BAG_PROPS = () => [DYN.bagA, DYN.bagB, DYN.shopBag].filter(Boolean);
 const frkBagsOnly = () => { const hs = [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.frank);
   return hs.length > 0 && hs.every(([p]) => BAG_PROPS().includes(p)); };
+const frkBagSide = () => { const b = BAG_PROPS().find(q => ACT.held.get(q)?.person === PEOPLE.frank);
+  return b ? ACT.held.get(b).side : null; };   // any bag beside his legs frees THAT hand, even with cocoa/a plush in the other (heroDests/throwAway parity: bag+item was refused all-four-full at every destination-hand gate)
 const frkObserver = () => frkFree() || frkBagsOnly();   // Frank only stands beside her: bags are fine
 /* occupied-hands default-deny: an untagged spot needs both pairs free (Frank's
    bags aside-able); pickups tag their hand (other hand must be empty for the
@@ -9615,7 +9698,7 @@ function attachAllBags() {   // Frank carries at most TWO bags; anything extra r
   else { ACT.bagsDownSides = null; ACT.bagsWanted = false; } }
 function pickBagsUp() {
   if (!ACT.bagsDown) return;
-  if (!frkFree() && !frkBagsOnly()) { say2('Frank 先放下手上的東西 · Frank needs a free hand first'); return; }   // no walk to bags he cannot take
+  if (!freeHand(PEOPLE.frank) && !frkBagsOnly()) { say2('Frank 先放下手上的東西 · Frank needs a free hand first'); return; }   // no walk to bags he cannot take; one free hand takes one bag, remainder stays down + wanted
   const [bx, bz] = ACT.bagsDown;
   if (Math.abs((ACT.bagsDown[2] ?? Y) - Y) > 2) { ACT.bagsWanted = true; refreshAct();   // button survives her walking away from the stairwell
     say2(ACT.bagsDown[2] > Y
@@ -9653,7 +9736,7 @@ function watchBagsPickup() {   // generic action done (+ hold state let go) -> b
   if (ACT.bagsWatch) clearInterval(ACT.bagsWatch);
   ACT.bagsWatch = setInterval(() => {
     if (!ACT.bagsDown) { clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; return; }
-    if (!ACT.run && !ACT.handhold && !memLock && !(ACT.state && ACT.state.lockMove) && (frkFree() || frkBagsOnly()) &&   // hands full of cup/book: keep watching, never walk him to bags he cannot take and consume the watcher   // hand-holding is not an action ending: never walk Frank off to fetch bags mid-hold (re-arms on Let go); memLock: never fetch behind the concessions menu / veil / inspect (interval persists, pickup defers)
+    if (!ACT.run && !ACT.handhold && !memLock && !(ACT.state && ACT.state.lockMove) && (frkFree() || frkBagsOnly() || freeHand(PEOPLE.frank)) &&   // cup in one hand: he still fetches one bag back, remainder keeps its button   // hands full of cup/book: keep watching, never walk him to bags he cannot take and consume the watcher   // hand-holding is not an action ending: never walk Frank off to fetch bags mid-hold (re-arms on Let go); memLock: never fetch behind the concessions menu / veil / inspect (interval persists, pickup defers)
         Math.hypot(FR.x - ACT.bagsDown[0], FR.z - ACT.bagsDown[1]) < 6 &&
         Math.abs((ACT.bagsDown[2] ?? Y) - (FR.y ?? Y)) < 2.2) {   // other floor: keep watching, never consume the watcher on a floor refusal
       clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }
@@ -10247,7 +10330,7 @@ const payTillExtra = { label: '💳 Pay at the till', info: true, fn: () => {   
     if (!near || Math.abs(Y - WALK) >= 2.2) { say2('收銀台在' + tillOf(held[0]).name + ' · NT$' + tillTotal(held.filter(it => tillOf(it) === tillOf(held[0]))).toLocaleString('en-US')); return; }   // same floor too: no checkout walk through a floor from above the till
     const mine = held.filter(it => tillOf(it) === near);   // this till scans its own shop's goods; the other shop's stay in hand for their till
     if (ACT.bagsDown) { ACT.bagsWanted = true; clearActHold(); refreshAct();   // distance pick-up button appears, like Bags first / inspect refusal
-      say2(frkObserver() ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
+      say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first'); return; }
     if (!frkPayOkFor(mine)) { say2(frkPayBlockerSay(mine)); return; }   // other shop's item in Frank's hand: named, never through the payphone
     checkoutSeq(mine, near); } };
@@ -12252,14 +12335,14 @@ spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
    Holder/partner marks swap, the busy other hand cradles, Frank pays. */
 const SHOP_PICKUPS = [];   // refusal dedupe: overlapping pickup radii (hoodie/plush, ornament/globe) name the blocker once, at the nearest shelf
 function shopPickup(o) { SHOP_PICKUPS.push(o);
-  const avail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagsOnly() ||
+  const avail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagSide() ||   // bag+cup: bag beside his legs is a destination hand
     (!window.__MP_PEER && [...ACT.held.entries()].some(([q, h]) =>   // MP together: auto-pocket is skipped (runSeq gated), so a pocketable is NOT a free hand — refusal, no dead walk to a failed attach
       (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))));
   spot(o.x, o.z, WALK, o.r, o.label, () => {
     const item = spawnShopItem(o.kind), meta = SHOP_META[o.kind];
     const who = freeHand(PEOPLE.sydney) ? 'sydney' : 'frank';
-    const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();
-    const side = freeHand(PEOPLE[who]) || 'R';
+    const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();
+    const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
     const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
       !(bagsFirst && BAG_PROPS().includes(q)));
     const reachPose = otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')
@@ -12330,7 +12413,7 @@ spot(-17.3, -36.6, WALK, 2.8, () => '🛍️ 全部各一件 · One of everythin
 spot(-17.3, -36.6, WALK, 2.8, '🛍️ 全部各一件 · One of everything — NT$10,750',
   () => { if (ACT.bagsDown) { ACT.bagsWanted = true; clearActHold(); refreshAct(); }   // arm the distance pick-up button in the open drawer
     say2(ACT.bagsDown
-      ? (frkObserver() ? '先把袋子拿回來再全部各一件 · Pick the bags up first, then one of everything'
+      ? ((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再全部各一件 · Pick the bags up first, then one of everything'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first')
       : frkPayBlockerSay(plushHeld())); },
   () => P.x < -11.8 && P.z < -23 && P.z > -38.5 && !plushHeld().length &&
@@ -12338,7 +12421,7 @@ spot(-17.3, -36.6, WALK, 2.8, '🛍️ 全部各一件 · One of everything — 
   { hands: 'any' });   // blocked buy-all names its blocker instead of silently vanishing (empty hands + bags down / Frank holding cocoa or the other shop's item); suppressed while a plush item is held — the till's own Bags-first/Hands-full already names that blocker, never two refusals for one remedy
 spot(-17.3, -36.6, WALK, 2.8, '🛍️ 先拿袋子 · Bags first',
   () => { ACT.bagsWanted = true; clearActHold(); refreshAct();   // arm the distance pick-up button like pay-extra/inspect: it must survive her putting the shop items back / walking off
-    say2(frkObserver() ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
+    say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
     : 'Frank 先放下手上的東西 · Frank needs a free hand first'); },   // hands full of non-bag: pick-up button hidden until wanted, name the real blocker
   () => P.x < -11.8 && heldShopItems().some(it => tillOf(it) === TILLS.plush) && !!ACT.bagsDown,
   { hands: () => heldShopItems().some(it => tillOf(it) === TILLS.plush) });
@@ -12961,14 +13044,14 @@ spot(-15.2, -48.2, WALK, 2.6, '📸 看烘焙照片 Baking-day photos', () => {
 // 衣櫥 · pick a top off the rail, hold it up, pay at the wardrobe till or put it back.
 // Four hands: Sydney takes it, else Frank does (bags set beside his legs first if
 // that is his only free hand); all four full gets an honest refusal, not a vanish.
-const wardrobeAvail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagsOnly() ||
+const wardrobeAvail = () => !!(freeHand(PEOPLE.sydney) || freeHand(PEOPLE.frank) || frkBagSide() ||   // bag+cup parity with shopPickup
   (!window.__MP_PEER && [...ACT.held.entries()].some(([q, h]) =>   // shopPickup parity: a pocketable pockets on tap and frees a hand (not in MP, auto-pocket skipped)
     (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) && isPocketable(q))));
 spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
   const item = spawnShopItem('wardrobeTop');
   const who = freeHand(PEOPLE.sydney) ? 'sydney' : 'frank';
-  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && frkBagsOnly();
-  const side = freeHand(PEOPLE[who]) || 'R';
+  const bagsFirst = who === 'frank' && !freeHand(PEOPLE.frank) && !!frkBagSide();
+  const side = freeHand(PEOPLE[who]) || frkBagSide() || 'R';   // bagsFirst: the hand the bag frees, never the occupied one
   const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
     !(bagsFirst && BAG_PROPS().includes(q)));
   const reachPose = otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
@@ -13024,7 +13107,7 @@ for (const [kind, T] of [['fashion', TILLS.fashion], ['bags', TILLS.bags], ['bak
     { hands: () => mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown });
   spot(T.syd[0], T.syd[1], WALK, 2.8, '🛍️ 先拿袋子 · Bags first',
     () => { ACT.bagsWanted = true; clearActHold(); refreshAct();   // arm the distance pick-up button; drawer stays open (info tap)
-      say2(frkObserver() ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
+      say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first'); },
     () => heldShopItems().some(it => it.userData.till === kind) && !!ACT.bagsDown,
     { hands: () => heldShopItems().some(it => it.userData.till === kind) });
