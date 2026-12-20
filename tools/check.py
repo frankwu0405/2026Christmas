@@ -361,6 +361,22 @@ def main():
                         ("info: true, label: eatLabel(RSV.course)", "restaurant eat stand-first refusal keeps drawer"),
                         ("started = cineCamStart(id); dur = CINE_CAM.dur", "cine step comfort read at start, refused start collapses")]:
         check(needle in src, f"street round25-venues: {why}", needle[:60])
+    # Round26 cinematic invariants: carousel key table parses as keys
+    # (ba missing comma soft-locked the wave), follow march uses the
+    # snapshot yaw (lens-heading feedback spiralled the return target),
+    # exit does not rewind settled zoom/lift actuals.
+    for needle, why in [("[2.9, [-6.2, 4.4, -36.8], [0.3, 3.4, -45], 68, .7],",
+                         "carousel-wave wide key is a key, not member access (ba soft-lock)"),
+                        ("bad-keys", "malformed cine key table refuses the shot, never throws in frame"),
+                        ("const marchYaw = CINE_CAM.active && CINE_CAM.snap ? CINE_CAM.snap.yaw : yaw",
+                         "follow march on snapshot yaw, no lens-heading feedback spiral"),
+                        ("zoom/camLift ACTUALS are not rewound",
+                         "cine exit keeps settled zoom/lift, no re-settle pop"),
+                        ("camera.position.distanceTo(CINE_CAM.snap.cam) > 1.5",
+                         "cancel/interrupt parks home same frame, no wide FOV-pop frame"),
+                        ("CINE_CAM.t > shot.flashAt + .6",
+                         "FF past the wide fires no shutter on the return leg")]:
+        check(needle in src, f"street round26-cinematic: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

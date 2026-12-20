@@ -56,7 +56,7 @@ body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
 #cinetitle.on{opacity:1;transform:none}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
-body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob,body.cine #tour{opacity:0;visibility:hidden;pointer-events:none!important;transition:none}
+body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob,body.cine #tour,body.cine #cred{opacity:0;visibility:hidden;pointer-events:none!important;transition:none}
 body.cine #top *,body.cine #act *{pointer-events:none!important}
 @media (prefers-reduced-motion:reduce){#cine .bar,#cinetitle{transition:opacity .3s}}
 #say{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:3;pointer-events:none;background:rgba(255,248,236,.92);color:#3a1a14;border-radius:14px;padding:8px 13px;font-weight:800;font-size:14px;opacity:0;transition:opacity .35s;white-space:normal;max-width:86vw;text-align:center}
@@ -4334,7 +4334,7 @@ addEventListener('pointerup', up); addEventListener('pointercancel', up);   // i
 addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = null; joy.x = joy.y = 0; stick.classList.remove('on');
   for (const k in keys) keys[k] = false; });
 addEventListener('keydown', e => { if (CINE_CAM.active && CINE_CAM.standalone && CINE_CAM.t > .35 &&
-    /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) cineCamSkip();
+    /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) { cineCamSkip(); return; }   // the skipping keypress is not a walk command: held W walked her off the gate the frame the return landed
   keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on')) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); }; $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
@@ -4479,7 +4479,9 @@ function frame() {
   tgt.set(P.x, vy + 1.5 + camLift, P.z);
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
-  let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2]; const ox = Math.sin(yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
+  let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2];
+  const marchYaw = CINE_CAM.active && CINE_CAM.snap ? CINE_CAM.snap.yaw : yaw;   // cine render overwrites yaw with the lens heading (crowd/music); marching the follow spot with it rotated the return target round her -- opening end offset 11.6 m, arch/carousel 5-6 m + 19 m/s chase (round26 numeric), then a snap/sweep after the letterbox lifted. The follow spot is the SNAPSHOT framing, always
+  const ox = Math.sin(marchYaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(marchYaw) * Math.cos(pitch);
   // car bounds hoisted out of the march: camSolid runs ~40-60x/frame and the
   // old form allocated a CARS.some closure (plus CAMBLK/SLABS.some closures)
   // on every single sample
@@ -9531,8 +9533,8 @@ const CINE_SHOTS = {
      hold the heart pose in the wide, settle back to the photo framing. */
   'tree-photo': { dur: 5.6, flashAt: 3.4, hold: ['photographer', 'photoSubject'], keys: [
     [0.0, 'follow', 'follow', 60, 0],
-    [2.0, [5.0, 2.4, -45.6], [-0.6, 6.2, -62.5], 66, .72],
-    [3.4, [5.8, 3.2, -47.0], [-0.8, 7.6, -63.0], 68, .72],   // look west of centre: couple stays in frame at the wide (evidence t4.2 cropped them at the left edge)
+    [2.0, [5.0, 2.4, -45.6], [-0.6, 5.6, -62.5], 66, .72],
+    [3.4, [5.8, 3.2, -47.0], [-0.8, 6.8, -63.0], 68, .72],   // look west + lower: couple centre y -0.65 / star +0.72 at the flash, feet clear of the letterbox (was -0.73/+0.62, feet under the bar; round26 numeric)
     [5.6, 'follow', 'follow', 68, 0] ] },
   /* Taipei 101 from the red sky bridge: the glass forbids zooming out
      through it and portrait HFOV is ~17deg, so the shot is a small arc
@@ -9540,22 +9542,22 @@ const CINE_SHOTS = {
      foreground, red truss, tower over their shoulders, settle back. */
   tower: { dur: 6.0, keys: [
     [0.0, 'follow', 'follow', 60, 0],
-    [2.1, [-0.1, 7.6, -72.9], [0.35, 8.8, -90], 75, .55],   // small arc behind the couple + FOV widen: portrait HFOV ~17deg cannot hold couple AND tower from a wide lateral dolly (evidence: couple/101 both left frame, truss filled it); first key east of the old -0.6 -- Frank sat at NDC x 1.06, cropped until the second key (round25 numeric). Keys stay INSIDE the bridge span (z < -72.5): pulling back south of it puts the lens behind the south truss column at x=0, pillar fills the frame (round25 frame)
-    [4.2, [0.1, 7.8, -72.85], [0.3, 9.2, -95], 76, .55],
+    [2.1, [-0.35, 7.6, -72.9], [0.3, 8.8, -90], 75, .55],   // small arc behind the couple + FOV widen: portrait HFOV ~17deg cannot hold couple AND tower from a wide lateral dolly. Keys WEST of round25: Hermite overshoot carried the lens to x +0.24 between keys and Sydney sat at NDC x -0.92, cropped by the hold (round26 numeric); now Sydney -0.54 / Frank +0.65 at the hold, tower x ~-0.05. Keys stay INSIDE the bridge span (z < -72.5): pulling back south of it puts the lens behind the south truss column at x=0, pillar fills the frame (round25 frame)
+    [4.2, [-0.2, 7.8, -72.85], [0.25, 9.2, -95], 76, .55],
     [6.0, 'follow', 'follow', 68, 0] ] },
   /* Arch photo: start at the measured sign/star framing, slow arc west
      and pull back so the whole arch + couple + street mouth read, return. */
-  'arch-photo': { dur: 4.8, flashAt: 3.0, hold: ['photographer', 'photoSubject'], keys: [
+  'arch-photo': { dur: 4.8, flashAt: 2.7, hold: ['photographer', 'photoSubject'], keys: [
     [0.0, 'follow', 'follow', 62, 0],
     [1.8, [-6.4, 3.4, 14.5], [0, 4.6, 2.2], 66, .7],
-    [3.0, [-7.6, 4.6, 16.5], [0, 4.2, -2], 68, .7],   // return leg 1.8 s, not 1.4: peak camera speed 11.5 -> ~7 m/s (round25 numeric)
+    [2.7, [-7.6, 4.6, 16.5], [0, 4.2, -2], 68, .7],   // wide at 2.7, return leg 2.1 s: peak speed 7.5 -> 6.3 m/s with the snapshot-yaw march (round26 numeric); flash at the wide key
     [4.8, 'follow', 'follow', 68, 0] ] },
   /* Carousel wave browse: dolly south-east and rise so couple, horses
      and canopy share the frame while they wave, then settle back. */
   'carousel-wave': { dur: 4.6, keys: [
     [0.0, 'follow', 'follow', 60, 0],
-    [1.9, [-5.5, 3.0, -35.0], [0.1, 3.0, -44], 66, .7],   // south-west arc: east side put the lens inside a palm trunk and cropped Sydney (evidence t1.2/t2.8); look shifted east -- Frank sat at NDC x 1.21, out of frame for the whole wave (round25 numeric)
-    [3.2, [-6.2, 4.4, -36.8], [0.3, 3.4, -45], 68, .7]   // look lower/west of the first round25 attempt: couple sat bottom-right cropped under the canopy (frame),
+    [1.7, [-5.5, 3.0, -35.0], [0.1, 3.0, -44], 66, .7],   // south-west arc: east side put the lens inside a palm trunk and cropped Sydney (evidence t1.2/t2.8); look shifted east -- Frank sat at NDC x 1.21, out of frame for the whole wave (round25 numeric)
+    [2.9, [-6.2, 4.4, -36.8], [0.3, 3.4, -45], 68, .7],   // wide earlier, return leg 1.7 s: peak 7.9 -> 6.4 m/s, return pan 81 -> 66 deg/s (round26 numeric). The comma after this key was MISSING in ba: [key][key] parsed as member access, keys[2] was the number 3.2, and the sampler threw every frame past t=1.9 -- frozen screen, actTick starved, soft-lock until refresh
     [4.6, 'follow', 'follow', 68, 0] ] },
 };
 const _cineA = new V3(), _cineB = new V3(), _cineC = new V3(), _cineD = new V3(), _cineE = new V3(), _cineF = new V3();
@@ -9565,9 +9567,15 @@ function cineCamSnap() {
 }
 function cineCamRestore(snap) {
   if (!snap) return;
-  yaw = snap.yaw; pitch = snap.pitch; zoomT = snap.zoomT; zoom = snap.zoom;
-  camLift = snap.camLift; camLiftT = snap.camLiftT;
-  camera.fov = snap.fov; camera.updateProjectionMatrix();
+  yaw = snap.yaw; pitch = snap.pitch; zoomT = snap.zoomT; camLiftT = snap.camLiftT;
+  /* zoom/camLift ACTUALS are not rewound: they settle toward their targets
+     during the shot (arch lift 2.0 still rising at cine start), so restoring
+     the snapshot actuals dropped the look target / dollied the follow spot
+     at the exit frame, then re-settled -- a pop after every browse shot.
+     Exact return is the authored framing (targets), which the settled
+     actuals now match. FOV follows the CURRENT aspect: rotating the phone
+     mid-shot left landscape at portrait 68 until the next resize. */
+  camera.fov = camera.aspect < .7 ? 68 : 62; camera.updateProjectionMatrix();
 }
 function cineCamResolve(v, followV, out) {
   if (v === 'follow') return out.copy(followV);
@@ -9602,7 +9610,7 @@ function cineCamSample(shot, t, followPos, followTgt) {
   const u = clamp((t - k1[0]) / dt, 0, 1);
   cineCamHermite(keys, i, 1, followPos, u, dt, CINE_CAM.pos);
   cineCamHermite(keys, i, 2, followTgt, u, dt, CINE_CAM.look);
-  const e = ease(u), snapFov = CINE_CAM.snap ? CINE_CAM.snap.fov : 68;
+  const e = ease(u), snapFov = camera.aspect < .7 ? 68 : 62;   // current aspect, not the snapshot: rotating mid-shot must land on the new orientation's FOV, not pop at the exit
   /* first/last key FOV is the snapshot's, not the authored 58/68: the old
      form punched 68 -> 58 in one frame at the start and popped 68 -> 62
      on landscape at the end, breaking the exact-return promise */
@@ -9616,6 +9624,14 @@ function cineCamSample(shot, t, followPos, followTgt) {
 function cineCamStart(id, opts = {}) {
   const shot = CINE_SHOTS[id];
   if (!shot || CINE_CAM.active) return false;
+  /* a malformed key table must refuse the shot, never throw inside frame():
+     ba carousel-wave keys[2] was a number (missing comma) and the sampler
+     threw before render/actTick every frame -- frozen soft-lock */
+  const kk = shot.keys;
+  if (!Array.isArray(kk) || kk.length < 2 || kk.some((k, i) => !Array.isArray(k) ||
+      !Number.isFinite(k[0]) || (i && k[0] <= kk[i - 1][0]) ||
+      ![k[1], k[2]].every(v => v === 'follow' || (Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))))) {
+    CINE_CAM.log.push([id, 'bad-keys', 0]); return false; }
   CINE_CAM.comfort = !!window.__comfort;
   CINE_CAM.active = true; CINE_CAM.id = id; CINE_CAM.t = 0;
   CINE_CAM.dur = shot.dur;   // comfort damps excursion in the sampler, never compresses the clock
@@ -9627,9 +9643,10 @@ function cineCamStart(id, opts = {}) {
   CINE_CAM.heldCrowd = !!(shot.hold && !tourOn());   // NPC photo pair stands in the tree/arch frame; tour owns its own hold
   if (CINE_CAM.heldCrowd) tourHoldCrowd(shot.hold);
   CINE_CAM.pos.copy(camera.position); CINE_CAM.look.copy(tgt); CINE_CAM.fov = camera.fov;
-  joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on');
+  joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; ptrs.clear(); stick.classList.remove('on');   // held fingers die with the shot: stale ptrs re-anchored the stick at its pre-shot origin on the first move after the exit
   for (const k in keys) keys[k] = false;   // no held stick/key fights the shot or rescue-cancels it
   PV.x = PV.z = 0;   // she freezes where the step landed, no glide through the gate
+  clearSay();   // the preceding beat's caption (Say cheese / Christmas Town, 3.4 s) otherwise sits over the wide + flash; the shutter label re-speaks inside the shot
   document.body.classList.add('cine');
   document.body.classList.toggle('cine-standalone', CINE_CAM.standalone);
   const title = $('cinetitle');
@@ -9640,6 +9657,13 @@ function cineCamStart(id, opts = {}) {
 function cineCamEnd(reason) {
   if (!CINE_CAM.active) return;
   const done = CINE_CAM.onDone, id = CINE_CAM.id;
+  /* ✕/interrupt far from home: park at the snapshot framing THIS frame.
+     Browse cancel ends inside peopleTick, after the camera branch, so the
+     old form rendered one wide frame at restored FOV, then snapped/lerped
+     home next frame; natural/skip ends land on the follow spot (< 1.5 m
+     from snap.cam) and are untouched. */
+  if (CINE_CAM.snap && camera.position.distanceTo(CINE_CAM.snap.cam) > 1.5) {
+    camera.position.copy(CINE_CAM.snap.cam); tgt.copy(CINE_CAM.snap.tgt); camSnap = true; }
   cineCamRestore(CINE_CAM.snap);
   CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false;
   CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = '';
@@ -9671,7 +9695,11 @@ function cineCamRender() {
     CINE_CAM.look.lerpVectors(r.look, followTgt, k);
     CINE_CAM.fov = lerp(r.fov, CINE_CAM.snap.fov, k);
     CINE_CAM.swell = lerp(r.swell, 0, k);
-  } else cineCamSample(CINE_CAM.shot, CINE_CAM.t, followPos, followTgt);
+  } else { cineCamSample(CINE_CAM.shot, CINE_CAM.t, followPos, followTgt);
+    if (CINE_CAM.t < .35 && CINE_CAM.snap) {   // blend from the ACTUAL lens: t=0 sampled the marched follow spot, popping up to the follow-lerp lag when she crossed the gate at a run
+      const b = ease(CINE_CAM.t / .35);
+      CINE_CAM.pos.lerpVectors(CINE_CAM.snap.cam, CINE_CAM.pos, b);
+      CINE_CAM.look.lerpVectors(CINE_CAM.snap.tgt, CINE_CAM.look, b); } }
   camera.position.copy(CINE_CAM.pos);
   tgt.copy(CINE_CAM.look);
   camera.lookAt(CINE_CAM.look);
@@ -9681,10 +9709,12 @@ function cineCamRender() {
   const shot = CINE_CAM.shot;
   if (shot.flashAt && !CINE_CAM.flashDone && !CINE_CAM.returning && CINE_CAM.t >= shot.flashAt) {
     CINE_CAM.flashDone = true;   // the photo actually happens at the wide hold: the held NPC photographer never shoots, so without this the pose had no shutter or flash at all
+    if (CINE_CAM.t > shot.flashAt + .6) { /* ⏭ jumped past the wide: no shutter on the return leg */ }
+    else {
     if (typeof SFX !== 'undefined' && SFX.label) SFX.label('📸 Photo');
     if (!CINE_CAM.comfort && typeof crFlash !== 'undefined' && crFlash) {
       crFlash.position.lerpVectors(CINE_CAM.pos, CINE_CAM.look, .25); crFlash.position.y += .5;
-      crFlash.material.opacity = .95; crFlash.visible = true; } }
+      crFlash.material.opacity = .95; crFlash.visible = true; } } }
   if (shot.title && shot.titleAt && !CINE_CAM.returning) {
     const tt = CINE_CAM.t;
     $('cinetitle').classList.toggle('on', tt >= shot.titleAt[0] && tt <= shot.titleAt[1]);
