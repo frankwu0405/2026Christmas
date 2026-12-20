@@ -245,7 +245,7 @@ def main():
                          "bobavendor prop carried between beats"),
                         ("programme/torch in hand at the counter between serves",
                          "cinema prop carried between serves"),
-                        ("parked near her while loading: settle-step to passing",
+                        ("settle to passing at standstill, no split-leg statue",
                          "loading Santa/caroler proxy not frozen mid-straddle"),
                         ("duplicate join (leave-seq fn + capacity loop)",
                          "queue member cannot occupy two slots"),
