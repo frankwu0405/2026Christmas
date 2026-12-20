@@ -231,7 +231,6 @@
       }
     } else if (msg.t === 'peer-join') {
       if (msg.role !== other()) { MP.invalid++; return; }
-      const first = !MP.peerPresent;
       clearPeer(); // (re)join: no stale snapshots/seq from a previous session
       MP.peerPresent = true;
       MP._lastRemoteAt = performance.now(); // grace for their first state
@@ -241,7 +240,7 @@
         MP._mockReplied = true;
         sendRaw({ t: 'peer-join', role: MP.role, reply: true });
       }
-      if (first) emit({ t: 'peer-join', role: msg.role });
+      emit({ t: 'peer-join', role: msg.role });   // always: a rejoin that evicted its own ghost sends peer-join with NO peer-leave first (peerPresent already true) -- swallowing it left glue act/handhold/tour state from the dead session unconverged
       flushPendingAct();   // terminal queued while they were gone lands on the returning partner, fresh only
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
     } else if (msg.t === 'peer-leave' || msg.t === 'away') {

@@ -470,6 +470,27 @@ def main():
         check(needle in src, f"street round26: {why}", needle[:60])
     check("window.__cine.standalone" in bmp,
           "mp glue round26: shared beat never starts over local standalone opening/return")
+    # Round27 world invariants: queue keeper vs freeze/tourHold, rejoin via,
+    # perf coin return, zone-flip repick, lamp floor, restore ring, MP rejoin.
+    for needle, why in [("function crQueueKeeperHold(Q)",
+                         "inspect27 world: keeper gesture held through queue freeze/tourHold serving pause"),
+                        ("e.qViaI = 0; Q.members.push(e)",
+                         "inspect27 world: queue rejoin resets via index, no rope cut"),
+                        ("return blocked past the clap window",
+                         "inspect27 world: coin audience walks home past clap window, never stranded off-mark"),
+                        ("T - _zPickT > .12",
+                         "inspect27 world: zone flip repicks crowd same frame, throttled"),
+                        ("(a.y - Y - 1.5) ** 2",
+                         "inspect27 world: nearest lamps ranked by hero floor, not P.y=0"),
+                        ("support(s.pos[0], s.pos[2], s.pos[1]) ?? surf(s.pos[0], s.pos[2], s.pos[1])",
+                         "inspect27 world: refresh at counter ring restores there, not gate"),
+                        ("const CR_GO_SKIP = new Set(",
+                         "inspect27 world: seq go-skip kinds hoisted, no per-frame array"),
+                        ("const _qTgt = [0, 0]",
+                         "inspect27 world: queue target pooled, no per-member array")]:
+        check(needle in src, f"street round27: {why}", needle[:60])
+    check("a rejoin that evicted its own ghost sends peer-join with NO peer-leave" in mpjs,
+          "mp round27: ghost-eviction rejoin still emits peer-join for glue convergence")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

@@ -4356,6 +4356,7 @@ addEventListener('resize', () => { if (_resizePend) return; _resizePend = true; 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
 window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
+let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
 let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0;   // _workMs: CPU ms of last render frame (miss-vs-panel discriminator); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
 const camPos = new V3(), tgt = new V3(); let camSnap = false; const _carBlk = [], _zoneDir = { x: 0, z: 0 };   // pooled zone view dir (was a fresh object per frame)   // pooled per-frame car AABBs for the camera march   // place(): next frame parks at the MARCHED spot, never the raw authored one
@@ -4571,7 +4572,8 @@ function frame() {
   { const cd = camera.position.distanceTo(tgt);   // actual travelling camera, not the desired spot: zooming out must not pop her in while the lens is still at her head, nor hide her while it is still far
     player.visible = player.visible ? cd > .5 : cd > .7; }
   scene.userData.sky.position.copy(camera.position);
-  if (plTick++ % 12 === 0) LAMPS.sort((a, b) => a.distanceToSquared(P) - b.distanceToSquared(P));
+  if (plTick++ % 12 === 0) LAMPS.sort((a, b) =>   // nearest to HER, not to P (P.y is always 0: on the bridge/terrace/2F the ground lamps below outranked the lamps on her floor)
+    (a.x - P.x) ** 2 + (a.y - Y - 1.5) ** 2 + (a.z - P.z) ** 2 - ((b.x - P.x) ** 2 + (b.y - Y - 1.5) ** 2 + (b.z - P.z) ** 2));
   // the two real lights follow the nearest lamps; a light that has to move fades out, moves, then fades back in, so lamps never pop on and off
   for (const l of PL) { const want = l.userData.at && LAMPS.indexOf(l.userData.at) < PL.length;
     if (want) l.intensity = Math.min(7, l.intensity + dt * 18);
@@ -4580,7 +4582,7 @@ function frame() {
   { const vd = _zoneDir; vd.x = tgt.x - camera.position.x; vd.z = tgt.z - camera.position.z; const vl = Math.hypot(vd.x, vd.z) || 1; vd.x /= vl; vd.z /= vl;
     let zChanged = false;
     for (const z of ZONES) { const on = zoneOn(z, camera.position, vd); if (on !== z.on) { z.on = on; zChanged = true; for (const m of z.meshes) m.visible = on && !m.userData.zoneHidden; for (const sh of z.shells) sh.visible = !on; } }
-    if (zChanged) refreshHaloZones(); }
+    if (zChanged) { refreshHaloZones(); if (T - _zPickT > .12) { _zPickT = T; crowdPickT = 9; } } }   // interior flipped on/off this frame: repick people with it, not up to .25 s later (lit room empty of its staff, or proxies standing in the fake shell); throttled: yaw oscillating on the dot=.2 boundary must not force a pick every frame
   moveCars(dt); for (const f of ANIM) f(T, dt); peopleTick(dt, PV.sp);
   if (T - scrT > 1 / 3) { scrT = T; for (const s of SCREENS)   // 3 Hz, and only while it can be seen (in front of it, within 110 m)
     if ((s.x - camera.position.x) * (tgt.x - camera.position.x) + (s.z - camera.position.z) * (tgt.z - camera.position.z) > 0 &&
@@ -6361,6 +6363,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
 /* routine sequencer: steps are
    ['go',x,z,sp] ['face',x,z,minDur,clip,pose] ['clip',name,dur,pose] ['pose',name,dur,clip]
    ['wait',dur,clip,pose] ['fn',f] ['sit',seatY,x,z,ry] ['stand',x,z]  (loops by default) */
+const CR_GO_SKIP = new Set(['browse', 'stallCustomer', 'clerk', 'student', 'hipster', 'security', 'businessman']);
 function crSeq(e, steps, loop = true) { e.seq = steps; e.si = 0; e.st = 0; e.seqLoop = loop; e.mode = 'routine'; return e; }
 function crSeqTick(e, dt) {
   if (!e.seq) return;
@@ -6375,7 +6378,7 @@ function crSeqTick(e, dt) {
       : e.kind === 'security' ? 'carryBoth'   // flashlight L + radio R on the patrol leg, both cradled (trayArm left the flashlight arm swinging)
       : e.kind === 'clerk' && (e.m === 'streetwearclerk' || e.m === 'fashionclerk') ? 'showArmL' : null;   // garment stack carried between marks in handL
       e.clipNow = null; done = crMove(e, s[1], s[2], dt, Math.min(s[3] || e.sp || 1.02, 1.12) * clamp(e.h / 1.76, .82, 1.05));   // authored 1.45 hurries read as scurry on the short cycle; speed scales with height (a 1.52 m walker at 1.0 m/s stepped 2.83/s)
-      if (!done && ['browse', 'stallCustomer', 'clerk', 'student', 'hipster', 'security', 'businessman'].includes(e.kind)) {
+      if (!done && CR_GO_SKIP.has(e.kind)) {   // hoisted Set: the array literal allocated per go-step member per frame
         e.goT = (e.goT || 0) + dt;   // hero camping the mark: skip it after 8 s instead of stalling the loop forever (never queue-join approaches)
         let guardStep = false;   // never skip into a sit glide or an item pickup from metres away: wait for the hero to move instead
         for (let j = e.si + 1; j < seq.length && seq[j][0] !== 'go'; j++) if (seq[j][0] === 'sit' || seq[j][0] === 'fn') guardStep = true;
@@ -6453,7 +6456,7 @@ function crQueue(name, slots, o) {
 }
 function crJoin(Q, e) { if (Q.members.includes(e)) return;   // duplicate join (leave-seq fn + capacity loop) put one body in two slots, shuffling between them
   if (Q.members.length >= Q.slots.length) { if (e.qWait !== Q) { e.qWait = Q; e.qWaitT = T; } return; }   // capacity guard: extras would pile on the tail slot; qWaitT = arrival order for the freed slot
-  e.qname = Q.name; e.qState = 'in'; e.qDelay = 0; e.qWait = null; Q.members.push(e); }   // rope lanes: inside-solid rule lets slots exit, nobody enters a solid
+  e.qname = Q.name; e.qState = 'in'; e.qDelay = 0; e.qWait = null; e.qViaI = 0; Q.members.push(e); }   // qViaI reset: a stale past-the-via index from the last cycle sent rejoiners straight at the slot through the rope   // rope lanes: inside-solid rule lets slots exit, nobody enters a solid
 /* crew server reaction: slim copy clipHold + full model serveUntil (face head + ROLE_CLIP gesture);
    matches on home hx/hz so it still finds her after she walks to the machine */
 const crewServe = (hx, hz, head, dur = 2.6, clip = null) => {
@@ -6470,21 +6473,29 @@ function crRejoin(Q, e, jx, jz) {   // walk to the tail approach point, then tak
 }
 function crSegFree(e, x0, z0, x1, z1) { const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / .34));
   for (let i = 1; i < n; i++) if (crSolid(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, e.y + .45, 0)) return false; return true; }
+const _qTgt = [0, 0];   // pooled: a fresh [sx,sz] per queue member per frame was ~25 arrays/frame of GC churn (crMove never retains it)
 function crQueueTarget(Q, e, sx, sz, i) {
-  if (!Q.vias || crSegFree(e, e.x, e.z, sx, sz)) { e.qViaI = 0; return [sx, sz]; }
+  if (!Q.vias || crSegFree(e, e.x, e.z, sx, sz)) { e.qViaI = 0; _qTgt[0] = sx; _qTgt[1] = sz; return _qTgt; }
   // authored via chain, sticky: head for each gap in turn until the slot is reachable
   let vi = e.qViaI || 0;
   while (vi < Q.vias.length && Math.hypot(e.x - Q.vias[vi][0], e.z - Q.vias[vi][1]) < .3) vi++;
   e.qViaI = vi;
-  return vi < Q.vias.length ? Q.vias[vi] : [sx, sz];
+  if (vi < Q.vias.length) return Q.vias[vi];
+  _qTgt[0] = sx; _qTgt[1] = sz; return _qTgt;
 }
 const heroNearQ = (x, z, r) => Math.abs(Y - WALK) < 2.5 && (Math.hypot(P.x - x, P.z - z) < r || Math.hypot(FR.x - x, FR.z - z) < r);   // stall queues are ground-floor: a hero on the terrace above does not freeze the line
 const staffHeldQ = (role, hx, hz) => !!(window.__act && window.__act.staffHold &&
   [...window.__act.staffHold].some(c => c.role === role && (hx === undefined || Math.hypot((c.hx ?? c.x) - hx, (c.hz ?? c.z) - hz) < 1.5)));
+function crQueueKeeperHold(Q) {   // freeze/tourHold pauses phaseT, but the keeper's gesture timers kept running: after a long hero serve / tour stop the item landed with the keeper already back to idle/seq, facing away
+  if (Q.phase !== 'serving' || !Q._keeper) return;
+  const k = Q._keeper, need = Q.phaseT + .15;
+  if (k.holdT !== undefined) k.holdT = Math.max(k.holdT, need);
+  if (k.clipHold) k.clipHold.t = Math.max(k.clipHold.t, need);
+  if (k.crew) k.crew.serveUntil = Math.max(k.crew.serveUntil || 0, T + need); }
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
-    if (Q.members.some(e => e.tourHold)) continue;   // held line freezes in place: no invisible shuffle into the tour mark
-    if (Q.freeze && Q.freeze()) {   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
+    if (Q.members.some(e => e.tourHold)) { crQueueKeeperHold(Q); continue; }   // held line freezes in place: no invisible shuffle into the tour mark
+    if (Q.freeze && Q.freeze()) { crQueueKeeperHold(Q);   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
       { const heroQ = !!(window.__act && window.__act.state && window.__act.state.kind === 'queue');
         Q.members.forEach((e, i) => { if (e._shuffle) return; if (e.reactT > 0) { e.moving = 0; e.avx = 0; e.avz = 0; return; }   // waving member: no sway pose over the wave, no vacate glide   // hero shuffle step owns movers this frame (actTick ran first); everyone else still waits like a person -- skipping the whole line in hero-queue state left a mid-shuffle member's moving/av stale, marching in place until the first Shuffle tap
           const vt = heroQ ? null : (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots); heroes in the lane: no vacate through them
@@ -6651,6 +6662,7 @@ function crPerfTick(dt) {
         else { a.pose = null; crMove(a, 6.65, -42.35, dt, .85); setHolding(a, false); } }   // blocked on the way: keep walking, never drop a coin into empty air
       else if (t >= 17.8 && t < 20) { a.pose = t < 18.2 && atCase ? 'reachLow' : null; setHolding(a, false);
         if (t >= 18.2) crMove(a, a.hx, a.hz, dt, .85); else { a.moving = 0; crFacePt(a, e.x, e.z, dt, 2); } }
+      else if (Math.hypot(a.x - a.hx, a.z - a.hz) > .28) { a.pose = null; setHolding(a, false); crMove(a, a.hx, a.hz, dt, .85); }   // return blocked past the clap window (hero on her mark): keep walking home next cycle, never clap/chat stranded off-mark until the next coin walk
       else { a.moving = 0; setHolding(a, false); crFacePt(a, e.x, e.z, dt, 1.5); a.homeRy = a.ry;
         a.pose = t >= 20 && t < 21.5 ? 'clap' : (a.t + a.ph) % 8 < 3 ? 'chat' : 'sway'; }
       continue; }
@@ -17226,7 +17238,7 @@ if (XT_PERSIST) {
         else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); } }
       if (s.mid) NIGHT.t = NIGHT.target;   // phase 4 now, whichever path dispatched xt-midnight
       const supH = Array.isArray(s.pos) && s.pos.length >= 6 && s.pos.every(Number.isFinite)   // short/corrupt pos: yaw undefined would NaN the camera
-        ? support(s.pos[0], s.pos[2], s.pos[1]) : null;
+        ? support(s.pos[0], s.pos[2], s.pos[1]) ?? surf(s.pos[0], s.pos[2], s.pos[1]) : null;   // authored counter marks sit inside the .3 m collider ring support() rejects: surf() still proves real ground there (walk-out rescue owns leaving), so refresh at a till returns to the till, not the gate
       if (supH !== null)   // clamped pitch/zoom + support height: a corrupt/huge saved zoom must not hang the camera march
         window.__town.place(s.pos[0], s.pos[2], s.pos[3], clamp(s.pos[4] ?? .16, -.38, .9),
           supH, null, clamp(s.pos[5] ?? 6.2, 1, 15));
