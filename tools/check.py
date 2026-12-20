@@ -375,6 +375,11 @@ def main():
         check(needle in src, f"street round39-world: {why}", needle[:60])
     check("Half-open watchdog (round39)" in mpjs and "msg.t === 'pong'" in mpjs,
           "mp.js round39-world: open-no-welcome + act3 ping/pong silence reconnect, pre-act3 no ping verdict")
+    # Round40 world invariant: crowd pick heroD pairs each hero with the
+    # person's floor (split-floor companion above must not must-draw /
+    # prefetch street people at their xz).
+    check("crowd pick hero pairing round40" in src,
+          "street round40-world: heroD per-hero floor pairing, caps unchanged", "crowd pick hero pairing round40")
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
