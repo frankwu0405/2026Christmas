@@ -4281,7 +4281,7 @@ let camLift = 0, camLiftT = 0;   // authored framing: raise the look target (fin
    only: nothing here is shared or broadcast in multiplayer. */
 const CINE_CAM = { active: false, standalone: false, lockMove: false, id: '', t: 0, dur: 0,
   keys: [], snap: null, pos: new V3(), look: new V3(), fov: 68, swell: 0, title: '',
-  returning: 0, retDur: .4, retFrom: null, onDone: null, gen: 0, comfort: false,
+  returning: 0, retDur: .4, retFrom: null, onDone: null, gen: 0, comfort: false, tScale: 1,
   armed: false, pending: false, prevZ: 26.6, seen: false, log: [],
   approach: false, dwell: 0, xOff: 0 };   // opening gate approach: seen south of the gate this session + dwell in the front-of-gate band
 try { CINE_CAM.seen = sessionStorage.getItem('xt-opening-v1') === '1'; } catch (e) {}
@@ -4293,6 +4293,7 @@ function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y 
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active) return; zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });   // register the held finger: unregistered, it stayed dead after the shot until lift + re-touch (round28)
     if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
     return; }
   const now = performance.now(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now });
@@ -4309,7 +4310,8 @@ canvas.addEventListener('pointerdown', e => {
 });
 let memLock = false; const memLockSrc = new Set();   // overlay lock refcounted by source (veil vs inspect): closing one must not unlock walking behind the other
 canvas.addEventListener('pointermove', e => {
-  if (CINE_CAM.active) return;
+  if (CINE_CAM.active) { const pp = ptrs.get(e.pointerId);
+    if (pp) { pp.x = pp.x0 = e.clientX; pp.y = pp.y0 = e.clientY; } return; }   // origin tracks the held finger, so the post-shot re-anchor starts at joy 0 where the finger actually is
   const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
   if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
@@ -4355,7 +4357,10 @@ addEventListener('resize', () => { if (_resizePend) return; _resizePend = true; 
 
 /* ---------- loop ---------- */
 const SHOWFPS = /[?&]fps\b/.test(location.search); if (!SHOWFPS) $('fps').style.display = 'none';
-window.__comfort = matchMedia('(prefers-reduced-motion: reduce)').matches; const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
+const _comfortMQ = matchMedia('(prefers-reduced-motion: reduce)');
+window.__comfort = _comfortMQ.matches;
+if (_comfortMQ.addEventListener) _comfortMQ.addEventListener('change', e => { window.__comfort = e.matches; });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
+const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
 let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0;   // _workMs: CPU ms of last render frame (miss-vs-panel discriminator); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + countdown, render target for the governor
 const _fineMQ = matchMedia('(pointer:fine)');   // cached: matchMedia() per rAF callback allocated a MediaQueryList up to 165x/s
@@ -9786,7 +9791,7 @@ const CINE_SHOTS = {
   /* Big tree photo: from the photo framing, orbit/pull back south-east
      and rise until couple + full tree + star share the portrait frame,
      hold the heart pose in the wide, settle back to the photo framing. */
-  'tree-photo': { dur: 5.6, flashAt: 3.4, hold: ['photographer', 'photoSubject'], keys: [
+  'tree-photo': { dur: 5.6, flashAt: 3.4, flashPos: [2.3, 1.75, -52.4], hold: ['photographer', 'photoSubject'], keys: [   // flashPos = photographer angle spot: glint where a photographer stands, not a centre-frame orb 25% toward the look target (round28)
     [0.0, 'follow', 'follow', 60, 0],
     [2.0, [5.0, 2.4, -45.6], [-0.6, 5.6, -62.5], 66, .72],
     [3.4, [5.8, 3.2, -47.0], [-0.8, 6.8, -63.0], 68, .72],   // look west + lower: couple centre y -0.65 / star +0.72 at the flash, feet clear of the letterbox (was -0.73/+0.62, feet under the bar; round26 numeric)
@@ -9815,9 +9820,9 @@ const CINE_SHOTS = {
     [4.9, [-7.45, 12.6, -57.8], [0.9, 13.2, -78], 78, .85],   // rise in the canyon, over the z -58.5 icicle wire, west of the tree
     [5.7, [-7.0, 13.5, -54.0], [1.16, 18.4, -82.45], 79, .85],   // exterior: couple identifiable on the truss, tower aligned over them
     [6.9, [-7.3, 14.5, -51.0], [1.11, 19.35, -79.38], 79, .85],   // drift back/up: whole truss span + tree + town context
-    [7.9, [-7.35, 14.65, -50.6], [1.15, 19.5, -79.2], 79, .82],   // establishing hold, micro-drift only
-    [8.8, [-7.45, 12.6, -57.8], [0.9, 13.2, -78], 78, .7],   // return corridor, same gates in reverse
-    [9.8, [-8.25, 9.45, -66.8], [0.3, 8.8, -76], 77, .6],
+    [7.6, [-7.35, 14.65, -50.6], [1.15, 19.5, -79.2], 79, .82],   // establishing hold, micro-drift only; hold ends .3 s earlier so the return corridor gets the time (round28: return peak 10.9 -> 10.4 m/s, pan 59.8 -> 55.3 deg/s, same keys/dur/clip sync)
+    [8.6, [-7.45, 12.6, -57.8], [0.9, 13.2, -78], 78, .7],   // return corridor, same gates in reverse
+    [9.7, [-8.25, 9.45, -66.8], [0.3, 8.8, -76], 77, .6],
     [10.7, [-10.6, 8.7, -74.6], [0, 7.55, -75.3], 76, .5],   // back in through the west end, centreline again before turning east
     [11.5, [-5.8, 7.6, -73.9], [0.2, 7.6, -75.8], 74, .35],   // east along the bridge behind the couple
     [12.2, [-3.4, 7.2, -73.65], [1.0, 7.9, -77.5], 71, .18],
@@ -9830,7 +9835,7 @@ const CINE_SHOTS = {
     [13.0, 'follow', 'follow', 68, 0] ] },
   /* Arch photo: start at the measured sign/star framing, slow arc west
      and pull back so the whole arch + couple + street mouth read, return. */
-  'arch-photo': { dur: 4.8, flashAt: 2.7, hold: ['photographer', 'photoSubject'], keys: [
+  'arch-photo': { dur: 4.8, flashAt: 2.7, flashPos: [0, 1.75, 5.3], hold: ['photographer', 'photoSubject'], keys: [   // flashPos = photographer spot south of the couple (round28, tree parity)
     [0.0, 'follow', 'follow', 62, 0],
     [1.8, [-6.4, 3.4, 14.5], [0, 4.6, 2.2], 66, .7],
     [2.7, [-7.6, 4.6, 16.5], [0, 4.2, -2], 68, .7],   // wide at 2.7, return leg 2.1 s: peak speed 7.5 -> 6.3 m/s with the snapshot-yaw march (round26 numeric); flash at the wide key
@@ -9937,6 +9942,22 @@ function cineCamStart(id, opts = {}) {
   CINE_CAM.standalone = !!opts.standalone;
   CINE_CAM.lockMove = !!opts.standalone;   // seq shots are already movement-locked by ACT
   CINE_CAM.snap = cineCamSnap(); CINE_CAM.returning = 0; CINE_CAM.retFrom = null;
+  /* extreme follow framing (yaw 1.2 / zoom 1 / pitch .9) puts the lens
+     14-22 m from the authored first/return keys vs 7.1/13.5 m at the
+     default framing: the same 11.6 s clock whipped at 14-17 m/s and
+     87-102 deg/s (round28 grid). Standalone opening only (no clip to
+     desync; browse shots keep their clock): stretch the whole shot by
+     the distance ratio, capped 1.5x (17.4 s, Skip anytime), so peaks
+     land ~9-11 m/s. Default/east/west/zoom-15/tour-gate framings ratio
+     <= 1 and keep 11.6 s exactly. Comfort excursion is already damped
+     (peak ~3), never stretched. */
+  CINE_CAM.tScale = 1;
+  if (id === 'opening' && CINE_CAM.standalone && !CINE_CAM.comfort) {
+    const kk = shot.keys, k1 = kk[1][1], kR = kk[kk.length - 2][1], sc = CINE_CAM.snap.cam;
+    const dF = Math.hypot(sc.x - (k1[0] + CINE_CAM.xOff), sc.y - k1[1], sc.z - k1[2]);
+    const dR = Math.hypot(sc.x - (kR[0] + CINE_CAM.xOff), sc.y - kR[1], sc.z - kR[2]);
+    const scale = clamp(Math.max(dF / 7.3, dR / 13.9), 1, 1.5);
+    CINE_CAM.dur = shot.dur * scale; CINE_CAM.tScale = 1 / scale; }
   CINE_CAM.onDone = opts.onDone || null; CINE_CAM.gen++; CINE_CAM.flashDone = false;
   CINE_CAM.heldCrowd = !!(shot.hold && !tourOn());   // NPC photo pair stands in the tree/arch frame; tour owns its own hold
   if (CINE_CAM.heldCrowd) tourHoldCrowd(shot.hold);
@@ -9965,7 +9986,7 @@ function cineCamEnd(reason) {
   cineCamRestore(CINE_CAM.snap);
   CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false; CINE_CAM.xOff = 0;
   for (const k in keys) keys[k] = false;   // a key held through the shot must not walk her off the mark on landing (round27)
-  CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = '';
+  CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = ''; CINE_CAM.tScale = 1;
   if (CINE_CAM.heldCrowd && !tourOn()) tourHoldCrowd(null);
   CINE_CAM.heldCrowd = false;
   document.body.classList.remove('cine', 'cine-standalone');
@@ -9977,7 +9998,9 @@ function cineCamEnd(reason) {
 }
 function cineCamSkip() {   // standalone only: ease home from wherever the lens is, duration scaled to distance (.4 s from the crane wide was a 30 m/s whip)
   if (!CINE_CAM.active || !CINE_CAM.standalone || CINE_CAM.returning) return;
-  CINE_CAM.retDur = clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6);   // ease peak is 1.5x mean: /16 capped 1.15 peaked 36 m/s skipping the opening hold, 24 m/s even comfort (round27 numeric); /9 peaks ~13.5
+  if (CINE_CAM.id === 'opening') cineCamMarkOpeningSeen();   // latch at the skip, not after the return: a refresh during the 2.6 s ease-home replayed the opening she just skipped (round28)
+  CINE_CAM.retDur = CINE_CAM.comfort ? clamp(CINE_CAM.pos.distanceTo(camPos) / 5, .8, 3.2)
+    : clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6);   // ease peak is 1.5x mean: /9 peaks ~13.5 (round27); comfort /5 peaks ~7.5 -- reduced motion must not whip home at the full-speed rate (round28)
   CINE_CAM.returning = CINE_CAM.retDur;
   CINE_CAM.retFrom = { pos: CINE_CAM.pos.clone(), look: CINE_CAM.look.clone(), fov: CINE_CAM.fov, swell: CINE_CAM.swell };
   $('cinetitle').classList.remove('on');
@@ -9994,7 +10017,7 @@ function cineCamRender() {
     CINE_CAM.look.lerpVectors(r.look, followTgt, k);
     CINE_CAM.fov = lerp(r.fov, CINE_CAM.snap.fov, k);
     CINE_CAM.swell = lerp(r.swell, 0, k);
-  } else { cineCamSample(CINE_CAM.shot, CINE_CAM.t, followPos, followTgt);
+  } else { cineCamSample(CINE_CAM.shot, CINE_CAM.t * (CINE_CAM.tScale || 1), followPos, followTgt);   // tScale < 1 only for a stretched extreme-framing opening (see cineCamStart)
     if (CINE_CAM.t < .35 && CINE_CAM.snap) {   // blend from the ACTUAL lens: t=0 sampled the marched follow spot, popping up to the follow-lerp lag when she crossed the gate at a run
       const b = ease(CINE_CAM.t / .35);
       CINE_CAM.pos.lerpVectors(CINE_CAM.snap.cam, CINE_CAM.pos, b);
@@ -10006,16 +10029,18 @@ function cineCamRender() {
   yaw = Math.atan2(CINE_CAM.pos.x - CINE_CAM.look.x, CINE_CAM.pos.z - CINE_CAM.look.z);   // crowd pick + music pan read the lens heading; snapshot restores hers
   if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(CINE_CAM.swell);
   const shot = CINE_CAM.shot;
-  if (shot.flashAt && !CINE_CAM.flashDone && !CINE_CAM.returning && CINE_CAM.t >= shot.flashAt) {
+  const st = CINE_CAM.t * (CINE_CAM.tScale || 1);   // authored-clock time (stretched opening: flash/title ride the shot, not the wall)
+  if (shot.flashAt && !CINE_CAM.flashDone && !CINE_CAM.returning && st >= shot.flashAt) {
     CINE_CAM.flashDone = true;   // the photo actually happens at the wide hold: the held NPC photographer never shoots, so without this the pose had no shutter or flash at all
-    if (CINE_CAM.t > shot.flashAt + .6) { /* ⏭ jumped past the wide: no shutter on the return leg */ }
+    if (st > shot.flashAt + .6) { /* ⏭ jumped past the wide: no shutter on the return leg */ }
     else {
     if (typeof SFX !== 'undefined' && SFX.label) SFX.label('📸 Photo');
     if (!CINE_CAM.comfort && typeof crFlash !== 'undefined' && crFlash) {
-      crFlash.position.lerpVectors(CINE_CAM.pos, CINE_CAM.look, .25); crFlash.position.y += .5;
+      if (shot.flashPos) crFlash.position.set(shot.flashPos[0], shot.flashPos[1], shot.flashPos[2]);
+      else { crFlash.position.lerpVectors(CINE_CAM.pos, CINE_CAM.look, .25); crFlash.position.y += .5; }
       crFlash.material.opacity = .95; crFlash.visible = true; } } }
   if (shot.title && shot.titleAt && !CINE_CAM.returning) {
-    const tt = CINE_CAM.t;
+    const tt = st;
     $('cinetitle').classList.toggle('on', tt >= shot.titleAt[0] && tt <= shot.titleAt[1]);
   }
 }
@@ -10098,7 +10123,7 @@ window.__cine = { start: id => cineCamStart(id, { standalone: true }), skip: cin
   get standalone() { return CINE_CAM.active && CINE_CAM.standalone; },   // MP glue gate: no shared beat may start over the local opening/return (its seq cine step would be refused and run camera-less on this phone only)
   state: () => ({ active: CINE_CAM.active, id: CINE_CAM.id, t: CINE_CAM.t, dur: CINE_CAM.dur,
     armed: CINE_CAM.armed, pending: !!CINE_CAM.pending, approach: !!CINE_CAM.approach, dwell: CINE_CAM.dwell || 0, comfort: !!CINE_CAM.comfort, seen: CINE_CAM.seen, memLock, actRun: !!(window.__act && __act.run), pos: CINE_CAM.pos.toArray(), look: CINE_CAM.look.toArray(),
-    fov: CINE_CAM.fov, swell: CINE_CAM.swell, log: CINE_CAM.log.slice() }),
+    fov: CINE_CAM.fov, swell: CINE_CAM.swell, tScale: CINE_CAM.tScale || 1, log: CINE_CAM.log.slice() }),
   shots: CINE_SHOTS };
 
 /* walk both actors along authored waypoint paths (collision-sliding, walk clip,

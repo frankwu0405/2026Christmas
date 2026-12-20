@@ -384,7 +384,7 @@ def main():
                          "cine exit keeps settled zoom/lift, no re-settle pop"),
                         ("camera.position.distanceTo(CINE_CAM.snap.cam) > 1.5",
                          "cancel/interrupt parks home same frame, no wide FOV-pop frame"),
-                        ("CINE_CAM.t > shot.flashAt + .6",
+                        ("st > shot.flashAt + .6",
                          "FF past the wide fires no shutter on the return leg")]:
         check(needle in src, f"street round26-cinematic: {why}", needle[:60])
     # Frank opener rework invariants: trigger in FRONT of the gate with
@@ -407,6 +407,8 @@ def main():
                          "east-crosswalk opening shifts authored keys, couple stays in frame"),
                         ("clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6)",
                          "skip return peaks ~13.5 m/s, not the 36 m/s whip"),
+                        ("clamp(CINE_CAM.pos.distanceTo(camPos) / 5, .8, 3.2)",
+                         "round28 cinematic: comfort skip return peaks ~7.5 m/s, reduced motion never whips home"),
                         ("no cine keypress is a walk command",
                          "held key during browse/returning cannot rescue-cancel or walk off"),
                         ("[2.3, [-4.2, 3.4, -36.2], [0.2, 3.2, -44.5], 67, .7]",
@@ -416,6 +418,25 @@ def main():
                         ("Math.abs(angDiff(yaw, 0)) > 1.2",
                          "opening pending while camera is east/west/north of her")]:
         check(needle in src, f"street round27-cinematic: {why}", needle[:60])
+    # Round28 cinematic invariants: extreme-framing opening stretches
+    # instead of whipping, skip latches before the return (refresh
+    # mid-return must not replay), comfort toggle is live, flash glints
+    # at the photographer spot, held finger survives the shot.
+    for needle, why in [("CINE_CAM.tScale = 1 / scale",
+                         "extreme yaw/zoom/pitch opening stretches to 17.4 s max, peaks ~9-11 m/s not 14-17"),
+                        ("if (CINE_CAM.id === 'opening') cineCamMarkOpeningSeen()",
+                         "skip latches once-per-session at the skip, refresh mid-return never replays"),
+                        ("_comfortMQ.addEventListener",
+                         "OS reduced-motion toggle applies mid-session, no reload"),
+                        ("flashPos: [2.3, 1.75, -52.4]",
+                         "tree flash at the photographer angle spot, not a centre-frame orb"),
+                        ("flashPos: [0, 1.75, 5.3]",
+                         "arch flash at the photographer spot south of the couple"),
+                        ("origin tracks the held finger",
+                         "finger held through a cine shot re-anchors after it, never dead until re-touch"),
+                        ("[7.6, [-7.35, 14.65, -50.6]",
+                         "tower hold ends .3 s earlier, return corridor peak 10.9 -> 10.4 m/s")]:
+        check(needle in src, f"street round28-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
