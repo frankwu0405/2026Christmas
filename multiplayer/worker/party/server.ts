@@ -97,6 +97,7 @@ export class ChristmasTown extends Server<Env> {
         if (typeof msg[k] !== "number" || !isFinite(msg[k])) return;
       }
       if (Math.abs(msg.x) > 200 || Math.abs(msg.z) > 200 || msg.y < -5 || msg.y > 60) return;
+      msg.speed = Math.min(5, Math.max(0, msg.speed));   // clamp, never broadcast a state the partner's validator would drop whole
       if (msg.act !== null && msg.act !== undefined &&
           (typeof msg.act !== "string" || !/^[a-z0-9-]{1,40}$/.test(msg.act))) msg.act = null;
       if (msg.actNonce !== null && msg.actNonce !== undefined &&

@@ -4473,6 +4473,7 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost =
 canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; clock.getDelta();
   window.__loadFailed = 0; window.__beat('ready');
   if (frame.shown) $('load').classList.add('off'); else $('load').innerHTML = '<p>Lighting up Christmas Town…</p>';
+  GOV.ema = 16.7;   // pre-loss EMA is stale evidence: without this the first post-restore window demoted a SECOND tier on the old slowdown, not on new samples
   applyTier(GOV.tier + 1); });   // come back one tier lighter: whatever exhausted the GPU is still nearby
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length, zonesOn: ZONES.filter(z => z.on).length, zones: ZONES.length, tier: GOV.tier, dpr: DPR, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }),
   place: (x, z, y0, p = .3, h = null, frankMark = null, zoomStop = null, lift = 0) => { PV.x = PV.z = PV.sp = 0; P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI;
@@ -5315,7 +5316,9 @@ $('tnext').onclick = () => {
   const st = TOUR[tourI], mid = window.MEM ? MEM.isMidnight : !!window.__midnightFallback;
   if (st && st.corner && !mid) {   // leaving the corner runs the real midnight, so cinema/hotpot are post-midnight in world state too
     tourBusy = true; tourPendingPrev = tourI; clearSay();   // close/join/save during the clock keeps the corner, not the previous stop
-    const go = () => { tourBusy = false; if (tourOn()) tourGo(tourI + 1); };
+    const cornerGen = tourGen;
+    const go = () => { if (cornerGen !== tourGen) return;   // closed (and maybe reopened) during the midnight card: tourClose/tourGo own busy+index now — advancing here skipped the resumed corner stop unseen and cleared the reopen fade's busy flag
+      tourBusy = false; if (tourOn()) tourGo(tourI + 1); };
     const boom = () => { firework(22, 9.0, -131.5, 3, 1.1, .8);   // facade bursts, in frame at the corner (option A)
       setTimeout(() => firework(22, 9.0, -131.5, 3, 1.1, .8), 900); };
     const start = () => { if (window.MEM) MEM.midnight(boom, go);   // boom at the 00:00 flip, teleport only after the midnight card
@@ -5452,9 +5455,9 @@ const setHolding = (e, v) => {   // true/false = legacy itemKind; a string names
    post sells something else (cocoa/bakery/choc/books/popcorn), so it stays
    hidden until a post is tagged giftPost. */
 function crPropOn(e, group, want) {
-  if (e.m === 'photographer') return true;   // only ever at a photo spot doing the job: camera stays in hand through check/move/aim/shoot/relax (never wandering with it)
   if (e.propBlankT > 0) return group === 'briefcase';   // just handed the item over: baked twin blanked so keeper + customer never hold duplicates
-  if (e.reactT > 0 && e.m !== 'performer') return group === 'briefcase';
+  if (e.reactT > 0 && e.m !== 'performer') return group === 'briefcase';   // wave hides the camera too (the photographer early-return below used to sit ABOVE this, making the wave-hide unreachable: he waved with the camera in his waving hand)
+  if (e.m === 'photographer') return true;   // only ever at a photo spot doing the job: camera stays in hand through check/move/aim/shoot/relax (never wandering with it)
   switch (e.m) {
     case 'businessman': return group === 'briefcase' ? e.seat === undefined && !['photo', 'cheer', 'clap'].includes(e.pose)
       : group === 'phone' ? (want === 'commute' || e.pose === 'lookdown') && !e.holding && e.seat === undefined : false;
@@ -7444,7 +7447,7 @@ const SFX = (() => {
     { src: 'assets/music-3-carol-bells.mp3', title: 'Carol of the Bells', trim: 1.38, start: 6, cueAt: 120 },
     { src: 'assets/music-4-miniature-overture.mp3', title: 'Miniature Overture', trim: .52 }];
   const XFADE = 4; // seconds of crossfade between tracks
-  let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, crossfading = false, crossfadeUntil = 0, lastPlayTry = 0;
+  let decks = [], activeDeck = 0, trackIdx = 0, musicStarted = false, musicDead = false, crossfading = false, crossfadeUntil = 0, lastPlayTry = 0;
   let pendingResume = null;   // refresh/tab-eviction: resume the track+position she left, not Waltz from the top every time
   const badAt = new Map(); let pendingLabel = null;   // bad tracks expire: one transient MP3 error must not silence a track (or all music) for the session
   const isBad = i => badAt.has(i) && performance.now() - badAt.get(i) < 60000;
@@ -7769,7 +7772,7 @@ const SFX = (() => {
     pendingResume = null;   // a midnight cue (Overture) outranks the resumed track
     const first = cued >= 0 ? cued : resume ? resume.idx : isBad(0) ? nextIdx(0) : 0;
     if (first < 0) return;
-    musicStarted = true; trackIdx = first; activeDeck = 0;
+    musicStarted = true; musicDead = false; trackIdx = first; activeDeck = 0;
     if (resume && resume.at > 1) decks[0].resumeAt = resume.at;   // canplay seeks there; startTrack's start offset must not fight it
     startTrack(decks[0], first, 2.5);
     if (resume && resume.at > 1 && decks[0].audio.readyState >= 1)
@@ -7801,7 +7804,7 @@ const SFX = (() => {
     const ni = toIdx >= 0 ? toIdx : nextIdx(trackIdx);
     if (ni < 0) { for (const d of decks) { d.audio.pause();   // silence BOTH decks first: an audible deck left playing overlaps the restarted track 0 on deck 0
         if (ac) { d.gain.gain.cancelScheduledValues(ac.currentTime); d.gain.gain.setValueAtTime(.0001, ac.currentTime); } }
-      crossfading = false; badAt.clear(); musicStarted = false; return; } // every track failed: forget the failures so a later arch crossing really retries
+      crossfading = false; badAt.clear(); musicStarted = false; musicDead = true; return; } // every track failed: forget the failures so a later arch crossing really retries
     const from = decks[activeDeck], to = decks[1 - activeDeck];
     trackIdx = ni; crossfading = true; crossfadeUntil = performance.now() + fade * 1000 + 400;
     const t = ac.currentTime;
@@ -8069,7 +8072,7 @@ const SFX = (() => {
   updateButton();
   return { tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, restoreMusic, pianoSeated: pianoSeatedNow, bed: () => nightBed,
     state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
-      musicStarted, crossfading, badTracks: [...badAt.keys()].filter(isBad),
+      musicStarted, musicDead, crossfading, badTracks: [...badAt.keys()].filter(isBad),
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
       readyState: decks.length ? decks[activeDeck].audio.readyState : 0,
       currentTime: decks.length ? decks[activeDeck].audio.currentTime : 0,
@@ -15505,7 +15508,7 @@ const saveState = () => { if (!XT_PERSIST) return; try {
           who: ACT.held.get(DYN.ticket)?.person === PEOPLE.frank ? 'frank'
             : DYN.ticket.userData.pocketedIn || 'sydney' } : null,   // held ticket/stub (or staff-held mid-scan: show is set) returns to the pocket, Frank never pays twice
     music: window.__sfx ? (() => { const st = __sfx.state();
-      return st.musicStarted ? [st.trackIdx, Math.round(st.currentTime)] : prev.music || null; })() : prev.music || null,
+      return st.musicStarted ? [st.trackIdx, Math.round(st.currentTime)] : st.musicDead ? null : prev.music || null; })() : prev.music || null,   // all-tracks-failed: drop the stale resume record instead of resurrecting the dead track next load; not-yet-started (arch uncrossed) keeps it
     mem: window.MEM && MEM.snapshot ? MEM.snapshot() : prev.mem }));
 } catch (e) {} };
 window.__xtSave = saveState;   // pay latches save immediately: a crash inside the 2 s interval (no pagehide/visibility save) must not eat what Frank just paid for
