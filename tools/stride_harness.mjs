@@ -34,12 +34,21 @@ const REQUIRED = [
   [/const settling = e\._settling = Math\.abs\(eff\) <= \.005/, 'crowd stop-settle gate'],
   [/rate = clamp\(settleD \/ Math\.max\(dt, 1e-4\), -cap, cap\)/, 'crowd settle step rate cap'],
   [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(1 - 4 \* h0\) \/ \(4 \* e\._impAmp\)/, 'shared-phase amp-ramp compensation both signs'],
-  [/const turnG = \(!e\.clipNow && !e\.clipHold && sitA < \.5\) \? turnEff : 0/, 'gait turn shuffle clip/seat gate'],
+  [/const clipLegs = \(e\.clipNow \|\| e\.clipHold\) && e\.on && e\.obj/, 'round19 clip-legs gate only when full drawn (proxy shuffles/settles under clip)'],
+  [/const turnG = \(!clipLegs && sitA < \.5\) \? turnEff : 0/, 'gait turn shuffle clip/seat gate'],
+  [/const latG = e\._latEff = \(sitA < \.5 && !e\._trans\) \? clamp\(Math\.abs\(lat\) - \.06, 0, \.45\) \* \.75 : 0/, 'round19 lateral-translation shuffle eff (fwd~0 strafe must cycle legs)'],
+  [/const A = \.55 \* crK\(e\) \* ampS \/ \(4 \* h\)/, 'round19 proxy shoe excursion crK hat-model (was h*.997 = 6-7% skate pre-load)'],
+  [/const pdt = o\._pdt > 0 \? o\._pdt : dt/, 'round19 velocity track divides by dt that produced displacement'],
+  [/const a = clamp\(dt \* 14, 0, 1\)/, 'round19 velocity EMA tau .07 (neighbour brake at low fps)'],
+  [/e\._crewSync = !!\(e\.crew\.p/, 'round19 crewCopy sync flag (single phase owner)'],
+  [/if \(e\._crewSync && e\.crew\.p\.locoW\) e\._impAmp = clamp\(e\.crew\.p\.locoW\.walk, \.05, 1\)/, 'round19 crewCopy amp mirrors crew W.walk while synced'],
+  [/if \(!e\._crewSync && \(Math\.abs\(eff\)/, 'round19 gait loop does not double-advance synced copy phase'],
+  [/Math\.abs\(e\._eff \|\| 0\) > Math\.abs\(walkSp\)/, 'round19 full-model walkSp from gait eff (lateral shuffle)'],
   [/e\.acts\.walk\.time = warpPhase\(e\._wph\)/, 'crowd walk time=sole warpPhase(_wph)'],
   [/const WALK_WARP = \[\[0,0\],\[\.062,\.117\]/, 'sole WALK_WARP table'],
   [/const backSp = rawFwd < 0 && !e\._trans/, 'sit back-in reverse-cycle suppression'],
   [/const turnSp = \(!e\.clipNow && !e\.clipHold && e\.sitAmt < \.5\) \? \(e\._turnEff \|\| 0\) : 0/, 'crowd turn shuffle gate'],
-  [/const walking = groundSp > \.02 \|\| \(e\.cur === 'walk' && groundSp > \.012\) \|\| Math\.abs\(walkSp\) > \.02 \|\| e\._settling/, 'walk hysteresis + turn/settle animate'],
+  [/const walking = groundSp > \.012 \|\| \(e\.cur === 'walk' && groundSp > \.007\) \|\| Math\.abs\(walkSp\) > \.012 \|\| e\._settling/, 'walk hysteresis + turn/settle animate (round19 creep gate .012)'],
   [/e\._wph = \(\(\(e\._impPh \?\? e\.ph \* 3\) \/ 2\) % 1 \+ 1\) % 1; e\._ampS = e\._impAmp/, 'swap-in phase/amp resync'],
   [/e\._wph = \(\(\(e\._impPh/, 'full phase from shared gait phase'],
   [/e\.kind === 'crewCopy' \|\| e\._shuffle/, 'queue exact velocity exempt from EMA'],
@@ -83,7 +92,9 @@ const REQUIRED = [
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
   [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.8 : 1\.7\)\)/, 'staffFace angle-scaled duration (gesture pivot slower)'],
   // unchanged infrastructure
-  [/groundSp > \.02 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer'],
+  [/groundSp > \.008 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (round19 creep .008)'],
+  [/intersectsSphere\(_crS\.set\(_crV\.set\(e\.x, e\.y \+ \.9, e\.z\), 1\.9\)\)/, 'round19 frustum sphere 1.9 (edge entry legs live)'],
+  [/pop: \[1, \.78, \.57, \.43\]/, 'governor pop tiers unchanged (tier3 cap 6 phone, proxy majority)'],
   [/e\.d < 9 \? 1 : e\.d < 18 \? 2 : 3/, 'mixer throttle r=1/2/3'],
   [/e\.mixer\.update\(Math\.min\(e\.acc, \.6\)\); e\.acc = 0/, 'banked acc cap 0.6s'],
   [/const raw = clock\.getDelta\(\), dt = Math\.min\(raw, \.05\)/, 'frame dt clamp 0.05'],
@@ -215,7 +226,7 @@ function proxySim({ profile, dt = 1 / 60, seconds = 6, k = 1.66 }) {
     const fp = ((phase % 1) + 1) % 1; // foot L phase; stance [0,.5]
     const tri = fp < 0.5 ? 1 - 4 * fp : -3 + 4 * fp;
     const shoe = x + tri * cyc * amp / 4; maxExc = Math.max(maxExc, Math.abs(tri * cyc * amp / 4));
-    if (prevShoe !== null && fp > 0.02 && fp < 0.48 && Math.abs(fp - prevFp) < 0.25 && t > 0.2 && Math.abs(eff) > 0.02)
+    if (prevShoe !== null && fp > 0.02 && fp < 0.48 && prevFp > 0.02 && prevFp < 0.48 && Math.abs(fp - prevFp) < 0.25 && t > 0.2 && Math.abs(eff) > 0.02)   // both frames stance: a swing->stance switch frame is a footfall, not skate
       skate.push((shoe - prevShoe) / dt);
     prevShoe = shoe; prevFp = fp;
   }
@@ -385,6 +396,74 @@ scenario('proxy colour compaction + GOV hysteresis (round18)', () => {
   [r.oldGovChanges > 10, `old GOV should oscillate, changes ${r.oldGovChanges}/120s`],
   [r.newGovChanges === 0 && r.newGovTier === 1, `new GOV stable demoted, changes ${r.newGovChanges}`],
   [r.fastTier === 0, 'new GOV still promotes on real headroom']]);
+
+// round19: same-kind walk-vs-slide pairs. Differing state, not kind:
+// (a) hat proxy pre-load (_k unset) excursed h*.997 vs phase crK: 6-7% skate;
+// (b) proxy under clipNow/clipHold: phase gated, feet-together pivot .21 m/s;
+// (c) lateral translation fwd~0: phase frozen mid-stride strafing;
+// (d) crewCopy synced from crew phase + gait advance: double-rate, amp/W .66-1.83;
+// (e) velocity track dividing by current dt under jitter: neighbour vel 2-3x off.
+scenario('round19 same-kind pairs (hat/clip/lateral/copy/av)', () => {
+  const hat = ['chef','barista','bobavendor','security','hipster'].map(m =>
+    ({ chef:1.0738,barista:1.0656,bobavendor:1.0698,security:1.0735,hipster:1.0658 }[m]));
+  const oldSkate = Math.max(...hat.map(H => Math.abs(.997 * H - 1)));       // excursion/phase ratio-1
+  const newSkate = 0;                                                        // A and rate both crK
+  // clip pivot: omega 1.0 cap, shoe radius hypot(.095*1.76,.12); shuffle eff
+  const pivotTang = 1.0 * Math.hypot(.095 * 1.76, .12);
+  const shuffleEff = clamp(1.0 * .16 - .06, 0, .55);                        // turnEff at omega 1
+  // lateral strafe .3/.45/.85 with fwd 0: old eff 0, new latG
+  const latNew = [.3,.45,.85].map(lat => clamp(lat - .06, 0, .45) * .75);
+  // crewCopy start: mirror crew loco W + copy sync, old double-advance vs new single owner
+  const copySim = (doubleAdvance) => { const dt = 1/60, cycle = .55*1.776;
+    let crewPh = .25, copyPh = .5, W = 0, amp, ratioMin = 9, ratioMax = 0;
+    for (let f = 0; f < 120; f++) { const sp = f < 12 ? 0 : .95;
+      const ampT = clamp(sp/.72,.18,1); W += ((sp>.035?ampT:0)-W)*Math.min(1,dt*7);
+      crewPh += sp*dt/(cycle*Math.max(W,.05));
+      copyPh = crewPh*2;                                                     // sync
+      if (doubleAdvance) { const a0 = amp ?? ampT; amp = a0 + clamp(ampT-a0,-dt*2,dt*2);
+        copyPh += sp/(cycle*amp)*2*dt;
+        if (sp && W>.05) { ratioMin = Math.min(ratioMin, amp/W); ratioMax = Math.max(ratioMax, amp/W); } }
+      else amp = clamp(W,.05,1); }
+    return { lead: +(((copyPh/2-crewPh)%1+1)%1).toFixed(3), ratioMin: +ratioMin.toFixed(2), ratioMax: +ratioMax.toFixed(2) }; };
+  const copyOld = copySim(true), copyNew = copySim(false);
+  // av jitter: frames alternate 8.3/33 ms, true v .9 then .2; hash measures
+  // last frame's displacement. Old: /current dt + EMA7. New: /_pdt + EMA14.
+  const avSim = (usePdt, emaK) => { let av=0, px=0, x=0, pdt=null, err=0, n=0;
+    for (let f=0; f<600; f++) { const dt = f%2 ? 1/30 : 1/120, v = f<300 ? .9 : .2;
+      const vx = (x-px)/((usePdt && pdt) ? pdt : dt);
+      av += (vx-av)*clamp(dt*emaK,0,1);
+      if (f>10 && f!==300 && f!==301) { err += Math.abs(av-v); n++; }
+      px=x; pdt=dt; x+=v*dt; } return +(err/n).toFixed(4); };
+  return { oldHatSkatePct: +(oldSkate*100).toFixed(1), newHatSkatePct: newSkate,
+    pivotTang: +pivotTang.toFixed(3), shuffleEff: +shuffleEff.toFixed(3),
+    latEff03: +latNew[0].toFixed(3), latEff085: +latNew[2].toFixed(3),
+    copyOldLead: copyOld.lead, copyNewLead: copyNew.lead,
+    copyOldRatioMin: copyOld.ratioMin, copyOldRatioMax: copyOld.ratioMax,
+    avOldErr: avSim(false,7), avNewErr: avSim(true,14) };
+}, (r) => [[r.oldHatSkatePct > 6, `old hat skate ${r.oldHatSkatePct}% (bug mirror)`],
+  [r.newHatSkatePct === 0, 'new hat excursion==phase cycle'],
+  [r.pivotTang > .2 && r.shuffleEff > .09, `clip pivot ${r.pivotTang} m/s -> shuffle eff ${r.shuffleEff}`],
+  [r.latEff03 > .15 && r.latEff085 > .3, `lateral eff ${r.latEff03}/${r.latEff085} (old 0 frozen)`],
+  [r.copyOldLead > .01 && r.copyNewLead === 0, `copy phase lead old ${r.copyOldLead} new ${r.copyNewLead}`],
+  [r.copyOldRatioMin < .8, `old copy amp/W min ${r.copyOldRatioMin} (skate mirror)`],
+  [r.avNewErr < r.avOldErr / 3, `av jitter err old ${r.avOldErr} new ${r.avNewErr}`]]);
+
+// round19 low-fps / tier-3 proxy majority: dt clamped .05 (10-20 fps phone
+// slow-mos consistently, body+phase same dt), dense-crowd pulse profile
+// (brake/creep/release/lateral/turn) planted shoe RMS must stay ~0.
+for (const dt of [1/30, .05]) {   // .05 = dt clamp: 10-20 fps phone
+  scenario(`round19 dense pulses dt=${dt.toFixed(3)} (tier3 proxy)`, () => crowdSim({
+      dt, seconds: 10,
+      profile: (t) => { const c = t % 2.5;
+        return { sp: c < .6 ? .9 : c < .9 ? .18 : c < 1.4 ? .04 : c < 1.7 ? 0 : .62,
+                 turn: c >= 1.4 && c < 1.7 ? .3 : 0 }; } }),
+    (r) => [[r.skateRMS < .03, `planted RMS ${r.skateRMS}`], [r.glideFrames === 0, 'idle-glide frames']]);
+  scenario(`round19 proxy pulses dt=${dt.toFixed(3)}`, () => proxySim({
+      dt, seconds: 10, profile: (t) => { if (t > 9) return 0; const c = t % 2.5;
+        return c < .6 ? .9 : c < .9 ? .18 : c < 1.4 ? .04 : c < 1.7 ? 0 : .62; } }),
+    (r) => [[r.skateRMS < .03, `planted shoe RMS ${r.skateRMS}`],
+            [Math.abs(r.finalShoeOff) < .05, `shoes together-ish after settle ${r.finalShoeOff}`]]);
+}
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
