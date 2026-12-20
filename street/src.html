@@ -9588,7 +9588,8 @@ function bagsAsideSteps(at = null) {
 function bagsAttachSteps() {   // only bags set aside for THIS sit/action teleport-free reattach
   if (!ACT.bagsDown || !ACT.bagsAside) return [];
   return [procStep('frank', 'pullchair', .5, false, 1.0),
-    doStep(() => { ACT.bagsAside = false; attachAllBags(); })]; }
+    doStep(() => { ACT.bagsAside = false; attachAllBags();
+      if (ACT.bagsDown) { ACT.bagsAside = true; watchBagsPickup(); } })]; }   // attach fell short (retry farewell from the gathering mark, >1 m from the bags): watcher still fetches, never stranded with the flag cleared
 function bagsAttachNowSteps(had) {   // authored while bags still in hand; checks at run time, beside wherever Frank stands then
   if (!had) return [];
   return [procStep('frank', 'pullchair', .5, false, 1.0),
@@ -11086,12 +11087,15 @@ function rsvDinnerChatTick(dt) {
     RSV_CHAT.t = Math.min(RSV_CHAT.t, .8); return; }
   const busy = p => (p.proc && !p.proc.carry) ||
     [...ACT.held.values()].some(h => h.person === p);
-  if (busy(s) || busy(f)) { RSV_CHAT.t = Math.max(RSV_CHAT.t, .4); return; }
+  const bs = busy(s), bf = busy(f);
+  if (bs && bf) { RSV_CHAT.t = Math.max(RSV_CHAT.t, .4); return; }
   if ((RSV_CHAT.t -= dt) > 0) return;
   const turn = RSV_CHAT.turn++;
   const laugh = turn % 3 === 2;
   const dur = laugh ? 2.3 : 3.7;
-  if (laugh) { procHold(s, dur, POSES.chatLaugh, 'dineChatLaugh');
+  if (bs || bf) {   // one hero in an explicit beat (Frank scanning the bill, a held glass): the free one still listens/laughs, never frozen beside him
+    procHold(bs ? f : s, dur, laugh ? POSES.chatLaugh : POSES.chatListen, laugh ? 'dineChatLaugh' : 'dineChatListen'); }
+  else if (laugh) { procHold(s, dur, POSES.chatLaugh, 'dineChatLaugh');
     procHold(f, dur, POSES.chatLaugh, 'dineChatLaugh'); }
   else { const sydTalks = turn % 2 === 0;
     procHold(sydTalks ? s : f, dur, POSES[turn % 4 === 1 ? 'chatTalkL' : 'chatTalk'], 'dineChatTalk');
@@ -11160,12 +11164,22 @@ const wTransfer = (c, fn, pose) => { let t = 0, done = false; return { dur: .8,
 const wGrab = (c, prop, side, off = [0, -.05, .05], suppress = null) =>
   wTransfer(c, () => { if (c.p) attach(prop, c.p, side, off, 0, suppress); }, side === 'L' ? 'reachL' : 'reach');
 const wPut = (c, prop, at, ry = 0) => wTransfer(c, () => detach(prop, at, ry), 'pullchair');   // both hands forward to set it down
-const wWait = c => [staffWalk(c, () => wPath(c, 'wait'), 1.45), staffFace(c, -25.8, -45.4, .9)];
+const WAIT_ARC = [[-23.7, -47.4], [-23.85, -48.3]];   // east + south of the door post, clear of the easel and door leaf
+const wWaitLane = c => {
+  if (Math.hypot(c.x - WT.wait[0], c.z - WT.wait[1]) < .35) return [];   // already at the post: no loop to re-lock
+  if (c.z < WT.wait[1] - .1) return wPath(c, 'wait');   // hall/door/bar/pass: northbound into the post, already facing the table
+  // from the table side the direct lane arrives heading south-east, then
+  // staffFace pivoted him ~171° in place at the post — the twirl before
+  // locking in. Arc east and south of the post instead, so the final leg
+  // heads north-west and he arrives already facing the couple.
+  const base = wPath(c, 'wait').filter(p => Math.hypot(p[0] - WT.wait[0], p[1] - WT.wait[1]) > .01);
+  return [...base, ...WAIT_ARC, WT.wait]; };
+const wWait = c => [staffWalk(c, () => wWaitLane(c), 1.45), staffFace(c, -25.8, -45.4, .55)];
   // await instructions by the reserved-room door, facing the couple across
   // the room — NOT at the table service mark (.82 m from the centre, inside
   // the table CIRC, where arrival steering orbited him round the cloth and
   // he then stood right beside them between every beat). WT.wait is open
-  // floor ~2.9 m out: one direct lane in, one eased turn to face the table.
+  // floor ~2.9 m from the table centre (~2.55 m from Sydney), by the door.
 const pourStep = (c, clip, which) => { let from = 0;   // level rises through the pour, stream target named for heldTick alignment
   return par([wClip(c, clip, clip === 'wine' ? 1.9 : 1.7),
     step(clip === 'wine' ? 1.9 : 1.7, k => { const g = DYN[which];
@@ -11273,7 +11287,7 @@ function rsvCleanup(c, entries = []) {
     steps.push(wPut(c, e.prop, e.put, e.putRy || 0));
     if (e.after) steps.push(doStep(e.after));
   }
-  steps.push(staffWalk(c, () => wPath(c, 'wait'), 1.45), staffFace(c, -25.8, -45.4, .9));   // cleanup ends at the door post too, never parked beside the couple
+  steps.push(...wWait(c));   // cleanup ends at the door post too, never parked beside the couple, no pivot twirl on arrival
   return steps;
 }
 const rsvOpts = (c, entries, onCancel) => ({ checkpoint: true, homeStaff: false, keepStaffHold: true,
@@ -11457,7 +11471,7 @@ function seatBoth(c, setPhase = () => {}) {
       waiterSlide(c, CH.wWaitHome, 1.15, PI / 2)]),
     releaseChair(c),
     doStep(() => { setPhase('bothSeated'); RSV.stage = 'menu'; say2('Your reserved table · 你們的位子'); window.MEM && MEM.card('dine'); }),
-    staffWalk(c, [[-27.6, -46.6], [-25.8, -47.05], WT.wait], 1.45), staffFace(c, -25.8, -45.4, .9),   // seated: he withdraws to the door to await the menu tap
+    staffWalk(c, [[-27.6, -46.6], [-25.8, -47.05], ...WAIT_ARC, WT.wait], 1.45), staffFace(c, -25.8, -45.4, .55),   // seated: he withdraws to the door (arc in, no 151° pivot) to await the menu tap
   ];
 }
 function seatCancelCleanup(c, phase, leadOutHeroes, setPhase = () => {}) {
@@ -11893,7 +11907,7 @@ function rsvSeatedState() {
       staffWalk(c, [APP, ...TO_BAR_BILL], 1.55), staffFace(c, -18.15, -54.75, .45),   // no bartender shake at the bill/reader
       wPut(c, DYN.bill, [-18.15, WALK + 1.16, -54.9], 0), wPut(c, DYN.reader, [-18.15, WALK + 1.16, -54.6], 0),
       doStep(() => { RSV.stage = 'farewell'; }),
-      staffWalk(c, [...FROM_BAR_BILL.slice(0, -1), WT.wait], 1.5), staffFace(c, -25.8, -45.4, .9) ],   // paid: back to the door post, not beside the table (FROM_BAR_BILL ends APP, tableS)
+      staffWalk(c, [...FROM_BAR_BILL.slice(0, -1), WT.wait], 1.5), staffFace(c, -25.8, -45.4, .55) ],   // paid: back to the door post, not beside the table (FROM_BAR_BILL ends APP, tableS)
       cancelled => { if (!cancelled && done) done(); else refreshAct(); },   // ✕ on the bill never chains into an unpaid farewell
       rsvOpts(c, [
         { prop: DYN.bill, side: 'L', dest: 'barBill', put: [-18.15, WALK + 1.16, -54.9], tableAt: [-26.12, -45.3],
@@ -11956,7 +11970,10 @@ function rsvSeatedState() {
             wPut(c, chunk.props[1], homeOf(chunk.props[1]), chunk.props[1].userData.homeRy));
           clear.push(doStep(() => { RSV.onTable = RSV.onTable.filter(pr => !chunk.props.includes(pr)); }));
           if (ci + 1 < chunks.length) clear.push(
-            staffWalk(c, pass ? FROM_PASS : FROM_BAR, 1.5), staffFace(c, -25.8, -45.4, .45));
+            staffWalk(c, chunk.mixed || !pass ? FROM_BAR : FROM_PASS, 1.5), staffFace(c, -25.8, -45.4, .45));
+            // a mixed chunk ends at the BAR (pass put, then bar put): returning
+            // on FROM_PASS cut straight from the bar to the pass lane through
+            // the kitchen/front tables
         });
         if (stagedBottle) clear.push(
           staffWalk(c, () => [...wPath(c, 'mantelBottle')], 1.5), staffFace(c, -30.42, -46.35, .45),
@@ -11985,7 +12002,7 @@ function rsvSeatedState() {
       walkTo({ frk: [[-26.94, -44.65], [-25.8, -43.55], [-24.05, -44.3]], frkFace: -PI / 2 }),   // south side lane out
       par([slideChair('rsvW', [CH.wHome, -45.4, PI / 2], .8),
         waiterSlide(c, CH.wWaitHome, .8, PI / 2)]), releaseChair(c),
-      staffWalk(c, [[-27.6, -46.6], [-25.8, -47.05], WT.wait], 1.45), staffFace(c, -24.6, -45.4, .5)];
+      staffWalk(c, [[-27.6, -46.6], [-25.8, -47.05], ...WAIT_ARC, WT.wait], 1.45), staffFace(c, -24.6, -45.4, .5)];   // arc into the door post, no pivot twirl before the bow
       const leadTail = () => [
       staffFace(c, -24.6, -45.4, .5),
       wClip(c, 'bow', 1.6),   // one closing only: the good-night at the door, not a thank-you here as well
@@ -12027,9 +12044,9 @@ function rsvSeatedState() {
         { checkpoint: true, homeStaff: false, keepStaffHold: true, cancelSay: '稍等一下 · One moment',
           cleanup: () => {   // ✕: finish clearing honestly, then leave — stand tail only if someone is still seated
             const seated = PEOPLE.sydney?.base === 'sit' || PEOPLE.frank?.base === 'sit';
-            const t2 = [...(seated ? standTail() : []), ...rsvCleanup(c, clearEntries), ...leadTail()];
+            const t2 = [...rsvCleanup(c, clearEntries), ...(seated ? standTail() : []), ...leadTail()];
             for (const st of t2) st.noCancel = true;   // fresh steps, never re-run half-used tail closures
-            return t2; },   // stand FIRST, then clear, mirroring the normal tail: ✕ during wRejoin used to clear plates around seated bodies
+            return t2; },   // clear FIRST while seated, then stand — mirroring the normal tail (Frank: standing them first left them standing around waiting for him to finish clearing; ✕ during wRejoin must not reintroduce that)
           onCancel: () => { for (const e of clearEntries)   // force-cancel: props already home land their onTable/menus truth before any retry
             if (e.after && !ACT.held.has(e.prop) &&
                 Math.hypot(e.prop.position.x - e.put[0], e.prop.position.z - e.put[2]) < .4) e.after(); } });
