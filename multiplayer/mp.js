@@ -397,7 +397,12 @@
       const age = Math.min(now - b.at, 230) - 130; // ms past newest, capped ~100
       if (prev && age > 0 && b.at > prev.at) {
         const k = Math.min(age, 100) / (b.at - prev.at);
-        x = b.x + (b.x - prev.x) * k; y = b.y; z = b.z + (b.z - prev.z) * k; ry = b.ry;
+        // Burst delivery (two states 1 ms apart after a stall) made k ~100:
+        // cap the extrapolated offset at 100 ms of max speed, never metres.
+        let dx = (b.x - prev.x) * k, dz = (b.z - prev.z) * k;
+        const dl = Math.hypot(dx, dz);
+        if (dl > .5) { dx *= .5 / dl; dz *= .5 / dl; }
+        x = b.x + dx; y = b.y; z = b.z + dz; ry = b.ry;
       } else { ({ x, y, z, ry } = b); }
     } else {
       const k = (renderAt - a.at) / Math.max(1, b.at - a.at);

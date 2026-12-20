@@ -159,7 +159,7 @@ def main():
         check(needle in src, f"street round18: {why}", needle[:60])
     check("actPending.nonce !== ev.nonce || actActive || actArmed" in mp,
           "multiplayer round18: stale ack cannot double-run a beat")
-    check("!actActive && !actPending && actFree(sc)" in mp,
+    check("!actActive && !actPending && !actArmed && actFree(sc)" in mp,
           "multiplayer round18: start fallback never overrides a pending propose")
     # Round19 invariants: seated resting edibles (café table / cinema
     # armrest), boxed-unpaid cookie box and Frank's worn ears survive
@@ -279,6 +279,22 @@ def main():
     bmp = (repo / "tools/build_multiplayer.py").read_text(encoding="utf-8")
     check("sc.ACT.state === stateBefore" in bmp and "late/duplicate start" in bmp,
           "mp glue round23: actRun refusal vs pre-existing holding state + late-start suppress guard")
+    # Round24 invariants: hidden tour buttons inert, refund latch saved,
+    # film pick latched at pay + film audio under town mute/hide,
+    # MP burst extrapolation cap + armed-beat start guard.
+    for needle, why in [("if (!tourOn() || tourBusy || tourBlocked())",
+                         "hidden tour Next cannot run midnight/finish with no tour UI"),
+                        ("crash in the 2 s interval must not resurrect the paid credit",
+                         "refund clears pay latch and saves immediately"),
+                        ("FILM_PICK = film || FILM_PICK",
+                         "film pick latched at the pay tap, refresh keeps picked film"),
+                        ("the film <video> bypasses the WebAudio master",
+                         "film audio follows town mute/hide, pauses unseen")]:
+        check(needle in src, f"street round24: {why}", needle[:60])
+    check("cap the extrapolated offset at 100 ms of max speed" in mpjs,
+          "mp.js round24: burst-delivered states cannot extrapolate partner metres away")
+    check("armed for another beat: a stale/duplicate start" in bmp,
+          "mp glue round24: start fallback never runs over an armed beat")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

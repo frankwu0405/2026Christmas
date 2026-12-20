@@ -570,5 +570,22 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 16. round24: burst-delivered states (1 ms apart after a stall) must not
+// extrapolate the partner metres away (k = age/dt ~ 100 uncapped).
+{
+  const a = makeClient({ role: 'frank', room: 'burst1' });
+  const b = makeClient({ role: 'sydney', room: 'burst1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', x: 1, y: 0.2, z: 20, ry: 3, speed: 3, seq: 5000 });
+  a.clock.now += 1;
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', x: 1.2, y: 0.2, z: 20, ry: 3, speed: 3, seq: 5001 });
+  for (let i = 0; i < 30; i++) a.tick();
+  ok(a.remotes.at(-1).x > 1.2 && a.remotes.at(-1).x <= 1.71,
+     'burst states: extrapolation capped at 100 ms of max speed, no metre-scale jump');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
