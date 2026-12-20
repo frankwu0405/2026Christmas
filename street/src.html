@@ -4181,6 +4181,35 @@ function moveCars(dt) {
   carBody.instanceMatrix.needsUpdate = carDet.instanceMatrix.needsUpdate = true;
   carTail.instanceMatrix.needsUpdate = taxiSign.instanceMatrix.needsUpdate = true;
 }
+// moving cars are bodies for the heroes too (round31): parked cars already
+// sit in BLK, but a stopped taxi at the crosswalk was solid only to the
+// camera -- Sydney could walk into its flank and phase through the body,
+// Frank's follow path likewise. Least-penetration push-out on the same
+// 2.15/.9 half extents the camera uses, expanded by a .3 body radius; the
+// pushed spot must be standable, else try the other axis, else revert to
+// the pre-step spot. Returns the push normal in _carN so the caller can
+// kill the inward velocity component (no grinding along the flank).
+const _carN = [0, 0];
+function carPush(o, y, ox, oz) {
+  _carN[0] = 0; _carN[1] = 0;
+  if (y >= 1.9) return _carN;   // bridge/terrace above the roof sign: no body contact
+  for (const car of CARS) {
+    if (car.park) continue;   // parked already solid via BLK/support
+    const cx = car.ax === 'x' ? car.p : car.c, cz = car.ax === 'x' ? car.c : car.p;
+    const hx = (car.ax === 'x' ? 2.15 : .9) + .3, hz = (car.ax === 'x' ? .9 : 2.15) + .3;
+    const dx = o.x - cx, dz = o.z - cz;
+    if (Math.abs(dx) >= hx || Math.abs(dz) >= hz) continue;
+    const px = hx - Math.abs(dx), pz = hz - Math.abs(dz);
+    const sx = dx !== 0 ? Math.sign(dx) : (ox <= cx ? -1 : 1);
+    const sz = dz !== 0 ? Math.sign(dz) : (oz <= cz ? -1 : 1);
+    const tryX = () => { const nx = cx + sx * hx; if (support(nx, o.z, y) !== null) { o.x = nx; _carN[0] = sx; _carN[1] = 0; return true; } return false; };
+    const tryZ = () => { const nz = cz + sz * hz; if (support(o.x, nz, y) !== null) { o.z = nz; _carN[0] = 0; _carN[1] = sz; return true; } return false; };
+    if (!(px < pz ? (tryX() || tryZ()) : (tryZ() || tryX()))) {
+      if (Math.abs(ox - cx) >= hx || Math.abs(oz - cz) >= hz) { o.x = ox; o.z = oz; }   // both exits in furniture: never end the step inside the car
+    }
+  }
+  return _carN;
+}
 
 /* ---------- falling snow ---------- */
 // interior boxes for the snow mask: every zoned room (shops/atrium/lobby/cinema) + canopies
@@ -4598,6 +4627,8 @@ function frame() {
         else { P.x = px; P.z = pz;
           const inward = PV.x * dx / d + PV.z * dz / d;   // kill the into-body velocity, keep tangential slide: undamped PV re-rammed wall/two-body pockets to net zero
           if (inward < 0) { PV.x -= inward * dx / d; PV.z -= inward * dz / d; } } } });
+    { const cn = carPush(P, Y, ox, oz);   // moving cars are bodies too (round31): a taxi stopped at the crosswalk no longer lets her phase through its flank
+      const inw = PV.x * cn[0] + PV.z * cn[1]; if (inw < 0) { PV.x -= inw * cn[0]; PV.z -= inw * cn[1]; } }
     // actual ground speed (after collision) drives the stride, never the stick
     const inst = dt > 0 ? Math.hypot(P.x - ox, P.z - oz) / dt : 0;
     PV.sp += (inst - PV.sp) * Math.min(1, dt * 14);
@@ -5398,6 +5429,8 @@ function frankTick(dt) {
     { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // hard partner boundary, mirroring the crowd ring (mark is .62, ring .57)
       if (ed > .01 && ed < .57) { const px = P.x + ex / ed * .57, pz = P.z + ez / ed * .57;
         if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
+    { const cn = carPush(FR, FR.y, _hox, _hoz);   // handhold pair crossing the road: Frank is solid to a stopped taxi too (round31)
+      const inw = FR.vx * cn[0] + FR.vz * cn[1]; if (inw < 0) { FR.vx -= inw * cn[0]; FR.vz -= inw * cn[1]; } }
     FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);   // capped: uncapped exp peaked 9.4 rad/s on a 90deg handhold turn (shoe sweep 1.6 m/s)
     FR.sp += ((dt > 0 ? Math.hypot(FR.x - _hox, FR.z - _hoz) / dt : 0) - FR.sp) * Math.min(1, dt * 14);   // total-speed EMA for state only; stride feeds measured displacement below
     FR.hhSp = heroStride(p, FR.x - _hox, FR.z - _hoz, dt, FR.face, angDiff(_hof, FR.face));   // signed fwd + lat/turn shuffle: sidestep/reverse/pivot step, never glide
@@ -5432,6 +5465,7 @@ function frankTick(dt) {
           else { const mvx = FR.x - _tox, mvz = FR.z - _toz, inw = mvx * ex / ed + mvz * ez / ed;   // ring inside furniture: tangential slide only, never end the step inside someone
             if (inw < 0) { const tx2 = _tox + mvx - inw * ex / ed, tz2 = _toz + mvz - inw * ez / ed;
               if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = _tox; FR.z = _toz; } } } } });
+      carPush(FR, FR.y, _tox, _toz);   // tour mark walk crosses the road stop lane: solid to stopped taxis (round31)
       FR.face += clamp(angDiff(FR.face, Math.atan2(ux, uz)) * Math.min(1, dt * 10), -2.6 * dt, 2.6 * dt); }
     else FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 4), -2.6 * dt, 2.6 * dt);   // capped pivot (see handhold align)
     FR.sp = dt > 0 ? Math.hypot(FR.x - _tox, FR.z - _toz) / dt : 0;
@@ -5486,6 +5520,8 @@ function frankTick(dt) {
         if (inw < 0) { const tx2 = ox0f + mvx - inw * ox / od, tz2 = oz0f + mvz - inw * oz / od;
           if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = ox0f; FR.z = oz0f; }
           const vinw = FR.vx * ox / od + FR.vz * oz / od; if (vinw < 0) { FR.vx -= vinw * ox / od; FR.vz -= vinw * oz / od; } } } } });
+  { const cn = carPush(FR, FR.y, ox0f, oz0f);   // follow path never ends a step inside a moving/stopped car body (round31)
+    const inw = FR.vx * cn[0] + FR.vz * cn[1]; if (inw < 0) { FR.vx -= inw * cn[0]; FR.vz -= inw * cn[1]; } }
   FR.sp += ((dt > 0 ? Math.hypot(FR.x - ox, FR.z - oz) / dt : 0) - FR.sp) * Math.min(1, dt * 14);   // total-speed EMA for state only
   if (p.hhAmt > 0) p.handholdStride(0, dt, .55);
   p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, FR.lean, 'YXZ');
@@ -6618,6 +6654,15 @@ function crQueueKeeperHold(Q) {   // freeze/tourHold pauses phaseT, but the keep
   if (k.holdT !== undefined) k.holdT = Math.max(k.holdT, need);
   if (k.clipHold) k.clipHold.t = Math.max(k.clipHold.t, need);
   if (k.crew) k.crew.serveUntil = Math.max(k.crew.serveUntil || 0, T + need); }
+function crQueueWaitersPose(Q, dt, join) {   // capacity waiters wait like people in EVERY queue state (round31): the posing lived below the tourHold/freeze gates, so a waiter during a hero serve / tour stop stood as a statue with stale moving/av feeding gait + neighbour prediction. join=true only in the live branch: a held/frozen line never admits anyone.
+  _qWaitScratch.length = 0; let waiter = null;
+  for (const e of CROWD) if (e.qWait === Q) { _qWaitScratch.push(e); if (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0)) waiter = e; }   // one CROWD scan per queue, not three (round28 perf)
+  if (join && waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
+  for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
+    if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
+    e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29)
+    const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
+    e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
 function crQueueTick(dt) {
   for (const name in QUEUES) { const Q = QUEUES[name];
     // anyone taken inside by the hero interaction leaves the line for good (for now) --
@@ -6627,8 +6672,8 @@ function crQueueTick(dt) {
     // overrides over the act walk inside, and insideT only started at freeze-lift
     for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null;
       if (Q.phase === 'serving' && Q._serving === e) { Q.phase = 'wait'; Q.phaseT = 0; Q._serving = null; Q.timer = Q.serve * R(.8, 1.3); } }   // serving head called inside during the freeze: cancel the serve, never shift+leave-seq the NEXT member when phaseT lands this tick (round28)
-    if (Q.members.some(e => e.tourHold)) { crQueueKeeperHold(Q); continue; }   // held line freezes in place: no invisible shuffle into the tour mark
-    if (Q.freeze && Q.freeze()) { crQueueKeeperHold(Q);   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
+    if (Q.members.some(e => e.tourHold)) { crQueueKeeperHold(Q); crQueueWaitersPose(Q, dt, false); continue; }   // held line freezes in place: no invisible shuffle into the tour mark; capacity waiters still pose (round31)
+    if (Q.freeze && Q.freeze()) { crQueueKeeperHold(Q); crQueueWaitersPose(Q, dt, false);   // heroes are being served at this counter: the line waits (serving pauses too, phaseT holds), nobody shuffles through them
       { const heroQ = !!(window.__act && window.__act.state && window.__act.state.kind === 'queue');
         Q.members.forEach((e, i) => { if (e._shuffle) return; if (e.reactT > 0) { e.moving = 0; e.avx = 0; e.avz = 0; return; }   // waving member: no sway pose over the wave, no vacate glide   // hero shuffle step owns movers this frame (actTick ran first); everyone else still waits like a person -- skipping the whole line in hero-queue state left a mid-shuffle member's moving/av stale, marching in place until the first Shuffle tap
           const vt = heroQ ? null : (Q.vacateAll && Q.vacateAll[i]) || (i === 0 ? Q.vacate : null) || null;   // vacateAll: whole line steps aside (cinema hero lane runs through the slots); heroes in the lane: no vacate through them
@@ -6638,14 +6683,7 @@ function crQueueTick(dt) {
           const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;   // head faces the counter, the line faces forward
           if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 1.5); e.homeRy = e.ry; }); }
       continue; }
-    { _qWaitScratch.length = 0; let waiter = null;
-      for (const e of CROWD) if (e.qWait === Q) { _qWaitScratch.push(e); if (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0)) waiter = e; }   // one CROWD scan per queue, not three (round28 perf)
-      if (waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
-      for (const e of _qWaitScratch) { if (e.qWait !== Q) continue;   // just joined: queue-member branch below owns them
-        if (e.reactT > 0) { if (!e._shuffle) { e.moving = 0; e.avx = 0; e.avz = 0; } continue; }   // waving capacity waiter: same av rule, pose owned by the wave
-        e.moving = 0; e.avx = 0; e.avz = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (av too: stale lane velocity fed neighbour prediction, round29) (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
-        const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
-        e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
+    crQueueWaitersPose(Q, dt, true);   // live line: earliest waiter joins a freed slot, the rest pose (round31 helper, same rules under freeze/tourHold without joining)
     const head = Q.members[0];
     if (Q.phase === 'serving') {   // order -> make -> handover: server reacts first, item lands in the head's extended hand
       Q.phaseT -= dt;
@@ -7423,7 +7461,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : e._itemK ?? 1);
         obj.scale.setScalar(Math.max(.001, ks)); } } }
   for (const o of impItems) if (!o.used) o.obj.visible = false;
-  if (skipSig !== _impColSig) { _impColSig = skipSig; if (skipped) impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29)
+  if (skipSig !== _impColSig) { _impColSig = skipSig; impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29). Recolour on EVERY signature change incl. back to zero skipped (round31): the old `if (skipped)` gate left compacted colours on shifted indices when the skip set emptied before the next pick
   impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
   impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shin.count = impParts.shoe.count = w * 2;
   for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
@@ -17510,7 +17548,7 @@ function blobTick() {
   for (const c of CREW) if (c.on && c.p) blobPut(c.x, c.y, c.z, c.ry);
   for (const e of CROWD) if (e._live && e.obj) blobPut(e.x, e.y, e.z, e.ry, e.sitAmt > .5 ? .72 : 1);   // seated: smaller/softer, still on the floor
   for (const e of impList) { if (e.tourHold || (e._live && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // held actor: no shadow for the hidden body (round30, tourTick holds after crowdTick, blobTick runs after tourTick); stale impList entry whose full model just landed already got its blob above: double-dark shadow until the next pick
-    blobPut(e.x, e.y, e.z, e.ry, e.seat !== undefined ? .72 : 1); }   // proxies grounded too: no shadow read as floating grey ghosts
+    blobPut(e.x, e.y, e.z, e.ry, (e.sitAmt ?? (e.seat !== undefined ? 1 : 0)) > .5 ? .72 : 1); }   // proxies grounded too: no shadow read as floating grey ghosts; seated scale by sitAmt like the full tier above (round31: seat-defined seq sitters standing at their mark got the small seated blob, popping at the tier swap)
   BLOBS.count = _blobN; BLOBS.instanceMatrix.needsUpdate = true;
 }
 

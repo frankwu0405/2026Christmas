@@ -55,6 +55,7 @@
     _pendingEmote: null, _pendingHandhold: null, _lastEmoteAt: 0, _lastEmoteName: null,
     _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
     _pendingAct: null, _lastActKey: '', _lastActAt: 0, _roomFullTries: 0,
+    _reconnectPending: false, _lastReconnectAt: 0,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -197,7 +198,8 @@
         try { if (MP._ws) MP._ws.close(); } catch (_) {}
         MP._ws = null;
         status('reconnecting');
-        setTimeout(() => { if (gen === MP._gen && !MP._closed && !MP._suspended) connectWs(); }, 2000);
+        MP._reconnectPending = true;
+        setTimeout(() => { MP._reconnectPending = false; if (gen === MP._gen && !MP._closed && !MP._suspended) connectWs(); }, 2000);
         return;
       }
       if (code !== 'error') {
@@ -386,6 +388,19 @@
   // displacement so stride matches ground movement.
   MP.tick = function (dt) {
     const now = performance.now();
+    // Reconnect watchdog (round31): a socket that closed while offline
+    // schedules NO timer -- recovery relied solely on the 'online' event.
+    // If that event is missed (flaky radio handover, bfcache quirks) the
+    // client sat 'offline' forever with the network back. Tick is the one
+    // always-running clock: reconnect when online with no socket and no
+    // backoff/room-full timer already pending (never defeat the backoff).
+    if (MP._inited && MP._server && !MP._bc && !MP._closed && !MP._suspended &&
+        !MP.terminal && !MP._reconnectPending && navigator.onLine &&
+        (!MP._ws || MP._ws.readyState > 1) && now - MP._lastReconnectAt > 2000) {
+      MP._lastReconnectAt = now;
+      MP._backoff = 500;
+      connectWs();
+    }
     // Real elapsed, not the caller's dt: the page caps dt at .05, so at
     // 10 fps displacement/dt doubled the rendered speed (legs cycled 2x
     // the ground travel on exactly the slow phones that need it least).
@@ -478,7 +493,8 @@
       status('reconnecting');
       const wait = MP._backoff * (0.7 + Math.random() * 0.6); // ±30% jitter
       MP._backoff = Math.min(8000, MP._backoff * 2);
-      setTimeout(() => { if (gen === MP._gen) connectWs(); }, wait);
+      MP._reconnectPending = true;
+      setTimeout(() => { MP._reconnectPending = false; if (gen === MP._gen) connectWs(); }, wait);
     };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
     // NB: backoff is NOT reset here — a room-full relay opens then closes,
