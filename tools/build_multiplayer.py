@@ -503,7 +503,7 @@ GLUE = r'''
   }, true);
 
   /* ---- per-frame: single tick source, effective-speed state, queues ---- */
-  var prevPos = null, effSp = 0, sepT = 0;
+  var prevPos = null, prevPosAt = 0, effSp = 0, sepT = 0;
   var lastStateKind = null;
   window.__mpFrame = function (dt) {
     MP.tick(dt);
@@ -550,9 +550,12 @@ GLUE = r'''
         (!window.__MP_REMOTE.act || window.__MP_REMOTE.act !== actSuppress.key ||
          (actSuppress.nonce && actSuppress.nonce !== 'recon000' && window.__MP_REMOTE.actNonce && window.__MP_REMOTE.actNonce !== actSuppress.nonce)))
       actSuppress = null;   // partner's stale act cleared/changed: a fresh beat may reconcile again
-    if (prevPos && dt > 0) {
-      var inst = Math.hypot(sc.P.x - prevPos[0], sc.P.z - prevPos[1]) / dt;
-      effSp += (Math.min(inst, 5) - effSp) * Math.min(1, dt * 10);
+    var __nowMs = performance.now();
+    var __rdt = prevPosAt ? Math.min(.25, Math.max(.001, (__nowMs - prevPosAt) / 1000)) : dt;   // real elapsed: page dt caps at .05, so effSp doubled at 10 fps and the partner strode 2x
+    prevPosAt = __nowMs;
+    if (prevPos && __rdt > 0) {
+      var inst = Math.hypot(sc.P.x - prevPos[0], sc.P.z - prevPos[1]) / __rdt;
+      effSp += (Math.min(inst, 5) - effSp) * Math.min(1, __rdt * 10);
     }
     prevPos = [sc.P.x, sc.P.z];
     // Handhold reconciliation: the initiator already holds (speed capped,
@@ -726,16 +729,17 @@ def main():
     // through strafe/reverse/pivot, marched through extrapolation holds,
     // and spiked on teleport/barrier-resume pops
     const __pv = p._mpPrev;
+    const __rdt = p._mpPrevAt ? Math.min(.25, Math.max(.001, (performance.now() - p._mpPrevAt) / 1000)) : dt;   // real elapsed, not capped dt: stride speed doubled at 10 fps (round21)
     const __disp = __pv ? Math.hypot(r.x - __pv[0], r.z - __pv[1]) : 0;
     let __fwd = 0;
-    if (__pv && __disp <= .4) __fwd = heroStride(p, r.x - __pv[0], r.z - __pv[1], dt, r.ry, angDiff(__pv[2], r.ry));
+    if (__pv && __disp <= .4) __fwd = heroStride(p, r.x - __pv[0], r.z - __pv[1], __rdt, r.ry, angDiff(__pv[2], r.ry));
     else if (__pv) PEOPLE.resetLoco(p);   // teleport / propose-barrier resume pop: feet together, no phase spin
-    FR.sp = dt > 0 && __disp <= .4 ? __disp / dt : 0;
-    p._mpPrev = [r.x, r.z, r.ry];
+    FR.sp = __disp <= .4 ? __disp / __rdt : 0;
+    p._mpPrev = [r.x, r.z, r.ry]; p._mpPrevAt = performance.now();
     FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, r.lean || 0, 'YXZ');
-    if (!(window.__act && window.__act.handhold)) p.loco(__fwd, dt, __strideThem, 'idle');
-    else p.handholdStride(__fwd, dt, __strideThem.walkL);   // remote partner's frozen hold pose gets procedural legs too
+    if (!(window.__act && window.__act.handhold)) p.loco(__fwd, __rdt, __strideThem, 'idle');   // phase advance over real elapsed, matching __fwd
+    else p.handholdStride(__fwd, __rdt, __strideThem.walkL);   // remote partner's frozen hold pose gets procedural legs too
     p.update(dt); return;
   }
   if (window.__MP_GRACE && performance.now() < window.__MP_GRACE &&
