@@ -6915,7 +6915,7 @@ const crewServe = (hx, hz, head, dur = 2.6, clip = null) => {
   const copy = CROWD.find(e => e.crew && Math.hypot(e.crew.hx - hx, e.crew.hz - hz) < .01);
   if (!copy) return; const c = copy.crew;
   copy.clipHold = !clip && c.role === 'vendor' ? { name: null, pose: 'reach', t: dur }   // slim vendor reaches too, no empty sell cradle
-    : { name: clip || ROLE_CLIP[c.role], t: dur };
+    : { name: clip || ROLE_CLIP[c.role], t: dur, dur };   // dur: proxy pitcher pitch envelope reads hold elapsed, ambient-cycle phase poured upright/tilted at random (round38)
   copy.holdX = head.x; copy.holdZ = head.z;   // slim copy faces the queue head while serving, not homeRy
   c.serveUntil = T + dur; c.serveX = head.x; c.serveZ = head.z; c.serveGestured = false;
   return copy;
@@ -7325,7 +7325,8 @@ function dineMealTick(e, dt) {
   // empty chair (they look round / sway), table partners take turns talking
   // and listening on a shared clock instead of gesturing over each other
   if (ph.pose) {
-    if (!e.partner) m.poseName = ((e.t + e.ph * 3) % 9) < 5 ? 'sway' : 'listen';
+    if (m.holding) m.poseName = 'listen';   // waitClear keeps the fork in hand while the plate is cleared: chat gesture waved it, proxy cradled it (round38)
+    else if (!e.partner) m.poseName = ((e.t + e.ph * 3) % 9) < 5 ? 'sway' : 'listen';
     else { const turn = Math.floor(e.t / 5.2 + (e.tableSeed || 0)) % 2;
       m.poseName = turn === (e.speakerIdx || 0) ? 'chat' : 'listen'; }
   } else m.poseName = 'dine';
@@ -7724,7 +7725,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'caroler') { baked = 'book'; bakedSide = 'L'; }   // songbook in both hands in sing/idle/walk (baked addons mesh); proxy caroler walked bookless
       else if (e.m === 'security' && e.seat === undefined &&
           (clip === 'patrol' || pose === 'radio' || pose === 'scan' || pose === 'carryBoth' || (e.moving || 0) > .02)) { baked = 'torch'; bakedSide = 'L'; baked2 = 'radio'; }   // flashlight cen x+.126 (L), radio x-.191 (R)
-      else if ((e.kind === 'student' || e.kind === 'hipster') && e.seq && (sitA < .5 || clip === 'sip' || clip === 'coffee')) baked = 'cup';   // seated sip: table cup hides, hand cup must not
+      else if (((e.kind === 'student' || e.kind === 'hipster') && e.seq && sitA < .5) || (e.m === 'student' && clip === 'sip') || (e.m === 'hipster' && clip === 'coffee')) baked = 'cup';   // crPropOn want sip/coffee parity: ambient LIFE sipper (seq ended / standing) mimed empty-handed at proxy while slim held the cup (round38)   // seated sip: table cup hides, hand cup must not
       else if ((e.m === 'streetwearclerk' || e.m === 'fashionclerk') &&
           (clip === 'show' || clip === 'fold' || pose === 'showArm' || pose === 'showArmL' || pose === 'chat' || pose === 'scan' || (e.moving || 0) > .02)) { baked = 'garment'; bakedSide = 'L'; }
       else if (e.m === 'performer' && (clip === 'strum' || clip === 'wave' || pose === 'bow' || pose === 'chat')) { baked = 'guitar'; bakedSide = 'L'; }
@@ -7849,7 +7850,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         obj.position.set(e.x + (lp[0] * cy + lp[2] * sy) * h, e.y + lp[1] * h + bob + (kind === 'tray' || kind === 'traybare' ? .03 : 0),
           e.z + (-lp[0] * sy + lp[2] * cy) * h);
         obj.rotation.order = 'YXZ';
-        obj.rotation.set(-(e.itemPitch || 0) + (kind === 'traybare' && !clip ? 1.35 : 0), e.ry, kind === 'guitar' ? .45 : 0);   // hall tray dangles vertical beside the thigh like slim/full idle (FK tray up -0.89y), horizontal disc clipped the leg (round37)
+        obj.rotation.set((e.itemPitch || 0) + (kind === 'traybare' && !clip ? 1.35 : 0), e.ry, kind === 'guitar' ? .45 : 0);   // itemPitch sign = slim rotateX(+pitch): negated fork tipped back off the plate and the sip glass spilled forward (round38)   // hall tray dangles vertical beside the thigh like slim/full idle (FK tray up -0.89y), horizontal disc clipped the leg (round37)
         const ks = (h / 1.72) * (e._xfer && !e.holding ? .7 : (e._itemK ?? 1) * (kind === 'tray' ? e._trayGrow ?? 1 : 1));   // dine tray grows onto the palm on slim, proxy popped full-size (round37)
         obj.scale.setScalar(Math.max(.001, ks));
         if (kind === 'tray' && obj.userData.top) { obj.userData.top.visible = e._trayTop !== false; obj.userData.food.visible = e._trayFood !== false; } } }   // carried-tray state mirrors slim: hall bare, dine cleared plate without food (round36)
@@ -7858,7 +7859,8 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       r.tier = 2; r.kind = baked2; r.x = e.x + (lp[0] * cy + lp[2] * sy) * h; r.y = e.y + lp[1] * h + bob;
       r.z = e.z + (-lp[0] * sy + lp[2] * cy) * h; r.ry = e.ry;
       const _pf = e.clipHold && e.clipHold.dur ? (e.clipHold.dur - e.clipHold.t) / (e.clipHold.cd || e.clipHold.dur) : .55;
-      r.pitch = clip === 'pour' && e.m === 'barista' ? -.7 * (e.clipHold && e.clipHold.dur ? clamp((e.clipHold.dur - e.clipHold.t) / .35, 0, 1) * clamp((2 - (e.clipHold.dur - e.clipHold.t)) / .35, 0, 1) : clamp(((e.t + e.ph * 5) % 12) / .35, 0, 1) * clamp((7.5 - ((e.t + e.ph * 5) % 12)) / .35, 0, 1)) : pose === 'pourArm' ? -.55 * clamp((_pf - .28) / .17, 0, 1) * clamp((.82 - _pf) / .17, 0, 1) : 0;   // pot/bottle tilts into/out of the pour; constant -.55 popped tilted at beat start and upright at end (round36)
+      const _el = e.clipHold && e.clipHold.dur ? e.clipHold.dur - e.clipHold.t : 0, _ce = e.clipHold && e.clipHold.cd ? _el : _el % 2;   // seq hold: one 2.0 s pour + upright tail; crewServe hold loops the clip, envelope per cycle (round38)
+      r.pitch = clip === 'pour' && e.m === 'barista' ? -.7 * (e.clipHold && e.clipHold.dur ? clamp(_ce / .35, 0, 1) * clamp((2 - _ce) / .35, 0, 1) * clamp(e.clipHold.t / .35, 0, 1) : clamp(((e.t + e.ph * 5) % 12) / .35, 0, 1) * clamp((7.5 - ((e.t + e.ph * 5) % 12)) / .35, 0, 1)) : pose === 'pourArm' ? -.55 * clamp((_pf - .28) / .17, 0, 1) * clamp((.82 - _pf) / .17, 0, 1) : 0;   // pot/bottle tilts into/out of the pour; constant -.55 popped tilted at beat start and upright at end (round36)
       r.s = Math.max(.001, h / 1.72); _imp2N++; }   // pitcher pitch envelopes at pour-window edges, constant -.7 popped (round37)
     if (baked3 && !e.holding && e.reactT <= 0) {   // tray-top third piece deferred after baked2 (round35 integrator: npc baked3 was interleaved and could steal mains/second-hand at saturation; same L-tray spot, offset toward the pour, full glass cen tray+.05, cup likewise)
       const lp = handPos[1], r = _imp2[_imp2N] || (_imp2[_imp2N] = {});
@@ -7877,7 +7879,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
   for (let tier = 2; tier <= 4; tier++) for (let i2 = 0; i2 < _imp2N; i2++) { const r = _imp2[i2]; if (r.tier !== tier) continue;   // second pass (round35/36): mains first, then baked2, baked3, baked4 stream last -- saturation loses the stream first, never a main/second/third piece
     const o2 = impItem(r.kind, 72 + (tier - 2) * 56 + Math.min(i2, 55));   // tier-banded eviction rank (round36 integrator: world 128+i2 mixed tiers, an early stream outranked a late baked2 in the stamp; mains ri<72 < baked2 72.. < baked3 128.. < baked4 184.., far-first within band, cap44/IMP72 unchanged)
     if (o2) { o2.position.set(r.x, r.y, r.z); o2.rotation.order = 'YXZ';
-      o2.rotation.set(r.pitch, r.ry, 0); o2.scale.set(r.s, r.sy || r.s, r.s); } r.sy = 0; }   // sy reset even when pool denied the stream: pooled record must not stretch next frame's pen/pitcher (round36)   // pitcher/pot/bottle tilt into the pour, upright otherwise; stream unit cylinder stretches bottle->cup (round36)
+      o2.rotation.set(0, r.ry, r.pitch); o2.scale.set(r.s, r.sy || r.s, r.s); } r.sy = 0; }   // pour roll toward the L mug/tray (spout +x): pitch-x tilted the pitcher/bottle top back into the chest, away from the cup (round38)   // sy reset even when pool denied the stream: pooled record must not stretch next frame's pen/pitcher (round36)   // pitcher/pot/bottle tilt into the pour, upright otherwise; stream unit cylinder stretches bottle->cup (round36)
   _imp2N = 0;
   for (const o of impItems) if (!o.used) o.obj.visible = false;
   if (skipSig !== _impColSig) { _impColSig = skipSig; impColors(); }   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker; identity signature, so steady frames still skip the buffer upload (round28/29). Recolour on EVERY signature change incl. back to zero skipped (round31): the old `if (skipped)` gate left compacted colours on shifted indices when the skip set emptied before the next pick
@@ -8360,7 +8362,7 @@ if (!NOCROWD) {
     crSeq(e, [['face', 14, -40.7, .4, 'sip'], ['wait', 3.4, 'sip'], ['go', 8.6, -43.4, 1.05], ['go', 5.55, -44.95, 1.0],
       ['face', 0, -44.95, .35], ['sit', WALK + .45, 6.33, -44.95, -PI / 2], ['wait', 5, 'sip'], ['pose', 'backpack', 2.6],
       ['wait', 3.6, 'sip'], ['stand', 5.55, -44.95], ['go', 8.6, -49, 1.05], ['go', 10.1, -52.2, 1.05],
-      ['face', 14, -52.2, .4, 'sip'], ['wait', 3.2, null, 'chat'], ['go', 8.8, -46, 1.05], ['go', 10.1, -40.7, 1.05]]);
+      ['face', 14, -52.2, .4, 'sip'], ['wait', 3.2, null, 'sway'], ['go', 8.8, -46, 1.05], ['go', 10.1, -40.7, 1.05]]);   // baked cup rides the gesturing R hand: chat waved the cup (round38)
   }
   // stall keepers: serve the customer in front of them, show the goods, scan the lane for the next one
   const STALLS = {};   // keyed x,z: KEEPER[z] collided at shared z (-33/-24/-6)
@@ -8449,7 +8451,7 @@ if (!NOCROWD) {
     crSeq(e, [['go', -12.4, -4.6, 1.0], ['go', -14.7, -7.0, .95], ['face', -16, -7, .35],
       ['sit', WALK + .44, -15.44, -7.0, -PI / 2], ['wait', 6, 'coffee'], ['pose', 'chat', 4], ['wait', 5, 'coffee'],
       ['stand', -14.7, -7.0], ['go', -12.4, -4.6, .95], ['go', -9.7, -4.6, 1.0],
-      ['face', -14, -4.6, .4, 'coffee'], ['wait', 4.5, null, 'chat'], ['go', -10.5, -4.6, .9]]);
+      ['face', -14, -4.6, .4, 'coffee'], ['wait', 4.5, null, 'sway'], ['go', -10.5, -4.6, .9]]);   // standing cup in R hand, no chat gesture with it (round38; seated chat cup is on the table)
   }
   // a busker by the bookshop: songs, a bow, applause; one listener drops a coin in the case
   PERF.who = extra('performer', 8.3, -42.2, { ry: -PI / 2 - .25, force: 1, kind: 'performer', mode: 'perf' });
