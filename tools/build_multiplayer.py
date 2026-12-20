@@ -754,11 +754,11 @@ def main():
   p._mpPrev = null;   // MP: lock/state/AI frames never feed stale remote displacement as a stride spike on resume""")
     html = replace(
         html, "handhold companion side by identity",
-        "    let tx = P.x + rx * .58, tz = P.z + rz * .58;   // palms meet at .58, not .64\n"
+        "    let tx = P.x + rx * .62, tz = P.z + rz * .62;   // palms meet at .62 (FK round26: at .58 inner-hand bone centres merged to .006 m through the sway -- hands through each other; .62 keeps .045-.072, palm contact)\n"
         "    if (support(tx, tz, Y) === null)\n"
         "      for (const [r, f] of [[.3, .85], [.3, -.85], [0, 1.15], [0, -1.15]]) {",
         "    const __hs = window.__MP_ROLE === 'frank' ? -1 : 1;  // MP: Sydney companion on Frank's left (Frank L + Sydney R palms meet)\n"
-        "    let tx = P.x + rx * .58 * __hs, tz = P.z + rz * .58 * __hs;\n"
+        "    let tx = P.x + rx * .62 * __hs, tz = P.z + rz * .62 * __hs;\n"
         "    if (support(tx, tz, Y) === null)\n"
         "      for (const [r, f] of [[.3, .85], [.3, -.85], [0, 1.15], [0, -1.15]]) { const r2 = r * __hs;")
     # The fallback loop body uses r; point it at the side-flipped r2.
@@ -791,9 +791,9 @@ def main():
     actShown = ''; refreshAct(); };""")
     html = replace(
         html, "handhold approach side by identity",
-        "  const rx = -Math.cos(face), rz = Math.sin(face), tx = P.x + rx * .58, tz = P.z + rz * .58;",
+        "  const rx = -Math.cos(face), rz = Math.sin(face), tx = P.x + rx * .62, tz = P.z + rz * .62;",
         "  const __hs = window.__MP_ROLE === 'frank' ? -1 : 1;   // MP solo approach walks to the identity side frankTick steers to (fallback r flips with rx)\n"
-        "  const rx = -Math.cos(face) * __hs, rz = Math.sin(face) * __hs, tx = P.x + rx * .58, tz = P.z + rz * .58;")
+        "  const rx = -Math.cos(face) * __hs, rz = Math.sin(face) * __hs, tx = P.x + rx * .62, tz = P.z + rz * .62;")
     html = replace(
         html, "runSeq gated together + handhold clear broadcast",
         "function runSeq(steps, done, opts = {}) {\n  if (ACT.run) return false;\n  if (!steps.length) { if (done) done(false); return true; }   // was: lock=true, run=null, actTick no-op forever\n  if (!opts.checkpoint && !opts.cancel)\n    opts = { ...opts, checkpoint: true, cleanup: () => [] };   // universal ✕: finish the current step, then done(true)\n  if (ACT.handhold) { ACT.handhold = false; FR.hhFar = false; FR.hhFarT = 0; say('Let go · 放手', 3.4); for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) { p.base = 'idle'; p.emote('idle', true); } }",
