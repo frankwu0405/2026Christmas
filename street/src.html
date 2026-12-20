@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220l';  // round17 integration (above npcworld k; memories.js unchanged, no --memories)
+const BUILD = '20261220m';  // round17 integration (above npcworld k; memories.js unchanged, no --memories)
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4084,16 +4084,19 @@ function moveCars(dt) {
   { const n = Math.ceil(ct < 17 ? 17 - ct : CYC - ct), key = n + (ct < 17 ? 'r' : 'g');   // red counts to the walking figure, green counts the crossing window down
     if (key !== SIG.count.last) { SIG.count.last = key; SIG.count.draw(n, ct < 17 ? '#ff5a3c' : '#7dffb0'); } }
   const carRed = ph >= 2;
+  // hoisted: this was rebuilt per moving car per frame (16 cars x CROWD.filter
+  // over ~200 = ~3,200 scans + 16 array allocs/frame for one boolean)
+  const crossers = typeof CROWD !== 'undefined' ? CROWD.filter(e => e.crosser) : [];
+  const onRoad = [P, FR, ...crossers]
+    .some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);   // cars also wait for the ambient crossers
   for (const car of CARS) {
     if (!car.park) {
       // cars wait at the crosswalk while she is on the road, and never drive into her
       const toCross = (-car.dir * 6.5 - car.p) * car.dir;
-      const onRoad = [P, FR, ...(typeof CROWD !== 'undefined' ? CROWD.filter(e => e.crosser) : [])]
-        .some(q => q.z > ROAD[0] - .6 && q.z < ROAD[1] + .6 && Math.abs(q.x) < 6);   // cars also wait for the ambient crossers
       let ahead = 99; const aheadOf = q => { const a = (q.x - car.p) * car.dir;
         if (Math.abs(q.z - car.c) < 1.8 && a > 0 && a < ahead) ahead = a; };
       for (const q of [P, FR]) aheadOf(q);
-      if (typeof CROWD !== 'undefined') for (const e of CROWD) if (e.crosser) aheadOf(e);   // a delayed crosser still on the asphalt at green is never driven through
+      for (const e of crossers) aheadOf(e);   // a delayed crosser still on the asphalt at green is never driven through
       const near = ahead < 8;
       let gap = 99; for (const o of CARS) if (o !== car && !o.park && o.c === car.c) { const d = (((o.p - car.p) * car.dir) % 350 + 350) % 350; if (d > 0 && d < gap) gap = d; }
       const sigStop = ph >= 2 || (ph === 1 && toCross > (car.cur ?? car.v) ** 2 / 6 + 1.2);   // amber: proceed if too close to stop comfortably, never a panic stop on the line
@@ -4431,11 +4434,11 @@ function frame() {
   renderer.render(scene, camera);
   if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
   frames++; acc += raw;
-  if (T > 5 && raw < .1) GOV.ema += (raw * 1000 - GOV.ema) * .05;   // ignore boot + decode hitches: they used to demote DPR permanently
+  if (T > 5 && raw < .1) GOV.ema += (raw * 1000 - GOV.ema) * (1 - Math.exp(-raw / .35));   // time-based EMA (per-frame .05 was 3x faster at 120 Hz than 40 fps); ignore boot + decode hitches
   if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps'; frames = 0; acc = 0;
     if (T > 5 && T - GOV.lastChange >= 3) {
       if (GOV.ema > 22.2) { GOV.fast = 0; if (++GOV.slow >= 2 && GOV.tier < 3) applyTier(GOV.tier + 1); }
-      else if (GOV.ema < 18.2) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }
+      else if (GOV.ema < 16.9) { GOV.slow = 0; if (++GOV.fast >= 5 && GOV.tier > 0) applyTier(GOV.tier - 1); }   // promote only on real 60 fps headroom: 18.2 sat inside the demoted tier's comfort zone, so DPR/pop oscillated down-up every ~10 s (pop-in/out + resize hitches)
       else GOV.slow = GOV.fast = 0; } }
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true;
@@ -5512,7 +5515,7 @@ function crVelTrack(o, dt) { if (o._shuffle) { o._px = o.x; o._pz = o.z; return;
   o._px = o.x; o._pz = o.z;
 }
 function crHashBuild(dt = 1 / 60, crewOnly = false) {
-  CR_FRAME++; CR_HASH.clear();
+  CR_FRAME++; for (const a of CR_HASH.values()) a.length = 0;   // pool cell arrays: clear()+recreate allocated ~100 arrays/frame (GC sawtooth on phones); keys are bounded by the town footprint
   const put = o => { const key = (Math.floor(o.x / CR_CELL) + 512) * 2048 + (Math.floor(o.z / CR_CELL) + 512);
     let a = CR_HASH.get(key); if (!a) CR_HASH.set(key, a = []); a.push(o); };
   if (!crewOnly) for (const e of CROWD) { if (e.kind === 'crewCopy' || e._shuffle) { e._px = e.x; e._pz = e.z; } else crVelTrack(e, dt); if (!e.tourHold) put(e); }   // _shuffle: hero-queue movers set exact avx in actTick; EMA lagged their stride at start/stop/corner   // crewCopy avx/avz are synced exact from the crew member; the EMA overwrote them with lagged velocity = slim-copy stride lag at every lane start/stop/corner   // seated included: a diner is as solid as a walker; tour-held are hidden, so never solid
@@ -5550,6 +5553,7 @@ function crBlocked(e, mx, mz) {   // deadlock watchdog: sidestep detour; queues 
   }
   if (bestSide) { e.blockedT = 0; e.avSide = bestSide; e.detourT = 1.8 + rad * .8; e._detourN = (e._detourN || 0) + 1; }
 }
+const _crNb = [], _crNbPool = [];
 // steered walking: arrive exactly, face travel, keep clear of heroes, each other and furniture
 function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // a pause since the last crMove (wave, queue delay, chat, waitT, seq beat)
@@ -5607,7 +5611,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   if (e.detourT > 0) { e.detourT -= dt; const ddx = e.detourX - e.x, ddz = e.detourZ - e.z, dl = Math.hypot(ddx, ddz);
     if (dl < .25) e.detourT = 0; else { mx = ddx / dl; mz = ddz / dl; } }
   const rx = mz, rz = -mx;   // lateral; a shared relative pass side sends a head-on pair to opposite world sides
-  const nb = []; let speedCap = sp, yieldF = 1, threatSide = 0, threatW = 0, onMark = 0;
+  const nb = _crNb; nb.length = 0; let speedCap = sp, yieldF = 1, threatSide = 0, threatW = 0, onMark = 0;   // pooled scratch (crMove never re-enters: crBlocked/crNeighbors do not call it) -- was an array + up to 10 objects per mover per frame
   crNeighbors(e, o => {
     const ox = o.x - e.x, oz = o.z - e.z, od = Math.sqrt(ox * ox + oz * oz); if (od > 1.75) return;
     const ovx = o.avx || 0, ovz = o.avz || 0, osp = Math.sqrt(ovx * ovx + ovz * ovz);
@@ -5623,7 +5627,9 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     const tca = vv > 1e-4 ? clamp(-(ox * rvx + oz * rvz) / vv, 0, .95) : 0;
     const cx = ox + rvx * tca, cz = oz + rvz * tca, closest = Math.sqrt(cx * cx + cz * cz);
     const ahead = od > .01 ? (ox * mx + oz * mz) / od : 0;
-    if (od < 1.35 || nb.length < 10) nb.push({ o, ox, oz, od, ovx, ovz, osp, hero, sameQ, sep, hard, ahead });   // everyone who can brake/hard-hit this step, plus nearest far; sorted+truncated below
+    if (od < 1.35 || nb.length < 10) { const n = _crNbPool[nb.length] || (_crNbPool[nb.length] = {});
+      n.o = o; n.ox = ox; n.oz = oz; n.od = od; n.ovx = ovx; n.ovz = ovz; n.osp = osp; n.hero = hero; n.sameQ = sameQ; n.sep = sep; n.hard = hard; n.ahead = ahead;
+      nb.push(n); }   // everyone who can brake/hard-hit this step, plus nearest far; sorted+truncated below
     if (closest < sep && (ahead > -.15 || od < sep)) {
       const urg = (sep - closest) / sep * (1 - tca / 1.4) + Math.max(0, sep - od) / sep;
       let side = -(cx * rx + cz * rz) >= 0 ? 1 : -1;   // pass on the side away from where they will be
@@ -6363,6 +6369,7 @@ const impParts = (() => {
     leg:   mk(new THREE.CapsuleGeometry(.058, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
     shoe:  mk(new THREE.BoxGeometry(.095, .05, .17).translate(0, 0, .035), IMP_N * 2, 'lod-shoe') };
 })();
+const _impFeet = [{}, {}];
 const _impM = new THREE.Matrix4(), _impQ = new THREE.Quaternion(), _impE = new THREE.Euler(), _impC = new THREE.Color(), _impS = new V3(), _impP = new V3();
 const IMP_COAT = { waiter:'#2e2e34', chef:'#e8e4da', cinema:'#7a2430', vendor:'#8a5a34', barista:'#4a3a30',
   bartender:'#5a2e3a', bobavendor:'#2e6a66', businessman:'#2c3550', fashionclerk:'#6a4a5e', giftclerk:'#7a3a3a',
@@ -6372,8 +6379,10 @@ const IMP_GUEST = ['#6e3a3a', '#33506e', '#3f5a44', '#7a5a34', '#5e4468', '#8a6a
 const IMP_SKIN = ['#f3cdb2', '#eec39f', '#e2b28c', '#d9a37e'];
 const IMP_HAIR = ['#2a201c', '#3a2a22', '#17130f', '#5a4632', '#6e6e6e'];
 const IMP_TROU = ['#2c3242', '#3a3a40', '#4a3a30', '#26303a', '#51463c'];
-function impColors() {   // natural colours per person, coat by role; called on each crowd pick
-  impList.forEach((e, i) => { let hsh = 0; for (const ch of e.m) hsh = (hsh * 31 + ch.charCodeAt(0)) | 0;
+function impColors() {   // natural colours per person, coat by role; called on each crowd pick + any frame impTick skips a stale entry
+  let w = 0;
+  for (const e of impList) { if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // MUST match impTick's write-index compaction: colours were written at impList index while matrices compacted past a just-loaded model, so everyone after the skip wore the previous person's coat/skin/hair (chef-white hair on a guest) until the next pick
+    const i = w++; let hsh = 0; for (const ch of e.m) hsh = (hsh * 31 + ch.charCodeAt(0)) | 0;
     hsh = Math.abs(hsh + Math.round(e.ph * 97));
     impParts.head.setColorAt(i, _impC.set(IMP_SKIN[hsh % IMP_SKIN.length]));
     impParts.hair.setColorAt(i, _impC.set(e.m === 'chef' ? '#f2eee6' : e.m === 'security' ? '#26324e' :
@@ -6383,12 +6392,12 @@ function impColors() {   // natural colours per person, coat by role; called on 
     impParts.arm.setColorAt(i * 2, _impC); impParts.arm.setColorAt(i * 2 + 1, _impC);
     _impC.set(IMP_TROU[hsh % IMP_TROU.length]);
     impParts.leg.setColorAt(i * 2, _impC); impParts.leg.setColorAt(i * 2 + 1, _impC);
-    _impC.set('#242226'); impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); });
+    _impC.set('#242226'); impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); }
   for (const m of Object.values(impParts)) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
-  const n = Math.min(impList.length, IMP_N); let w = 0;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
+  const n = Math.min(impList.length, IMP_N); let w = 0, skipped = false;   // write index: skip a proxy whose full model just loaded (never doubled inside it)
   for (let ri = 0; ri < n; ri++) { const e = impList[ri], h = e.h || 1.62;
-    if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;
+    if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) { skipped = true; continue; }
     const i = w++;
     // seated is a seat + sitAmt, never a mode name (busker audience mode 'aud' STANDS;
     // it plank-sat in mid-air). Blend by sitAmt through sit/stand travel.
@@ -6410,9 +6419,10 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
        swing returns on smoothstep with a lift arc; shoes touch ground. */
     const cyc = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1;
     const A = .55 * (e._k || e.h * .997) * ampS / (4 * h);   // shoe half-excursion /h: stance travel 2A*h == half-cycle ground .55k*ampS/2 (sole cycle, matches full models)
-    const feet = [0, 1].map(sd => { const q = (cyc + sd * .5) % 1;
-      if (q < .5) return { fwd: A * (1 - 4 * q), lift: 0, stance: true };
-      const u = (q - .5) * 2; return { fwd: A * (-1 + 2 * u * u * (3 - 2 * u)), lift: .06 * ampS * Math.sin(PI * u), stance: false }; });
+    const feet = _impFeet;   // pooled: [0,1].map allocated an array + 2 objects per proxy per frame (72 x 60 fps GC churn)
+    for (let sd = 0; sd < 2; sd++) { const q = (cyc + sd * .5) % 1, ft = feet[sd];
+      if (q < .5) { ft.fwd = A * (1 - 4 * q); ft.lift = 0; ft.stance = true; }
+      else { const u = (q - .5) * 2; ft.fwd = A * (-1 + 2 * u * u * (3 - 2 * u)); ft.lift = .06 * ampS * Math.sin(PI * u); ft.stance = false; } }
     const stanceFwd = (feet[0].stance ? feet[0] : feet[1]).fwd;
     const hipWalk = .025 + Math.sqrt(Math.max(.16 - stanceFwd * stanceFwd, 0));   // hip from stance-leg geometry: highest at passing, lowest at split (old bob peaked at extremes, shoes hovered 3.6-12.8 cm)
     const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .08) / h, .26, .55);   // hip ON the real seat, not fixed .47 hover
@@ -6437,6 +6447,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       put(impParts.shoe, i * 2 + sd, side * .095,
         (.025 + ft.lift) * (1 - sitA) + shoeYSeat * sitA,
         ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1); } }
+  if (skipped) impColors();   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker
   impParts.head.count = impParts.hair.count = impParts.torso.count = w;
   impParts.arm.count = impParts.leg.count = impParts.shoe.count = w * 2;
   for (const m of Object.values(impParts)) m.instanceMatrix.needsUpdate = true; }
@@ -6566,15 +6577,17 @@ function crowdTick(dt) {
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
       (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && Math.abs(e.y - Y) < 3)))
-      .sort((a, b) => (a.d - bonus(a)) - (b.d - bonus(b)));
+      .map(e => (e._pickScore = e.d - bonus(e), e)).sort((a, b) => a._pickScore - b._pickScore);   // bonus() in the comparator ran ~2x per comparison (~3,000 calls/pick incl. dine-room tests); score once
     const must = pick2.filter(nearHero).sort((a, b) => heroD(a) - heroD(b));
     const cap = Math.max(6, Math.round(CR_MAX * GOV.pop[GOV.tier]), must.length);   // cap overflows only for the must-draw set
     // reserve only hosts Sydney could actually be served by (near her, not just near camera);
     // far hosts fill leftover slots last, after all real crowd
     const inDineRoom = P.x < -11 && P.x > -36 && P.z < -41 && P.z > -66 && Math.abs(Y - WALK) < 2.5;
-    const hosts = pick2.filter(e => e.kind === 'crewCopy' && !must.includes(e) &&
+    const mustSet = new Set(must);
+    const hosts = pick2.filter(e => e.kind === 'crewCopy' && !mustSet.has(e) &&
       Math.hypot(e.x - P.x, e.z - P.z) < (inDineRoom ? 14 : 9) && Math.abs(e.y - Y) < 3).slice(0, inDineRoom ? 4 : 2);   // dressed kitchen/bar/pass posts keep their person while she is in the restaurant; slots reallocated, cap unchanged
-    const rest = pick2.filter(e => !hosts.includes(e) && !must.includes(e));
+    const hostSet = new Set(hosts);
+    const rest = pick2.filter(e => !hostSet.has(e) && !mustSet.has(e));   // includes() inside filter was O(n^2) per pick
     const pick3 = [...must, ...hosts, ...rest.filter(e => e.kind !== 'crewCopy'),
                    ...rest.filter(e => e.kind === 'crewCopy')].slice(0, cap);
     for (const e of crowdLive) if (!pick3.includes(e)) { e.on = false; if (e.obj) e.obj.visible = false; }
@@ -6596,7 +6609,7 @@ function crowdTick(dt) {
     impList = CROWD.filter(e => (!e.on || !e.obj) && !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&   // loading full model (e.on, no obj yet) keeps its proxy: excluded, a must-draw person was invisible-solid until MAKEQ/decode landed, then popped in close-up
       (!e.zone || e.zone.on || (e.kind === 'crewCopy' && Math.hypot(e.x - cx, e.z - cz) < 30)) &&
       Math.hypot(e.x - cx, e.z - cz) < impR)   // no Y gate: elevated routes still see people; seated proxies sit on real chairs
-      .sort((a, b) => impScore(a) - impScore(b)).slice(0, IMP_N);
+      .map(e => (e._impScore = impScore(e), e)).sort((a, b) => a._impScore - b._impScore).slice(0, IMP_N);
     impColors();
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     CROWD.filter(e => !e.obj && !e.loading && !e.prefetched && !e.tourHold && heroD(e) < 18 && Math.abs(e.y - Y) < 3)
@@ -6744,7 +6757,7 @@ if (!NOCROWD) {
           if (Math.abs(e2.x - wantX) > .15 && sigPhase !== 2) crMove(e2, wantX, e2.z, dt, .9, .12);
           else { e2.moving = 0; crFacePt(e2, e2.x, e2.crossTz, dt, 2); e2.homeRy = e2.ry; }
           if (e2.armed && sigPhase === 2) { e2.crossing = true; e2.armed = false; } }
-        else if (crMove(e2, e2.x, e2.crossTz, dt, 1.05 * clamp(e2.h / 1.76, .82, 1.05), .12)) { e2.crossing = false;
+        else if (crMove(e2, e2.crossTz < 15 ? 2.6 : -2.6, e2.crossTz, dt, 1.05 * clamp(e2.h / 1.76, .82, 1.05), .12)) { e2.crossing = false;   // fixed keep-right lane as target: crMove(e2.x,...) made every avoidance veer permanent (target followed the veer), drifting crossers off the zebra into the opposing lane
           e2.crossTz = e2.crossTz < 15 ? 23.1 : 7.3; e2.hx = e2.x; e2.hz = e2.z; } }; } }
   // security: patrol the lane, stop and scan the street, radio in, patrol back
   for (const [sx, z0, z1, ph] of [[-10.2, -66.5, -79, 0], [10.2, -57, -71.5, 1]]) {
@@ -14750,7 +14763,8 @@ function blobTick() {
   if (PEOPLE.frank && FR.p) put(FR.x, FR.y, FR.z, FR.face);
   for (const c of CREW) if (c.on && c.p) put(c.x, c.y, c.z, c.ry);
   for (const e of CROWD) if (e.on && e.obj) put(e.x, e.y, e.z, e.ry, e.sitAmt > .5 ? .72 : 1);   // seated: smaller/softer, still on the floor
-  for (const e of impList) put(e.x, e.y, e.z, e.ry, e.seat !== undefined ? .72 : 1);   // proxies grounded too: no shadow read as floating grey ghosts
+  for (const e of impList) { if ((e.on && e.obj) || (e.crew && e.crew.on && e.crew.p)) continue;   // stale impList entry whose full model just landed already got its blob above: double-dark shadow until the next pick
+    put(e.x, e.y, e.z, e.ry, e.seat !== undefined ? .72 : 1); }   // proxies grounded too: no shadow read as floating grey ghosts
   BLOBS.count = n; BLOBS.instanceMatrix.needsUpdate = true;
 }
 
