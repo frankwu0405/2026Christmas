@@ -5345,7 +5345,7 @@ const MAXCREW = matchMedia('(pointer: coarse)').matches ? 2 : 3; let crewTick = 
 /* one loader for every crew path (ambient, staffAt, staffReady): failure resets loading and backs
    off, so the next time she nears the counter the hero model really is fetched again */
 function ensureCrew(c) { if (c.p || c.loading || T < (c.retryAt || 0)) return; c.loading = true;
-  person(c.role, c.h || 1.78).then(p => { c.p = p; c.loading = false; c.dead = false; c.fails = 0; p.role = c.role; p.post = c.post; p.npcLoco = true;   // NPC stride fixes (creep/reverse/turn-shuffle/amp-comp) never touch the heroes
+  person(c.role, c.h || 1.78).then(p => { c.p = p; c.loading = false; c.dead = false; c.fails = 0; p.role = c.role; p.post = c.post; p.workClip = c.clip; p.npcLoco = true;   // NPC stride fixes (creep/reverse/turn-shuffle/amp-comp) never touch the heroes
       if (c.copy && (c.copy._impPh !== undefined || c.copy._wph !== undefined)) p.phase = c.copy._impPh !== undefined ? (((c.copy._impPh / 2) % 1) + 1) % 1 : c.copy._wph;   // swap-in at the slim copy's stride phase (shared _impPh: _wph goes stale while the copy is a proxy), not a random foot pop
       else if (c._impPh !== undefined) p.phase = (((c._impPh / 2) % 1) + 1) % 1;   // roamer proxy -> hero swap at the proxy stride phase
       // no DYN songbook attach: the baked book is part of her addons mesh in
@@ -5455,6 +5455,8 @@ function crewUpdate(dt) {
       if (Math.abs(angDiff(c.ry, Math.atan2(P.x - c.x, P.z - c.z))) > .6) c.look = Math.max(c.look || 0, 1);
       else { c.hi = T; c.look = 4; if (!(c.role === 'caroler' && c.p.cur === 'sing')) {
           if (c.role === 'vendor') procEmote(c.p, 1.8, POSES.reach, 'reach');   // present toward the counter: wave clip is an empty gift cradle at vendor posts
+          else if (c.clip === '' && ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) && c.post !== 'passChef')
+            procEmote(c.p, 1.8, POSES.reach, 'reach');   // no-mime post (sushi/bake/qingxin/popcorn): present empty-handed, never gesture('') with a bubble and no hand story
           else c.p.gesture(c.role === 'santa' || c.role === 'caroler' ? ROLE_CLIP[c.role]
             : c.post === 'passChef' ? 'bow'
             : ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) ? (c.clip ?? ROLE_CLIP[c.role]) : 'wave'); }   // staff greet from their job: no pitcher/pan/box/programme/shaker vanishing for a wave (cinema wave presented an empty hand, programme hidden)
@@ -5746,6 +5748,7 @@ const setHolding = (e, v) => {   // true/false = legacy itemKind; a string names
    post sells something else (cocoa/bakery/choc/books/popcorn), so it stays
    hidden until a post is tagged giftPost. */
 function crPropOn(e, group, want) {
+  if (e.staffClip === '' && ['barista', 'bobavendor', 'chef', 'bartender', 'giftclerk', 'cinema'].includes(e.m)) return false;   // authored no-mime post: sushi/bake/pass/qingxin/popcorn hands stay empty on slim too, no pan/pitcher at the till
   if (e.propBlankT > 0) return group === 'briefcase';   // just handed the item over: baked twin blanked so keeper + customer never hold duplicates
   if (e.reactT > 0 && e.m !== 'performer') return group === 'briefcase';   // wave hides the camera too (the photographer early-return below used to sit ABOVE this, making the wave-hide unreachable: he waved with the camera in his waving hand)
   if (e.m === 'photographer') return true;   // only ever at a photo spot doing the job: camera stays in hand through check/move/aim/shoot/relax (never wandering with it)
@@ -5986,6 +5989,9 @@ const CR_POSE = {
     b.head?.rotateX(a.head * w); if (a.headZ) b.head?.rotateZ(a.headZ * w); if (a.headY) b.head?.rotateY(a.headY * w); },
   trayArm: (b, w) => { b.upper_armR?.rotateX(.75 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // cup carried flat at waist height while walking (re-aimed from neutral idle)
   trayArmL: (b, w) => { b.upper_armL?.rotateX(.75 * w); b.upper_armL?.rotateZ(-.25 * w); b.forearmL?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // waiter tray is a LEFT-hand prop (baked serve/placefood handL under it); trayArm cradled it in R and the free L swung the tray arm
+  fetchTray: (b, w) => { b.upper_armR?.rotateX(1.0 * w); b.forearmR?.rotateX(.35 * w);   // R reaches to pass/sideboard while L waits palm-under for the tray: tray never materialises in a dangling LEFT hand
+    b.upper_armL?.rotateX(.75 * w); b.upper_armL?.rotateZ(-.25 * w); b.forearmL?.rotateX(.85 * w);
+    b.head?.rotateX(.16 * w); b.chest?.rotateX(.1 * w); },
   carryBoth: (b, w) => { b.upper_armR?.rotateX(.75 * w); b.upper_armR?.rotateZ(.25 * w); b.forearmR?.rotateX(.85 * w);
     b.upper_armL?.rotateX(.75 * w); b.upper_armL?.rotateZ(-.25 * w); b.forearmL?.rotateX(.85 * w); b.head?.rotateX(.06 * w); },   // security patrol leg: flashlight L + radio R both cradled, neither swings
   reachLow: (b, w) => { b.upper_armR?.rotateX(.55 * w); b.forearmR?.rotateX(.12 * w); b.chest?.rotateX(.3 * w); b.head?.rotateX(.34 * w); },   // down to a ground-level case/bin: chest/head bow, hand low (coin drop used counter-height reach, coin fell from waist height)
@@ -6823,6 +6829,10 @@ function dineWaiterTick(e, dt) {
       if (!fallback || cand.score < fallback.score) fallback = cand; }
     return best || fallback; };   // fallback only if both sides are blocked (never observed for the 33 authored diners)
   w.t += dt;
+  if (e._trayGrow !== undefined) { e._trayGrow = Math.min(1, e._trayGrow + dt * 3.2);
+    const tm = e.itemMeshes && e.itemMeshes.tray;
+    if (tm) tm.scale.setScalar((tm.userData.baseScale || 1) * Math.max(.001, e._trayGrow));
+    if (e._trayGrow >= 1) e._trayGrow = undefined; }
   switch (w.state) {
     case 'idle': { e.moving = 0;
       if (Math.hypot(e.x - e.homeMark[0], e.z - e.homeMark[1]) < 1.2) { crTurn(e, e.homeRy, dt, 1.6); setHolding(e, false); }   // tray is set down only back at his post, never vanished at the table
@@ -6848,10 +6858,13 @@ function dineWaiterTick(e, dt) {
         else { if (w.job) { w.job.diner.meal.claimed = null; w.job = null; }   // never swap/fetch remotely from wherever he gave up; tray stays in hand for the walk back
           w.state = 'idle'; w.t = 0; w.scan = 3; } }
       break; }
-    case 'fetch': { e.moving = 0; e.pose = 'reach'; crFacePt(e, w.fetchFace[0], w.fetchFace[1], dt, 2.6);
+    case 'fetch': { e.moving = 0; e.pose = 'fetchTray'; crFacePt(e, w.fetchFace[0], w.fetchFace[1], dt, 2.6);   // L cradles under the pass edge while R reaches; carried tray/food and first pickup share the same LEFT hand story
       if (Math.hypot(e.x - w.fetchMark[0], e.z - w.fetchMark[1]) > .5) {   // gave up short of the pass/sideboard: no tray from thin air
         w.job.diner.meal.claimed = null; w.job = null; w.state = 'idle'; w.t = 0; w.scan = 3; break; }   // (tray, if any, carried back)
-      if (w.t > 1.2) { tray(true); const d = w.job.diner;
+      if (w.t > 1.2) { const hadTray = e.holding === 'tray'; tray(true);
+        const tm = e.itemMeshes && e.itemMeshes.tray;
+        if (!hadTray && tm) { tm.scale.setScalar(.001); e._trayGrow = 0; }   // first pickup grows onto the waiting L palm at reach peak, never pops full-size into a hanging hand
+        const d = w.job.diner;
         goLegs([...route(w.job.out), w.job.mark], 'swap'); }   // fresh course / refill on the tray
       break; }
     case 'swap': { const d = w.job.diner;
@@ -7107,13 +7120,13 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'performer' && (clip === 'strum' || clip === 'wave' || pose === 'bow' || pose === 'chat')) { baked = 'guitar'; bakedSide = 'L'; }
       else if (e.m === 'waiter' && clip === 'order') { baked = 'notepad'; bakedSide = 'L'; }   // notepad in L, pen writes with R
       else if (e.m === 'waiter' && (clip === 'serve' || clip === 'placefood' || e.post === 'hallWaiter')) { baked = 'tray'; bakedSide = 'L'; }   // tray cen x+.22 under handL; proxy put it in R
-      else if (e.m === 'barista' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'cup';   // jug/cup stays between pours (chat/scan vanished it at swap)
-      else if (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'cup'; bakedSide = 'L'; }   // boba cup cen x+.042, presented in L
-      else if (e.m === 'chef' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'pan'; bakedSide = 'L'; }   // pan cen x+.08 in L, spoon stirs with R; proxy chef stirred empty-handed
-      else if (e.m === 'bartender' && (clip === 'shake' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'shaker';   // shaker stays between shakes; proxy bartender shook air
-      else if (e.m === 'cinema' && (clip === 'usher' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02)) && e.post !== 'popcorn') baked = 'programme';   // programme cen x-.14 in R fingers; proxy usher empty-handed
+      else if (e.m === 'barista' && e.staffClip !== '' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'cup';   // jug/cup stays between pours (chat/scan vanished it at swap)
+      else if (e.m === 'bobavendor' && e.staffClip !== '' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'cup'; bakedSide = 'L'; }   // boba cup cen x+.042, presented in L
+      else if (e.m === 'chef' && e.staffClip !== '' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'pan'; bakedSide = 'L'; }   // pan cen x+.08 in L, spoon stirs with R; proxy chef stirred empty-handed
+      else if (e.m === 'bartender' && e.staffClip !== '' && (clip === 'shake' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) baked = 'shaker';   // shaker stays between shakes; proxy bartender shook air
+      else if (e.m === 'cinema' && e.staffClip !== '' && (clip === 'usher' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02)) && e.post !== 'popcorn') baked = 'programme';   // programme cen x-.14 in R fingers; proxy usher empty-handed
       else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';   // crPropOn parity (giftPost unset today: baked gift suppressed at vendor posts, reach/showArm poses instead)
-      else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
+      else if (e.m === 'giftclerk' && e.staffClip !== '' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan' || (!clip && !pose && (e.moving || 0) <= .02))) { baked = 'box'; bakedSide = 'L'; }   // box cen x+.03..+.05, both hands, L-lean
     }
     if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
         pose !== 'photo' && pose !== 'cheer' && pose !== 'clap') { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
@@ -7141,6 +7154,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (pose === 'chat') { if (R) { rx = -1.1 + osc * .18; inw = .5; asy = .9; armSet = true; } }   // speaker gestures, listener lap/hang
       else if (pose === 'lookdown' || clip === 'commute') { if (R) { rx = -1.05; inw = .48; asy = .9; armSet = true; } }
       else if (pose === 'lookdownL') { if (!R) { rx = -1.05; inw = .48; asy = .9; armSet = true; } }
+      else if (pose === 'fetchTray') { if (R) { rx = -1.35; inw = .25; asy = 1; } else { rx = -.9; inw = .42; asy = .94; } armSet = true; }   // proxy parity: R fetch reach, L palm-under tray
       else if (pose === 'reach') { if (R) { rx = -1.35; inw = .25; asy = 1; armSet = true; } }
       else if (pose === 'order') { if (R) { rx = -1.25 + osc * .12; inw = .3; asy = 1; armSet = true; } }
       else if (pose === 'point') { if (R) { rx = -1.5; inw = .15; asy = 1; armSet = true; } }
@@ -7590,7 +7604,7 @@ if (!NOCROWD) {
     // tray); the pass chef plates with a two-hand pose instead of stirring
     // over finished dishes. Other shops keep the idle copy (swap is idle->idle).
     const workClip = { potChef: 'stir', bartender: 'shake', hostWaiter: 'order', hallWaiter: 'serve' }[c.post] || '';
-    c.copy = extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: workClip, zone: c.zone, crew: c, post: c.post, h: c.h || 1.78, hue: 0, val: 1, force: 1, kind: 'crewCopy' }); }
+    c.copy = extra(CREW_FILE[c.role], c.x, c.z, { y: c.y, ry: c.ry, mode: 'work', clip: workClip, staffClip: c.clip, zone: c.zone, crew: c, post: c.post, h: c.h || 1.78, hue: 0, val: 1, force: 1, kind: 'crewCopy' }); }
   // the street: two loops of walkers on the sidewalks and two down the carnival lanes, some each way;
   // they steer round the heroes and each other, and pause now and then to look about / check a phone
   const OUT = [[-9.6, -4], [-9.6, -76], [9.6, -76], [9.6, -4]], IN = [[-4, -4.5], [-4, -42.5], [4, -42.5], [4, -4.5]];
@@ -8775,10 +8789,14 @@ Person.prototype.update = function (dt) {
   else if (this.role === 'waiter') {
     // baked sets are prop joints: snap bone scale per clip (no crossfade
     // grow/shrink, no tray in greet/order/wave/bow/showway/walk)
-    const allow = new Set(this.proc ? [] : WAITER_SETS[this.cur] || []);   // procedural reach never regrows a baked set
+    const standing = this.cur === 'idle' || (this.cur === 'loco' && (!this.locoW || (this.locoW.walk + this.locoW.run) < .35));
+    const hallTray = this.post === 'hallWaiter' && standing && !this.proc;   // full/slim/proxy parity: floor waiter stands tray-LEFT between serves; host waiter does not
+    const allow = new Set(this.proc ? [] : WAITER_SETS[this.cur] || ((hallTray || ((this._trayS || 0) > .02 && (this.cur === 'idle' || this.cur === 'loco'))) ? ['prop_tray'] : []));   // procedural reach never regrows a baked set
     const act = this.acts && this.acts[this.cur], clipT = act ? act.time : 9, clipD = act ? act.getClip().duration : 9;
-    const ramp = clamp(Math.min(clipT / .28, (clipD - clipT) / .28), 0, 1);   // notepad/tray/plate scale in and out with the gesture, never snap at clip boundaries
-    for (const g of this.propGroups) g.visible = !!WAITER_SETS[this.cur] && !this.proc && !this.propOff.has('*')
+    const clipRamp = WAITER_SETS[this.cur] ? clamp(Math.min(clipT / .28, (clipD - clipT) / .28), 0, 1) : 1;
+    this._trayS = clamp((this._trayS ?? (hallTray ? 1 : 0)) + clamp((hallTray ? 1 : 0) - (this._trayS ?? (hallTray ? 1 : 0)), -dt * 4, dt * 4), 0, 1);
+    const ramp = hallTray || this.cur === 'idle' || this.cur === 'loco' ? Math.max(clipRamp === 1 ? this._trayS : clipRamp, hallTray ? this._trayS : 0) : clipRamp;   // idle/loco tray fades on _trayS, gesture sets keep clip ramp, never snap at boundaries
+    for (const g of this.propGroups) g.visible = (!!WAITER_SETS[this.cur] || hallTray || this._trayS > .02) && !this.proc && !this.propOff.has('*')
       && !(['prop_coffee', 'prop_cup', 'prop_pastry'].includes(g.name) && this.cur !== 'refill');   // tray is empty except refill: no coffee/pastry riding every serve
     for (const [n, b] of Object.entries(this.propBones))
       b.scale.setScalar(allow.has(n) && !this.propOff.has(n) && !this.propOff.has('*') ? Math.max(.001, ramp) : 0);
@@ -8796,8 +8814,9 @@ Person.prototype.update = function (dt) {
     // only scaled it out at every gesture end and regrew it at the next,
     // while the slim/proxy tiers kept it through chat/scan/idle. Off only
     // for wave/walk/proc/DYN-in-hand, smoothed so those never snap either.
-    const on = !dynInHand && (!dynNear || mugSuppressed) && !this.proc && STAFF_PROP_CLIP[this.role] &&
-      (STAFF_PROP_CLIP[this.role] === this.cur || this.cur === 'idle') && !this.propOff.has('*');
+    const standing = this.cur === 'idle' || (this.cur === 'loco' && (!this.locoW || (this.locoW.walk + this.locoW.run) < .35));   // crewLoco(0) leaves standing staff cur='loco', not 'idle': round25 idle-only gate still vanished the prop close-up between gestures
+    const on = !dynInHand && (!dynNear || mugSuppressed) && !this.proc && STAFF_PROP_CLIP[this.role] && this.workClip !== '' &&
+      (STAFF_PROP_CLIP[this.role] === this.cur || standing) && !this.propOff.has('*');   // workClip='' posts (sushi/bake/qingxin/pass/popcorn) never dangle pan/pitcher; walking lane still fades via locoW
     this._propS = clamp((this._propS ?? (on ? 1 : 0)) + clamp((on ? 1 : 0) - (this._propS ?? (on ? 1 : 0)), -dt * 4, dt * 4), 0, 1);
     const sRamp = this._propS;
     // scene duplicate at the post: potChef stirs the real stew pot (baked
@@ -9974,7 +9993,9 @@ const staffGreet = (c, tx, tz, first, again) => [
   // greet from the job where a baked prop owns the hands (pour/stir/wrap/
   // usher/shake): wave vanished the pitcher/pan/box/programme/shaker and
   // cinema presented an empty hand; waiter/vendor wave empty-handed as before
-  staffEmote(c, ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) ? (c.clip ?? ROLE_CLIP[c.role]) : 'wave', 1.3)];
+  c.clip === '' && ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role)
+    ? staffPose(c, 'reach', .65, 1.3)   // no-mime post greets with an empty presenting hand, not emote('')
+    : staffEmote(c, ['barista', 'chef', 'gift', 'cinema', 'bartender'].includes(c.role) ? (c.clip ?? ROLE_CLIP[c.role]) : 'wave', 1.3)];
 
 /* --- live chairs: the builder records the chairs of the two hero tables in
    LIVECHAIRS instead of baking them; here they are built to the exact chair()
@@ -11241,6 +11262,7 @@ function checkoutSeq(item, till = null, opts = {}) {
       wait(.45)]; });
   const clerkX = T.counterX - Math.sign(T.syd[0] - T.counterX) * .62;   // counter back edge: clerk hand reaches the slot (was .8-1.15 m away, scanning air)
   const scanSteps = items.map((it, i) => [it, i]).filter(([it]) => !it.userData.collection).flatMap(([it, i]) => [
+    ...(items.length > 1 ? [staffWalk(c, [[clerkX, slotZ[i]]], 1.0), staffFace(c, T.syd[0], T.syd[1], .25)] : []),   // clerk steps along her own counter lane to THIS slot: far items no longer arc diagonally into a centre-counter fist
     staffPose(c, 'reach', .4, .9),
     doStep(() => { if (c.p && !ACT.held.has(it)) attach(it, c.p, 'R', [0, -.06, .06], 0, '*'); }),   // clerk lifts the actual item off the counter
     wait(.4),
@@ -11258,6 +11280,27 @@ function checkoutSeq(item, till = null, opts = {}) {
           it.position.set(clerkX + Math.sign(T.syd[0] - T.counterX) * .3, WALK + 1.25, T.slotZ); }),
         flyPropsStep(grpItems.map(it => ({ prop: it, to: it.userData.collAt || it.position.clone(), lift: .1 })), .55 + grpItems.length * .07),
         doStep(() => say2(cap)), wait(.3)]; });
+  const bagSteps = collItems.length ? [staffPose(c, 'reach', .45, .9),
+      doStep(() => { if (!hadBags) { DYN.shopBag.visible = true;
+          DYN.shopBag.position.set(T.counterX, WALK + 1.06, T.slotZ); DYN.shopBag.rotation.y = 0; }
+        for (const it of items) if (!it.visible && !ACT.held.has(it))
+          it.position.set(clerkX + Math.sign(T.syd[0] - T.counterX) * .3, WALK + 1.25, T.slotZ); }),
+      flyPropsStep(items.map(it => ({ prop: it, lift: .14,
+        to: hadBags ? new V3(T.bagsAt[0], WALK + .42, T.bagsAt[1]) : new V3(T.counterX, WALK + 1.48, T.slotZ) })), .6 + Math.min(items.length, 8) * .07)]
+    : items.flatMap((it, i) => [   // hand-led bagging: clerk aligns to the slot, lifts the actual item in R, carries it over the bag mouth, then releases; no unattended counter-to-bag flights
+      ...(items.length > 1 ? [staffWalk(c, [[clerkX, slotZ[i]]], 1.0), staffFace(c, T.syd[0], T.syd[1], .25)] : []),
+      staffPose(c, 'reach', .4, .9),
+      doStep(() => { if (!i && !hadBags) { DYN.shopBag.visible = true;
+          DYN.shopBag.position.set(T.counterX, WALK + 1.06, T.slotZ); DYN.shopBag.rotation.y = 0; }
+        if (c.p && !ACT.held.has(it)) attach(it, c.p, 'R', [0, -.06, .06], 0, '*'); }),
+      wait(.35),
+      ...(hadBags ? [doStep(() => { if (ACT.held.get(it)?.person === c.p) detach(it); }),   // release from her fist first: heldTick would otherwise override the flight and leave it clerk-held
+           flyPropsStep([{ prop: it, lift: .1, to: new V3(T.bagsAt[0], WALK + .42, T.bagsAt[1]) }], .5)]   // Frank's bags are on the customer side: release flight starts in her fist, not from the slot
+        : [staffWalk(c, [[clerkX, T.slotZ]], 1.0), staffFace(c, T.syd[0], T.syd[1], .25),
+           staffPose(c, 'reach', .4, .9),
+           doStep(() => { if (ACT.held.get(it)?.person === c.p) detach(it, [T.counterX, WALK + 1.48, T.slotZ], T.face + PI); }),
+           wait(.55),   // let the hand-led putting arc land in the bag mouth before it disappears inside
+           doStep(() => { it.visible = false; })])]);   // dropped through the bag mouth by hand; final owned/inBag bookkeeping below is unchanged
   const started = runSeq([
     staffReady(c),
     walkTo({ syd: [T.syd], frk: [T.frk], sydFace: T.face, frkFace: T.face,
@@ -11287,13 +11330,7 @@ function checkoutSeq(item, till = null, opts = {}) {
     /* clerk bags the exact thing (never a default-model swap: the held model
        goes into the bag) and hands the bag to Frank, who carries it.
        Things only — food/drink consumables never come through the till. */
-    ...(items.length ? [staffPose(c, 'reach', .45, .9),
-      doStep(() => { if (!hadBags) { DYN.shopBag.visible = true;   // bag open on the counter FIRST, items travel into it
-          DYN.shopBag.position.set(T.counterX, WALK + 1.06, T.slotZ); DYN.shopBag.rotation.y = 0; }
-        for (const it of items) if (!it.visible && !ACT.held.has(it))   // held buy-all pieces were tucked invisible at place: they reappear at the clerk hand to be bagged
-          it.position.set(clerkX + Math.sign(T.syd[0] - T.counterX) * .3, WALK + 1.25, T.slotZ); }),
-      flyPropsStep(items.map(it => ({ prop: it, lift: .14,
-        to: hadBags ? new V3(T.bagsAt[0], WALK + .42, T.bagsAt[1]) : new V3(T.counterX, WALK + 1.48, T.slotZ) })), .6 + Math.min(items.length, 8) * .07),   // every item arcs into the bag mouth (counter bag or Frank's bags beside his leg), staggered
+    ...(items.length ? [...bagSteps,
       doStep(() => { ACT.pendingPaid = null; for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.inBag = true; it.userData.putBack = null; it.userData.collection = false;
           it.traverse(o => { if (o.userData.hanger) o.visible = false; });   // clerk bags the hoodie off its hanger
           (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
