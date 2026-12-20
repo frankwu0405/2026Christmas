@@ -187,6 +187,18 @@ def main():
         check(needle in src, f"street round20: {why}", needle[:60])
     check(worker.index("Evict a STALE same-role") < worker.index('const taken = new Set'),
           "worker round20: stale ghost evicted before free-role flip (no identity flip)")
+    # Round21 invariants: photographer wave hides camera, tour corner
+    # close/reopen race, music-dead resume record dropped, governor
+    # restore EMA reset, MP speed clamp + creep send rate + real-dt stride.
+    for needle, why in [("wave hides the camera too", "photographer wave/blank prop rule reachable"),
+                        ("cornerGen !== tourGen", "tour corner close/reopen cannot skip the resumed stop"),
+                        ("st.musicDead ? null", "all-tracks-failed drops stale music resume record"),
+                        ("GOV.ema = 16.7", "context-restore demotes one tier, not two on stale EMA")]:
+        check(needle in src, f"street round21: {why}", needle[:60])
+    check("st.speed > .05 ? 66" in mpjs and "clamped in cleanState, not a reject reason" in mpjs,
+          "mp.js round21: creep send rate + speed clamp not reject")
+    check("Math.min(5, Math.max(0, msg.speed))" in worker,
+          "worker round21: state speed clamped before broadcast (rides next deploy, srv stays act3)")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

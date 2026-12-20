@@ -54,7 +54,7 @@ function relayMessage(ws, raw) {
   }
   const conns = [...rooms.values()].find((cs) => cs.includes(ws.conn)) || [];
   msg.role = ws.conn.role; // server-authoritative
-  if (msg.t === 'state') { ws.conn.last = msg; ws.conn.savedAt = Date.now(); }
+  if (msg.t === 'state') { msg.speed = Math.min(5, Math.max(0, msg.speed)); ws.conn.last = msg; ws.conn.savedAt = Date.now(); } // mirror worker clamp
   for (const c of conns) if (c !== ws.conn) c.ws.deliver(msg);
 }
 function relayLeave(ws) {
@@ -522,6 +522,27 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   await sleep(30);
   ok(b.MP.role === 'sydney' && !b.events.some((e) => e.t === 'role-mismatch'),
      'stale ghost alone: reconnect keeps own role, no identity flip');
+  a.MP.close(); b.MP.close();
+}
+
+// 14. round21: out-of-range partner speed clamps instead of dropping every
+// state (partner froze to AI); slow creep still sends at moving rate.
+{
+  const a = makeClient({ role: 'frank', room: 'speedclamp1' });
+  const b = makeClient({ role: 'sydney', room: 'speedclamp1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  b.clock.now += 100; b.MP.sendState(state(1.01, 20, .1));   // creep: 100 ms > 66 ms moving interval
+  await sleep(10);
+  for (let i = 0; i < 30; i++) a.tick();
+  ok(a.remotes.at(-1).x > 1.005, 'slow creep state sends at moving rate, not 2 Hz heartbeat');
+  const inv = a.MP.invalid;
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', x: 2, y: 0.2, z: 20, ry: 3, speed: 99, seq: 9999 });
+  await sleep(5);
+  for (let i = 0; i < 30; i++) a.tick();
+  ok(a.MP.invalid === inv && a.remotes.at(-1).x > 1.5 && a.remotes.at(-1).speed <= 5,
+     'out-of-range speed clamped, state accepted (no freeze-to-AI)');
   a.MP.close(); b.MP.close();
 }
 
