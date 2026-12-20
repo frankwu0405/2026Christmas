@@ -332,6 +332,15 @@ def main():
                         ("baked cup rides the gesturing R hand", "standing seq cup not waved in chat"),
                         ("proxy pitcher pitch envelope reads hold elapsed", "crewServe pour envelope not ambient-cycle phase")]:
         check(needle in src, f"street round38: {why}", needle[:60])
+    # Round39 hands-npc invariants: R-prop staff sway not chat-gesture,
+    # seated lap hands, support hand only under a real prop, guitar dangle.
+    for needle, why in [("R-hand work prop (pitcher/spoon/shaker/tape/ticket) dangles through sway", "ambient staff chat gesture no longer waves R prop"),
+                        ("tape in gesturing R hand: sway, box/tape dangle (round39)", "stall giftclerk sway not chat"),
+                        ("seated listen fork / popcorn lap: hands rest on thighs/bucket", "proxy seated lap hands not waist cradle"),
+                        ("L support only under a real mug/cup/box", "vendor/operator empty L support mime off"),
+                        ("R support only under the garment stack", "staff reachL empty R support mime off"),
+                        ("guitar neck-up only while strumming", "performer chat/wave guitar dangles at thigh")]:
+        check(needle in src, f"street round39: {why}", needle[:60])
     # Round36 world invariants: crew preload/cap, other queue marks,
     # MP traffic wall-clock/seeded spawn, pool eviction rank stamp.
     for needle, why in [("crew preload round36", "crew preload skips cached SRC + dedupes role, 2 fetches"),
