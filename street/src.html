@@ -8969,13 +8969,29 @@ Person.prototype.update = function (dt) {
        previous pose) to the pose target; a busy arm the pose does not
        specify keeps its cradle instead of dropping (smell/pick/lookout/
        plain reach). Empty hands with no live previous pose keep the old
-       env path byte-for-byte (idle silhouette untouched). */
+       env path byte-for-byte (idle silhouette untouched).
+       round29: that blend was symmetric start<->target, so a chained pose
+       ENDED back at the previous pose's angles and snapped 17-40 cm to
+       base/carry at expiry (chat talk->listen final beat, rail->hi,
+       menu->orderSitL, cafe reach->seatedDrink .06-.15) -- and even a
+       carry-start beat dipped: expiry restored the clip, then the carry
+       overlay env-ramped in from 0 (21-35 cm dip, .31 s). Two-phase now:
+       start -> target on env-in, target -> rest (carry if still busy,
+       else base) on env-out; applyCarry resumes from the live angles.
+       Attach/detach/putting of an arm the pose does not specify mid-beat
+       rebases over .28 s instead of jumping 30-34 cm in one frame. */
     const poseA = {}; for (const [bone, x, y, z] of this.proc.pose(k)) poseA[bone] = [x, y, z];
     const heldSides = (typeof ACT !== 'undefined' && ACT.held)
       ? [...ACT.held.values()].filter(h => h.person === this && !h.putting).map(h => h.side) : [];
     const from = this.proc.from || null, wasBusy = this.proc.busy || [];
+    const inP = this.proc.hold ? clamp(this.proc.t * 3.2, 0, 1) : clamp(k * 5, 0, 1);
+    const outP = this.proc.hold ? clamp((this.proc.dur - this.proc.t) * 3.2 + .001, 0, 1) : clamp((1 - k) * 5, 0, 1);
+    const sig = heldSides.slice().sort().join('');
+    if (this.proc._sig === undefined) this.proc._sig = sig;
+    else if (sig !== this.proc._sig) { if (this._procAngles) this.proc._rebase = { from: this._procAngles, t: 0 }; this.proc._sig = sig; }
     let applied;
-    if ((!from && !heldSides.length && !wasBusy.length) || (this.proc.carry && !from)) {
+    if ((!from && !heldSides.length && !wasBusy.length) || (this.proc.carry && !from) ||
+        (this.proc.carry && !Object.keys(poseA).length)) {   // carry pose [] = layered clip owns the arms, no overlay
       applied = {}; for (const [bone, a] of Object.entries(poseA)) applied[bone] = a.map(v => v * env);
     } else {
       const carryA = (bone, both) => bone.startsWith('forearm')
@@ -8987,15 +9003,23 @@ Person.prototype.update = function (dt) {
       for (const bone of bones) {
         const side = bone.endsWith('.L') ? 'L' : bone.endsWith('.R') ? 'R' : null;
         const arm = /^(upper_arm|forearm)\./.test(bone), nowBusy = arm && heldSides.includes(side);
-        const target = poseA[bone] || (nowBusy ? carryA(bone, this.proc.carryBoth) : [0, 0, 0]);
-        const start = arm
-          ? (nowBusy ? (from && from[bone] || carryA(bone, heldSides.length > 1))
-             : wasBusy.includes(side) ? [0, 0, 0] : (from && from[bone] || [0, 0, 0]))
+        const target = poseA[bone] || (nowBusy ? carryA(bone, heldSides.length > 1) : [0, 0, 0]);
+        const rest = nowBusy ? carryA(bone, heldSides.length > 1) : [0, 0, 0];
+        const start = arm && wasBusy.includes(side)
+          ? (from && from[bone] || carryA(bone, wasBusy.length > 1))
           : (from && from[bone] || [0, 0, 0]);
-        applied[bone] = start.map((v, i) => v + (target[i] - v) * env);
+        applied[bone] = start.map((v, i) => { const mid = v + (target[i] - v) * inP;
+          return mid + (rest[i] - mid) * (1 - outP); });
       }
     }
-    this._procAngles = applied;
+    if (this.proc._rebase) { const rb = this.proc._rebase;
+      const u0 = clamp(rb.t / .28, 0, 1), u = u0 * u0 * (3 - 2 * u0);
+      for (const bone of new Set([...Object.keys(applied), ...Object.keys(rb.from)])) {
+        const a = applied[bone] || [0, 0, 0], b = rb.from[bone] || a;
+        applied[bone] = b.map((v, i) => v + (a[i] - v) * u); }
+      rb.t += dt * ((typeof ACT !== 'undefined' && ACT.skip && ACT.run) ? 6 : 1);
+      if (u0 >= 1) this.proc._rebase = null; }
+    this._procAngles = applied; this._procAnglesAt = (typeof T !== 'undefined' ? T : 0);
     for (const [bone, a] of Object.entries(applied)) {
       const [x, y, z] = a;
       const b = this.bone(bone); if (!b) continue;
@@ -9409,10 +9433,20 @@ function applyCarry() { const persons = [PEOPLE.sydney, PEOPLE.frank,
     ...[...ACT.held.values()].map(h => h.person)].filter((p, i, a) => p && a.indexOf(p) === i);
   for (const p of persons) { if (!p) continue;
   const sides = [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side);   // waiter/staff carry too: plates cradled level in bent arms, never welded to swinging hands
-  if (!sides.length) { if (p.proc && p.proc.carry) p.proc = null; continue; }
+  const liveAngles = (p.proc || (typeof T !== 'undefined' && T - (p._procAnglesAt ?? -9) < .05)) ? (p._procAngles || null) : null;   // resume from where the arms actually are; stale angles from a long-expired pose must not resurrect
+  if (!sides.length) {   // set-down arc: the hand follows the prop down instead of the carry-clear snap (21-35 cm, FK round29)
+    const putting = [...ACT.held.values()].filter(h => h.person === p && h.putting).map(h => h.side);
+    if (putting.length && liveAngles && !(p.proc && p.proc.name === 'putting') &&
+        !(p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) && !LAYER_CLIP.test(p.cur || '') &&
+        !(p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk)))
+      p.proc = { t: 0, dur: .7, hold: true, pose: CARRY[putting[0]], name: 'putting',
+        from: liveAngles, busy: [putting[0]], carryBoth: false };
+    else if (p.proc && p.proc.carry) p.proc = null;
+    continue; }
   if (p.proc && !p.proc.carry && p.proc.t < p.proc.dur - .01) continue;   // a live gesture owns the arm; seq end re-applies
-  const pose = CARRY[sides.length > 1 ? 'both' : sides[0]];
-  p.proc = { t: p.proc && p.proc.carry ? p.proc.t : 0, dur: Infinity, hold: true, carry: true,
+  const pose = CARRY[sides.length > 1 ? 'both' : sides[0]], sig = sides.slice().sort().join('');
+  p.proc = { t: p.proc && p.proc.carry && p.proc._sig === sig ? p.proc.t : 0, dur: Infinity, hold: true, carry: true, _sig: sig,
+    from: liveAngles, busy: sides.slice(), carryBoth: sides.length > 1,   // round29: carry resumes from live angles (gesture-end cradle stays cradled, no env-in dip to the thigh)
     pose: () => (LAYER_CLIP.test(p.cur || '') ||
       (p === PEOPLE.frank && ACT.base.frank === 'carryboth' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk))) ? [] : pose() }; } }   // ANY layered clip owns the arms (eat/drink/show/hug/try/payphone/wave/carry/serve): the carry overlay re-added by peopleTick double-bent the clip arm (+.5 upper/+1.0 forearm over eat/show, bag arm over finale wave); sit/loco/idle/handhold keep the cradle
 /* suppression is refcounted: two DYN props can suppress the same baked name
