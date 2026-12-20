@@ -94,7 +94,11 @@
   }
   function cleanState(m) {
     return {
-      x: m.x, y: m.y, z: m.z, ry: m.ry,
+      x: m.x, y: m.y, z: m.z,
+      // ry normalised, not trusted: an unbounded ry (accumulating/poisoned
+      // client) made tick's while-loop angle wrap spin ~ry/2pi times and
+      // froze the partner's page outright.
+      ry: Math.atan2(Math.sin(m.ry), Math.cos(m.ry)),
       speed: Math.min(5, Math.max(0, m.speed)),
       lean: fin(m.lean) ? Math.max(-.3, Math.min(.3, m.lean)) : 0,
       state: ['idle', 'walk', 'run'].includes(m.state) ? m.state : 'idle',
@@ -102,7 +106,7 @@
       act: typeof m.act === 'string' && /^[a-z0-9-]{1,40}$/.test(m.act) ? m.act : null,
       actNonce: typeof m.actNonce === 'string' && /^[a-z0-9]{4,16}$/.test(m.actNonce) ? m.actNonce : null,
       build: typeof m.build === 'string' ? m.build.slice(0, 32) : null,
-      seq: Number.isInteger(m.seq) ? m.seq : null,
+      seq: Number.isInteger(m.seq) && m.seq >= 0 && m.seq <= 2147483647 ? m.seq : null,   // a huge seq poisoned _peerSeq: every real state dropped as stale until the 4 s stale kick
     };
   }
   function noteBuild(b) {

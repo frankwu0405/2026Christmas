@@ -54,7 +54,10 @@ function relayMessage(ws, raw) {
   }
   const conns = [...rooms.values()].find((cs) => cs.includes(ws.conn)) || [];
   msg.role = ws.conn.role; // server-authoritative
-  if (msg.t === 'state') { msg.speed = Math.min(5, Math.max(0, msg.speed)); ws.conn.last = msg; ws.conn.savedAt = Date.now(); } // mirror worker clamp
+  if (msg.t === 'state') { msg.speed = Math.min(5, Math.max(0, msg.speed));
+    msg.ry = Math.atan2(Math.sin(msg.ry), Math.cos(msg.ry));
+    if (!Number.isInteger(msg.seq) || msg.seq < 0 || msg.seq > 2147483647) msg.seq = null;
+    ws.conn.last = msg; ws.conn.savedAt = Date.now(); } // mirror worker clamps
   for (const c of conns) if (c !== ws.conn) c.ws.deliver(msg);
 }
 function relayLeave(ws) {
@@ -543,6 +546,27 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   for (let i = 0; i < 30; i++) a.tick();
   ok(a.MP.invalid === inv && a.remotes.at(-1).x > 1.5 && a.remotes.at(-1).speed <= 5,
      'out-of-range speed clamped, state accepted (no freeze-to-AI)');
+  a.MP.close(); b.MP.close();
+}
+
+// 15. round22: unbounded ry / huge seq from an old/poisoned client must
+// not freeze the partner (angle-wrap while loop) or poison the stale-seq
+// guard (every real state dropped until the stale kick).
+{
+  const a = makeClient({ role: 'frank', room: 'ryseq1' });
+  const b = makeClient({ role: 'sydney', room: 'ryseq1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', x: 1, y: 0.2, z: 20, ry: 1e12, speed: 0 });
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', x: 1.5, y: 0.2, z: 20, ry: 3, speed: 0, seq: 1e308 });
+  await sleep(5);
+  for (let i = 0; i < 30; i++) a.tick();
+  ok(Math.abs(a.remotes.at(-1).ry) <= Math.PI, 'unbounded ry normalised, tick does not spin');
+  b.clock.now += 100; b.MP.sendState(state(2, 20), true);
+  await sleep(10);
+  for (let i = 0; i < 60; i++) a.tick();
+  ok(a.remotes.at(-1).x > 1.8, 'real state still accepted after huge-seq poison attempt');
   a.MP.close(); b.MP.close();
 }
 
