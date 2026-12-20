@@ -52,14 +52,14 @@ body.touring #act,body.touring #seqctl{bottom:max(176px,calc(env(safe-area-inset
 #cine .bar.t{top:0}#cine .bar.b{bottom:0}
 body.cine #cine .bar{height:max(6.5dvh,env(safe-area-inset-top))}
 body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
-#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(19px,5.6vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity 1s ease,transform 1s ease;padding:0 96px 0 max(24px,env(safe-area-inset-left))}   /* right padding clears the Skip pill; left clears a landscape notch (round31) */
-#cinetitle.on{opacity:1;transform:none}
+#cinetitle{position:absolute;left:0;right:0;bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 16px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(17px,5.2vw,27px);letter-spacing:.06em;color:#ffe9c7;text-shadow:0 2px 18px rgba(0,0,0,.85),0 0 34px rgba(255,190,90,.35);opacity:0;transform:translateY(8px);transition:opacity .3s ease,transform .3s ease;padding:0 84px 0 max(24px,env(safe-area-inset-left));white-space:nowrap}   /* right padding clears the Skip pill; left clears a landscape notch (round31); nowrap + 5.2vw floor: the 96px padding wrapped the title to two lines at phone width, and the symmetric 1 s transition left it fading over the ease-home/gameplay for a full second after a skip -- fade-in stays 1 s (.on), fade-out is .3 s (round33) */
+#cinetitle.on{opacity:1;transform:none;transition:opacity 1s ease,transform 1s ease}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
 body.cine-returning #cineskip{display:none}   /* skip already committed: a dead pill over the ease-home invited taps that did nothing (round29) */
 body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob,body.cine #tour,body.cine #cred,body.cine #say{opacity:0;visibility:hidden;pointer-events:none!important;transition:none}
 body.cine #top *,body.cine #act *{pointer-events:none!important}
-@media (prefers-reduced-motion:reduce){#cine .bar,#cinetitle{transition:opacity .3s}}
+@media (prefers-reduced-motion:reduce){#cine .bar,#cinetitle,#cinetitle.on{transition:opacity .3s}}
 #say{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:3;pointer-events:none;background:rgba(255,248,236,.92);color:#3a1a14;border-radius:14px;padding:8px 13px;font-weight:800;font-size:14px;opacity:0;transition:opacity .35s;white-space:normal;max-width:86vw;text-align:center}
 #say.on{opacity:1}
 #pianob{position:fixed;left:50%;bottom:max(118px,calc(env(safe-area-inset-bottom) + 104px));transform:translateX(-50%);z-index:4;display:none;min-height:52px;padding:12px 20px;font-size:15px;white-space:nowrap}
@@ -4327,7 +4327,7 @@ canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
     if (e.button > 0) return;   // right/middle click is not a skip tap: it eased the opening home (then context menu over the return) and a second button ended the ease-home instantly (round31)
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });   // register the held finger: unregistered, it stayed dead after the shot until lift + re-touch (round28)
-    if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // second tap during the ease-home ends it now: the return locked movement up to 3.2 s with the pill hidden and every exit guarded off (round30)
+    if (CINE_CAM.standalone && ptrs.size === 1 && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // second tap during the ease-home ends it now: the return locked movement up to 3.2 s with the pill hidden and every exit guarded off (round30); ptrs.size===1: a second finger landing while the first is still held is a pinch attempt, and it instant-ended the return the first finger had just skipped to (round33) -- lift + tap still ends it
     return; }
   const now = performance.now(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now });
   if (pinch) return;
@@ -4350,6 +4350,8 @@ canvas.addEventListener('pointermove', e => {
   const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
   if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
+  if (ptrs.size === 2) { const [_ia, _a] = [...ptrs][0], [_ib, _b] = [...ptrs][1];
+    if ((_a.x0 < innerWidth * .5) === (_b.x0 < innerWidth * .5)) { startPinch(_ia, _ib); return; } }   // two same-half fingers held through a shot (registered during cine, round30/32) re-form the pinch on the first move after landing: before, the second finger stayed dead until lift and pinch never re-formed; origins (x0), not current x, so a walk thumb + look finger dragged across the midline never collapses into a pinch; opposite halves still re-anchor as walk + look below, same rule as pointerdown (round33)
   if (joy.id === null && e.pointerId !== look.id && pp && pp.x0 < innerWidth * .5 && !pinch) {
     // tour fade / veil zeroed joy.id under a still-held thumb: re-anchor
     // that same finger instead of leaving it dead until lift + re-touch
@@ -10451,6 +10453,9 @@ function cineCamRender() {
   if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(CINE_CAM.swell);
   const shot = CINE_CAM.shot;
   const st = CINE_CAM.t * (CINE_CAM.tScale || 1);   // authored-clock time (stretched opening: flash/title ride the shot, not the wall)
+  if (CINE_CAM.heldCrowd && camera.position.distanceTo(camPos) > 4.5 &&
+      (CINE_CAM.returning > 0 || st >= shot.dur - 1.8)) {   // photo pair steps back in while the lens is still wide on the return leg (opening t9.8/13.5 m out, tree t3.8/5.4 m after the flash, arch t3.0/9.0 m after the flash): releasing at landing popped them in beside the couple at close follow framing, no crowd fade exists (round33)
+    CINE_CAM.heldCrowd = false; tourHoldCrowd(null, 'cine'); }
   if (shot.flashAt && !CINE_CAM.flashDone && !CINE_CAM.returning && st >= shot.flashAt) {
     CINE_CAM.flashDone = true;   // the photo actually happens at the wide hold: the held NPC photographer never shoots, so without this the pose had no shutter or flash at all
     if (st > shot.flashAt + .6) { /* ⏭ jumped past the wide: no shutter on the return leg */ }
@@ -10526,7 +10531,8 @@ function cineCamFrame(dt) {
   if (memLock || Math.abs(P.x) > 6.5 || Math.abs(Y - WALK) > .6 || Math.abs(angDiff(yaw, 0)) > 1.2 ||   // camera east/west/north of her: first leg flipped the look (yaw pi peaked 21.7 m/s / 653 deg/s, round27 numeric); pending until she looks north or it expires at the mouth
       (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))) ||
       $('cred').classList.contains('on') ||   // reading credits in the band: the opening ambushed over them, hid the panel for 11.6 s, then it reappeared (round30)
-      document.querySelector('.mem-veil')) { CINE_CAM.pending = true; return; }   // blocked in front of the gate: pending until clear, expires at the mouth above
+      document.querySelector('.mem-veil')) { CINE_CAM.pending = true;
+        CINE_CAM.dwell = Math.min(CINE_CAM.dwell, (CINE_CAM.approach ? .45 : 1.2) - .35); return; }   // blocked in front of the gate: pending until clear, expires at the mouth above; dwell is capped while blocked so closing credits / a sequence ending / looking back north cannot fire the opening near-instantly on the preserved dwell -- at least .35 s of fresh dwell in front of the gate follows every blocker (round33)
   CINE_CAM.pending = false;
   /* approach dwell is short (she is arriving); a restore already in the
      band must be standing, and waits longer, so it reads as a held
