@@ -852,11 +852,11 @@ def main():
         "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands' || s._mpKey) &&"
         " !(ACT.handhold && s.label === '🤝 Hold hands') &&")
     html = replace(html, "walkTo stride by identity (local slot)",
-                   "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, 'idle');",
+                   "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');",
                    "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
     html = replace(html, "walkTo stride by identity (companion slot)",
-                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, 'idle');",
-                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, 'idle');")
+                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, ACT.base.frank || 'idle');",
+                   "PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .525, runL: 1.16 } : { walkL: .55, runL: 1.24 }, ACT.base.frank || 'idle');")
     html = replace(html, "leadFollow stride by identity (local slot)",
                    "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - prev[2], P.z - prev[3], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, 'idle');",
                    "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - prev[2], P.z - prev[3], dt, face, angDiff(pf[0], face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
