@@ -383,6 +383,19 @@ def main():
                         ("CINE_CAM.t > shot.flashAt + .6",
                          "FF past the wide fires no shutter on the return leg")]:
         check(needle in src, f"street round26-cinematic: {why}", needle[:60])
+    # Frank opener rework invariants: trigger in FRONT of the gate with
+    # an approach/restore dwell (never under the arch, never a spawn
+    # pop, never an in-town ambush), top-front establishing key south
+    # of the department stores with 101 + red buildings + central lane.
+    for needle, why in [("standing IN FRONT of",
+                         "opening triggers before entering, couple in front of the gate"),
+                        ("CINE_CAM.dwell < (CINE_CAM.approach ? .45 : 1.2)",
+                         "approach dwell short, restored-in-band standing dwell longer, no spawn pop"),
+                        ("if (P.z <= 3.6)",
+                         "restore inside town never arms the opening, no mid-street ambush"),
+                        ("[7.0, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95]",
+                         "grand establishing key: top-front SE, lane centre, red buildings + Taipei 101 in frame")]:
+        check(needle in src, f"street opener-v2: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film

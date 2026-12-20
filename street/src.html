@@ -4282,7 +4282,8 @@ let camLift = 0, camLiftT = 0;   // authored framing: raise the look target (fin
 const CINE_CAM = { active: false, standalone: false, lockMove: false, id: '', t: 0, dur: 0,
   keys: [], snap: null, pos: new V3(), look: new V3(), fov: 68, swell: 0, title: '',
   returning: 0, retDur: .4, retFrom: null, onDone: null, gen: 0, comfort: false,
-  armed: false, pending: false, prevZ: 26.6, seen: false, log: [] };
+  armed: false, pending: false, prevZ: 26.6, seen: false, log: [],
+  approach: false, dwell: 0 };   // opening gate approach: seen south of the gate this session + dwell in the front-of-gate band
 try { CINE_CAM.seen = sessionStorage.getItem('xt-opening-v1') === '1'; } catch (e) {}
 if (/[?&]fresh\b/.test(location.search)) { CINE_CAM.seen = false;
   try { sessionStorage.removeItem('xt-opening-v1'); } catch (e) {} }
@@ -9598,18 +9599,34 @@ function camTo(yawT, pitchT, zoomT2, dur = 1.1, liftT = 0) {
    SAME duration: compressing the clock sped the lens up 3.3x, the
    opposite of comfort, and desynced browse shots from their clips. */
 const CINE_SHOTS = {
-  /* Grand opening: she has just stepped through the gate (trigger z=-0.8,
-     couple under/past the arch, Waltz already fading in). Intimate over
-     the shoulder, pull back and rise past the sign, crane west over the
-     arch into the street canyon, dolly north revealing stalls, carousel
-     and the tree, then arc home to the couple. Title over the reveal. */
-  opening: { dur: 9.4, hold: ['photographer', 'photoSubject'], title: 'For Sydney and Frank', titleAt: [1.4, 6.2], keys: [
-    [0.0, 'follow', 'follow', 58, 0],
-    [1.6, [2.8, 3.6, 12.5], [0, 4.4, 1.0], 60, .82],
-    [3.4, [-3.9, 10.3, 5.5], [0, 3.4, -16], 66, .95],   // x=-3.9/y=10.3: over the sign board, clear of palm fronds at x=-6.5 (evidence t4.6 fronds filled the lens)
-    [5.4, [-4.0, 10.4, -12], [0.5, 3.0, -38], 68, .95],
-    [6.8, [-3.4, 8.6, -4], [0, 2.2, -6], 64, .7],   // return arc, look swinging back to the couple: the old SE key + 0.9 s leg whipped home at 24 m/s (round25 numeric), couple cropped at the bottom edge
-    [9.4, 'follow', 'follow', 68, 0] ] },
+  /* Grand opening (Frank rework): the couple is standing IN FRONT of
+     the gate, not yet through it (trigger band z<=6.6, arch at z=2.2).
+     Intimate follow framing, arc west and pull back, then rise to a
+     top-front establishing view from south-west over the road: the
+     bright busy lane runs through the middle of the portrait frame,
+     the west red building's corner frames the left foreground and the
+     east red arcade the right, the arch sign settles lower-right
+     (never blocking the lane reveal), and the arc/pan east brings
+     Taipei 101 (TOWER at (78,-360), spire y=232, far north-east)
+     into the same frame upper centre-right. Grand hold, then dolly
+     back down to the exact follow framing. The lens never crosses
+     the arch, stays south of the department stores (z<=30, their
+     facade is z=32) and east of the white skybridge (x>=-10, it spans
+     x -18.6..-13.4); portrait NDC at the hold key (390x844, fov 79):
+     lane mid (0.04,-0.24), carousel (-0.05,-0.08), tree star
+     (-0.11,0.09), 101 x 0.08..0.32 / spire y 0.83 (inside the
+     letterbox), west corner x -0.54, east facade x 0.70, arch sign
+     centre (0.52,-0.41), couple lower-right foreground (0.65,-0.76).
+     Title over the reveal, off for the hold. */
+  opening: { dur: 11.6, hold: ['photographer', 'photoSubject'], title: 'For Sydney and Frank', titleAt: [1.5, 5.0], keys: [
+    [0.0, 'follow', 'follow', 68, 0],
+    [1.7, [-4.6, 4.6, 16.8], [0.4, 3.0, -4], 70, .82],   // arc west off the couple: sign upper-centre, lane opening beyond, nobody clipped (signals x=+-4.75/z=7.5 are north of the lens path and below it by the next key)
+    [3.5, [-7.2, 11.5, 24.5], [1.2, 5.5, -22], 74, .95],   // pull back + rise, top-front: sign drops lower-right, lane takes the middle, red arcades frame both sides
+    [5.4, [-8.8, 16.5, 27.5], [3.0, 8.5, -40], 77, .95],   // establishing forms: carousel/tree centre-left, 101 entering upper centre-right, palms/lamps below the lens (tops y~8.7)
+    [7.0, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95],   // grand establishing: red buildings + central bright lane + town lights + Taipei 101 together (NDC in the header comment)
+    [8.4, [-9.4, 20.2, 29.0], [2.5, 12.0, -52], 79, .85],   // hold: slow arc/pan drift only, composition stays unmistakable
+    [10.0, [-5.2, 11.0, 23.0], [0, 3.0, 2.0], 72, .45],   // dolly back down toward the couple at the gate, sign re-centring
+    [11.6, 'follow', 'follow', 68, 0] ] },
   /* Big tree photo: from the photo framing, orbit/pull back south-east
      and rise until couple + full tree + star share the portrait frame,
      hold the heart pose in the wide, settle back to the photo framing. */
@@ -9814,23 +9831,33 @@ function cineCamStep(id) {
     update(k) { if (started) CINE_CAM.t = k * dur; },
     end(cancelled) { if (started) { started = false; cineCamEnd(cancelled ? 'cancel' : 'done'); } } };
 }
-/* Grand-opening trigger + standalone clock. Armed while she is south of
-   the gate line this session (including the gate band itself, so a
-   refresh that restores her just south of the trigger still plays it);
-   edge-triggered on stepping through. A crossing blocked by a veil /
-   sequence / handhold / side lane is PENDING, not consumed: it fires
-   the moment she is clear while still in the gate band, and expires
-   once she is deep in town so it can never ambush mid-street. Once per
-   session (sessionStorage): refresh inside town never replays, refresh
-   mid-shot replays from the restored pre-gate spot because the latch is
-   set on finish/skip. Together mode: no standalone opening -- locking
-   one player for 9.4 s freezes them on the partner's screen (browse
-   shots are shared sequences, so both clients run those together); a
-   partner joining mid-opening eases the lens home instead. */
+/* Grand-opening trigger + standalone clock (Frank: earlier, while the
+   couple is standing in front of the gate, before entering). The arch
+   is at z=2.2 and the street mouth at z=3.5; the front-of-gate band
+   is z 3.6..7.6 on the plaza south of it. Approaching from south of
+   the band (spawn/road side) arms the shot; arriving in the trigger
+   zone (z<=6.6, |x|<=6.5) starts a short 0.45 s dwell -- at a run
+   she is still ~3 m south of the arch when it fires, at a walk she
+   has just stopped in front of the gate. A refresh that restores her
+   already standing in the band gets a longer 1.2 s standing dwell
+   (never a spawn pop); a restore inside town (z<=3.6) never arms --
+   she must come back out south of the band and approach again, so it
+   can never ambush mid-street. A dwell blocked by a veil / sequence /
+   handhold / side lane is PENDING, not consumed: it fires the moment
+   she is clear while still in front of the gate, and expires at the
+   mouth so it never fires under/inside the arch. Backing south out
+   of the trigger zone resets the dwell; the next approach re-triggers.
+   Once per session (sessionStorage): refresh inside town never
+   replays, refresh mid-shot replays from the restored pre-gate spot
+   because the latch is set on finish/skip. Together mode: no
+   standalone opening -- locking one player for 11.6 s freezes them on
+   the partner's screen (browse shots are shared sequences, so both
+   clients run those together); a partner joining mid-opening eases
+   the lens home instead. */
 function cineCamFrame(dt) {
   if (CINE_CAM.active && CINE_CAM.standalone) {
-    if (window.__MP_PEER && !CINE_CAM.returning) cineCamSkip();   // partner joined mid-opening: ease home, no 9.4 s freeze on their screen
-    if (memLock || (window.__act && __act.run)) { cineCamMarkOpeningSeen(); cineCamEnd('interrupted'); return; }   // interrupted is still this session's opening: unlatched, backing south and re-crossing replayed it, breaking once-per-session (refresh MID-shot still replays: no interrupt fired)
+    if (window.__MP_PEER && !CINE_CAM.returning) cineCamSkip();   // partner joined mid-opening: ease home, no 11.6 s freeze on their screen
+    if (memLock || (window.__act && __act.run)) { cineCamMarkOpeningSeen(); cineCamEnd('interrupted'); return; }   // interrupted is still this session's opening: unlatched, backing south and re-approaching replayed it, breaking once-per-session (refresh MID-shot still replays: no interrupt fired)
     if (CINE_CAM.returning > 0) {
       CINE_CAM.returning -= dt;
       if (CINE_CAM.returning <= 0) { cineCamMarkOpeningSeen(); cineCamEnd('skip'); }
@@ -9841,21 +9868,26 @@ function cineCamFrame(dt) {
     return;
   }
   if (CINE_CAM.active) return;
-  if (CINE_CAM.seen || window.__MP_PEER) { CINE_CAM.armed = false; CINE_CAM.pending = false; CINE_CAM.prevZ = P.z; return; }
-  if (!CINE_CAM.armed && !CINE_CAM.pending) {
-    if (P.z > -0.8 && !tourOn()) CINE_CAM.armed = true;
-    CINE_CAM.prevZ = P.z; return;
-  }
-  const crossed = CINE_CAM.prevZ > -0.8 && P.z <= -0.8;
   CINE_CAM.prevZ = P.z;
-  if (P.z < -4 || tourOn()) { CINE_CAM.armed = false; CINE_CAM.pending = false; return; }   // deep in town / tour took her: no ambush later
-  if (crossed) CINE_CAM.pending = true;
-  if (!CINE_CAM.pending) return;
-  if (P.z > -0.8) { CINE_CAM.pending = false; return; }   // backed out south: the next crossing re-triggers
+  if (CINE_CAM.seen || window.__MP_PEER || tourOn()) {
+    CINE_CAM.armed = false; CINE_CAM.pending = false; CINE_CAM.dwell = 0; CINE_CAM.approach = false; return; }
+  if (P.z > 7.6) {   // south of the gate band (spawn, road, sidewalk): the approach that arms the shot
+    CINE_CAM.approach = true; CINE_CAM.armed = true; CINE_CAM.pending = false; CINE_CAM.dwell = 0; return; }
+  if (P.z <= 3.6) {   // at/inside the mouth: no ambush in town; exit south and re-approach to arm again
+    CINE_CAM.approach = false; CINE_CAM.armed = false; CINE_CAM.pending = false; CINE_CAM.dwell = 0; return; }
+  CINE_CAM.armed = true;
+  if (P.z > 6.6) { CINE_CAM.pending = false; CINE_CAM.dwell = 0; return; }   // in the band but not yet at the gate: backed off, dwell resets
   if (memLock || Math.abs(P.x) > 6.5 || Math.abs(Y - WALK) > .6 ||
       (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))) ||
-      document.querySelector('.mem-veil')) return;   // blocked at the gate: pending until clear, while she is still in the band
-  CINE_CAM.armed = false; CINE_CAM.pending = false;
+      document.querySelector('.mem-veil')) { CINE_CAM.pending = true; return; }   // blocked in front of the gate: pending until clear, expires at the mouth above
+  CINE_CAM.pending = false;
+  /* approach dwell is short (she is arriving); a restore already in the
+     band must be standing, and waits longer, so it reads as a held
+     moment in front of the gate rather than a load pop */
+  if (!CINE_CAM.approach && PV.sp >= .4) { CINE_CAM.dwell = 0; return; }
+  CINE_CAM.dwell += dt;
+  if (CINE_CAM.dwell < (CINE_CAM.approach ? .45 : 1.2)) return;
+  CINE_CAM.armed = false; CINE_CAM.pending = false; CINE_CAM.dwell = 0; CINE_CAM.approach = false;
   cineCamStart('opening', { standalone: true });
 }
 function cineCamMarkOpeningSeen() {
@@ -9865,7 +9897,7 @@ function cineCamMarkOpeningSeen() {
 window.__cine = { start: id => cineCamStart(id, { standalone: true }), skip: cineCamSkip, end: cineCamEnd, seek: t => { CINE_CAM.t = t; },
   get standalone() { return CINE_CAM.active && CINE_CAM.standalone; },   // MP glue gate: no shared beat may start over the local opening/return (its seq cine step would be refused and run camera-less on this phone only)
   state: () => ({ active: CINE_CAM.active, id: CINE_CAM.id, t: CINE_CAM.t, dur: CINE_CAM.dur,
-    armed: CINE_CAM.armed, pending: !!CINE_CAM.pending, comfort: !!CINE_CAM.comfort, seen: CINE_CAM.seen, memLock, actRun: !!(window.__act && __act.run), pos: CINE_CAM.pos.toArray(), look: CINE_CAM.look.toArray(),
+    armed: CINE_CAM.armed, pending: !!CINE_CAM.pending, approach: !!CINE_CAM.approach, dwell: CINE_CAM.dwell || 0, comfort: !!CINE_CAM.comfort, seen: CINE_CAM.seen, memLock, actRun: !!(window.__act && __act.run), pos: CINE_CAM.pos.toArray(), look: CINE_CAM.look.toArray(),
     fov: CINE_CAM.fov, swell: CINE_CAM.swell, log: CINE_CAM.log.slice() }),
   shots: CINE_SHOTS };
 
