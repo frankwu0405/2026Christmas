@@ -320,6 +320,7 @@ GLUE = r'''
       : sc.ACT.state && sc.ACT.state.kind === 'holding' ? 'Hands full first · 先把手上的東西放下'
       : 'Finish this first · 先把手上的事做完'); return; }
     if (!actNear(sc, spot)) { sc.say('Stand together first · 先站到一起再開始'); return; }
+    if (spot.when && !spot.when()) { sc.say('Not right now · 現在還不行'); return; }   // stale drawer tap: refuse here, never ask the partner into a closed gate
     if (!MP.connected) { sc.say('Reconnecting — try again in a moment · 連線中，等一下再試'); return; }   // a propose into a dead socket only timed out as 'partner did not join'
     var nonce = actNonce();
     actPending = { key: key, nonce: nonce, at: performance.now() };
@@ -381,7 +382,7 @@ GLUE = r'''
         actPending = null;
       }
       if (!sc || !actFree(sc)) return actRefuse(ev.id, ev.nonce,
-        sc && sc.ACT.state && sc.ACT.state.kind === 'holding' ? 'hands' : sc && sc.ACT.state ? 'state' : 'busy');
+        sc && sc.ACT.state && sc.ACT.state.kind === 'holding' ? 'hands' : sc && (sc.ACT.state || sc.memLock) ? 'state' : 'busy');   // veil/menu is 'in the middle of something', not a generic busy
       if (!actNear(sc, spot)) return actRefuse(ev.id, ev.nonce, 'far');
       if (spot.when && !spot.when()) return actRefuse(ev.id, ev.nonce, 'state');
       actArmed = { key: ev.id, nonce: ev.nonce, at: performance.now() };
@@ -542,8 +543,8 @@ GLUE = r'''
       var rk = window.__MP_REMOTE.act, rn = window.__MP_REMOTE.actNonce, rsp = actSpot(rk);
       var suppressed = actSuppress && actSuppress.key === rk &&
         (!actSuppress.nonce || !rn || actSuppress.nonce === rn || actSuppress.nonce === 'recon000');
-      if (!suppressed && rsp && actNear(sc, rsp))
-        actRun(rk, rn || 'recon000');   // start event dropped: join from state with the partner's real nonce (recon000 only vs old builds)
+      if (!suppressed && rsp && actNear(sc, rsp) && !(rsp.when && !rsp.when()))
+        actRun(rk, rn || 'recon000');   // start event dropped: join from state with the partner's real nonce (recon000 only vs old builds); a closed gate (e.g. ornament already hung here) never recon-runs
     }
     if (actSuppress && window.__MP_REMOTE &&
         (!window.__MP_REMOTE.act || window.__MP_REMOTE.act !== actSuppress.key ||

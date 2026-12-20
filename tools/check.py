@@ -161,6 +161,18 @@ def main():
           "multiplayer round18: stale ack cannot double-run a beat")
     check("!actActive && !actPending && actFree(sc)" in mp,
           "multiplayer round18: start fallback never overrides a pending propose")
+    # Round19 invariants: seated resting edibles (café table / cinema
+    # armrest), boxed-unpaid cookie box and Frank's worn ears survive
+    # refresh; MP propose/recon never run a beat whose gate has closed.
+    for needle, why in [("restingEdible", "café-table/armrest paid edibles survive refresh"),
+                        ("restWho", "armrest item returns to the hand that carried it in"),
+                        ("cookieHeld:", "boxed-unpaid cookie box survives held refresh"),
+                        ("earsWorn:", "Frank's worn bunny ears survive refresh")]:
+        check(needle in src, f"street round19: {why}", needle[:60])
+    check("!(rsp.when && !rsp.when())" in mp,
+          "multiplayer round19: recon-join never runs a closed-gate beat")
+    check("spot.when && !spot.when()) { sc.say('Not right now" in mp,
+          "multiplayer round19: propose refuses a closed gate locally")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
