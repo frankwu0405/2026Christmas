@@ -36,7 +36,7 @@ const REQUIRED = [
   [/if \(eff !== 0 && dt > 0\) rate \+= \(\(e\._impAmp - amp0\) \/ dt\) \* \(1 - 4 \* h0\) \/ \(4 \* e\._impAmp\)/, 'shared-phase amp-ramp compensation both signs'],
   [/const clipLegs = \(e\.clipNow \|\| e\.clipHold\) && e\.on && e\.obj/, 'round19 clip-legs gate only when full drawn (proxy shuffles/settles under clip)'],
   [/const turnG = sitA < \.5 && \(!clipLegs \|\| turnEff > \.07\) \? turnEff : 0/, 'gait turn shuffle: proxy always, full clip past .07 (round19 merged)'],
-  [/const latG = e\._latEff = \(sitA < \.5 && !e\._trans\) \? clamp\(Math\.abs\(lat\) - \.06, 0, \.45\) \* \.75 : 0/, 'round19 lateral-translation shuffle eff (fwd~0 strafe must cycle legs)'],
+  [/const latG = e\._latEff = \(sitA < \.5 && !e\._trans\) \? clamp\(Math\.abs\(lat\) - \.03, 0, \.5\) \* \.9 : 0/, 'round20 lateral shuffle eff .03/.9 (was .06/.75 = 38-65% of strafe)'],
   [/const A = \.55 \* crK\(e\) \* ampS \/ \(4 \* h\)/, 'round19 proxy shoe excursion crK hat-model (was h*.997 = 6-7% skate pre-load)'],
   [/const pdt = o\._pdt > 0 \? o\._pdt : dt/, 'round19 velocity track divides by dt that produced displacement'],
   [/const a = clamp\(dt \* 14, 0, 1\)/, 'round19 velocity EMA tau .07 (neighbour brake at low fps)'],
@@ -58,9 +58,9 @@ const REQUIRED = [
   [/if \(e\.clipNow \|\| e\.clipHold\) rate = Math\.min\(rate, \.55\)/, 'clip-owned pivot cap .55 concurrent residual (proxy shuffle via clipLegs)'],
   [/const piv = c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.55 : 2\.6/, 'crew gesture/sing pivot cap .55 concurrent residual'],
   [/c\.ry = c\.copy\.ry/, 'crew return inherits copy facing (no swap snap)'],
-  [/const arcRate = clamp\(1\.5 \/ Math\.max\(e\.vel \|\| 0, \.5\), 1\.2, 3\.0\)/, 'crMove arc-yaw cap velocity-scaled (round17: 3.0 rad/s swept planted feet .51 m/s at cruise)'],
-  [/crTurn\(e, want, dt, arcRate\)/, 'crMove main turn arc-capped'],
-  [/crTurn\(e, Math\.atan2\(dx, dz\), dt, arcRate\)/, 'crMove waypoint turn arc-capped'],
+  [/const arcRate = clamp\(1\.35 \/ Math\.max\(e\.vel \|\| 0, \.75\), 1\.05, 1\.8\)/, 'round20 arc-yaw cap 1.8 (was 1.5/vel cap3: veer sweep .27-.51 m/s)'],
+  [/crTurn\(e, want, dt, arcRate \* clamp\(diff \/ \.45, \.35, 1\)\)/, 'round20 main turn arc+proportional diff'],
+  [/crTurn\(e, Math\.atan2\(dx, dz\), dt, arcRate \* clamp\(Math\.abs\(angDiff\(e\.ry, Math\.atan2\(dx, dz\)\)\) \/ \.45, \.35, 1\)\)/, 'round20 waypoint turn arc+proportional'],
   [/\(!e\.on \|\| !e\.obj\) && !e\.tourHold/, 'loading full model keeps proxy (no invisible-solid pop-in)'],
   [/want === 'walk' \? \.03 : e\.cur === 'walk' \? \.12/, 'clip->walk fade .03 (round19 excursion dilution)'],
   [/this\.acts\[this\.cur\]\.fadeOut\(\.06\)/, 'Person gesture->loco fade .06 (round19)'],
@@ -80,13 +80,13 @@ const REQUIRED = [
   [/GOV\.ema < 16\.9/, 'governor promote only on 60fps headroom (round18 anti-oscillation)'],
   [/crMove\(e2, e2\.crossTz < 15 \? 2\.6 : -2\.6, e2\.crossTz/, 'crosser fixed keep-right lane target (round18)'],
   [/const ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(sp \/ \.72\), \.34, 1\)/, 'proxy ampS = single-owner _impAmp sqrt fallback (round19)'],
-  [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 2, dt \* 2\)/, 'gait amp slew 2/s (only owner)'],
+  [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 2, dt \* 4\)/, 'round20 gait amp slew up4/down2 (only owner)'],
   [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,/, 'proxy shoe at leg end'],
-  [/const turnEff = e\._turnEff = clamp\(\(dt > 0 \? dRy \/ dt : 0\) \* \.16 - \.06, 0, \.55\)/, 'turn shuffle equivalent speed'],
+  [/const turnEff = e\._turnEff = clamp\(\(dt > 0 \? dRy \/ dt : 0\) \* \.16 - \.02, 0, \.55\)/, 'round20 turn shuffle deadband .02 (was .06: 32% at clip pivot)'],
   // Person.loco NPC branch + hero preservation
   [/const npc = !!this\.npcLoco/, 'Person.loco npc branch'],
   [/p\.npcLoco = true/, 'crew npcLoco set'],
-  [/wMove = sm\(\(Math\.abs\(sp\) - \.005\) \/ \.03\) \* amp/, 'Person low-speed weight ramp'],
+  [/wMove = sm\(\(Math\.abs\(sp\) - \.005\) \/ \(npc \? \.015 : \.03\)\) \* amp/, 'round20 Person NPC creep ramp .015 hero .03'],
   [/const wa = Math\.min\(1, dt \* \(npc \? 7 : 11\)\)/, 'weight smoothing npc dt*7 hero dt*11'],
   [/const ampEff = Math\.max\(W\.walk, \.05\)/, 'ampEff divide guard .05'],
   [/if \(sp !== 0 && W\.walk > \.02\) dPhase \+= \(W\.walk - wWalk0\) \* settleD/, 'Person amp-ramp compensation both signs'],
@@ -96,7 +96,7 @@ const REQUIRED = [
   [/this\.acts\.walk\.time = warpPhase\(this\.phase\)/, 'Person sole warp'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
-  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.8 : 1\.7\)\)/, 'staffFace angle-scaled duration (gesture pivot slower)'],
+  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : 1\.7\)\)/, 'round20 staffFace gesture peak omega .55 (was 1.2)'],
   // unchanged infrastructure
   [/groundSp > \.008 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (round19 creep .008)'],
   [/intersectsSphere\(_crS\.set\(_crV\.set\(e\.x, e\.y \+ \.9, e\.z\), 1\.9\)\)/, 'round19 frustum sphere 1.9 (edge entry legs live)'],
@@ -114,6 +114,13 @@ const REQUIRED = [
   [/\(npc \? Math\.abs\(sp\) : sp\) < \(npc \? \.02 : \.05\)/, 'Person NPC held creep threshold .02, hero .05 (round19)'],
   [/e\._dispSp = Math\.min\(dsp, 1\.6\)/, 'measured-displacement walk trigger (concurrent 339762c kept)'],
   [/c\.copy\.obj\.visible = \(!on \|\| !c\.p\) && !!c\.copy\._live/, 'crewCopy single-owner _live cap (concurrent 339762c kept)'],
+  // round20 still-slides deep trace
+  [/mv < \(e\._dispSp \|\| 0\) \* \.6\) eff = dispEff/, 'round20 dispEff gated on under-reported moving (brake/corner phase exact)'],
+  [/c\.p\.turnSp = clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.16 - \.02, 0, \.55\)/, 'round20 crew turn deadband .02'],
+  [/const latG = clamp\(Math\.abs\(c\.avx \* Math\.cos\(c\.ry\) - c\.avz \* Math\.sin\(c\.ry\)\) - \.03, 0, \.5\) \* \.9/, 'round20 crew lateral shuffle eff (Person crew had none)'],
+  [/const amp0 = npc && Math\.abs\(sp\) > \.02 \? clamp\(Math\.sqrt\(Math\.abs\(sp\) \/ \.72\), \.34, 1\) : 0/, 'round20 Person loco-entry amp sqrt floor'],
+  [/__act\.skip && e\._shuffle\) \? 6 : 1/, 'round20 skip queue-shuffle gait phase x6 (proxy+full)'],
+  [/end\(\) \{ c\.moving = 0; c\.vel = 0; c\.avx = 0; c\.avz = 0; if \(c\.p\) crewLoco\(c, 0, \.016\); \}/, 'round20 staffWalk end settle-step not idle fade-drag'],
 ];
 let failures = 0;
 const fail = (msg) => { failures++; console.log(`FAIL ${msg}`); };
@@ -190,7 +197,7 @@ function locoSim({ profile, dt = 1 / 60, seconds = 6, k = 1.776 }) {
       if (tEff > Math.abs(sp)) sp = tEff;
     }
     const amp = clamp(Math.sqrt(Math.abs(sp) / 0.72), 0.34, 1);   // NPC sqrt amp (round19)
-    const wMove = sm((Math.abs(sp) - 0.005) / 0.03) * amp;
+    const wMove = sm((Math.abs(sp) - 0.005) / 0.015) * amp;   // round20 NPC ramp
     const h0 = ((phase % 0.5) + 0.5) % 0.5, settleD = 0.25 - h0;
     const settling = Math.abs(sp) <= 0.02 && W.walk >= 0.15 && Math.abs(settleD) > 0.02;
     if (settling) settleFrames++;
@@ -430,7 +437,7 @@ scenario('same-kind walk-vs-slide states (round19)', () => {
   const sitSkateOld = Math.abs(.5 - .25), sitSkateNew = Math.abs(.5 - .5);
   // clip turn omega 1.4: old turnG gated 0 (pivot tangential .17*1.0 cap),
   // new turnEff .164 > .07 shuffle-steps, want=walk
-  const turnEff = clamp(1.4 * .16 - .06, 0, .55);
+  const turnEff = clamp(1.4 * .16 - .02, 0, .55);   // round20 deadband
   return { cruiseExc: +exc(ampNew, .9).toFixed(3),
     creep05Old: +exc(ampOld, .05).toFixed(3), creep05New: +exc(ampNew, .05).toFixed(3),
     follow15Old: +exc(ampOld, .15).toFixed(3), follow15New: +exc(ampNew, .15).toFixed(3),
@@ -460,9 +467,9 @@ scenario('round19 same-kind pairs (hat/clip/lateral/copy/av)', () => {
   const newSkate = 0;                                                        // A and rate both crK
   // clip pivot: omega 1.0 cap, shoe radius hypot(.095*1.76,.12); shuffle eff
   const pivotTang = 1.0 * Math.hypot(.095 * 1.76, .12);
-  const shuffleEff = clamp(1.0 * .16 - .06, 0, .55);                        // turnEff at omega 1
+  const shuffleEff = clamp(1.0 * .16 - .02, 0, .55);                        // round20 turnEff at omega 1
   // lateral strafe .3/.45/.85 with fwd 0: old eff 0, new latG
-  const latNew = [.3,.45,.85].map(lat => clamp(lat - .06, 0, .45) * .75);
+  const latNew = [.3,.45,.85].map(lat => clamp(lat - .03, 0, .5) * .9);   // round20 latG
   // crewCopy start: mirror crew loco W + copy sync, old double-advance vs new single owner
   const copySim = (doubleAdvance) => { const dt = 1/60, cycle = .55*1.776;
     let crewPh = .25, copyPh = .5, W = 0, amp, ratioMin = 9, ratioMax = 0;
@@ -553,6 +560,44 @@ scenario('GOV 90Hz cadence + crosser window + teleport (round19)', () => {
   [r.crossOldTall > 13, `old crosser tall ${r.crossOldTall}s overran 13s ped window (bug mirror)`],
   [r.crossNewSlow < 18, `new crosser slowest ${r.crossNewSlow}s clears inside 18s window`],
   [r.staleAv > 1.5, `old teleport stale velocity ${r.staleAv} m/s (bug mirror)`]]);
+
+// round20 still-slides: (a) dispEff last-frame override on brake, (b) arc-yaw
+// veer sweep, (c) turn/lat deadbands, (d) Person creep W, (e) staffFace peak,
+// (f) skip queue proxy phase ratio. Mirror shipped vs fixed.
+scenario('round20 still-slides (dispEff/arc/deadband/person/skip)', () => {
+  const brake = (fps, gated) => { const dt = 1/fps; let x=0, gx=0, err=[];
+    for (let f=0; f<fps*2; f++) { const t=f*dt;
+      const v = t<.5 ? .95 : Math.max(.1, .95-2.6*(t-.5)); const ox=x; x+=v*dt;
+      const dsp=Math.abs(ox-gx)/dt; gx=ox;
+      let eff=v; if (dsp>.02 && dsp<3.6) { const dE=Math.min(Math.max(dsp,dsp*.85),1.6);
+        if (Math.abs(dE)>Math.abs(eff) && (!gated || v<dsp*.6)) eff=dE; }
+      if (t>=.5) err.push(eff-v); }
+    return Math.sqrt(err.reduce((a,b)=>a+b*b,0)/err.length); };
+  const veer = (arcFn, prop, diff0) => { const dt=1/60; let ry=0, sweep=0, t=0;
+    const ad=(a,b)=>{let d=(b-a)%(2*Math.PI); if(d>Math.PI)d-=2*Math.PI; if(d<-Math.PI)d+=2*Math.PI; return d;};
+    while (Math.abs(ad(ry,diff0))>.02 && t<3) { const diff=Math.abs(ad(ry,diff0));
+      let rate=arcFn(.95); if (prop) rate*=clamp(diff/.45,.35,1);
+      const st=clamp(ad(ry,diff0),-rate*dt,rate*dt); ry+=st; sweep+=Math.abs(st)*.2; t+=dt; }
+    return sweep/t; };   // avg planted tangential m/s
+  const sm=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+  const personW=(sp,ramp)=>sm((sp-.005)/ramp)*clamp(Math.sqrt(sp/.72),.34,1);
+  return { brake60Old:+brake(60,false).toFixed(3), brake60New:+brake(60,true).toFixed(3),
+    brake20Old:+brake(20,false).toFixed(3), brake20New:+brake(20,true).toFixed(3),
+    veerOld:+veer(v=>clamp(1.5/Math.max(v,.5),1.2,3),false,.4).toFixed(3),
+    veerNew:+veer(v=>clamp(1.35/Math.max(v,.75),1.05,1.8),true,.4).toFixed(3),
+    turnEff55Old:+clamp(.55*.16-.06,0,.55).toFixed(3), turnEff55New:+clamp(.55*.16-.02,0,.55).toFixed(3),
+    lat03Old:+(clamp(.3-.06,0,.45)*.75).toFixed(3), lat03New:+(clamp(.3-.03,0,.5)*.9).toFixed(3),
+    personW02Old:+personW(.02,.03).toFixed(3), personW02New:+personW(.02,.015).toFixed(3),
+    staffFacePeakOld:+(1.5*.8).toFixed(2), staffFacePeakNew:+(1.5*.37).toFixed(2),
+    skipProxyOld:+(1/6).toFixed(2), skipProxyNew:1 };
+}, (r) => [[r.brake60New < r.brake60Old/2 && r.brake20New < r.brake20Old, `brake eff err RMS 60fps ${r.brake60Old}->${r.brake60New} 20fps ${r.brake20Old}->${r.brake20New}`],
+  [r.veerNew < r.veerOld*.55, `veer planted sweep avg ${r.veerOld}->${r.veerNew} m/s`],
+  [r.turnEff55New > r.turnEff55Old*2, `clip-pivot shuffle eff ${r.turnEff55Old}->${r.turnEff55New}`],
+  [r.lat03New > r.lat03Old*1.25, `strafe .3 shuffle eff ${r.lat03Old}->${r.lat03New}`],
+  [r.personW02New > r.personW02Old*1.8, `person creep .02 walk weight ${r.personW02Old}->${r.personW02New}`],
+  [r.staffFacePeakNew <= .56 && r.staffFacePeakOld > 1, `staffFace gesture peak omega ${r.staffFacePeakOld}->${r.staffFacePeakNew}`],
+  [r.skipProxyNew === 1 && r.skipProxyOld < .2, 'skip queue phase/body ratio proxy 17%->100%']]);
+
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
