@@ -57,6 +57,7 @@
     _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
     _pendingAct: null, _lastActKey: '', _lastActAt: 0, _roomFullTries: 0,
     _reconnectPending: false, _lastReconnectAt: 0, _connectAt: 0,
+    _lastInboundAt: 0, _lastPingAt: 0,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -181,6 +182,8 @@
 
   function handle(msg) {
     if (!msg || typeof msg.t !== 'string') { MP.invalid++; return; }
+    MP._lastInboundAt = performance.now();   // any relay traffic proves the socket (round39 ping watchdog)
+    if (msg.t === 'pong') return;   // relay liveness reply (worker act3 ping/pong, already deployed protocol)
     if (msg.t === 'state-request') { // partner just joined: resend now
       if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
       return;
@@ -211,6 +214,7 @@
         MP._lastRemoteAt = performance.now();
         pushSnap(peers[0]);
       }
+      MP._lastPingAt = performance.now();
       status('connected');
       emit({ t: 'welcome', role: MP.role, room: MP.room, peerPresent: MP.peerPresent });
       flushPendingSocial();   // only if welcome actually has a peer; empty room keeps them for the join (round28)
@@ -448,6 +452,37 @@
       MP._lastReconnectAt = now;
       MP._backoff = 500;
       connectWs();
+    }
+    // Half-open watchdog (round39): a socket can sit readyState 1 with
+    // the relay path dead (radio handover / NAT expiry) -- onclose
+    // never fires, the stuck-CONNECTING guard only replaces readyState
+    // 0, and the reconnect watchdog only replaces closed sockets, so
+    // the client stayed 'connected' forever sending state into the
+    // void (partner stale-kicked us to AI; no peer-leave/join ever
+    // reconverged either side). Two unambiguous silences: (a) open
+    // 10 s with no welcome -- the relay always welcomes on join, any
+    // worker version; (b) welcomed on an act3 relay (which answers
+    // ping with pong) and 12 s with NO inbound of any kind while we
+    // ping every 5 s -- partner state/emote traffic also resets the
+    // clock, and a ghost partner cannot loop us (the relay itself
+    // pongs). Pre-act3 relays get no ping and no silence verdict:
+    // their welcome still arms (a) only. No protocol change: ping/
+    // pong already exist in the act3 worker; deploy still Frank's.
+    if (MP._inited && MP._server && !MP._bc && !MP._closed && !MP._suspended &&
+        !MP.terminal && MP._ws && MP._ws.readyState === 1 &&
+        ((!MP.connected && MP._connectAt && now - MP._connectAt > 10000) ||
+         (MP.connected && MP.srv === 'act3' && MP._lastInboundAt &&
+          now - MP._lastInboundAt > 12000))) {
+      MP._gen++;
+      try { MP._ws.close(); } catch (_) {}
+      MP._ws = null;
+      MP._lastReconnectAt = now;
+      MP._backoff = 500;
+      connectWs();
+    } else if (MP.connected && MP.srv === 'act3' && MP._ws &&
+        MP._ws.readyState === 1 && now - MP._lastPingAt > 5000) {
+      MP._lastPingAt = now;
+      sendRaw({ t: 'ping', role: MP.role });
     }
     if (MP._inited && MP._server && !MP._bc && !MP._closed && !MP._suspended &&
         !MP.terminal && !MP._reconnectPending && navigator.onLine &&
