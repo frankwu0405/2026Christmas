@@ -548,8 +548,8 @@ def main():
                          "inspect28 world: sit/stand hero-on-mark hold zeroes moving/av"),
                         ("expired blob must not resurrect pos/music/mem into a fresh save",
                          "inspect28 world: 12h expiry applies to save carry-over, not only restore"),
-                        ("skipped !== _impColSkip",
-                         "inspect28 world: proxy recolour once per skip-count change, not every frame"),
+                        ("skipSig !== _impColSig",
+                         "inspect28/29 world: proxy recolour once per skip-set identity change, not every frame"),
                         ("const _qTgt = [0, 0], _qWaitScratch = []",
                          "inspect28 world: queue capacity waiters one pooled CROWD scan per queue"),
                         ("GOV.slow = Math.min(2, GOV.slow + 1)",
@@ -559,6 +559,30 @@ def main():
         check(needle in src, f"street round28: {why}", needle[:60])
     check("function flushPendingSocial()" in mpjs,
           "mp round28: pending emote/handhold flush only on present partner, kept through empty welcome")
+    # Round29 world invariants: hold-owner union (tour/cine/film), governor
+    # tier persistence, proxy skip identity, queue av, seat allocs, snow cap,
+    # MP pending-emote session ownership.
+    for needle, why in [("const _holdOwners = { tour: null, cine: null, film: null }",
+                         "inspect29 world: crowd hold is a tour/cine/film owner union, one release never unholds another owner"),
+                        ("tourHoldCrowd(shot.hold, 'cine')",
+                         "inspect29 world: cine browse hold applies even while tour is on"),
+                        ("tourHoldCrowd(['cinemaSit'], 'film')",
+                         "inspect29 world: film audience hold is film-owned, credits/stop release only it"),
+                        ("gov: GOV.tier,",
+                         "inspect29 world: governor tier saved, weak phone does not restart at tier 0 every refresh"),
+                        ("if (Number.isInteger(s.gov) && s.gov > 0) applyTier(clamp(s.gov, 0, 3))",
+                         "inspect29 world: governor tier restored clamped before first frame, corrupt ignored"),
+                        ("skipSig = (skipSig * 31 + ri + 1) >>> 0",
+                         "inspect29 world: proxy recolour signature is skip identity, same-count swap still recolours"),
+                        ("shuffle-delay standstill: stale av fed neighbour prediction",
+                         "inspect29 world: queue qDelay standstill zeroes av"),
+                        ("const _seatXfer = { pickfork:",
+                         "inspect29 world: seated transfer map hoisted, no per-diner per-frame literals"),
+                        ("snowMat.uniforms.cap.value = 14 * DPR; }   // cap follows resize/DPR",
+                         "inspect29 world: snow flake cap follows resize/DPR, not only tier changes")]:
+        check(needle in src, f"street round29: {why}", needle[:60])
+    check(mpjs.count("MP._pendingEmote = null;") >= 3,
+          "mp round29: pending emote dropped on peer-leave and peer-stale, not flushed onto a rejoiner")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

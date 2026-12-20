@@ -602,5 +602,35 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 18. round29: a pending emote belongs to the partner session it was
+// queued for. Peer-leave / stale must drop it (act + handhold already
+// did), never flush a stale wave onto a rejoiner seconds later.
+{
+  const a = makeClient({ role: 'frank', room: 'pendemote2' });
+  const b = makeClient({ role: 'sydney', room: 'pendemote2' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  a.MP._ws.readyState = 0;              // socket down, partner still present
+  a.MP.sendEmote('wave');               // queues as pending
+  a.MP._ws.readyState = 1;
+  b.MP.close();                         // partner leaves: pending dies with that session
+  await sleep(10);
+  const c = makeClient({ role: 'sydney', room: 'pendemote2' });
+  await sleep(10);
+  c.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  ok(!c.events.some((e) => e.t === 'emote'),
+     'pending emote dropped on peer-leave, not flushed onto rejoiner');
+  a.MP._ws.readyState = 0;
+  a.MP.sendEmote('heart');              // queue again for the stale leg
+  a.MP._ws.readyState = 1;
+  a.MP._lastRemoteAt = a.clock.now - 5000;
+  a.tick();                             // stale kick
+  ok(a.MP._pendingEmote === null && !a.MP.peerPresent,
+     'pending emote dropped on peer-stale');
+  a.MP.close(); c.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

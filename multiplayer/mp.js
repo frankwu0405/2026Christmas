@@ -238,6 +238,7 @@
       const was = MP.peerPresent;
       MP._pendingAct = null;   // queued terminal was for the partner who just left: never land it on the next session
       MP._pendingHandhold = null;   // same for a queued grab/let-go
+      MP._pendingEmote = null;   // same for a queued wave/heart/clap: it belonged to the departed session, never flush it onto a rejoiner inside the 5 s freshness window (round29)
       clearPeer();
       MP._mockReplied = false;
       status('connected');
@@ -394,6 +395,7 @@
       MP._staleFired = true;
       MP._pendingAct = null;   // stale session's queued terminal dies with it
       MP._pendingHandhold = null;
+      MP._pendingEmote = null;   // stale session's queued emote dies with it too (round29)
       clearPeer();
       status('connected');
       emit({ t: 'peer-stale', role: other() });
