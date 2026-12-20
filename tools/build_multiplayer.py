@@ -174,7 +174,7 @@ GLUE = r'''
       window.__MP_GRACE = 0;
       if (!MP.peerPresent && (hadPeer || actActive || actPending || actArmed)) peerGone('stale');   // partner left while backgrounded: no stale act/handhold blocking the next join (solo AI hold untouched: hadPeer gate; peerGone re-arms the grace)
       try { sessionStorage.removeItem('mp-role-flips-' + MP.room); } catch (e) {}
-      if (MP.srv === 'act2') srvWarn = '';   // relay updated mid-session: warning retires
+      if (MP.srv === 'act3') srvWarn = '';   // relay updated mid-session: warning retires
       syncUrl(); refreshStatus();
       if (MP.peerPresent && window.__tour && document.getElementById('tour').classList.contains('on')) window.__tour.close();   // tour framing must not snap the partner avatar
       if (MP.peerPresent && localMidnight) MP.sendMidnight();   // partner (re)joined after midnight: their world catches up (deduped in MEM)
@@ -241,7 +241,7 @@ GLUE = r'''
         document.dispatchEvent(new CustomEvent('xt-midnight')); }
     } else if (ev.t === 'error') refreshStatus();
     else if (ev.t === 'srv-old') {
-      srvWarn = ' · ⚠ relay needs updating — skip-off may not sync';   // pre-act2 relay drops unskip silently: say so, keep playing
+      srvWarn = ' · ⚠ relay needs updating — skip-off may not sync';   // pre-act3 relay drops unskip silently: say so, keep playing
       refreshStatus();
     } else if (ev.t === 'build-mismatch') {
       buildWarn = ' · ⚠ partner is on an older version — ask them to refresh';

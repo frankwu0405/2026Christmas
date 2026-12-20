@@ -107,8 +107,8 @@ def main():
                         ("pickup:/.test(b.id", "set-down pick-up together into local hand only"),
                         ("srv-old", "old-relay srv warning wired")]:
         check(needle in mp, f"multiplayer round15: {why}", needle)
-    check('srv: "act2"' in worker and "evicted" in worker,
-          "worker: srv act2 + stale ghost eviction in source (deploy owed separately)")
+    check('srv: "act3"' in worker and "evicted" in worker,
+          "worker: srv act3 + stale ghost eviction in source (deploy owed separately)")
     for needle, why in [("q === DYN.boothStrip || q.userData.name === 'sushiPup'",
                          "held strip/puppy fold into pocket record on save"),
                         ("POCHA_META[name]) {   // set-down Pochacco catalog piece",
@@ -173,6 +173,20 @@ def main():
           "multiplayer round19: recon-join never runs a closed-gate beat")
     check("spot.when && !spot.when()) { sc.say('Not right now" in mp,
           "multiplayer round19: propose refuses a closed gate locally")
+    # Round20 invariants: must-draw cap bounded at base CR_MAX, raised-
+    # camera zone Y-bands cover max camera height, parked cars solid,
+    # dine inside-mark occupancy, save-on-pay, ghost evict-before-flip.
+    for needle, why in [("Math.min(CR_MAX, Math.max(Math.round(CR_MAX * GOV.pop[GOV.tier]), must.length))",
+                         "must-draw overflow bounded at base cap (crash/thermal)"),
+                        ("[-1, 24])", "shop zone Y-band covers raised camera (no shell pop)"),
+                        ("[CF - 1, 24])", "cinema lobby/theatre Y-band covers raised camera"),
+                        ("for (const [px, pz] of PARKED) BLK.push",
+                         "parked cars solid to heroes/NPCs"),
+                        ("first FREE inside mark", "dine shuffle head never walks into an inside guest"),
+                        ("window.__xtSave = saveState", "pay latches save immediately (crash window)")]:
+        check(needle in src, f"street round20: {why}", needle[:60])
+    check(worker.index("Evict a STALE same-role") < worker.index('const taken = new Set'),
+          "worker round20: stale ghost evicted before free-role flip (no identity flip)")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

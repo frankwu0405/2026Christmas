@@ -162,7 +162,7 @@
       MP.role = assigned;
       MP._roomFullTries = 0;
       MP.srv = typeof msg.srv === 'string' ? msg.srv : null;
-      if (MP.srv !== 'act2') emit({ t: 'srv-old', srv: MP.srv });   // pre-act2 relay drops unskip/ghost-eviction silently: glue warns, play continues
+      if (MP.srv !== 'act3') emit({ t: 'srv-old', srv: MP.srv });   // pre-act3 relay drops unskip/ghost-eviction silently: glue warns, play continues
       // Welcome is authoritative: a partner who left while we were
       // disconnected must not stay "here" frozen at a stale spot.
       const peers = (Array.isArray(msg.peers) ? msg.peers : [])
@@ -450,7 +450,7 @@
       MP._bc.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (_) { MP.invalid++; } };
       // Deferred so glue handlers (set right after init) see the welcome.
       setTimeout(() => {
-        handle({ t: 'welcome', role: MP.requestedRole, peers: [], srv: 'act2' });
+        handle({ t: 'welcome', role: MP.requestedRole, peers: [], srv: 'act3' });
         sendRaw({ t: 'peer-join', role: MP.role });
       }, 0);
       addEventListener('pagehide', () => sendRaw({ t: 'peer-leave', role: MP.role }));
