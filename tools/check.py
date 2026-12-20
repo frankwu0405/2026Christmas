@@ -781,6 +781,19 @@ def main():
                         ("modifier left-click is a browser/OS command",
                          "round39 cinematic: modifier-click root recorded")]:
         check(needle in src, f"street round39-cinematic: {why}", needle[:60])
+    # Round40 cinematic invariants: the visible cine pills are not
+    # canvas descendants, so canvas-only input guards missed them --
+    # ctrl+wheel over a pill zoomed the page mid-shot and a modifier
+    # click on a pill still activated Skip/FF/cancel.
+    for needle, why in [("addEventListener('wheel', e => { if (CINE_CAM.active) e.preventDefault(); }, { passive: false })",
+                         "round40 cinematic: ctrl+wheel over a cine pill cannot zoom the page mid-shot"),
+                        ("ctrl+wheel / trackpad pinch over the Skip/seqctl pills zoomed the PAGE",
+                         "round40 cinematic: pill wheel-zoom root recorded"),
+                        ("e.target.closest('#cineskip,.seqctl')",
+                         "round40 cinematic: modifier click on a cine pill does not activate it"),
+                        ("modifier click ON a cine pill still activated it",
+                         "round40 cinematic: modifier pill-click root recorded")]:
+        check(needle in src, f"street round40-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
