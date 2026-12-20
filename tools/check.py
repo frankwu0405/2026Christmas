@@ -136,6 +136,19 @@ def main():
                         ("ACT.sushiPaidPending = n", "sushi paid-window not charged twice on refresh"),
                         ("restoreMusic", "playlist track+position resume after refresh")]:
         check(needle in src, f"street round16: {why}", needle[:60])
+    # Round17 invariants: paid-serve latch, bouquet/carousel/met persistence,
+    # tour closed-guard, MP propose tie + terminal queue through empty welcome.
+    for needle, why in [("servePaidLatch(DYN.teaCup", "tea paid-serve window survives refresh"),
+                        ("servePaidLatch(DYN.popcorn, popDest.who", "combo paid-serve window survives refresh"),
+                        ("ACT.bouquetPaid = true", "bouquet paid window + held bouquet survive refresh"),
+                        ("ACT.carouselPaid = true", "carousel paid ride credit survives refresh"),
+                        ("met: Object.keys(ACT.met", "welcome-back greetings persist across refresh"),
+                        ("tourBusy || !tourOn()", "tourGo refuses while tour card closed")]:
+        check(needle in src, f"street round17: {why}", needle[:60])
+    check("ev.nonce === actPending.nonce && MP.role === 'frank'" in mp,
+          "multiplayer round17: simultaneous-propose nonce tie has a winner")
+    check("welcome into an empty room must not drop it" in mpjs,
+          "mp.js round17: queued terminal kept through empty-room welcome")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

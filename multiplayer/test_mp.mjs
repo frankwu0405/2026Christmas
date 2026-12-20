@@ -368,14 +368,16 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   await sleep(10);
   ok(!b.events.some((e) => e.t === 'act' && e.phase === 'clear'),
      'stale queued clear expired, not flushed on welcome');
-  // fresh queued clear with no partner on welcome: dropped, not held over
+  // fresh queued clear with no partner on welcome: KEPT (round17) — we may
+  // reconnect seconds before the partner rejoins; age expiry above still
+  // stops a stale clear landing on a later hug, peer-leave clears it too
   a.MP._ws.readyState = 0;
   a.MP.sendAct('clear', 'tree-hug', 'fresh123');
   a.MP._ws.readyState = 1;
   a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [] });
   await sleep(10);
-  ok(!b.events.some((e) => e.t === 'act' && e.phase === 'clear') && !a.MP._pendingAct,
-     'queued clear dropped when welcome has no partner');
+  ok(!b.events.some((e) => e.t === 'act' && e.phase === 'clear') && !!a.MP._pendingAct,
+     'queued clear kept (not sent, not dropped) when welcome has no partner');
   a.MP.close(); b.MP.close();
 }
 
@@ -483,6 +485,27 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   for (let i = 0; i < 60; i++) a.tick(); // past the 130 ms interpolation delay
   ok(a.remotes.at(-1).x > 1.5, 'live partner state still accepted after ghost eviction'); // extrapolation may overshoot x=2
   a.MP.close(); b.MP.close(); b2.MP.close();
+}
+
+// 12. round17: terminal queued while absent survives OUR welcome into an
+// empty room (flush must not drop it before the partner rejoins).
+{
+  const a = makeClient({ role: 'frank', room: 'termqueue2' });
+  const b = makeClient({ role: 'sydney', room: 'termqueue2' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  b.MP.close();
+  await sleep(10);
+  a.MP.sendAct('clear', 'tree-hug', 'nonce456');
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [], srv: 'act2' }); // we reconnect first, room empty
+  await sleep(10);
+  ok(!!a.MP._pendingAct, 'queued terminal kept through welcome into empty room');
+  const b2 = makeClient({ role: 'sydney', room: 'termqueue2' });
+  await sleep(30);
+  ok(b2.events.some((e) => e.t === 'act' && e.phase === 'clear'),
+     'kept terminal flushed when partner rejoins after our empty welcome');
+  a.MP.close(); b2.MP.close();
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
