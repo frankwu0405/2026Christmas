@@ -719,6 +719,16 @@ def main():
                         ("body.cine #mp-bar *{pointer-events:none!important}",
                          "round37 cinematic: MP bar children take no taps during a shot")]:
         check(needle in src, f"street round37-cinematic: {why}", needle[:60])
+    # Round38 cinematic invariants: the opening is the couple in front
+    # of the gate (Frank beside her, not metres south), and no browser
+    # context menu over the letterbox.
+    for needle, why in [("Math.hypot(FR.x - P.x, FR.z - P.z) > 2.6",
+                         "round38 cinematic: opening pends until Frank is beside her, no solo grand hold"),
+                        ("intimate start + grand hold framed her solo",
+                         "round38 cinematic: Frank-far opening root recorded"),
+                        ("canvas.addEventListener('contextmenu', e => { if (CINE_CAM.active) e.preventDefault(); })",
+                         "round38 cinematic: right-click/long-press menu cannot cover a shot, normal play unchanged")]:
+        check(needle in src, f"street round38-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
