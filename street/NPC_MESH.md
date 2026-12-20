@@ -109,3 +109,41 @@ waiter/pianist) rebuilt; Santa/caroler are single painted meshes, no
 sleeve shells. Evidence: ~/workspace/2026christmas-round22/armmesh/
 (before/after montages idle/walk/wave, staff sheets). Gates: check.py
 --exec 155 pass/4 warn/0 fail; audit_arms spot cliffs 38-60, spikes low.
+
+## Round-23 addendum: arm-mesh residue (2026-12-20, branch inspect23-armmesh)
+
+Round-22 verified in shipped bytes (giftclerk/businessman sleeves cover,
+no skin streak), but three residue root causes remained:
+1. `fix_inside_out.py` min shell 100 tris missed photographer
+   `tee_sleeve_L/R` (96 tris, vol -0.00079, sleeves read as shoulder caps
+   with rust forearms), bobavendor apron straps, hipster tote straps,
+   student backpack handle. Threshold now 40 tris; idempotent.
+2. Crowd offset hierarchy inverted: round-22 raised main (+0.0016) and
+   sleeve (+0.0020) but aprons/straps/trim/details stayed +0.0008..0.0012,
+   i.e. inside the garment they cover -- cinema gold stripe read as
+   broken dashes, apron fronts shredded, cuff/hem buried. Over-layers
+   now proud (apron +0.0026, strap/graphic +0.0022, belt/detail +0.0020,
+   cuff/hem +0.0024; stripe ring keeps tris at +0.0040 to survive usher
+   torso twist); inner shirt/tee -0.0030.
+3. Armhole/shoulder-seam pose divergence: waiter sleeve through vest,
+   cinema usher sleeve fringe, businessman skin patches in the jacket
+   shoulder seam gap. `underlayer()` gained a sleeve pass (sleeve verts
+   covered by / within 11mm of a torso shell shadow to 35%, shrink only
+   0.6mm -- 3.5mm cliffed cheer spikes, vendor 12->24), proximity seam
+   bands for inner garment (shoulder band only, else chest tee greys)
+   and UniversalBody shoulder skin, trim/belt/apron shells as coverers
+   for the garment under them (piping excluded, it greyed waiter chest),
+   coverer min 60 tris (jacket_shoulder cap), repaint dilated ring for
+   UB/sleeve only.
+Staff: `shrink_covered_body.py` copy now also offsets over-layer shells
+outward (apron +1.8mm, strap +2.0mm, piping +2.0mm, vest +1.6mm,
+gold_stripe +1.0mm, cuff/hem +1.6mm) before gltfpack; chef/pianist
+repack byte-identical (no offset shells). All 16 crowd rebuilt, 8 staff
+repacked. Gates: check.py --exec 171 pass/4 warn/0 fail (MP 59/59),
+stride ALL PASS, shipped_gate PASS within baseline (28 files; vendor
+cheer spikes nondeterministic 12-16 across rebuilds, shipped 14).
+Evidence: ~/workspace/2026christmas-round23/armmesh/ (before montages +
+per-role sheets, after-full/, after/final-*). Residue: waiter vest hem
+fringe + tray-arm shoulder shadow patch, barista red hem zigzag,
+bobavendor apron-bottom fringe, businessman briefcase/phone hand read.
+Phone check on merged tip still Frank's gate.

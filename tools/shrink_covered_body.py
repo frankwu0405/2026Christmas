@@ -12,6 +12,15 @@ near parallel garment vert and is untouched. Positions only; same-size
 in-place edit on a COPY -- sources stay clean for the crowd build, which
 has its own underlayer pass in build_crowd.py.
 
+Round-23: also offset over-layer shells (apron/straps/trim/cuff/belt/vest)
+outward along their normals in the same copy. Source shells are modelled
+coincident with the garment under them, so decimation-free staff still
+shred at layer boundaries (barista apron sides, waiter vest armhole);
+crowd build fixes the same layering via classify() offsets, staff had
+none. Amounts are small (1.0-2.0mm at model height 1.0; first pass at
+0.6-1.6mm left waiter vest fringe, raised after viewing renders) so straps and
+apron panels sit proud without floating.
+
 Run: python3 tools/shrink_covered_body.py in.glb out.glb
 Then: gltfpack -cc -kn -i out.glb -o street/chars/<role>.glb
 """
@@ -27,6 +36,13 @@ COVER = ('sleeve', 'jacket', 'blazer', 'flannel', 'hoodie', 'sweater',
          'tee', 'turtleneck', 'striped_shirt')
 SKIP = ('collar', 'cuff', 'hem', 'piping', 'placket', 'button', 'pocket',
         'lapel', 'strap', 'yoke')
+# round23 over-layer outward offsets (first match wins, metres at h=1.0)
+OFFSET = (('bib_apron', 0.0018), ('waist_apron', 0.0018),
+          ('apron_strap', 0.0020), ('apron_edge', 0.0020), ('apron_', 0.0018),
+          ('gold_stripe', 0.0010), ('piping', 0.0020), ('vest_edge', 0.0020),
+          ('_trim', 0.0016), ('sleeve_hem', 0.0016), ('sleeve_cuff', 0.0016),
+          ('_cuff', 0.0016), ('belt', 0.0014), ('strap', 0.0018))
+OFFSET_EXACT = {'vest': 0.0016}
 
 
 def shrink(src, dst):
@@ -34,6 +50,7 @@ def shrink(src, dst):
     buf = bytearray(buf0)
     garment_pos, garment_nrm = [], []
     body = None
+    offsets = []  # (prim, pos, nrm, amount, name) round23 over-layers
     for nd in j['nodes']:
         if 'mesh' not in nd:
             continue
@@ -45,7 +62,15 @@ def shrink(src, dst):
             nrm = acc(j, buf0, pr['attributes']['NORMAL']).astype(float)
             if nd.get('name') == 'UniversalBody':
                 body = (pr, pos, nrm)
-            elif (any(k in name for k in COVER)
+            if nd.get('name') != 'UniversalBody' and not name.startswith('prop_'):
+                amt = OFFSET_EXACT.get(name.split('.')[0])
+                if amt is None:
+                    amt = next((a for k, a in OFFSET if k in name), None)
+                if amt and 'buckle' not in name and 'bow' not in name \
+                        and 'tail' not in name:
+                    offsets.append((pr, pos, nrm, amt, name))
+            if (nd.get('name') != 'UniversalBody'
+                  and any(k in name for k in COVER)
                   and not any(k in name for k in SKIP)
                   and not name.startswith('prop_')):
                 garment_pos.append(pos)
@@ -74,6 +99,12 @@ def shrink(src, dst):
         strength = nxt
     new_pos = pos - n * (0.007 * strength)[:, None]
     write_acc(j, buf, pr['attributes']['POSITION'], new_pos)
+    for opr, opos, onrm, amt, oname in offsets:
+        on = onrm / np.maximum(np.linalg.norm(onrm, axis=1, keepdims=True), 1e-9)
+        write_acc(j, buf, opr['attributes']['POSITION'], opos + on * amt)
+    if offsets:
+        print(os.path.basename(src), 'offset over-layers:',
+              [(nm, amt) for _, _, _, amt, nm in offsets])
     data = open(src, 'rb').read()
     ln = struct.unpack('<I', data[12:16])[0]
     off = 20 + ln
