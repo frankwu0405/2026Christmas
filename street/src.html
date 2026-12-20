@@ -4283,7 +4283,7 @@ const CINE_CAM = { active: false, standalone: false, lockMove: false, id: '', t:
   keys: [], snap: null, pos: new V3(), look: new V3(), fov: 68, swell: 0, title: '',
   returning: 0, retDur: .4, retFrom: null, onDone: null, gen: 0, comfort: false,
   armed: false, pending: false, prevZ: 26.6, seen: false, log: [],
-  approach: false, dwell: 0 };   // opening gate approach: seen south of the gate this session + dwell in the front-of-gate band
+  approach: false, dwell: 0, xOff: 0 };   // opening gate approach: seen south of the gate this session + dwell in the front-of-gate band
 try { CINE_CAM.seen = sessionStorage.getItem('xt-opening-v1') === '1'; } catch (e) {}
 if (/[?&]fresh\b/.test(location.search)) { CINE_CAM.seen = false;
   try { sessionStorage.removeItem('xt-opening-v1'); } catch (e) {} }
@@ -4335,8 +4335,10 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 addEventListener('pointerup', up); addEventListener('pointercancel', up);   // iOS can deliver the release to a UI overlay, not the captured canvas: a dead joy.id made every later left-thumb drag a look-drag and Sydney unmovable
 addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = null; joy.x = joy.y = 0; stick.classList.remove('on');
   for (const k in keys) keys[k] = false; });
-addEventListener('keydown', e => { if (CINE_CAM.active && CINE_CAM.standalone && CINE_CAM.t > .35 &&
-    /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) { cineCamSkip(); return; }   // the skipping keypress is not a walk command: held W walked her off the gate the frame the return landed
+addEventListener('keydown', e => { if (CINE_CAM.active &&
+    /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) {
+    if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
+    return; }   // no cine keypress is a walk command: browse/returning held W rescue-cancelled the shot at 1.5 s or walked her off the mark the frame it landed (round27)
   keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on') && !tourCloseBlocked()) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); };   // credits must not unhold the tour crowd / reset lift+duck under a live sequence (tourCloseBlocked, tend parity)
 $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
@@ -8536,7 +8538,7 @@ const SFX = (() => {
       const slow = wall < musicSlowUntil;
       setParam(musicBus.gain, pianoStreetPaused ? 0 : Math.max(zm.music, cineSwell) * .92 * duckCur,
         pianoStreetPaused ? .12 : zm.film ? .45 : slow ? 1.6 : .28);
-      setParam(musicFilter.frequency, zm.cutoff, zm.film ? .6 : slow ? 1.9 : .28);
+      setParam(musicFilter.frequency, Math.max(zm.cutoff, cineSwell * 9000), zm.film ? .6 : slow ? 1.9 : .28);   // swell opens the muffle too: tower exterior camera is outside the bridge glass, gain floor alone left it loud-but-muffled at the 3800 Hz bridge cutoff (round27)
       // camera-relative pan: right vector is (cos yaw, -sin yaw); street speakers sit at x=0
       const rx = Math.cos(yaw), rz = -Math.sin(yaw);
       if (musicPan.pan) setParam(musicPan.pan,
@@ -9624,8 +9626,8 @@ const CINE_SHOTS = {
     [3.5, [-7.2, 11.5, 24.5], [1.2, 5.5, -22], 74, .95],   // pull back + rise, top-front: sign drops lower-right, lane takes the middle, red arcades frame both sides
     [5.4, [-8.8, 16.5, 27.5], [3.0, 8.5, -40], 77, .95],   // establishing forms: carousel/tree centre-left, 101 entering upper centre-right, palms/lamps below the lens (tops y~8.7)
     [7.0, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95],   // grand establishing: red buildings + central bright lane + town lights + Taipei 101 together (NDC in the header comment)
-    [8.4, [-9.4, 20.2, 29.0], [2.5, 12.0, -52], 79, .85],   // hold: slow arc/pan drift only, composition stays unmistakable
-    [10.0, [-5.2, 11.0, 23.0], [0, 3.0, 2.0], 72, .45],   // dolly back down toward the couple at the gate, sign re-centring
+    [8.2, [-9.4, 20.2, 29.0], [2.5, 12.0, -52], 79, .85],   // hold: slow arc/pan drift only, composition stays unmistakable
+    [9.8, [-4.8, 10.0, 22.0], [0, 3.0, 2.0], 72, .45],   // dolly back down toward the couple at the gate, sign re-centring; retimed round27: 8.4/10.0 keys peaked 12.5 m/s on the return leg, this peaks 10.0 (numeric)
     [11.6, 'follow', 'follow', 68, 0] ] },
   /* Big tree photo: from the photo framing, orbit/pull back south-east
      and rise until couple + full tree + star share the portrait frame,
@@ -9685,6 +9687,10 @@ const CINE_SHOTS = {
     [0.0, 'follow', 'follow', 60, 0],
     [1.7, [-5.5, 3.0, -35.0], [0.1, 3.0, -44], 66, .7],   // south-west arc: east side put the lens inside a palm trunk and cropped Sydney (evidence t1.2/t2.8); look shifted east -- Frank sat at NDC x 1.21, out of frame for the whole wave (round25 numeric)
     [2.9, [-6.2, 4.4, -36.8], [0.3, 3.4, -45], 68, .7],   // wide earlier, return leg 1.7 s: peak 7.9 -> 6.4 m/s, return pan 81 -> 66 deg/s (round26 numeric). The comma after this key was MISSING in ba: [key][key] parsed as member access, keys[2] was the number 3.2, and the sampler threw every frame past t=1.9 -- frozen screen, actTick starved, soft-lock until refresh
+    [4.6, 'follow', 'follow', 68, 0] ],
+    comfortKeys: [   // generic 70% damp parks near the follow framing, which itself crops Frank (NDC 1.3): both heads in frame only 16% of the comfort shot (round27 numeric). One slow wide key: 61%, peak 3.8 m/s / 43 deg/s vs 6.4/66 normal
+    [0.0, 'follow', 'follow', 60, 0],
+    [2.3, [-4.2, 3.4, -36.2], [0.2, 3.2, -44.5], 67, .7],
     [4.6, 'follow', 'follow', 68, 0] ] },
 };
 const _cineA = new V3(), _cineB = new V3(), _cineC = new V3(), _cineD = new V3(), _cineE = new V3(), _cineF = new V3();
@@ -9706,7 +9712,7 @@ function cineCamRestore(snap) {
 }
 function cineCamResolve(v, followV, out) {
   if (v === 'follow') return out.copy(followV);
-  if (Array.isArray(v)) return out.set(v[0], v[1], v[2]);
+  if (Array.isArray(v)) return out.set(v[0] + (CINE_CAM.xOff || 0), v[1], v[2]);   // opening east offset (below); 0 for every browse shot
   return out.copy(v);
 }
 /* Hermite segment with velocity tangents: tangent at an interior key is
@@ -9767,6 +9773,13 @@ function cineCamStart(id, opts = {}) {
   CINE_CAM.active = true; CINE_CAM.id = id; CINE_CAM.t = 0;
   CINE_CAM.dur = shot.dur;   // comfort damps excursion in the sampler, never compresses the clock
   CINE_CAM.keys = shot.keys; CINE_CAM.shot = shot;
+  /* opening authored keys assume the couple near x=0: crossing at the east
+     crosswalk edge (x=4.3) left both heads out of frame 76% of the shot,
+     x=6.5 84% (round27 numeric + east frame). Shift authored pos/look east
+     by her offset (capped at the crosswalk edge, camera stays east of the
+     skybridge); follow endpoints are unshifted, exact return untouched.
+     West crossings already frame (heads in 88-100%), no shift. */
+  CINE_CAM.xOff = id === 'opening' ? clamp(P.x, 0, 4.3) : 0;
   CINE_CAM.standalone = !!opts.standalone;
   CINE_CAM.lockMove = !!opts.standalone;   // seq shots are already movement-locked by ACT
   CINE_CAM.snap = cineCamSnap(); CINE_CAM.returning = 0; CINE_CAM.retFrom = null;
@@ -9796,7 +9809,8 @@ function cineCamEnd(reason) {
   if (CINE_CAM.snap && camera.position.distanceTo(CINE_CAM.snap.cam) > 1.5) {
     camera.position.copy(CINE_CAM.snap.cam); tgt.copy(CINE_CAM.snap.tgt); camSnap = true; }
   cineCamRestore(CINE_CAM.snap);
-  CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false;
+  CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false; CINE_CAM.xOff = 0;
+  for (const k in keys) keys[k] = false;   // a key held through the shot must not walk her off the mark on landing (round27)
   CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.onDone = null; CINE_CAM.id = '';
   if (CINE_CAM.heldCrowd && !tourOn()) tourHoldCrowd(null);
   CINE_CAM.heldCrowd = false;
@@ -9809,7 +9823,7 @@ function cineCamEnd(reason) {
 }
 function cineCamSkip() {   // standalone only: ease home from wherever the lens is, duration scaled to distance (.4 s from the crane wide was a 30 m/s whip)
   if (!CINE_CAM.active || !CINE_CAM.standalone || CINE_CAM.returning) return;
-  CINE_CAM.retDur = clamp(CINE_CAM.pos.distanceTo(camPos) / 16, .45, 1.15);
+  CINE_CAM.retDur = clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 2.6);   // ease peak is 1.5x mean: /16 capped 1.15 peaked 36 m/s skipping the opening hold, 24 m/s even comfort (round27 numeric); /9 peaks ~13.5
   CINE_CAM.returning = CINE_CAM.retDur;
   CINE_CAM.retFrom = { pos: CINE_CAM.pos.clone(), look: CINE_CAM.look.clone(), fov: CINE_CAM.fov, swell: CINE_CAM.swell };
   $('cinetitle').classList.remove('on');
@@ -9909,7 +9923,7 @@ function cineCamFrame(dt) {
     CINE_CAM.approach = false; CINE_CAM.armed = false; CINE_CAM.pending = false; CINE_CAM.dwell = 0; return; }
   CINE_CAM.armed = true;
   if (P.z > 6.6) { CINE_CAM.pending = false; CINE_CAM.dwell = 0; return; }   // in the band but not yet at the gate: backed off, dwell resets
-  if (memLock || Math.abs(P.x) > 6.5 || Math.abs(Y - WALK) > .6 ||
+  if (memLock || Math.abs(P.x) > 6.5 || Math.abs(Y - WALK) > .6 || Math.abs(angDiff(yaw, 0)) > 1.2 ||   // camera east/west/north of her: first leg flipped the look (yaw pi peaked 21.7 m/s / 653 deg/s, round27 numeric); pending until she looks north or it expires at the mouth
       (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))) ||
       document.querySelector('.mem-veil')) { CINE_CAM.pending = true; return; }   // blocked in front of the gate: pending until clear, expires at the mouth above
   CINE_CAM.pending = false;
