@@ -472,6 +472,23 @@ def main():
                         ("CINE_CAM.rendered && (reason === 'cancel'",
                          "round29 cinematic: natural/skip ends never teleport back to the stale snapshot lens")]:
         check(needle in src, f"street round29-cinematic: {why}", needle[:60])
+    # Round30 cinematic invariants: pre-held finger registers on move,
+    # second tap/key ends the ease-home now, held keys stay suppressed
+    # until keyup, stale focus blurred, credits pend the trigger,
+    # comfort enable during return stretches the ease-home.
+    for needle, why in [("register on move too: a thumb held from BEFORE the shot",
+                         "round30 cinematic: pre-held stick/look finger re-anchors after the shot, never dead"),
+                        ("second tap/key: control now, parked at the settled follow",
+                         "round30 cinematic: second tap/key/Escape ends the 3.2 s ease-home instantly"),
+                        ("e.repeat && cineHeldKeys.has(e.code)",
+                         "round30 cinematic: held W repeat after cine end cannot walk her off the mark"),
+                        ("document.activeElement.blur()",
+                         "round30 cinematic: stale hidden-button focus cannot fire over a cine shot"),
+                        ("reading credits in the band",
+                         "round30 cinematic: credits open pends the opening trigger, no ambush"),
+                        ("comfort toggle during return",
+                         "round30 cinematic: enabling reduced motion during ease-home stretches it, no full-speed whip")]:
+        check(needle in src, f"street round30-cinematic: {why}", needle[:60])
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film

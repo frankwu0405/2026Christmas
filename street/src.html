@@ -4295,7 +4295,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active)
 canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });   // register the held finger: unregistered, it stayed dead after the shot until lift + re-touch (round28)
-    if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
+    if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // second tap during the ease-home ends it now: the return locked movement up to 3.2 s with the pill hidden and every exit guarded off (round30)
     return; }
   const now = performance.now(); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now });
   if (pinch) return;
@@ -4312,7 +4312,8 @@ canvas.addEventListener('pointerdown', e => {
 let memLock = false; const memLockSrc = new Set();   // overlay lock refcounted by source (veil vs inspect): closing one must not unlock walking behind the other
 canvas.addEventListener('pointermove', e => {
   if (CINE_CAM.active) { const pp = ptrs.get(e.pointerId);
-    if (pp) { pp.x = pp.x0 = e.clientX; pp.y = pp.y0 = e.clientY; } return; }   // origin tracks the held finger, so the post-shot re-anchor starts at joy 0 where the finger actually is
+    if (pp) { pp.x = pp.x0 = e.clientX; pp.y = pp.y0 = e.clientY; }
+    else ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() }); return; }   // origin tracks the held finger, so the post-shot re-anchor starts at joy 0 where the finger actually is; register on move too: a thumb held from BEFORE the shot (walking into the gate) was cleared from ptrs at cine start and never re-registered, so it stayed dead after the shot until lift + re-touch (round30)
   const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
   if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); return; }
@@ -4341,15 +4342,19 @@ const up = e => { ptrs.delete(e.pointerId);
   if (e.pointerId === joy.id) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } if (e.pointerId === look.id) look.id = null; };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 addEventListener('pointerup', up); addEventListener('pointercancel', up);   // iOS can deliver the release to a UI overlay, not the captured canvas: a dead joy.id made every later left-thumb drag a look-drag and Sydney unmovable
+const cineHeldKeys = new Set();   // keys physically held through a cine shot: clearing keys at cine end was not enough, OS auto-repeat re-set keys.KeyW ~33 ms later and she walked off the mark anyway (round30)
 addEventListener('blur', () => { ptrs.clear(); pinch = null; joy.id = look.id = null; joy.x = joy.y = 0; stick.classList.remove('on');
-  for (const k in keys) keys[k] = false; });
+  cineHeldKeys.clear(); for (const k in keys) keys[k] = false; });
 addEventListener('keydown', e => { if (CINE_CAM.active &&
     /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(e.code)) {
+    cineHeldKeys.add(e.code);
     if (!e.repeat) {   // held-key auto-repeat is not a fresh press: walking into the gate with W held auto-skipped the opening at t=.35 (round29)
-      if (CINE_CAM.standalone && CINE_CAM.t > .35 && !CINE_CAM.returning) cineCamSkip();
+      if (CINE_CAM.standalone && (CINE_CAM.returning || CINE_CAM.t > .35)) cineCamSkip();   // fresh key / Escape during the ease-home ends it now, same as a second tap (round30)
       else if (!CINE_CAM.standalone && e.code === 'Escape') cancelSeq(); }   // Escape = the seqctl ✕ on desktop, same cancel path (round29)
     return; }   // no cine keypress is a walk command: browse/returning held W rescue-cancelled the shot at 1.5 s or walked her off the mark the frame it landed (round27)
-  keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false);
+  if (e.repeat && cineHeldKeys.has(e.code)) return;   // still held from the shot: not a walk command until keyup + a fresh press (round30)
+  if (!e.repeat) cineHeldKeys.delete(e.code);
+  keys[e.code] = true; }); addEventListener('keyup', e => { cineHeldKeys.delete(e.code); keys[e.code] = false; });
 $('ib').onclick = () => { if ($('cred').classList.contains('on')) { $('cred').classList.remove('on'); refreshAct(); return; } if ($('tour').classList.contains('on') && !tourCloseBlocked()) tourClose(); $('cred').classList.add('on'); $('cred').scrollTop = 0; refreshAct(); };   // credits must not unhold the tour crowd / reset lift+duck under a live sequence (tourCloseBlocked, tend parity)
 $('cb').onclick = $('cb2').onclick = () => { $('cred').classList.remove('on'); refreshAct(); };
 
@@ -4373,7 +4378,16 @@ if (_comfortMQ.addEventListener) _comfortMQ.addEventListener('change', e => { wi
   // standalone opening home at the comfort return speed instead of resuming
   // the full excursion; browse shots keep their clock/clip sync (a sampler
   // switch would jump the lens), ⏭/✕/Escape are their exits (round29)
-  if (e.matches && CINE_CAM.active && CINE_CAM.standalone && !CINE_CAM.returning) { CINE_CAM.comfort = true; cineCamSkip(); } });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
+  if (e.matches && CINE_CAM.active && CINE_CAM.standalone && !CINE_CAM.returning) { CINE_CAM.comfort = true; cineCamSkip(); }
+  else if (e.matches && CINE_CAM.active && CINE_CAM.standalone && CINE_CAM.returning && !CINE_CAM.comfort) {
+    // comfort toggle during return: the handler above required !returning, so
+    // enabling reduced motion during the ease-home left the full-speed
+    // 13.5 m/s whip running. Stretch both clocks by the same factor (ease
+    // progress k unchanged, no jump), peak falls toward the comfort rate;
+    // retDur capped 4.8 s so control is not locked away, second tap ends now
+    CINE_CAM.comfort = true;
+    const _f = Math.min(1.8, 4.8 / (CINE_CAM.retDur || .4));
+    if (_f > 1) { CINE_CAM.retDur *= _f; CINE_CAM.returning *= _f; } } });   // OS reduced-motion toggle mid-session applies to the next shot + look gain, no reload (round28; CSS media query was already live, JS was load-only)
 const clock = new THREE.Clock(); let _nextDue = 0; let frames = 0, acc = 0, T = 0, scrT = -1;
 let _zPickT = -9;   // last zone-flip crowd repick (throttle below)
 let _rafLast = 0, _panelMs = 16.7, _panelSeen = 0, _div = 1, _divWait = 0, _tickCd = 0, _targetMs = 16.7, _workMs = 0, _relGov = false, _slowCb = 0, _slowRd = 0, _prevRender = false, _dprSeen = 0, _fineSeen = null;   // _workMs: CPU ms of last render frame; _prevRender: previous callback rendered (valid panel-sample test, round28); _relGov: relative governor active (fine pointer or wide cadence window); _slowCb/_slowRd: stable slow-callback streak (round27 monitor-move snap, stable-rd slow-panel snap); _dprSeen/_fineSeen: DPR/pointer poll (round28)   // desktop cadence: panel interval (near-minimum, see frame), latched divisor + elapsed-panel countdown, render target for the governor
@@ -10055,7 +10069,8 @@ function cineCamStart(id, opts = {}) {
   if (CINE_CAM.heldCrowd) tourHoldCrowd(shot.hold, 'cine');
   CINE_CAM.pos.copy(camera.position); CINE_CAM.look.copy(tgt); CINE_CAM.fov = camera.fov;
   joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; ptrs.clear(); stick.classList.remove('on');   // held fingers die with the shot: stale ptrs re-anchored the stick at its pre-shot origin on the first move after the exit
-  for (const k in keys) keys[k] = false;   // no held stick/key fights the shot or rescue-cancels it
+  for (const k in keys) { if (keys[k] && /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space|Escape)$/.test(k)) cineHeldKeys.add(k); keys[k] = false; }   // no held stick/key fights the shot or rescue-cancels it; seed the suppression set so a key released before its first repeat still cannot walk her off the landing (round30)
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // stale focus: Space/Enter during the shot activated the hidden act/tour/credits button focused before it (body.cine hides them, focus survives), starting a sequence over the opening or opening credits under the letterbox (round30)
   PV.x = PV.z = 0;   // she freezes where the step landed, no glide through the gate
   clearSay();   // the preceding beat's caption (Say cheese / Christmas Town, 3.4 s) otherwise sits over the wide + flash; the shutter label re-speaks inside the shot
   document.body.classList.add('cine');
@@ -10080,7 +10095,8 @@ function cineCamEnd(reason) {
      ends, which already land on the follow spot, must never teleport back
      to it at all (round29). rendered guard: an end before the first cine
      frame leaves the lens where it already is. */
-  if (CINE_CAM.rendered && (reason === 'cancel' || reason === 'interrupted' || !reason) &&
+  if (CINE_CAM.rendered && (reason === 'cancel' || reason === 'interrupted' || !reason ||
+        (reason === 'skip' && CINE_CAM.returning > 0)) &&   // second tap/key during the ease-home: park home this frame, same as cancel; the natural return completion reaches here with returning<=0, already home, never parks (round30)
       camera.position.distanceTo(camPos) > 1.5) {
     camera.position.copy(camPos); tgt.set(P.x, vy + 1.5 + camLift, P.z); camSnap = true; }
   cineCamRestore(CINE_CAM.snap);
@@ -10097,7 +10113,8 @@ function cineCamEnd(reason) {
   refreshAct();
 }
 function cineCamSkip() {   // standalone only: ease home from wherever the lens is, duration scaled to distance (.4 s from the crane wide was a 30 m/s whip)
-  if (!CINE_CAM.active || !CINE_CAM.standalone || CINE_CAM.returning) return;
+  if (!CINE_CAM.active || !CINE_CAM.standalone) return;
+  if (CINE_CAM.returning) { cineCamEnd('skip'); return; }   // second tap/key: control now, parked at the settled follow (round30)
   if (CINE_CAM.id === 'opening') cineCamMarkOpeningSeen();   // latch at the skip, not after the return: a refresh during the 2.6 s ease-home replayed the opening she just skipped (round28)
   CINE_CAM.retDur = CINE_CAM.comfort ? clamp(CINE_CAM.pos.distanceTo(camPos) / 5, .8, 3.2)
     : clamp(CINE_CAM.pos.distanceTo(camPos) / 9, .5, 3.2);   // ease peak is 1.5x mean: /9 peaks ~13.5 (round27); comfort /5 peaks ~7.5 -- reduced motion must not whip home at the full-speed rate (round28). Cap 3.2, not 2.6: the grand hold is 27.9 m out, so the 2.6 cap peaked 16.1 m/s and broke the /9 design at exactly the widest skip (round29 numeric)
@@ -10206,6 +10223,7 @@ function cineCamFrame(dt) {
   if (P.z > 6.6) { CINE_CAM.pending = false; CINE_CAM.dwell = 0; return; }   // in the band but not yet at the gate: backed off, dwell resets
   if (memLock || Math.abs(P.x) > 6.5 || Math.abs(Y - WALK) > .6 || Math.abs(angDiff(yaw, 0)) > 1.2 ||   // camera east/west/north of her: first leg flipped the look (yaw pi peaked 21.7 m/s / 653 deg/s, round27 numeric); pending until she looks north or it expires at the mouth
       (window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove))) ||
+      $('cred').classList.contains('on') ||   // reading credits in the band: the opening ambushed over them, hid the panel for 11.6 s, then it reappeared (round30)
       document.querySelector('.mem-veil')) { CINE_CAM.pending = true; return; }   // blocked in front of the gate: pending until clear, expires at the mouth above
   CINE_CAM.pending = false;
   /* approach dwell is short (she is arriving); a restore already in the
