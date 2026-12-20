@@ -79,3 +79,33 @@ occupation, face + arms + hands crops, cheer/photo/clap/hold strips)
 rendered from the shipped files. Numbers and sheet paths are in the
 branch commit message / handoff report. Phone check on the merged tip
 is still Frank's gate — fps at CR_MAX and arm read at close zoom.
+
+## Round-22 addendum: inside-out sleeves (2026-12-20, branch inspect22-armmesh)
+
+Frank: NPC arm mesh torn "most of them, all the time" -- skin panel down a
+navy sleeve, torn white/green patch on a striped shirt, speckled forearms,
+idle included. Root cause was NOT weights/decimation (rounds 11-13): the
+sleeve shells in 13 of 16 role sources are modelled inside-out (negative
+signed volume; only giftclerk/barista/photographer sleeves correct).
+crowdMat is FrontSide, so the sleeve outer wall was backface-culled and
+the skin arm read as outside its sleeve; build_crowd's normal-offset also
+shrank inside-out sleeves into the arm. Fixes:
+1. `tools/fix_inside_out.py` flips winding+normals of negative-volume
+   shells in `outfits/modeled/frank_*_3d.glb` (sleeves, belts, straps,
+   some props; idempotent, heroes untouched).
+2. `build_crowd.py underlayer()`: covered UniversalBody / inner-garment
+   verts (normal-ray hit on a garment shell within 14mm, parallel normal)
+   shrink inward and repaint as fixed dark underlayer, so residual
+   pose poke reads as shadow, never skin; plus an apron pass for the
+   garment under bib aprons. Sleeve/main-garment offsets raised
+   (0.0014->0.0020 / 0.0010->0.0016) now that normals point outward.
+3. `build_crowd.py smooth_colors()`: Laplacian vertex-colour smoothing
+   (alpha<0.25) kills pattern speckle from pre-decimation colour baking.
+4. Staff repack now pre-shrinks covered body verts
+   (`tools/shrink_covered_body.py` on a copy, then `gltfpack -cc -kn`);
+   staff sleeves also get correct normals from (1).
+All 16 crowd + 8 staff (barista/bartender/chef/cinema/giftclerk/vendor/
+waiter/pianist) rebuilt; Santa/caroler are single painted meshes, no
+sleeve shells. Evidence: ~/workspace/2026christmas-round22/armmesh/
+(before/after montages idle/walk/wave, staff sheets). Gates: check.py
+--exec 155 pass/4 warn/0 fail; audit_arms spot cliffs 38-60, spikes low.
