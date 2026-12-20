@@ -390,6 +390,12 @@ def main():
     # prefetch street people at their xz).
     check("crowd pick hero pairing round40" in src,
           "street round40-world: heroD per-hero floor pairing, caps unchanged", "crowd pick hero pairing round40")
+    # Round41 world invariants: nearHero/prefetch per-hero floor
+    # completion, crew preload dead-revival, MAKEQ build-failure bound.
+    for needle, why in [("crowd nearHero per-hero floor round41", "Frank-floor person must-draws/prefetches while Sydney a floor away, r40 exclusion intact"),
+                        ("crew preload revival round41", "transient outage no longer kills role preload for the session, 120 s bounded revival"),
+                        ("MAKEQ build guard round41", "crowdMake throw cannot escape tick or latch loading, 2 bounded retries then proxy-only")]:
+        check(needle in src, f"street round41-world: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
