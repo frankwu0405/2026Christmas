@@ -496,10 +496,11 @@ function makePosters() { const c = cv(1024, 1024), g = c.getContext('2d');
   g.fillStyle = '#0a0a10'; g.fillRect(512, 512, 512, 256); g.fillStyle = '#ffd48a'; g.textAlign = 'center'; g.font = `800 34px Nunito,${CJK}`; g.fillText('今日場次 SHOWTIMES', 768, 560);
   g.textAlign = 'left';   // one story: evening films, then our midnight show (no hard gate)
   [['《吳雷霆特攻隊》', 'THUNDERWU', '19:00'], ['《飢餓遊戲：草莓蛋糕》', 'HUNGER GAMES', '20:30'],
-   ['冬夜', 'Winter Night', '22:00'], ['我們的電影之夜 · 影廳 1 ★', '', '00:00']].forEach(([zh, en, tm], j) => {   // the board lists only what the ticket window sells (Frank's two films + the ambient shows)
-    g.font = `600 20px Nunito,${CJK}`; g.fillStyle = j === 3 ? '#ffd48a' : '#f4ecdc';
-    g.fillText(en ? `${zh}  ${en}` : zh, 540, 604 + j * 38);
-    g.fillStyle = '#ffd48a'; g.textAlign = 'right'; g.fillText(tm, 1000, 604 + j * 38); g.textAlign = 'left'; });
+   ['《玄武記公園》', 'BASALT PARK', '熱映中'],   // third film at the window (Claude, cut 3): listed like the others, no showtime invented for it
+   ['冬夜', 'Winter Night', '22:00'], ['我們的電影之夜 · 影廳 1 ★', '', '00:00']].forEach(([zh, en, tm], j) => {   // the board lists only what the ticket window sells (Frank's three films + the ambient shows)
+    g.font = `600 20px Nunito,${CJK}`; g.fillStyle = j === 4 ? '#ffd48a' : '#f4ecdc';
+    g.fillText(en ? `${zh}  ${en}` : zh, 540, 596 + j * 34);
+    g.fillStyle = '#ffd48a'; g.textAlign = 'right'; g.fillText(tm, 1000, 596 + j * 34); g.textAlign = 'left'; });
   // painting: snowy cabin
   let gr = g.createLinearGradient(0, 768, 0, 1024); gr.addColorStop(0, '#2a3050'); gr.addColorStop(1, '#6a5a70'); g.fillStyle = gr; g.fillRect(0, 768, 512, 256);
   g.fillStyle = '#e8e8f0'; g.beginPath(); g.moveTo(0, 960); g.quadraticCurveTo(256, 900, 512, 950); g.lineTo(512, 1024); g.lineTo(0, 1024); g.fill();
@@ -8436,16 +8437,23 @@ const SFX = (() => {
     const arch = smooth(2.2, -1.6, z); // no Main Street music before the arch
     let music = arch, cutoff = 10000, car = 1, wind = .55;
     const depth = Math.max(0, ax - XS); // metres inside a shop/restaurant
-    if (y < 3 && z < 3.5 && z > -100 && ax > XC) {
+    if (y < 3 && z < 6 && z > -92 && ax > XC) {
       // continuous through the arcade: 1 -> .84 across the columns, then the shop
-      // depth curve starts AT .84 (it used to restart at 1.0 just inside the door)
+      // depth curve starts AT .84 (it used to restart at 1.0 just inside the door).
+      // The shop row itself ends at z=2.2 (café/booth) and z=-80 (hotpot): past
+      // either end ax>XS is open sidewalk/plaza, so the whole depth muffle eases
+      // out over the row ends (was a hard z=3.5 / z=-100 switch: at x=15 the
+      // music target stepped ~3.6x walking north across z=-100 in the open).
+      const row = smooth(6, 2, z) * smooth(-92, -84, z);
       const at = smooth(XC, 10.5, ax);
       const inside = .84 * Math.exp(-depth / 3.1);
       const factor = ax <= XS ? 1 + (.84 - 1) * at : inside;
-      music *= Math.max(.07 - .04 * smooth(9, 11, depth), factor);   // floor eases .07->.03 across depth 9-11: the old depth>10 switch halved the target in one step at ax=21.5, inside the Étoile hall
-      cutoff = ax <= XS ? 10000 + (6800 - 10000) * at : Math.max(850, 6800 * Math.exp(-depth * .30));
-      car *= Math.exp(-depth / 2.4);
-      wind *= (1 + (.28 - 1) * at) * Math.exp(-depth / 6); // deep rooms lose the arcade wind too
+      const muffle = Math.max(.07 - .04 * smooth(9, 11, depth), factor);   // floor eases .07->.03 across depth 9-11: the old depth>10 switch halved the target in one step at ax=21.5, inside the Étoile hall
+      music *= 1 + (muffle - 1) * row;
+      const shopCut = ax <= XS ? 10000 + (6800 - 10000) * at : Math.max(850, 6800 * Math.exp(-depth * .30));
+      cutoff = 10000 + (shopCut - 10000) * row;
+      car *= 1 + (Math.exp(-depth / 2.4) - 1) * row;
+      wind *= 1 + ((1 + (.28 - 1) * at) * Math.exp(-depth / 6) - 1) * row; // deep rooms lose the arcade wind too
     }
     if (y < 3 && z < -78) music *= 1 - .45 * smooth(-78, -86, z);   // north plaza / tree corner: .55 bed eased in over 8 m (was a one-step halving at z=-82)
     if (y < 3 && z < -104) { const corner = smooth(-104, -116, z);   // their corner: street speakers far away, wind up — gradients, not steps at z=-110
@@ -12441,8 +12449,9 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
       const gotS = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney,
         gotF = ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank;
       if (paid && !gotS && !gotF) refundCaption(frankCup ? 220 : 110);   // paid, no cocoa taken: money back, amount said out loud
-      else if (paid && frankCup && gotS && !gotF) say2("Frank's cocoa refunded · Frank 那杯已退款 NT$110"); if (window.__xtSave) __xtSave();   // hers landed, his never did: refund only the undelivered half
-      else if (paid && frankCup && gotF && !gotS) say2("Sydney's cocoa refunded · Sydney 那杯已退款 NT$110"); if (window.__xtSave) __xtSave();
+      else if (paid && frankCup && gotS && !gotF) say2("Frank's cocoa refunded · Frank 那杯已退款 NT$110");   // hers landed, his never did: refund only the undelivered half
+      else if (paid && frankCup && gotF && !gotS) say2("Sydney's cocoa refunded · Sydney 那杯已退款 NT$110");
+      if (window.__xtSave) __xtSave();   // save AFTER the chain: inline "; if (__xtSave)" made the last else-if bind to the save test, so Sydney's half-refund caption never showed while saving worked
       if (gotS) setState(holdingState(DYN.cafeCup, 'the cocoa'));
       else restoreHeldState(); } });   // shops: other hand's holding state survives (superset of setState(null))
 }, () => P.x < -11.8 && cafeOrderOk(), { hands: () => cafeOrderOk() });   // Frank payphones: bags set down at the counter inside the seq, anything else in his hands gates it
@@ -14457,8 +14466,9 @@ spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
   ], () => refreshAct(),
   { label: 'sushi-pay', checkpoint: true, homeStaff: false, cleanup: () => [],
     onCancel: () => { if (!applied) ACT.sushiPaidPending = 0;   // refunded: plates owe again, no settled refresh copy
-      if (!applied && tapped) say2('已退款，還沒結帳 · Refunded — not paid yet: NT$' + total); if (window.__xtSave) __xtSave();
+      if (!applied && tapped) say2('已退款，還沒結帳 · Refunded — not paid yet: NT$' + total);
       else if (!applied && n) say2('還沒結帳 · Not paid yet: NT$' + total);
+      if (window.__xtSave) __xtSave();   // after the chain: inline "; if (__xtSave)" bound the else-if to the save test and swallowed the pre-tap caption
       if (ACT.bagsDown && ACT.bagsAside) watchBagsPickup(); } });
 }, () => P.x < -11.8 && P.z < -11.6 && P.z > -23.6 && SUSHI.plates > 0 && !(ACT.state && ACT.state.kind === 'seated'),
   { hands: 'any' });   // Frank taps; bags set down / keepsake pocketed at the till inside, refusal names him
@@ -14912,8 +14922,9 @@ for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
       const gotS = ACT.held.get(DYN.teaCup)?.person === PEOPLE.sydney,
         gotF = ACT.held.get(DYN.teaCupF)?.person === PEOPLE.frank;
       if (paid && !gotS && !gotF) refundCaption(65 * (frankCup ? 2 : 1));
-      else if (paid && frankCup && gotS && !gotF) say2("Frank's drink refunded · Frank 那杯已退款 NT$65"); if (window.__xtSave) __xtSave();   // hers landed, his never did
-      else if (paid && frankCup && gotF && !gotS) say2("Sydney's drink refunded · Sydney 那杯已退款 NT$65"); if (window.__xtSave) __xtSave();   // café parity: refund truth either half
+      else if (paid && frankCup && gotS && !gotF) say2("Frank's drink refunded · Frank 那杯已退款 NT$65");   // hers landed, his never did
+      else if (paid && frankCup && gotF && !gotS) say2("Sydney's drink refunded · Sydney 那杯已退款 NT$65");   // café parity: refund truth either half
+      if (window.__xtSave) __xtSave();   // after the chain (café dangling-else: inline save swallowed this caption)
       if (gotS) setState(holdingState(DYN.teaCup, name)); else restoreHeldState(); } });
 }, () => P.x > 11.8 && P.z < -46.8 && P.z > -57.6 && teaOrderOk(),
   { hands: () => teaOrderOk() });   // her cup needs a hand (or a pocketable to tuck away); Frank pays (bags aside inside)
@@ -16040,6 +16051,8 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
         : q === DYN.vendorCup ? '☕ Drink vendor cocoa' : '☕ Drink concessions cocoa',   // four cocoas / two teas on one armrest: identical buttons must not hide whose cup a sip drains
       off: q === DYN.popcorn ? [0, -.24, .14] : [0, -.06, .05] }));
   const show = DYN.ticket.userData.show || (MIDNIGHT ? 'midnight' : 'winter'), film = FILM_PICK;
+  const filmTitleNow = () => { const k = CINE_PLAY.state !== 'off' ? CINE_PLAY.k : film;   // re-sit mid-film: pick is spent (FILM_PICK null) but the film on screen still has its title
+    return k && window.MEM && MEM.filmTitle ? MEM.filmTitle(k) : null; };
   const reattachItems = () => { for (const it of items)
     if (!ACT.held.has(it.q)) attach(it.q, it.person, it.side, it.off); };   // back to the hand that carried it in
   const sydItem = () => items.find(it => it.person === PEOPLE.sydney && ACT.held.has(it.q));
@@ -16061,7 +16074,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
     par([sitDown('sydney', [CINE.x + .1, CINE.sydZ], PI / 2, seatTop - .185 * 1.62),   // +.1: cushion centre
          sitDown('frank', [CINE.x + .1, CINE.frkZ], PI / 2, seatTop - .165 * 1.78)]),
     doStep(() => { seated = true; FILM_SHOW = show;   // screen keeps this show across midnight
-      say2(film && window.MEM && MEM.filmTitle(film) ? '《' + MEM.filmTitle(film) + '》 · 影廳 1'
+      say2(filmTitleNow() ? '《' + filmTitleNow() + '》 · 影廳 1'
         : show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night'); }),
   ], () => { if (!seated && physSeated()) { seated = true; FILM_SHOW = show; }   // force-cancel in the sit par: bodies down = seated, screen keeps this show
       return seated ? setState({ kind: 'seated', lockMove: true, buttons: () => [
@@ -16119,9 +16132,9 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
     sydFreeOrPocket() && frkObserverOrPocket() ? { label: '👏 Clap', fn: () => runSeq([   // concessions sit on the armrest, hands are free: Clap survives popcorn+cola (Watch when a ticket is out in her hand)
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // never clap through a keepsake
         par([clipStep('sydney', 'clap', 2.0), clipStep('frank', 'clap', 2.0)])]) }
-        : { info: true, label: '🎬 Watch', fn: () => say2(film && window.MEM && MEM.filmTitle(film) ? '《' + MEM.filmTitle(film) + '》 · 影廳 1' : show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night') },
-    ...(!film || !window.MEM || !MEM.film || CINE_PLAY.state === 'credits' ? [] : CINE_PLAY.state === 'off'   // credits: no play/stop controls, they roll until the couple leaves   // the film picked at the ticket window plays on this screen
-      ? (FILM_PICK === film ? [{ label: '🎞️ 播放《' + MEM.filmTitle(film) + '》', fn: () => cineStart(film) }] : [])   // pick spent (stood up after watching / stub expired): re-sitting never replays without new tickets; pause/stop below stay live while it plays
+        : { info: true, label: '🎬 Watch', fn: () => say2(filmTitleNow() ? '《' + filmTitleNow() + '》 · 影廳 1' : show === 'midnight' ? 'Our movie night · 我們的電影之夜' : '冬夜 · Winter Night') },
+    ...(CINE_PLAY.state === 'credits' ? [] : CINE_PLAY.state === 'off'   // credits: no play/stop controls, they roll until the couple leaves   // the film picked at the ticket window plays on this screen
+      ? (film && window.MEM && MEM.film && FILM_PICK === film ? [{ label: '🎞️ 播放《' + MEM.filmTitle(film) + '》', fn: () => cineStart(film) }] : [])   // pick spent (stood up after watching / stub expired): re-sitting never replays without new tickets; but a film still playing on re-sit keeps pause/stop below (keying controls on the pick hid them mid-film)
       : [CINE_PLAY.state === 'ready' || (CINE_PLAY.state === 'playing' && CINE_PLAY.vid && CINE_PLAY.vid.paused)
           ? { label: '▶️ ' + (CINE_PLAY.state === 'ready' ? '開始播放' : '繼續播放'), fn: () => { const v = CINE_PLAY.vid;
               if (v) { CINE_PLAY.state = 'playing'; const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } refreshAct(); } }
@@ -16374,7 +16387,8 @@ spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel toget
         doStep(() => { CAR.speedT = MIDNIGHT ? .18 : .35; off = true; ACT.carouselPaid = false; if (window.__xtSave) __xtSave(); }),   // ride completed: credit spent + saved (crash must not resurrect a free ride); carousel winds down after midnight
       ], () => off ? setState(null) : refreshAct(),
       { label: 'carousel-off', checkpoint: true, homeStaff: false,
-        cleanup: () => down ? [doStep(() => { CAR.speedT = MIDNIGHT ? .18 : .35; off = true; })] : [],
+        cleanup: () => down ? [doStep(() => { CAR.speedT = MIDNIGHT ? .18 : .35; off = true;
+          ACT.carouselPaid = false; if (window.__xtSave) __xtSave(); })] : [],   // ✕ after the dismount walk: ride completed, credit spent like the normal tail (was: free second ride, 已付 caption)
         onCancel: () => { if (!off) { CAR.speedT = MIDNIGHT ? .18 : .35; st.off = false; st.hiPhase = 0; st.hiT = 5.5;
           for (const p of [PEOPLE.sydney, PEOPLE.frank]) if (p) procHold(p, 99, POSES.rail); } } }); } }] };   // still riding: rail hands back on the poles, hi cycle resumes
   let mounted = false, paid = false;
