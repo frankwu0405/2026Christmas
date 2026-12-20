@@ -235,6 +235,16 @@ def main():
           "mp.js round22: unbounded ry normalised + huge seq rejected (no freeze/poison)")
     check("Math.atan2(Math.sin(msg.ry), Math.cos(msg.ry))" in worker,
           "worker round22: ry normalised before broadcast (rides next deploy, srv stays act3)")
+    # Round23 invariants: fed photo strip survives refresh mid-booth,
+    # corrupt set-down bounds/grip, MP actRun refusal + late-start guard.
+    for needle, why in [("ACT.stripFed = stripHolder", "fed old photo strip latched + saved (refresh mid-booth keeps keepsake)"),
+                        ("Math.abs(x) > 200 || Math.abs(z) > 200", "corrupt set-down position bounds rejected"),
+                        ("item.userData.setDownOff = sdOffOk", "set-down restore keeps recorded pick-up grip"),
+                        ("s.purchases.slice(0, 64)", "corrupt restore arrays capped")]:
+        check(needle in src, f"street round23: {why}", needle[:60])
+    bmp = (repo / "tools/build_multiplayer.py").read_text(encoding="utf-8")
+    check("sc.ACT.state === stateBefore" in bmp and "late/duplicate start" in bmp,
+          "mp glue round23: actRun refusal vs pre-existing holding state + late-start suppress guard")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
