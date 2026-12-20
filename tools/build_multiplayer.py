@@ -287,7 +287,7 @@ GLUE = r'''
     (active.nonce === ev.nonce || active.nonce === 'recon000'); }   // recon-joined (old partner build, no actNonce in state): partner terminal still lands
   var actNonce = function () { return (Math.random().toString(36).slice(2, 10) + 'xxxxxxxx').slice(0, 8).replace(/[^a-z0-9]/g, 'x'); };   // padded: a short random string once minted a <4-char nonce sendAct silently refused
   function actSpot(key) { return actByKey[key] || null; }
-  function actFree(sc) { return sc && !sc.memLock && !sc.ACT.run && !sc.ACT.handhold &&   // never start a beat under a memory veil/menu/inspect
+  function actFree(sc) { return sc && !sc.memLock && !sc.ACT.run && !sc.ACT.handhold && !(window.__cine && window.__cine.standalone) &&   // never start a beat under a memory veil/menu/inspect, nor over the local standalone opening/return (partner joined mid-opening: its seq cine step would be refused, beat runs camera-less here while the partner's phone dollies)
     (!sc.ACT.state || (sc.ACT.state.kind === 'holding' && sc.keepsakeHands && sc.keepsakeHands())); }
   // holding only a pocketable keepsake (strip/puppy/owned ornament) or bags
   // never blocks a shared beat or handhold: actRun/__mpToggleHandhold pocket
