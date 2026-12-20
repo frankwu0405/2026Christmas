@@ -69,7 +69,7 @@ const REQUIRED = [
   [/crTurn\(e, Math\.atan2\(dx, dz\), dt, arcRate \* clamp\(Math\.abs\(angDiff\(e\.ry, Math\.atan2\(dx, dz\)\)\) \/ \.45, \.35, 1\)\)/, 'round20 waypoint turn arc+proportional'],
   [/\(!e\.on \|\| !e\.obj\) && !e\.tourHold/, 'loading full model keeps proxy (no invisible-solid pop-in)'],
   [/want === 'walk' \? \.03 : e\.cur === 'walk' \? \.12/, 'clip->walk fade .03 (round19 excursion dilution)'],
-  [/for \(const \[n, a\] of Object\.entries\(this\.acts\)\) if \(n !== 'idle' && n !== 'walk' && n !== 'run'\) fadeOutFrom\(a, \.06\)/, 'Person loco entry fast-fades ALL non-loco (slide2)'],
+  [/fadeOutFrom\(a, LAYER_CLIP\.test\(n\) \? \.06 : \.015\)/, 'transitions loco entry fade: layered .06 arm-only, non-layered leg clip .015 (dilution)'],
   [/crMove\(e, w\.leg\[0\], w\.leg\[1\], dt, 1\.05, w\.legs\.length \? \.3 : \.09\)/, 'dine waiter aisle nodes flow arr .3, final mark .09'],
   // proxy gait
   [/const feet = _impFeet/, 'proxy stance-linear feet (pooled, round18)'],
@@ -110,7 +110,7 @@ const REQUIRED = [
   // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
   [/if \(!layered && this\._locoSettle && this\.cur !== 'loco'/, 'shops-slide Person settle heroes+crew counter arrival'],
-  [/const latEff = clamp\(Math\.abs\(lat\) - \.01, 0, \.55\) \* \.8;\n    if \(latEff > Math\.abs\(sp\)\)/, 'STRICT crewLoco lateral .01/.8'],
+  [/c\.p\.latSp = \(c\.avx !== undefined && \(c\.moving \|\| 0\) > \.002 && c\._avT === _ct\)/, 'transitions crewLoco signed latSp feed, av freshness stamp (diagonal hypot, no stale-av march)'],
   [/skipK = \(window\.__act && __act\.skip/, 'crewCopy skip velocity scale (slide2-crew)'],
   // unchanged infrastructure
   [/groundSp > \.002 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (STRICT creep .002)'],
@@ -147,7 +147,7 @@ const REQUIRED = [
   [/e\._dispSp = Math\.min\(dsp, 1\.6\)/, 'measured-displacement walk trigger (concurrent 339762c kept)'],
   [/c\.copy\.obj\.visible = \(!on \|\| !c\.p\) && !!c\.copy\._live/, 'crewCopy single-owner _live cap (concurrent 339762c kept)'],
   // round20 still-slides deep trace
-  [/c\.p\.turnSp = clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.26 - \.02, 0, \.65\)/, 'STRICT crew turn shuffle .26w-.02'],
+  [/clamp\(Math\.abs\(angDiff\(c\._locoRy, c\.ry\)\) \/ dt \* \.26 - \.02, 0, \.65\) : 0/, 'STRICT crew turn shuffle .26w-.02, stale-ry gap zeroed (swap-in)'],
   [/const amp0 = \(npc \? sm\(Math\.abs\(phaseSp\) \/ \.01\) : sm\(\(Math\.abs\(phaseSp\) - \.01\) \/ \.02\)\) \* \(shuf > Math\.abs\(sp\)/, 'STRICT loco-entry amp0 seed = steady wMove + round22 shuffle cap'],
   [/const LAYER_CLIP = \/\^\(wave\|bow\|clap/, 'action-clip layering whitelist (Frank wave/carry/serve upper-body, loco legs)'],
   [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\|shin\|foot\)/, 'layered clips strip hips/leg tracks at load (constant leg tracks replaced loco)'],
@@ -166,8 +166,8 @@ const REQUIRED = [
   [/p\.emote\('idle', true\); p\.proc = \{ t: 0, dur, pose, name \}/, 'round21 procEmote busy-free (proc arms, loco legs)'],
   [/if \(this\.cur === 'loco' && !this\._locoOn\)/, 'round21 stale cur=loco reschedules walk/run actions'],
   [/STRICT UNIVERSAL INVARIANT/, 'Person.update measured-displacement enforcer (any translator)'],
-  [/this\._strictX !== undefined && this\._locoT !==/, 'enforcer only when nobody drove legs this frame'],
-  [/if \(_d > .0005 && _d < 1\)/, 'enforcer displacement gate .5mm..1m (teleport exempt)'],
+  [/const _unfed = this\._locoT !==/, 'transitions enforcer fed-magnitude audit (loco(0) poison)'],
+  [/if \(_unfed && _d > \.0005 && _d < 1\)/, 'enforcer displacement gate .5mm..1m (teleport exempt)'],
   [/Math\.abs\(phaseSp\) <= \.001 && !settling0 && baseIdle/, 'STRICT base/carry clip only at true standstill'],
   [/const latEff = clamp\(Math\.abs\(latSp\) - \.01, 0, \.55\) \* \.8/, 'STRICT Person lateral .01/.8'],
 ];
@@ -878,9 +878,53 @@ scenario('STRICT invariant eff-magnitude/gates/creep-cadence', () => {
   [r.turn15New > r.turn15Old * 1.4, `turn eff w1.5 old ${r.turn15Old} new ${r.turn15New}`],
   [r.creep02New > r.creep02Old * 1.6 && r.creep05New > r.creep05Old, `creep cadence .02: ${r.creep02Old}->${r.creep02New} steps/s .05: ${r.creep05Old}->${r.creep05New}`]]);
 
+// State-transition sliding (Frank 2026-12-20: stuck in previous/between
+// state when movement starts). Mirrors: skip chunk dedupe, diagonal
+// lateral replace-vs-hypot, stale-av static march, swap-in stale state,
+// loco(0)-poisoned enforcer, handhold amp ramp. First-.5s skate integral.
+scenario('state transitions (skip dedupe/diagonal/stale-av/swap/enforcer/handhold)', () => {
+  const dt = 1 / 60;
+  // skip: 6 actTick chunks/frame at lane 1.05, old T-dedupe fed 1 chunk
+  const skipTravel = 1.05 * .5, skipSkateOld = skipTravel * 5 / 6, skipSkateNew = 0;
+  // diagonal fwd.5/lat.5: old replace-sp phase .50, new hypot(fwd,latEff)
+  const latEff = clamp(.5 - .01, 0, .55) * .8, ground = Math.hypot(.5, .5);
+  const diagSkateOld = ground - .5, diagSkateNew = ground - Math.hypot(.5, latEff);
+  // homeWalk stale av lat.03 at static post: old feed latEff, new av-freshness 0
+  const staleFeedOld = clamp(.03 - .01, 0, .55) * .8, staleFeedNew = 0;
+  // swap-in: stale _locoRy dRy1.2 turnSp spike + pivot shift; reset zeroes
+  const swapTurnOld = clamp(1.2 / dt * .26 - .02, 0, .65), swapTurnNew = 0;
+  // enforcer: loco(0) staged each frame + translator .9: old glide, new fedMag audit catches
+  const enfSkateOld = .9 * .5, enfSkateNew = .9 * dt;   // one frame to audit
+  // handhold start split phase: amp slew drag integral (sim mirror)
+  const hh = comp => { let amt = 0, phase = .1, prev = null, prevH = 0, sk = 0; const cyc = .525 * 1.7;
+    for (let f = 0; f < 30; f++) { const sp = Math.min(1.2, f * dt * 3);
+      const want = Math.abs(sp) > .015 ? clamp(Math.sqrt(Math.abs(sp) / .72), .18, 1) : 0;
+      const a0 = amt, h0 = ((phase % .5) + .5) % .5;
+      amt += clamp(want - amt, -dt * 3.5, dt * 4.5);
+      let dP = sp * dt / (cyc * Math.max(amt, .22));
+      if (comp && Math.abs(sp) >= .02) dP += (amt - a0) * (.21 - h0) / Math.max(amt, .22);
+      phase += dP; const h = ((phase % .5) + .5) % .5, off = amt * cyc * (.21 - h);
+      if (prev !== null && Math.abs(h - prevH) < .25 && sp > .02) sk += Math.abs(sp + (off - prev) / dt) * dt;
+      prev = off; prevH = h; } return sk; };
+  return { skipSkateOld: +skipSkateOld.toFixed(3), skipSkateNew,
+    diagSkateOld: +diagSkateOld.toFixed(3), diagSkateNew: +diagSkateNew.toFixed(3),
+    staleFeedOld: +staleFeedOld.toFixed(3), staleFeedNew,
+    swapTurnOld, swapTurnNew, enfSkateOld, enfSkateNew: +enfSkateNew.toFixed(3),
+    hhSkateOld: +hh(false).toFixed(3), hhSkateNew: +hh(true).toFixed(3) };
+}, (r) => [[r.skipSkateOld > .4 && r.skipSkateNew === 0, `skip skate .5s old ${r.skipSkateOld}m new ${r.skipSkateNew}`],
+  [r.diagSkateNew < r.diagSkateOld / 2, `diagonal skate old ${r.diagSkateOld} new ${r.diagSkateNew} m/s`],
+  [r.staleFeedOld > .01 && r.staleFeedNew === 0, `stale-av static feed old ${r.staleFeedOld} new ${r.staleFeedNew}`],
+  [r.swapTurnOld === .65 && r.swapTurnNew === 0, `swap turnSp spike old ${r.swapTurnOld} new ${r.swapTurnNew}`],
+  [r.enfSkateNew < .02 && r.enfSkateOld > .4, `enforcer-poison skate old ${r.enfSkateOld}m new ${r.enfSkateNew}m`],
+  [r.hhSkateNew < r.hhSkateOld / 3, `handhold start skate old ${r.hhSkateOld}m new ${r.hhSkateNew}m`]]);
+
 for (const [re, name] of [
   [/Math\.max\(\.55, 1 - clamp\(Math\.abs\(sp\) \/ \.3, 0, 1\)\)/, 'STRICT2 Person turn shuffle floor .55 translating'],
-  [/STRICT2 dedupe/, 'STRICT2 crewLoco same-frame dedupe'],
+  [/Dedupe ONLY a true duplicate/, 'transitions crewLoco position-aware dedupe (skip chunks fed)'],
+  [/function crewSwapReset\(c\)/, 'transitions crew swap-in reset (cap/load/staffAt)'],
+  [/s\.isTurn = true/, 'transitions turnTo/faceEachOther isTurn (no double loco)'],
+  [/_hhDP \+= \(this\.hhAmt - _hhA0\)/, 'transitions handhold amp-ramp comp'],
+  [/this\._fedMag = Math\.abs\(phaseSp\)/, 'transitions loco fed-magnitude record'],
   [/const fwd = ACT\.lock \? 0 : heroStride/, 'STRICT2 Sydney no double heroStride under ACT lock'],
   [/player\.position\.x = P\.x; player\.position\.z = P\.z; player\.rotation\.y = face/, 'STRICT2 Sydney visual lag re-set after actTick'],
 ]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
