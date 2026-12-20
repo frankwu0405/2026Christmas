@@ -763,6 +763,24 @@ def main():
         check(needle in src, f"street round31: {why}", needle[:60])
     check("Reconnect watchdog (round31)" in mpjs and "_reconnectPending" in mpjs,
           "mp round31: missed online event reconnects via tick watchdog, backoff never defeated")
+    # Round32 world invariants: cars floor-aware (skybridge phantom brake),
+    # awareness per-hero floor (queue freeze / photo shot / step-aside),
+    # untimed duck preserves a running hush, MP stuck-CONNECTING watchdog.
+    for needle, why in [("skybridge deck (y 6.4) crosses every lane",
+                         "inspect32 world: hero on skybridge does not hold car stop line"),
+                        ("skybridge hero is not in the lane (round32)",
+                         "inspect32 world: no phantom car braking for a hero above the lane"),
+                        ("stall queues are ground-floor, per hero (round32)",
+                         "inspect32 world: queue freeze reads each hero's own floor"),
+                        ("per-hero floor (round32): Frank on the bridge",
+                         "inspect32 world: photo in-shot reads each hero's own floor"),
+                        ("either hero's floor (round32)",
+                         "inspect32 world: step-aside/wave alive for Frank on the crowd floor"),
+                        ("untimed base change under a running hush (round32)",
+                         "inspect32 world: tour/venue duck cannot cut a timed hush short")]:
+        check(needle in src, f"street round32: {why}", needle[:60])
+    check("Stuck-CONNECTING watchdog (round32)" in mpjs and "_connectAt" in mpjs,
+          "mp round32: wedged readyState-0 socket recycled by tick after 10 s")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",

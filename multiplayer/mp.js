@@ -55,7 +55,7 @@
     _pendingEmote: null, _pendingHandhold: null, _lastEmoteAt: 0, _lastEmoteName: null,
     _lastHandholdAt: 0, _lastHandholdOn: null, _lastMidnightAt: 0, _mockReplied: false,
     _pendingAct: null, _lastActKey: '', _lastActAt: 0, _roomFullTries: 0,
-    _reconnectPending: false, _lastReconnectAt: 0,
+    _reconnectPending: false, _lastReconnectAt: 0, _connectAt: 0,
     invalid: 0,
   };
   MP.role = MP.requestedRole;
@@ -394,6 +394,21 @@
     // client sat 'offline' forever with the network back. Tick is the one
     // always-running clock: reconnect when online with no socket and no
     // backoff/room-full timer already pending (never defeat the backoff).
+    // Stuck-CONNECTING watchdog (round32): a socket wedged in readyState 0
+    // (radio handover mid-handshake) never fires onclose and the watchdog
+    // below only replaces closed sockets -- the client sat 'connecting'
+    // forever with the network fine. 10 s is far past any real handshake;
+    // gen++ makes the wedged socket's late onclose/onmessage stale.
+    if (MP._inited && MP._server && !MP._bc && !MP._closed && !MP._suspended &&
+        !MP.terminal && MP._ws && MP._ws.readyState === 0 &&
+        MP._connectAt && now - MP._connectAt > 10000) {
+      MP._gen++;
+      try { MP._ws.close(); } catch (_) {}
+      MP._ws = null;
+      MP._lastReconnectAt = now;
+      MP._backoff = 500;
+      connectWs();
+    }
     if (MP._inited && MP._server && !MP._bc && !MP._closed && !MP._suspended &&
         !MP.terminal && !MP._reconnectPending && navigator.onLine &&
         (!MP._ws || MP._ws.readyState > 1) && now - MP._lastReconnectAt > 2000) {
@@ -486,6 +501,7 @@
     const gen = ++MP._gen;
     const ws = new WebSocket(wsUrl());
     MP._ws = ws;
+    MP._connectAt = performance.now();   // stuck-CONNECTING watchdog clock (round32)
     ws.onmessage = (e) => { if (gen === MP._gen) { try { handle(JSON.parse(e.data)); } catch (_) { MP.invalid++; } } };
     ws.onclose = () => {
       if (gen !== MP._gen || MP._closed || MP._suspended) return; // stale socket
