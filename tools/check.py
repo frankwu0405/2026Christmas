@@ -325,7 +325,13 @@ def main():
                         ("comp capped: uncapped decel-to-creep",
                          "amp-ramp phase-step cap at queue pulses"),
                         ("desktop churn: bonus 3 let mid-distance periphery flip",
-                         "allocation incumbent hysteresis vs full/proxy flip")]:
+                         "allocation incumbent hysteresis vs full/proxy flip"),
+                        ("panel interval = near-MINIMUM callback interval",
+                         "round25 desktop residue: misses must not halve estimated panel Hz / drop divisor"),
+                        ("Governor thresholds are RELATIVE to the render target",
+                         "round25 desktop residue: high-refresh governor dead zone + promote backoff"),
+                        ("function impPut(mesh",
+                         "round25 desktop residue: pooled proxy placement, no per-proxy closures")]:
         check(needle in src, f"street round25: {why}", needle[:60])
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
