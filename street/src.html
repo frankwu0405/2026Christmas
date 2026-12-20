@@ -9599,10 +9599,13 @@ Person.prototype.update = function (dt) {
       selfie_frank:['prop_phone'] };   // selfie_sydney is the peace hand: no phone node, none shown
     const allow = new Set(HERO_PROP_CLIP[this.cur] || []);
     const forkProc = this.proc && (/^seatedEat(HoldL)?$/.test(this.proc.name || '') ||
-      (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay. round34: any successor proc (release/putting/new gesture) carrying fromFork keeps it shrinking in the fist instead of vanishing at the hand-off
-    if (forkProc) allow.add('prop_fork');   // R-fork variants only: an L-hand item (seatedEatL*) eats from the hand, Sydney's baked fork is hand.R-parented and must not ride the cradle fist   // fork in hand for the seated courses, plate stays the DYN one on the table
+      (who === 'frank' && /^seatedEatL(HoldR)?$/.test(this.proc.name || '') &&
+        ![...ACT.held.values()].some(h => h.person === this && h.side === 'L')) ||
+      (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0) ||
+      (who === 'frank' && /^seatedEatL(HoldR)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay. round34: any successor proc (release/putting/new gesture) carrying fromFork keeps it shrinking in the fist instead of vanishing at the hand-off. round41: Frank's root fork also rides his empty L fork hand (sushi/popcorn bucket cradled in R: seatedEatLHoldR ate with an empty fist -- the follow code already tracked hand.L, visibility excluded every L variant); a treat landed in L keeps no fork through the item, Sydney's baked hand.R fork stays hidden on L-eat
+    if (forkProc) allow.add('prop_fork');   // fork in hand for the seated courses, plate stays the DYN one on the table
     const forkRamp = forkProc
-      ? /^seatedEat(HoldL)?$/.test(this.proc.name || '')
+      ? /^seatedEat(L)?(Hold[LR])?$/.test(this.proc.name || '')
         ? clamp(Math.min(this.proc.t / .4, (this.proc.dur - this.proc.t) / .4), 0, 1)
         : this.proc.fromFork * clamp(1 - this.proc.t / Math.min(.38, this.proc.dur || .38), 0, 1)   // round34: decay from the scale the fork actually had at interruption -- cancel at the dip (ramp .25) regrew it to .95 in one frame under the old release ramp
       : 1;   // fork is picked up / set back on the plate by scale at the dip, never pops in mid-air
@@ -9819,8 +9822,9 @@ Person.prototype.update = function (dt) {
     if (!Object.keys(this._putPin).length) this._putPin = null; }
   if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc &&
       (/^seatedEat/.test(this.proc.name || '') ||
-       (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0))) {   // round33/34: Frank's root-node fork follows the decaying/successor hand too, never frozen at the mouth while the fist leaves
-    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name || '') ? 'hand.L' : 'hand.R');
+       ((/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') ||
+         (this === PEOPLE.frank && /^seatedEatL(HoldR)?$/.test(this.proc.fromName || ''))) && this.proc.fromFork > 0))) {   // round33/34: Frank's root-node fork follows the decaying/successor hand too, never frozen at the mouth while the fist leaves; round41: L-bite successor follows hand.L, not hand.R
+    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name || '') || /^seatedEatL/.test(this.proc.fromName || '') ? 'hand.L' : 'hand.R');
     if (fork && hand && fork.parent && !fork.parent.isBone) {   // Frank's fork is a root node (sit clip parks it at y=-1: he ate with an empty fist); Sydney's is hand-parented already
       this.wrap.updateMatrixWorld(true);
       hand.getWorldPosition(_av); hand.getWorldQuaternion(_aq);
@@ -9837,9 +9841,11 @@ function procRestore(p) {   // bones the old pose touched but the new one doesn'
     if (b && b.quaternion.equals(base.out)) b.quaternion.copy(base.clip); } }
 function forkState(p) {   // round34: seated-eat fork scale at hand-off, so a successor proc shrinks it from where it is (dip cancel regrew .25 -> .95) instead of vanishing/regrowing
   const q = p && p.proc; if (!q) return {};
-  if (/^seatedEat(HoldL)?$/.test(q.name || ''))
+  const lFork = p === PEOPLE.frank && ![...ACT.held.values()].some(h => h.person === p && h.side === 'L');   // round41: Frank empty-L fork hand hands off too; treat-in-L / Sydney L-eat never had a fork to shrink
+  if (/^seatedEat(HoldL)?$/.test(q.name || '') || (lFork && /^seatedEatL(HoldR)?$/.test(q.name || '')))
     return { fromName: q.name, fromFork: clamp(Math.min(q.t / .4, (q.dur - q.t) / .4), 0, 1) };
-  if (/^seatedEat(HoldL)?$/.test(q.fromName || '') && q.fromFork > 0)
+  if ((/^seatedEat(HoldL)?$/.test(q.fromName || '') ||
+       (p === PEOPLE.frank && /^seatedEatL(HoldR)?$/.test(q.fromName || ''))) && q.fromFork > 0)
     return { fromName: q.fromName, fromFork: q.fromFork * clamp(1 - q.t / Math.min(.38, q.dur || .38), 0, 1) };
   return {}; }
 function puttingRemain(p) {   // seconds until the longest set-down arc in this person's hand lands
