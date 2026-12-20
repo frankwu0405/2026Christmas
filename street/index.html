@@ -57,6 +57,7 @@ body.cine #cine .bar.b{height:max(6.5dvh,env(safe-area-inset-bottom))}
 #cineskip{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(6.5dvh,env(safe-area-inset-bottom)) + 14px);pointer-events:auto;display:none}
 body.cine-standalone #cineskip{display:block}
 body.cine-returning #cineskip{display:none}   /* skip already committed: a dead pill over the ease-home invited taps that did nothing (round29) */
+#cineskip,.actb.seqctl{touch-action:none}   /* canvas is touch-action:none but the cine pills were auto: a touch pinch with a finger on the Skip/seqctl pill zoomed the page mid-shot on iOS (user-scalable=no is ignored there), double-tap zoomed, and a downward drag from a pill could pull-to-refresh reload the shot away; both pills exist only during shots/sequences, normal-play UI unchanged (round41) */
 body.cine #top,body.cine #hint,body.cine #act,body.cine #pianob,body.cine #tour,body.cine #cred,body.cine #say{opacity:0;visibility:hidden;pointer-events:none!important;transition:none}
 body.cine #top *,body.cine #act *{pointer-events:none!important}
 body.cine #act #actDrawer{visibility:hidden}   /* open drawer sets visibility:visible at higher specificity than the #act hide above: walking into the gate with the sheet open left it painted over the opening (taps on its rows skipped the shot); drawer state itself is preserved and reappears after (round36) */
@@ -180,7 +181,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220bq';  // round36 integration (hands heroes/npc, cinematic, desktop-slide, venues, world) on round35 bl; memories v32
+const BUILD = '20261220br';  // round36 integration (hands heroes/npc, cinematic, desktop-slide, venues, world) on round35 bl; memories v32
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4375,6 +4376,8 @@ addEventListener('contextmenu', e => { if (CINE_CAM.active) e.preventDefault(); 
 addEventListener('wheel', e => { if (CINE_CAM.active) e.preventDefault(); }, { passive: false });   // ctrl+wheel / trackpad pinch over the Skip/seqctl pills zoomed the PAGE during a shot: the wheel guard was canvas-only and the pills are not canvas descendants (same pill gap as the round39 context menu), so the letterbox/title/pills scaled and stayed zoomed after landing; document-level, cine only, normal-play wheel zoom + drawer scroll unchanged (round40)
 addEventListener('click', e => { if (CINE_CAM.active && (e.ctrlKey || e.metaKey || e.altKey) &&
     e.target.closest && e.target.closest('#cineskip,.seqctl')) { e.preventDefault(); e.stopPropagation(); } }, true);   // modifier click ON a cine pill still activated it (ctrl+click Skip eased the opening home, cmd+click ⏭ toggled FF): round39 stopped modifier clicks on the canvas, but the pill click path never saw that guard; capture-phase, cine only, plain pill tap/click and normal-play modifier clicks unchanged (round40)
+for (const _gt of ['gesturestart', 'gesturechange']) addEventListener(_gt, e => { if (CINE_CAM.active) e.preventDefault(); }, { passive: false });   // Safari pinch fires gesturestart, not ctrl+wheel (iOS touch pinch, macOS trackpad pinch): the round40 wheel guard never saw it, so the page zoomed mid-shot anywhere, canvas included, and stayed zoomed after landing; document-level, cine only, normal-play pinch zoom unchanged (round41)
+addEventListener('mousedown', e => { if (CINE_CAM.active && (e.button === 1 || e.button === 3 || e.button === 4)) e.preventDefault(); });   // middle-click still started browser autoscroll over the letterbox (round31 stopped it skipping, round38/39 killed its context-menu twin): autoscroll icon + scroll mode during the shot, and the click that exits it then skipped the opening; mouse back/forward buttons ride the same guard; cine only, left/right click and normal play unchanged (round41)
 canvas.addEventListener('pointerdown', e => {
   if (CINE_CAM.active) {   // a fresh touch skips the standalone opening; browse shots keep ⏭/✕ as their exits
     if (e.button > 0 || e.ctrlKey || e.metaKey || e.altKey) return;   // right/middle click is not a skip tap: it eased the opening home (then context menu over the return) and a second button ended the ease-home instantly (round31); modifier left-click is a browser/OS command too (ctrl+click secondary click, cmd+click new-tab intent, same parity as Ctrl+W), and it skipped the opening at button 0 (round39)
@@ -4665,7 +4668,10 @@ function frame() {
     _targetMs = _panelMs * _div; _relGov = _fineMQ.matches || innerWidth >= 1024;   // wide coarse tablet on cadence gets relative governor too (90Hz tablet div1 target 11.1 vs flat 19.8 dead zone); phone landscape <1024 keeps phone rules
     if (_tickCd > _div) _tickCd = _div;   // genuine div drop must not leave a long countdown gap
     _tickCd -= Math.max(1, Math.round((_rd || _panelMs) / _panelMs - .25));   // elapsed-panel countdown (round28 eaten-callback root above): a render that overran the panel interval already consumed the skip callback
-    if (_prevRender && _rd > _panelMs * 1.12 && (_rd >= _targetMs || (_rd >= _targetMs * .72 && !_nearMult && _workMs < _rd * .65))) _tickCd = Math.min(_tickCd, 0);   // rd already past the whole target period renders now even near-multiple/CPU-bound (round31): skipping adds a full panel past target, never evens dt   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it). Round30 band: stretch 1.12 + .72x target + work<.65rd (was 1.35/.65/.55, which estimator inflation defeated: 144 VRR gpu10 59->100fps, 165 gpu9 66fps tier3->111 tier0; .72 keeps small refresh drops 144->120/120->100 on the countdown, no 120fps burst)
+    { const _rnRatio = _rd / _panelMs, _rnMult = Math.round(_rnRatio), _rnHz = 1000 / _panelMs, _rnEdge = 72 * Math.round((_rnHz - 36) / 72) + 36;
+      const _rnNear = _div <= 3 && Math.abs(_rnHz - _rnEdge) / _rnEdge >= .02 ? (_rnMult >= 2 && Math.abs(_rnRatio - _rnMult) / _rnMult < .06) : _nearMult;
+      const _rnMs = _div <= 3 ? Math.min(_targetMs * .72, Math.min(_targetMs * 1.18, 19.8) - _panelMs) : _targetMs * .72;
+      if (_prevRender && _rd > _panelMs * 1.12 && (_rd >= _targetMs || (_rd >= _rnMs && !_rnNear && _workMs < _rd * .65))) _tickCd = Math.min(_tickCd, 0); }   // round41 VRR countdown trap: the flat .72x-target render-now line sat ABOVE the governor demote line minus one panel, so a VRR stretch just under it skipped, landed dt = rd+panel past demote, and the governor demoted DPR/pop to tier3 at a capable load (108Hz gpu11-13: 44-49fps tier3 -> 77-91 tier0; 120 gpu11.5-12: 49-50 tier3 ch9 -> 83-87 tier0; 144 gpu9.5 / 165 gpu8.5 likewise), while 240 gpu11 was blocked only by the 12% near-multiple band (ratio 2.64, VRR stretch not a fixed period; round29 render-now had it at 90.9fps). Render-now now fires when skipping would cross the demote line (div<=3 only: div>=4 evidence probes rose at 360Hz), and the near-multiple block tightens to 6% off boundary panels (180Hz boundary keeps the old band, its div2/3 cycle is the sticky-want guard's, not this). Sweep1210 worse0 better38 probes1698->1706 tierChanges1974->1807; fractional countdown (cv0->.16-.25 alternating dt), ceil decrement, plain dock fastNeed reset (thermal ch15->79) stay rejected   // rd already past the whole target period renders now even near-multiple/CPU-bound (round31): skipping adds a full panel past target, never evens dt   // round29 VRR stretch: display already waited most of the period for this frame (144Hz VRR gpu11: skipping added a panel = 55.7fps, render-now 90.9; 120/gpu14 44.8->71.4, 240/gpu11 65.9->90.9); near-multiple rd is fixed-refresh period (countdown owns it). Round30 band: stretch 1.12 + .72x target + work<.65rd (was 1.35/.65/.55, which estimator inflation defeated: 144 VRR gpu10 59->100fps, 165 gpu9 66fps tier3->111 tier0; .72 keeps small refresh drops 144->120/120->100 on the countdown, no 120fps burst)
     if (_probeRender) _tickCd = Math.min(_tickCd, 0);   // render on the probe-sample callback: the probe already cost one period, a countdown skip would double the hitch
     const _confirmed = _now < _slowConfirmUntil && GOV.ema <= _confirmPanelMs * 1.06;   // slow-confirm lifts ceilings only at perfect cadence on the probe-measured panel (round32 bound slow panel, see above)
     _govDistress = T > 5 && GOV.ema > (_confirmed ? _targetMs * 1.18 : Math.min(_targetMs * 1.18, 19.8)) ? _govDistress + 1 : 0;   // sustained governor distress arms the probe-skip (round30); brief ema overshoot on healthy bound cadence never reaches 45
@@ -5048,9 +5054,15 @@ function source(f) { if (!SRC[f]) { SRC[f] = loadGLB('chars/' + f + '.glb', PRIO
     // FILE here (shared promise): preload respects it role-wide, dead
     // after 3 like round38; ensureCrew/live retry + hero loadHero keep
     // their own member/hero backoff and a success clears this.
+    // crew preload revival round41: dead was Infinity, so a transient
+    // outage (tunnel/CDN blip, 3 fails in ~7 s) killed preload for the
+    // whole session -- the role only ever fetched again at the counter
+    // via ensureCrew, slim-copy pop-in every approach. Revive at 120 s:
+    // bounded 1 fetch/2 min/role (sim 7 fetches/600 s vs 3 dead-forever),
+    // success still clears the count.
     SRC[f].catch(() => { delete SRC[f];
       const n = SRC_FAIL[f + 'n'] = (SRC_FAIL[f + 'n'] || 0) + 1;
-      SRC_FAIL[f] = n >= 3 ? Infinity : T + 2 ** n; }); } return SRC[f]; }   // a timed-out load must not poison every retry
+      SRC_FAIL[f] = n >= 3 ? T + 120 : T + 2 ** n; }); } return SRC[f]; }   // a timed-out load must not poison every retry
 const LOOPABLE = /^(idle|walk|run|play|handhold_.+|bags_.+)$/;   // only these clips are authored to loop; other emotes clamp on end pose
 /* walk stance phase-warp: FK of the shipped clip shows the planted foot's
    fore-aft speed oscillating 0.62x-1.32x of ground speed inside every step
@@ -7765,11 +7777,15 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     // every part bobbed and standing proxies' shoes sank/floated +-1 cm
     // through the paving on the breath cycle (phone close-up at cap range)
     const put = impPut; _impCtx.e = e; _impCtx.i = i; _impCtx.h = h; _impCtx.bob = bob; _impCtx.sy = sy; _impCtx.cy = cy;   // syy, not sy: the scale param shadowed sin(ry), so shoe/leg fore-aft offset used lz*1 instead of lz*sin(ry) on every turned proxy
-    put(impParts.torso, i, 0, hipY + .11, 0, .06 * sitA + sp * .05 * (1 - sitA), 1.06, .78);
+    const _armDt = e._impArmT === undefined || T - e._impArmT > .25 ? 1 : Math.min(T - e._impArmT, .05); e._impArmT = T;   // proxy arm/bow rate-limit clock (round41): pose targets snapped in one frame while slim crossfades .35 s
+    const _bowTgt = e.pose === 'bow' ? .42 : 0;   // slim bow chest .42 + head .18: proxy bowed with arms back and torso/head bolt upright, unreadable as a bow (round41)
+    e._impBow = e._impBow === undefined || _armDt >= 1 ? _bowTgt : e._impBow + clamp(_bowTgt - e._impBow, -2.5 * _armDt, 2.5 * _armDt);
+    const _bow = e._impBow, _bowS = Math.sin(_bow), _bowC = Math.cos(_bow) - 1;   // rotate upper body about hipY+.05 so head/shoulders stay attached to the pitched torso
+    put(impParts.torso, i, 0, hipY + .11 + .06 * _bowC, .06 * _bowS, .06 * sitA + sp * .05 * (1 - sitA) + _bow, 1.06, .78);
     put(impParts.hem, i, 0, hipY + .035 - .02 * sitA, 0, .06 * sitA, 1, .8, 1, 1 - .5 * sitA);
-    put(impParts.head, i, 0, headY, 0, 0, .98, .98);
-    put(impParts.hair, i, 0, headY + .018, -.052, -.1, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
-    put(impParts.scarf, i, 0, hipY + .285, .01, 1.32, 1, 1);
+    put(impParts.head, i, 0, headY + .39 * _bowC, .39 * _bowS, _bow * 1.43, .98, .98);
+    put(impParts.hair, i, 0, headY + .018 + .408 * _bowC + .052 * _bowS, .408 * _bowS - .052 * (1 + _bowC), -.1 + _bow * 1.43, .98, 1.02);   // pulled back: skin face/profile shows (bigger sphere at -.028 swallowed the head)
+    put(impParts.scarf, i, 0, hipY + .285 + .235 * _bowC - .01 * _bowS, .235 * _bowS + .01 * (1 + _bowC), 1.32 + _bow, 1, 1);
     /* Proxy arms by state (hands audit): sd0 is the person's RIGHT
        (lx=-.215 facing +z), sd1 the left. The old code waved/carried/
        chatted with sd1 -- the left -- so the item changed hands at the
@@ -7873,6 +7889,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       else if (e.m === 'cinema' && clip === 'usher') { if (R) { rx = -1.25; inw = .3; asy = .95; } else { rx = -1.05 - osc * .08; inw = .05; asy = 1; } armSet = true; }   // programme R present static (slim R -.132,.517), L ushers out (slim L .258,.495)
       else if (e.m === 'vendor' && clip === 'sell') { rx = -1.05; inw = .5; asy = .92; armSet = true; }   // both hands present together (slim hands +-0.035,.488,.145), no antiphase swing of the suppressed gift
       else if (e.m === 'bobavendor' && clip === 'serve') { if (R) { rx = -1.0; inw = .35; asy = .95; } else { rx = -1.2; inw = .45; asy = .92; } armSet = true; }   // cup L presented (slim L .099,.487,.175), R supports
+      else if ((e.m === 'fashionclerk' && clip === 'fold') || (e.m === 'streetwearclerk' && clip === 'show')) { if (R) { rx = clip === 'fold' ? -1.05 + osc * .08 : -.9; inw = .42; asy = .92; } else { rx = -1.05; inw = .45; asy = .92; } armSet = true; }   // garment in L hand static, R folds/supports: generic work arm swung the garment antiphase in the L fist (round41, gift-wrap parity)
       else if (clip && _IMP_WORK_RE.test(clip))
         { rx = -1.2 + (R ? osc : -osc) * .15; inw = .38; asy = .92; armSet = true; }   // work gesture, both hands at the counter
       else if (clip && _IMP_BAG_RE.test(clip)) { if (R) { rx = -.08; inw = -.04; asy = 1; armSet = true; } }
@@ -7887,10 +7904,13 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         else if (baked === 'phone') { rx = -1.05; inw = .48; asy = .9; armSet = true; }
         else { rx = -.9; inw = .42; asy = .94; armSet = true; }
       }
-      const rz = inw * (R ? 1 : -1);
-      put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, rx, 1, 1, 1, asy, rz);
+      const _armSt = (e._impArm ??= [null, null])[sd] ??= [rx, inw, asy];   // rate-limit pose/clip arm targets (round41): chat->photo/clap/order->reach snapped up to 2.2 rad in one frame at cap range while slim blends .35 s; 8 rad/s keeps authored osc (clap inw 1.6, wave .3x9=2.7, strum 1.5 rad/s) and walk swing untouched, stale/first state snaps
+      if (_armDt < 1) { const _mx = 8 * _armDt * (window.__act && __act.skip && __act.run ? 6 : 1);   /* ⏭ seq beats run 6x: arm rate scales too or the copy lags every grab/reach beat */ rx = _armSt[0] + clamp(rx - _armSt[0], -_mx, _mx); inw = _armSt[1] + clamp(inw - _armSt[1], -_mx, _mx); asy = _armSt[2] + clamp(asy - _armSt[2], -2 * _armDt, 2 * _armDt); }
+      _armSt[0] = rx; _armSt[1] = inw; _armSt[2] = asy;
+      const rz = inw * (R ? 1 : -1), _shoY = shoY + .18 * _bowC, _shoZ = .18 * _bowS;   // bow shoulders ride the pitched torso (round41)
+      put(impParts.arm, i * 2 + sd, side * .215, _shoY, _shoZ, rx, 1, 1, 1, asy, rz);
       const dl = .307 * asy;   // capsule end: hand spot for the pooled item
-      handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = -dl * Math.cos(rz) * Math.sin(rx);
+      handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = _shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = _shoZ - dl * Math.cos(rz) * Math.sin(rx);
       put(impParts.hand, i * 2 + sd, handPos[sd][0], handPos[sd][1], handPos[sd][2], 0, 1, 1);   // skin hand at the sleeve end, follows the state-aimed arm (item hand == hand sphere)
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       /* seated two-segment legs (round27): thigh level hip->knee, shin knee->ankle,
@@ -8192,11 +8212,19 @@ function crowdTick(dt) {
     // NOT expanded further: must overflow negates the governor pop tier, so
     // centre people beyond 9 m win slots by reallocation (centre reserve
     // below), never by raising the full-model count (crash priority).
-    const nearHero = e => Math.abs(e.y - Y) < 2.5 &&
-      (heroD(e) < mustR || (COARSE && heroD(e) < 9 && aheadOf(e) > .45));
+    // crowd nearHero per-hero floor round41: round40 paired heroD per
+    // hero, but nearHero/prefetch still gated on the LOCAL floor alone --
+    // a person touching Frank on his floor while Sydney was a floor away
+    // (split heroes on stairs/terrace, MP remote at a counter) never
+    // must-drew and never prefetched, proxy at touching distance beside
+    // a full-model hero. heroD already returns 99 off both floors, so
+    // the local-Y gate only deleted the Frank-floor case; r40's
+    // under-terrace exclusion is unchanged (sim: Frank-touching must
+    // 0->1, under-terrace must/prefetch still 0, same-floor identical).
+    const nearHero = e => heroD(e) < mustR || (COARSE && heroD(e) < 9 && aheadOf(e) > .45);
     const pick2 = CROWD.filter(e => !e.tourHold && !(e.crew && e.crew.on && e.crew.p) &&
       (e.d = Math.hypot(e.x - cx, e.z - cz) + (Math.abs(e.y - Y) > 3 ? 12 : 0)) < CR_FAR &&
-      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && Math.abs(e.y - Y) < 3)) &&
+      (!e.zone || e.zone.on || nearHero(e) || (e.kind === 'crewCopy' && e.d < 30 && (Math.abs(e.y - Y) < 3 || Math.abs(e.y - FR.y) < 3))) &&   // crewCopy zone exception either-hero floor too (round41)
       (viewOf(e)._fwd >= 0 || nearHero(e) || e.clipHold))   // behind-camera bodies held full slots against today's centre; they still render as proxies
       .map(e => (e._pickScore = e.d - bonus(e), e)).sort((a, b) => a._pickScore - b._pickScore);   // bonus() in the comparator ran ~2x per comparison (~3,000 calls/pick incl. dine-room tests); score once
     const movingCopy = e => e.kind === 'crewCopy' && e.crew && ((e.moving || 0) > .01 || Math.hypot(e.crew.x - e.crew.hx, e.crew.z - e.crew.hz) > .05);   // a walking slim copy (hero loading/capped) must be rendered+animated, never capped into a frozen visible statue
@@ -8233,7 +8261,7 @@ function crowdTick(dt) {
     const pick3Set = new Set(pick3);   // round36 allocation: includes() inside the crowdLive loop was O(cap^2) per pick
     for (const e of crowdLive) if (!pick3Set.has(e)) { e.on = false; e._live = false; if (e.obj) e.obj.visible = false; }
     for (const e of pick3) { e.on = true; e._live = true; if (e.obj) e.obj.visible = true;
-      else if (!e.loading && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue
+      else if (!e.loading && !e._makeDead && T >= (e._makeRetryAt || 0) && T >= (CSRC_FAIL[e.m] || 0)) { e.loading = true;   // model-level backoff: a 404ing model must not hammer the network / decode queue; _makeDead/_makeRetryAt = build-failure bound (round41, MAKEQ below)
         crowdSrc(e.m).then(s => { MAKEQ.push([e, s]); })   // fail/success recorded once per model in crowdSrc (round39)
           .catch(err => { console.warn('crowd', e.m, err.message); e.loading = false; }); } }
     crowdLive = pick3;
@@ -8255,7 +8283,7 @@ function crowdTick(dt) {
     // prefetch models for people about to enter must-draw range, so nobody is solid-but-invisible while loading
     const _preModels = new Set();
     CROWD.filter(e => !e.obj && !e.loading && !e.tourHold && !CSRC[e.m] && T >= (CSRC_FAIL[e.m] || 0) &&
-        Math.abs(e.y - Y) < 3 && (heroD(e) < 10 || (viewOf(e)._dlCam < 30 && e._fwd > 0 && Math.abs(e._ndcX) < 1.2)))
+        (Math.abs(e.y - Y) < 3 || Math.abs(e.y - FR.y) < 3) && (heroD(e) < 10 || (viewOf(e)._dlCam < 30 && e._fwd > 0 && Math.abs(e._ndcX) < 1.2)))   // prefetch either-hero floor (round41): Frank-floor models warm before he reaches them
       .sort((a, b) => (a._dlCam - 20 * (a._centreW || 0)) - (b._dlCam - 20 * (b._centreW || 0)))
       .filter(e => !_preModels.has(e.m) && _preModels.add(e.m))   // per-MODEL not per-person: two people in one outfit wasted both slots; cached models need no warming
       .slice(0, GOV.tier === 0 ? 3 : 2).forEach(e => { e.prefetched = true;   // centre-first distinct models she is walking toward; decode queue serial/prio unchanged, ceiling is the same 16 cached sources   // flag, else the same nearest two are re-prefetched every pick and nobody else warms
@@ -8263,7 +8291,18 @@ function crowdTick(dt) {
   if (MAKEQ.length > 1) MAKEQ.sort((a, b) => (a[0]._makePri ?? 2) - (b[0]._makePri ?? 2) || (a[0]._pickScore || 0) - (b[0]._pickScore || 0));   // sort closure every frame even with an empty queue
   for (let built = 0; MAKEQ.length && built < 2;) { const [e, s] = MAKEQ.shift();
     if (!e.on) { e.loading = false; continue; }   // stale (demoted/behind since pick): building a hidden model ate the frame slot a centre person needed; clear loading or they stay proxy forever
-    const _mkT = performance.now(); crowdMake(e, s); built++;
+    // MAKEQ build guard round41: a crowdMake throw (clone/material on a
+    // corrupt cached source) escaped crowdTick, skipped impTick/render
+    // work that frame, and latched e.loading -- the person stayed proxy
+    // forever with no retry and no bound. Retry once after 5 s, then
+    // proxy-only for that person (realistic proxy, stability first);
+    // success clears loading like every other loader path.
+    const _mkT = performance.now();
+    try { crowdMake(e, s); e.loading = false; }
+    catch (err) { e.loading = false; e._makeFails = (e._makeFails || 0) + 1;
+      if (e._makeFails >= 2) e._makeDead = true; else e._makeRetryAt = T + 5;
+      console.warn('crowd make', e.m, err.message); }
+    built++;
     // Round26: flat 19ms let a 2nd model build land mid-judder on 75-165Hz targets (ema 18 = 30-60% misses); relative gate, phone 19 unchanged
     if (!(GOV.tier <= 1 && GOV.ema < (_relGov ? Math.min(_targetMs * 1.1, 19) : 19) && performance.now() - _mkT < 3)) break; }   // 2nd build only with real headroom (tier/EMA/first-build cost); weak tiers keep 1/frame. Before impTick: a model landing this frame suppressed its proxy next frame, doubling the body for one frame at swap-in
   impTick();
@@ -9599,10 +9638,13 @@ Person.prototype.update = function (dt) {
       selfie_frank:['prop_phone'] };   // selfie_sydney is the peace hand: no phone node, none shown
     const allow = new Set(HERO_PROP_CLIP[this.cur] || []);
     const forkProc = this.proc && (/^seatedEat(HoldL)?$/.test(this.proc.name || '') ||
-      (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay. round34: any successor proc (release/putting/new gesture) carrying fromFork keeps it shrinking in the fist instead of vanishing at the hand-off
-    if (forkProc) allow.add('prop_fork');   // R-fork variants only: an L-hand item (seatedEatL*) eats from the hand, Sydney's baked fork is hand.R-parented and must not ride the cradle fist   // fork in hand for the seated courses, plate stays the DYN one on the table
+      (who === 'frank' && /^seatedEatL(HoldR)?$/.test(this.proc.name || '') &&
+        ![...ACT.held.values()].some(h => h.person === this && h.side === 'L')) ||
+      (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0) ||
+      (who === 'frank' && /^seatedEatL(HoldR)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0));   // round33: cancel/stand mid-bite renamed the proc to release and the fork vanished at the mouth in one frame while the hand decayed .38 s; keep it in the fist, ramped out with the decay. round34: any successor proc (release/putting/new gesture) carrying fromFork keeps it shrinking in the fist instead of vanishing at the hand-off. round41: Frank's root fork also rides his empty L fork hand (sushi/popcorn bucket cradled in R: seatedEatLHoldR ate with an empty fist -- the follow code already tracked hand.L, visibility excluded every L variant); a treat landed in L keeps no fork through the item, Sydney's baked hand.R fork stays hidden on L-eat
+    if (forkProc) allow.add('prop_fork');   // fork in hand for the seated courses, plate stays the DYN one on the table
     const forkRamp = forkProc
-      ? /^seatedEat(HoldL)?$/.test(this.proc.name || '')
+      ? /^seatedEat(L)?(Hold[LR])?$/.test(this.proc.name || '')
         ? clamp(Math.min(this.proc.t / .4, (this.proc.dur - this.proc.t) / .4), 0, 1)
         : this.proc.fromFork * clamp(1 - this.proc.t / Math.min(.38, this.proc.dur || .38), 0, 1)   // round34: decay from the scale the fork actually had at interruption -- cancel at the dip (ramp .25) regrew it to .95 in one frame under the old release ramp
       : 1;   // fork is picked up / set back on the plate by scale at the dip, never pops in mid-air
@@ -9819,8 +9861,9 @@ Person.prototype.update = function (dt) {
     if (!Object.keys(this._putPin).length) this._putPin = null; }
   if ((this === PEOPLE.frank || this === PEOPLE.sydney) && this.proc &&
       (/^seatedEat/.test(this.proc.name || '') ||
-       (/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') && this.proc.fromFork > 0))) {   // round33/34: Frank's root-node fork follows the decaying/successor hand too, never frozen at the mouth while the fist leaves
-    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name || '') ? 'hand.L' : 'hand.R');
+       ((/^seatedEat(HoldL)?$/.test(this.proc.fromName || '') ||
+         (this === PEOPLE.frank && /^seatedEatL(HoldR)?$/.test(this.proc.fromName || ''))) && this.proc.fromFork > 0))) {   // round33/34: Frank's root-node fork follows the decaying/successor hand too, never frozen at the mouth while the fist leaves; round41: L-bite successor follows hand.L, not hand.R
+    const fork = this.propGroups.find(g => g.name === 'prop_fork'), hand = this.bone(/^seatedEatL/.test(this.proc.name || '') || /^seatedEatL/.test(this.proc.fromName || '') ? 'hand.L' : 'hand.R');
     if (fork && hand && fork.parent && !fork.parent.isBone) {   // Frank's fork is a root node (sit clip parks it at y=-1: he ate with an empty fist); Sydney's is hand-parented already
       this.wrap.updateMatrixWorld(true);
       hand.getWorldPosition(_av); hand.getWorldQuaternion(_aq);
@@ -9837,9 +9880,11 @@ function procRestore(p) {   // bones the old pose touched but the new one doesn'
     if (b && b.quaternion.equals(base.out)) b.quaternion.copy(base.clip); } }
 function forkState(p) {   // round34: seated-eat fork scale at hand-off, so a successor proc shrinks it from where it is (dip cancel regrew .25 -> .95) instead of vanishing/regrowing
   const q = p && p.proc; if (!q) return {};
-  if (/^seatedEat(HoldL)?$/.test(q.name || ''))
+  const lFork = p === PEOPLE.frank && ![...ACT.held.values()].some(h => h.person === p && h.side === 'L');   // round41: Frank empty-L fork hand hands off too; treat-in-L / Sydney L-eat never had a fork to shrink
+  if (/^seatedEat(HoldL)?$/.test(q.name || '') || (lFork && /^seatedEatL(HoldR)?$/.test(q.name || '')))
     return { fromName: q.name, fromFork: clamp(Math.min(q.t / .4, (q.dur - q.t) / .4), 0, 1) };
-  if (/^seatedEat(HoldL)?$/.test(q.fromName || '') && q.fromFork > 0)
+  if ((/^seatedEat(HoldL)?$/.test(q.fromName || '') ||
+       (p === PEOPLE.frank && /^seatedEatL(HoldR)?$/.test(q.fromName || ''))) && q.fromFork > 0)
     return { fromName: q.fromName, fromFork: q.fromFork * clamp(1 - q.t / Math.min(.38, q.dur || .38), 0, 1) };
   return {}; }
 function puttingRemain(p) {   // seconds until the longest set-down arc in this person's hand lands
@@ -11302,8 +11347,8 @@ const staffPlace = (c, prop, at, ry = 0) => [
   staffPose(c, 'reach', .45, .9),
   doStep(() => detach(prop, at, ry)), wait(.45)];
 const heroTake = (who, prop, side = 'R', off = [0, -.02, .05], suppress = null) => [
-  procStep(who, [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] &&
-      !isPocketable(q) && !BAG_PROPS().includes(q))   // other hand's item cradles (keepsakes pocket / bags aside inside these seqs before the take)
+  procStep(who, () => [...ACT.held.values()].some(h => h.person === PEOPLE[who] &&
+      h.side !== side)   // round41: resolved at step start, ANY other-hand held thing cradles (keepsake/bag included -- build-time non-pocketable/non-bag filter dropped a remaining strip/bag arm to the thigh; pocketed/asided hands are really empty by then, so no empty-fist cradle)
     ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach'), .45, false, .9),
   doStep(() => attach(prop, who === 'frank' ? PEOPLE.frank : PEOPLE.sydney,
     side, off, 0, suppress)), wait(.45)];
@@ -13227,8 +13272,8 @@ const heroDests = n => { const dests = [];
    pockets; else bags go beside his legs. Null only when both his hands hold
    non-bag, non-pocketable things — then the menu/till refuses naming Frank,
    never Sydney paying instead. */
-const destReachPose = (who, side) => () => [...ACT.held.entries()].some(([q, h]) =>
-    h.person === PEOPLE[who] && !isPocketable(q) && !BAG_PROPS().includes(q))   // concessions take: other hand's cocoa/plush cradles (keepsake pockets / bags aside inside the seq); resolved at step start (round39): combo built both takes before the popcorn landed, so a same-person combo's cola reach was plain and dropped the popcorn arm to the thigh
+const destReachPose = (who, side) => () => [...ACT.held.values()].some(h =>
+    h.person === PEOPLE[who] && h.side !== side)   // concessions take: ANY other-hand held thing cradles (round41: Frank dest hand free + bag/keepsake in the other -- scanPose cradled it, then the plain reach dropped that arm to the thigh; dest keepsake/bag freed inside the seq is really empty at step start); resolved at step start (round39): combo built both takes before the popcorn landed, so a same-person combo's cola reach was plain and dropped the popcorn arm to the thigh
   ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
 const frankCanPay = () => !!freeHand(PEOPLE.frank) ||
   [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.frank &&
