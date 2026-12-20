@@ -973,6 +973,16 @@ def main():
                         ("post-pocket other hand, not build-time keepsake (round38)",
                          "shop/wardrobe pickup show post-pocket cradle")]:
         check(needle in src, f"street round38-venues: {why}", needle[:60])
+    # Round39 venues invariants: combo cola take resolves its cradle at
+    # step start (popcorn already landed); music zoneMix numeric-probe
+    # continuity at the cinema corridor portal + upper z walls.
+    for needle, why in [("combo built both takes before the popcorn landed",
+                         "destReachPose late-resolved cradle for same-person combo"),
+                        ("corridor omitted the plaza factor, target stepped .84->.50",
+                         "music corridor portal plaza continuity"),
+                        ("hard z=-63.5/-86 switch stepped the target .035<->.38",
+                         "music upper cinema band z-edge blend")]:
+        check(needle in src, f"street round39-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
