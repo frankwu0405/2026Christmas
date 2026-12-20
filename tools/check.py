@@ -754,6 +754,21 @@ def main():
                         ("off the bridge band the terrace target .25 stepped to foyer .16",
                          "music foyer door-plane blend off bridge band")]:
         check(needle in src, f"street round33-venues: {why}", needle[:60])
+    # Round34 venues invariants: two-arm venue beats (piano listen/clap,
+    # roses smell, carousel wave, chef wave) pocket keepsakes and aside
+    # bag+keepsake inside the sequence (MP wrapper skips auto-pocket;
+    # bag splice only fires bags-only), bags reattach / watcher on cancel.
+    for needle, why in [("keepsakes tuck away before listen/clap (MP skips wrapper auto-pocket; greet parity round34)",
+                         "piano listen/clap pockets keepsakes, bag beside legs"),
+                        ("keepsakes tuck away before the two-arm smell (MP skips wrapper auto-pocket; round34)",
+                         "roses smell pockets keepsakes, bag beside legs"),
+                        ("bag beside his legs, never waved through",
+                         "carousel wave pockets keepsakes, bag beside legs"),
+                        ("keepsakes tuck away before the wave (MP skips wrapper auto-pocket; round34)",
+                         "chef wave pockets keepsakes, bag beside legs"),
+                        ("hadBagsPiano", "piano bag+keepsake internal aside gate"),
+                        ("hadBagsWave", "carousel wave bag+keepsake internal aside gate")]:
+        check(needle in src, f"street round34-venues: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
