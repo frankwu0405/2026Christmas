@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220an';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220ao';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -537,7 +537,7 @@ const NIGHT = { phase: 0, t: 0, target: 0 }, NIGHT_T = [0, .25, .55, .8, 1];
 const FOG0 = new THREE.Color('#3f3350'), FOG1 = new THREE.Color('#241a38');
 function setNight(p) { if (p > NIGHT.phase) { NIGHT.phase = p; NIGHT.target = NIGHT_T[p]; } }
 let MIDNIGHT = false;
-const CINE_PLAY = { k: null, vid: null, state: 'off', pct: 0, dim: 0, mat: null, screens: [], mesh: null, view: 0 };   // the picked film playing ON the auditorium screen: house lights dim, audience steps out
+const CINE_PLAY = { k: null, vid: null, state: 'off', pct: 0, dim: 0, mat: null, screens: [], mesh: null, cam: null };   // the picked film playing ON the auditorium screen: house lights dim, audience steps out
 let FILM_PICK = null;   // film picked at the ticket window (memories.js FILMS key); plays from the seat, survives the stub being collected
 let FILM_SHOW = null;   // show of the film actually seated for ('winter'|'midnight'); screen title follows this, not the clock
 document.addEventListener('xt-countdown', () => setNight(3));
@@ -8091,7 +8091,7 @@ const SFX = (() => {
       if (x < -18 || y > 3) { music = 0; car = 0; wind = .025; }
     }
     if (y > 3 && z < -63.5 && z > -86) { // bridge / ticket / theatre level
-      if (x > 11.4) { music = 0; car = 0; wind = .025; } // theatre proper (door plane), terrace stays open-air
+      if (x > 11.4) { music = 0; car = 0; wind = CINE_PLAY.state !== 'off' ? 0 : .025; } // theatre proper (door plane), terrace stays open-air; film playing: only the film is heard
       else if (x > -11.55) { music = arch * .24; cutoff = 3600; car *= .18; wind = .35; } // bridge + east terrace
       else { music = 0; car = 0; wind = .025; } // ticket lobby, step on the bridge side of its door
     }
@@ -14900,7 +14900,7 @@ function cineStart(k) {
     const vw = Math.min(sc.w, sc.h * 16 / 9), vh = vw * 9 / 16;
     C.mesh = new THREE.Mesh(new THREE.PlaneGeometry(vw, vh), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false }));
     C.mesh.position.set(sc.x - .03, sc.y, sc.z); C.mesh.rotation.y = -PI / 2; C.mesh.visible = false; C.mesh.userData = { sc, vw, vh }; scene.add(C.mesh); }
-  C.view = 0; C.from = { p: camera.position.clone(), l: camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(6)) };
+  C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2, pitch: .04, zoomT: 2.6, lift: 1.1 } };   // behind the two seats, the room and the screen in view (Frank: watch it in the cinema, not zoomed in)
   tourHoldCrowd(['cinemaSit']); if (C.mat) { C.mat.toneMapped = false; C.mat.needsUpdate = true; }
   v.onended = () => { if (C.vid === v) cineStop(); };
   const go = url => { if (C.vid !== v) return; v.src = url; C.state = 'playing'; const pr = v.play();
@@ -14916,19 +14916,18 @@ function cineStop() {
   C.vid = null; C.k = null; C.state = 'off'; tourHoldCrowd(null);
   if (C.mat) { C.mat.toneMapped = true; C.mat.needsUpdate = true; }
   if (C.mesh) { scene.remove(C.mesh); C.mesh.material.map.dispose(); C.mesh.material.dispose(); C.mesh.geometry.dispose(); C.mesh = null; }
-  FREECAM = null; C.view = 0; camera.far = 900; camera.updateProjectionMatrix(); renderer.setPixelRatio(DPR); resize();
+  renderer.setPixelRatio(DPR); resize();
+  C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2 + .5, pitch: .26, zoomT: 4.6, lift: 0 } };
   refreshAct();
 }
 ANIM.push((T, dt) => { const C = CINE_PLAY, step = Math.min(.1, dt || .016);
   if (C.state !== 'off') { C._away = (ACT.state && ACT.state.kind === 'seated') ? 0 : (C._away || 0) + step; if (C._away > 1.2) cineStop(); }   // left the seat any other way (tour, refresh restore, cancel): lights back up, film stops
   C.dim += ((C.state !== 'off' ? 1 : 0) - C.dim) * Math.min(1, step * 1.1); if (C.dim < .002) C.dim = 0;
-  if (C.state !== 'off' && C.mesh) {   // view mode: camera fitted to the picture (re-fitted on rotation), full device resolution, nothing past the screen drawn
-    const { sc, vw, vh } = C.mesh.userData, v = C.vid;
-    C.mesh.visible = !!(v && v.readyState >= 2 && v.videoWidth);
-    const tv = Math.tan(camera.fov * PI / 360), d = Math.max(vh / 2 / tv, vw / 2 / (tv * camera.aspect)) * 1.03;
-    const cx = Math.max(sc.back, sc.x - d), e = ease(C.view = Math.min(1, C.view + step / 1.6)), f = C.from;
-    FREECAM = [lerp(f.p.x, cx, e), lerp(f.p.y, sc.y, e), lerp(f.p.z, sc.z, e), lerp(f.l.x, sc.x, e), lerp(f.l.y, sc.y, e), lerp(f.l.z, sc.z, e)];
-    const far = e >= 1 ? sc.x - cx + 3 : 900; if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
+  if (C.cam) { C.cam.t = Math.min(1, C.cam.t + step / 1.6); const e = ease(C.cam.t), f = C.cam.from, o = C.cam.to;
+    yaw = f.yaw + angDiff(f.yaw, o.yaw) * e; pitch = lerp(f.pitch, o.pitch, e); zoomT = lerp(f.zoomT, o.zoomT, e); camLiftT = lerp(f.lift, o.lift, e);
+    if (C.cam.t >= 1) C.cam = null; }
+  if (C.state !== 'off' && C.mesh) {   // the picture shows once frames decode; full device resolution while it plays (scene drawn as always)
+    const v = C.vid; C.mesh.visible = !!(v && v.readyState >= 2 && v.videoWidth);
     const pr = Math.min(devicePixelRatio || 1, 3); if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); } } });
 const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.53, frkZ: -70.97,   // adjacent bays nearest the centre aisle
   shX: 28.44, shY: CF - 1.6 * (28.44 - 24.8) / 7.4 };
