@@ -86,9 +86,11 @@
 
   // ---- validation: a malformed peer state must never NaN the companion ----
   function validState(m) {
+    // speed is clamped in cleanState, not a reject reason: an out-of-range
+    // speed (old/poisoned client) used to drop EVERY state, freezing the
+    // partner until the stale check kicked them to AI.
     return m && fin(m.x) && fin(m.y) && fin(m.z) && fin(m.ry) && fin(m.speed) &&
-      Math.abs(m.x) <= 200 && Math.abs(m.z) <= 200 && m.y >= -5 && m.y <= 60 &&
-      m.speed >= 0 && m.speed <= 5;
+      Math.abs(m.x) <= 200 && Math.abs(m.z) <= 200 && m.y >= -5 && m.y <= 60;
   }
   function cleanState(m) {
     return {
@@ -296,7 +298,7 @@
     // Adaptive rate: 15 Hz moving, 2 Hz idle heartbeat (liveness for the
     // partner's stale check), 0.5 Hz alone. State changes send immediately.
     const key = st.state + '|' + (st.handhold ? 1 : 0) + '|' + (st.act || '') + '|' + (st.actNonce || '');   // act start/end sends now, not up to 500 ms later (that lag fed the finished-beat re-run)
-    const interval = st.speed > .14 ? 66 : MP.peerPresent ? 500 : 2000;
+    const interval = st.speed > .05 ? 66 : MP.peerPresent ? 500 : 2000;   // slow creep/follow-shuffle (<=.14) at 2 Hz rendered stop-hold-stop on the partner (extrapolation caps at 100 ms); any real motion sends at 15 Hz
     if (!force && key === MP._lastSentKey && now - MP._lastSend < interval) return;
     // Never queue stale positions behind a stalled socket: the next tick
     // supersedes this one, so skipping beats replaying old history.
@@ -355,6 +357,11 @@
   // displacement so stride matches ground movement.
   MP.tick = function (dt) {
     const now = performance.now();
+    // Real elapsed, not the caller's dt: the page caps dt at .05, so at
+    // 10 fps displacement/dt doubled the rendered speed (legs cycled 2x
+    // the ground travel on exactly the slow phones that need it least).
+    const rdt = MP._lastTickAt ? Math.min(.25, Math.max(.001, (now - MP._lastTickAt) / 1000)) : dt;
+    MP._lastTickAt = now;
     if (MP.peerPresent && MP._lastRemoteAt && now - MP._lastRemoteAt > 4000 && !MP._staleFired) {
       MP._staleFired = true;
       MP._pendingAct = null;   // stale session's queued terminal dies with it
@@ -392,9 +399,9 @@
     }
     const prevR = MP._remote;
     let speed = 0;
-    if (prevR && dt > 0) {
-      const inst = Math.hypot(x - prevR.x, z - prevR.z) / dt;
-      speed = (prevR.speed || 0) + (Math.min(inst, 5) - (prevR.speed || 0)) * Math.min(1, dt * 12);
+    if (prevR && rdt > 0) {
+      const inst = Math.hypot(x - prevR.x, z - prevR.z) / rdt;
+      speed = (prevR.speed || 0) + (Math.min(inst, 5) - (prevR.speed || 0)) * Math.min(1, rdt * 12);
     }
     if (now - MP._lastRemoteAt > 1500) speed = 0; // freeze-frame: stop run-in-place
     MP._remote = {

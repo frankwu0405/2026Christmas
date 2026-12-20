@@ -503,7 +503,7 @@ GLUE = r'''
   }, true);
 
   /* ---- per-frame: single tick source, effective-speed state, queues ---- */
-  var prevPos = null, effSp = 0, sepT = 0;
+  var prevPos = null, prevPosAt = 0, effSp = 0, sepT = 0;
   var lastStateKind = null;
   window.__mpFrame = function (dt) {
     MP.tick(dt);
@@ -550,9 +550,12 @@ GLUE = r'''
         (!window.__MP_REMOTE.act || window.__MP_REMOTE.act !== actSuppress.key ||
          (actSuppress.nonce && actSuppress.nonce !== 'recon000' && window.__MP_REMOTE.actNonce && window.__MP_REMOTE.actNonce !== actSuppress.nonce)))
       actSuppress = null;   // partner's stale act cleared/changed: a fresh beat may reconcile again
-    if (prevPos && dt > 0) {
-      var inst = Math.hypot(sc.P.x - prevPos[0], sc.P.z - prevPos[1]) / dt;
-      effSp += (Math.min(inst, 5) - effSp) * Math.min(1, dt * 10);
+    var __nowMs = performance.now();
+    var __rdt = prevPosAt ? Math.min(.25, Math.max(.001, (__nowMs - prevPosAt) / 1000)) : dt;   // real elapsed: page dt caps at .05, so effSp doubled at 10 fps and the partner strode 2x
+    prevPosAt = __nowMs;
+    if (prevPos && __rdt > 0) {
+      var inst = Math.hypot(sc.P.x - prevPos[0], sc.P.z - prevPos[1]) / __rdt;
+      effSp += (Math.min(inst, 5) - effSp) * Math.min(1, __rdt * 10);
     }
     prevPos = [sc.P.x, sc.P.z];
     // Handhold reconciliation: the initiator already holds (speed capped,
@@ -724,10 +727,11 @@ def main():
     // total displacement, so a strafing/reversing partner cycled full walk
     // legs sideways/backwards (local Sydney already strides by fwd)
     const __pv = p._mpPrev;
-    const __inst = __pv && dt > 0 && Math.hypot(r.x - __pv[0], r.z - __pv[1]) < 1
-      ? Math.max(0, ((r.x - __pv[0]) * Math.sin(r.ry) + (r.z - __pv[1]) * Math.cos(r.ry)) / dt) : (r.speed || 0);
-    FR.sp = (FR.sp || 0) + (Math.min(__inst, 5) - (FR.sp || 0)) * Math.min(1, dt * 12);
-    p._mpPrev = [r.x, r.z];
+    const __rdt = p._mpPrevAt ? Math.min(.25, Math.max(.001, (performance.now() - p._mpPrevAt) / 1000)) : dt;   // real elapsed, not capped dt: stride speed doubled at 10 fps
+    const __inst = __pv && __rdt > 0 && Math.hypot(r.x - __pv[0], r.z - __pv[1]) < 1
+      ? Math.max(0, ((r.x - __pv[0]) * Math.sin(r.ry) + (r.z - __pv[1]) * Math.cos(r.ry)) / __rdt) : (r.speed || 0);
+    FR.sp = (FR.sp || 0) + (Math.min(__inst, 5) - (FR.sp || 0)) * Math.min(1, __rdt * 12);
+    p._mpPrev = [r.x, r.z]; p._mpPrevAt = performance.now();
     FR.x = r.x; FR.y = r.y; FR.z = r.z; FR.face = r.ry;
     p.wrap.position.set(FR.x, FR.y, FR.z); p.wrap.rotation.set(0, FR.face, r.lean || 0, 'YXZ');
     if (!(window.__act && window.__act.handhold)) p.loco(FR.sp, dt, __strideThem, 'idle');
