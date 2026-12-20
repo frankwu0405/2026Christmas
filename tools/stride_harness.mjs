@@ -61,7 +61,13 @@ const REQUIRED = [
   [/if \(skipped\) impColors\(\);/, 'proxy colour re-compaction on stale-entry skip (round18)'],
   [/for \(const a of CR_HASH\.values\(\)\) a\.length = 0/, 'hash cell arrays pooled (round18)'],
   [/const nb = _crNb; nb\.length = 0/, 'crMove neighbour scratch pooled (round18)'],
-  [/const crossers = typeof CROWD !== 'undefined' \? CROWD\.filter/, 'moveCars crossers hoisted out of per-car loop (round18)'],
+  [/if \(!_crossers && typeof CROWD !== 'undefined' && CROWD\.length\) _crossers = CROWD\.filter/, 'moveCars crossers cached once (round19: was filter+spread per frame)'],
+  [/const CYC = 35/, 'signal cycle 35s: 18s ped window clears 15.8m crossing (round19)'],
+  [/1\.16 \* clamp\(e2\.h \/ 1\.76, \.88, 1\.05\)/, 'crosser brisk speed fits ped window (round19)'],
+  [/GOV\.ema \+= \(acc \/ frames \* 1000 - GOV\.ema\)/, 'governor windowed frame time (round19: per-frame EMA stuck demoted on 90Hz)'],
+  [/if \(Math\.hypot\(vx, vz\) > 3\.6\) \{ o\.avx = 0; o\.avz = 0;/, 'teleport zeroes tracked velocity (round19 phantom steering)'],
+  [/let clear = crSolid\(tx, tz, e\.y \+ \.45, 0\) \|\| !crSolid\(nx, nz, e\.y \+ \.45, 0\);/, 'waypoint step body/furniture guard (round19 corner phasing)'],
+  [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,[\s\S]{0,220}0\); \} \}/, 'proxy shoes grounded, no idle bob sink (round19)'],
   [/GOV\.ema < 16\.9/, 'governor promote only on 60fps headroom (round18 anti-oscillation)'],
   [/crMove\(e2, e2\.crossTz < 15 \? 2\.6 : -2\.6, e2\.crossTz/, 'crosser fixed keep-right lane target (round18)'],
   [/const ampS = e\._impAmp \?\? clamp\(sp \/ \.72, \.18, 1\)/, 'proxy ampS = single-owner _impAmp (turn shuffle visible, no rest collapse)'],
@@ -385,6 +391,45 @@ scenario('proxy colour compaction + GOV hysteresis (round18)', () => {
   [r.oldGovChanges > 10, `old GOV should oscillate, changes ${r.oldGovChanges}/120s`],
   [r.newGovChanges === 0 && r.newGovTier === 1, `new GOV stable demoted, changes ${r.newGovChanges}`],
   [r.fastTier === 0, 'new GOV still promotes on real headroom']]);
+
+// round19: governor cadence + crosser window + teleport velocity mirrors.
+scenario('GOV 90Hz cadence + crosser window + teleport (round19)', () => {
+  // 60fps cap on a 90Hz panel renders alternating 22.2/11.1 ms. Old
+  // time-weighted per-frame EMA sits at 18.6 ms (never < 16.9 promote
+  // threshold: demoted once = demoted forever). Windowed acc/frames = 16.6.
+  const cadence = (hz) => { let due = 0, last = 0, frames = 0, acc = 0, emaOld = 16.7, emaNew = 16.7;
+    for (let i = 0; i < hz * 20; i++) { const now = i * 1000 / hz; if (now < due - 2) continue;
+      due = Math.max(now, due + 1000 / 60); const raw = (now - last) / 1000; last = now;
+      if (raw < .1) emaOld += (raw * 1000 - emaOld) * (1 - Math.exp(-raw / .35));
+      frames++; acc += raw;
+      if (acc > 1) { emaNew += (acc / frames * 1000 - emaNew) * (1 - Math.exp(-acc / .35)); frames = 0; acc = 0; } }
+    return { emaOld, emaNew }; };
+  const c90 = cadence(90), c40 = cadence(40), c60 = cadence(60);
+  // crosser: crMove speed profile (jerk accel + braking curve + final creep)
+  const crossTime = (sp, dist = 15.8) => { let d = dist, vel = 0, acc = 0, t = 0; const dt = 1 / 60;
+    while (d > .001 && t < 60) { t += dt;
+      if (d < .12) { const want = Math.min(Math.max(3 * d, .055), sp * .5);
+        vel += clamp(want - vel, -dt * 2.2, dt * 1.1); d -= Math.min(d, vel * dt); continue; }
+      const target = Math.min(sp, Math.sqrt(1.6 * Math.max(d - .015, 0)) + .035);
+      const aCap = clamp(sp * 1.05, .75, 1.3), jerk = target < vel - .3 ? 16 : 7;
+      acc = clamp(clamp((target - vel) / dt, -2.6, aCap), acc - jerk * dt, acc + jerk * dt);
+      vel = Math.min(Math.max(0, vel + acc * dt), sp * 1.01); d -= Math.min(d, vel * dt); }
+    return t; };
+  const spOld = h => 1.05 * clamp(h / 1.76, .82, 1.05), spNew = h => 1.16 * clamp(h / 1.76, .88, 1.05);
+  // teleport: EMA feed-0 kept 88% of 2 m/s after one frame; zeroing = 0.
+  const stale = 2 * (1 - Math.min(1, (1 / 60) * 7));
+  return { ema90Old: +c90.emaOld.toFixed(2), ema90New: +c90.emaNew.toFixed(2),
+    ema40New: +c40.emaNew.toFixed(2), ema60New: +c60.emaNew.toFixed(2),
+    crossOldSlow: +crossTime(spOld(1.52)).toFixed(1), crossOldTall: +crossTime(spOld(1.86)).toFixed(1),
+    crossNewSlow: +crossTime(spNew(1.52)).toFixed(1), crossNewTall: +crossTime(spNew(1.86)).toFixed(1),
+    staleAv: +stale.toFixed(2) };
+}, (r) => [[r.ema90Old > 16.9, `old per-frame EMA at 90Hz ${r.ema90Old}ms never promotes (bug mirror)`],
+  [r.ema90New < 16.9, `windowed EMA at 90Hz ${r.ema90New}ms promotes on recovery`],
+  [r.ema40New > 22.2, `windowed EMA at 40Hz ${r.ema40New}ms still demotes`],
+  [r.ema60New < 16.9, `windowed EMA at 60Hz ${r.ema60New}ms`],
+  [r.crossOldTall > 13, `old crosser tall ${r.crossOldTall}s overran 13s ped window (bug mirror)`],
+  [r.crossNewSlow < 18, `new crosser slowest ${r.crossNewSlow}s clears inside 18s window`],
+  [r.staleAv > 1.5, `old teleport stale velocity ${r.staleAv} m/s (bug mirror)`]]);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
