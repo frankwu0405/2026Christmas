@@ -118,7 +118,17 @@
   function pushSnap(m) {
     const s = cleanState(m);
     if (s.seq !== null) {
-      if (s.seq <= MP._peerSeq) return false; // stale replay after a stall
+      if (s.seq <= MP._peerSeq) {
+        // Seq-reset recovery (round33): partner reloaded (seq restarts at 1)
+        // and the relay's peer-join was lost -- every state dropped as stale
+        // until the 4 s stale kick tore down handhold/act, then rejoined.
+        // A regression to near-zero after a long session is a new sender,
+        // not a replay (WS is ordered: buffered states arrive in seq order
+        // and catch up past _peerSeq; a replay sits just behind it). Short
+        // prior sessions keep the old path: seq catches up or stale-kicks.
+        if (MP._peerSeq >= 40 && s.seq <= 20) return 'reset';
+        return false; // stale replay after a stall
+      }
       MP._peerSeq = s.seq;
     }
     noteBuild(s.build);
@@ -217,7 +227,16 @@
     if (msg.t === 'state') {
       if (msg.role !== other() || !validState(msg)) { MP.invalid++; return; }
       const first = !MP.peerPresent;
-      if (pushSnap(msg)) {
+      const pushed = pushSnap(msg);
+      if (pushed === 'reset') {   // new partner session, peer-join lost (round33): converge like a rejoin, never stale-kick a live partner
+        MP._pendingAct = null; MP._pendingHandhold = null; MP._pendingEmote = null;   // queued for the dead session, like peer-leave
+        clearPeer(); MP._mockReplied = false;
+        pushSnap(msg);
+        MP.peerPresent = true;
+        status('connected');
+        emit({ t: 'peer-join', role: msg.role });
+        if (MP._lastState) { MP._lastSend = 0; MP.sendState(MP._lastState, true); }
+      } else if (pushed) {
         MP.peerPresent = true;
         if (first) { status('connected'); emit({ t: 'peer-join', role: msg.role }); flushPendingSocial(); flushPendingAct(); }
       }

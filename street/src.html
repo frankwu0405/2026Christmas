@@ -6607,6 +6607,8 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
    ['go',x,z,sp] ['face',x,z,minDur,clip,pose] ['clip',name,dur,pose] ['pose',name,dur,clip]
    ['wait',dur,clip,pose] ['fn',f] ['sit',seatY,x,z,ry] ['stand',x,z]  (loops by default) */
 const CR_GO_SKIP = new Set(['browse', 'stallCustomer', 'clerk', 'student', 'hipster', 'security', 'businessman']);
+const heroNearPt = (x, z, y, r) => (Math.abs(Y - y) < 2.5 && Math.hypot(P.x - x, P.z - z) < r) ||
+  (Math.abs(FR.y - y) < 2.5 && Math.hypot(FR.x - x, FR.z - z) < r);   // per-hero floor (round33): the Y-gated min(P,FR) form read Sydney's floor for BOTH heroes -- Frank camping a mark / sitting on the seat / standing at the counter while Sydney was a floor away did not count (routine stalled, sit glide into him, clerk gestured to nobody), and Frank above at the same xz phantom-counted while she stood on the floor
 function crSeq(e, steps, loop = true) { e.seq = steps; e.si = 0; e.st = 0; e.seqLoop = loop; e.mode = 'routine'; return e; }
 function crSeqTick(e, dt) {
   if (!e.seq) return;
@@ -6625,7 +6627,7 @@ function crSeqTick(e, dt) {
         e.goT = (e.goT || 0) + dt;   // hero camping the mark: skip it after 8 s instead of stalling the loop forever (never queue-join approaches)
         let guardStep = false;   // never skip into a sit glide or an item pickup from metres away: wait for the hero to move instead
         for (let j = e.si + 1; j < seq.length && seq[j][0] !== 'go'; j++) if (seq[j][0] === 'sit' || seq[j][0] === 'fn') guardStep = true;
-        if (!guardStep && e.goT > 8 && Math.abs(Y - e.y) < 2.5 && (Math.hypot(P.x - s[1], P.z - s[2]) < 1.1 || Math.hypot(FR.x - s[1], FR.z - s[2]) < 1.1)) done = true;
+        if (!guardStep && e.goT > 8 && heroNearPt(s[1], s[2], e.y, 1.1)) done = true;   // hero camping the mark, on the NPC's floor, either hero (round33)
       } else e.goT = 0;
       break;
     case 'face': { const al = crFacePt(e, s[1], s[2], dt, 1.9); e.homeRy = Math.atan2(s[1] - e.x, s[2] - e.z);   // rate was 2.3: standing pivot shoe tangential .37 m/s, yaw/step >120 deg read as swivel-slide
@@ -6636,9 +6638,7 @@ function crSeqTick(e, dt) {
     case 'fn': s[1](e); done = true; break;
     case 'sit': case 'stand': { const sit = s[0] === 'sit', mx = sit ? s[2] : s[1], mz = sit ? s[3] : s[2];
       // hero standing on the mark at transition start: hold, don't glide into them
-      if (Math.abs(Y - e.y) < 2.5 &&
-          (Math.hypot(P.x - mx, P.z - mz) < ((sit ? e.sitAmt < .05 : e.sitAmt > .95) ? .7 : .5) ||
-           Math.hypot(FR.x - mx, FR.z - mz) < ((sit ? e.sitAmt < .05 : e.sitAmt > .95) ? .7 : .5))) { e.st -= dt; e.moving = 0; e.avx = 0; e.avz = 0; break; }   // hero on the mark holds the transition (mid-glide too: never sit/stand through them); a floor above does not; stale moving/av cycled the gait march-in-place for the whole hold (round28)
+      if (heroNearPt(mx, mz, e.y, (sit ? e.sitAmt < .05 : e.sitAmt > .95) ? .7 : .5)) { e.st -= dt; e.moving = 0; e.avx = 0; e.avz = 0; break; }   // either hero on the mark on this floor (round33): Frank on the seat while Sydney was above glided into   // hero on the mark holds the transition (mid-glide too: never sit/stand through them); a floor above does not; stale moving/av cycled the gait march-in-place for the whole hold (round28)
       if (e.st <= dt + 1e-9 || !e._trans) e._trans = { x: e.x, z: e.z, amt: e.sitAmt };
       // two phases, never an idle glide: travel to the seat front facing the
       // walk (feet stepping, measured moving drives the walk clip), then turn
@@ -6681,7 +6681,7 @@ function crSeqTick(e, dt) {
       break; }
   }
   if ((e.kind === 'stallClerk' || e.kind === 'clerk') && e.clipNow && !e.clipHold && !(e.holdT > 0)) {   // floor clerks too: no fold/show performed to an empty shop   // no work gesture to an empty counter: needs a hero or a customer near
-    const nearSomeone = (Math.abs(Y - e.y) < 2.5 && Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z)) < 4.5) ||
+    const nearSomeone = heroNearPt(e.x, e.z, e.y, 4.5) ||   // either hero on the clerk's floor (round33)
       CROWD.some(o => o !== e && !o.tourHold && Math.abs(o.y - e.y) < 2 && Math.hypot(o.x - e.x, o.z - e.z) < 3.2);   // hero on the terrace above is not a customer in the shop
     if (!nearSomeone) { e.clipNow = null; if (!e.pose) e.pose = 'scan'; } }
   if (done && e.seq === seq) { e.si++; e.st = 0;   // an 'fn' step may have handed over to a queue / new routine
@@ -7367,9 +7367,16 @@ function impColors() {   // natural colours per person, coat by role; called on 
 const impItems = [];
 function impItem(kind) {
   let it = null; for (const o of impItems) if (o.kind === kind && !o.used) { it = o; break; }   // find closure per item per proxy per frame
-  if (!it) { if (impItems.length >= 44) return null;
-    it = { kind, obj: crItem(kind), used: false }; scene.add(it.obj); impItems.push(it); }
-  it.used = true; it.obj.visible = true; return it.obj;
+  if (!it) {
+    if (impItems.length >= 44) {   // pool fragmentation (round33): the 44 cap is across ALL kinds, so a long session through dine (fork/glass) + cinema (popcorn) + street (bag/cup) filled it with stale kinds and a near proxy's cup vanished while most of the pool sat unused. Evict the oldest item unused >5 s (another venue's kind, never one this frame still needs -- those were claimed seconds ago at most) and repurpose the slot; cap unchanged.
+      const now = performance.now();
+      for (const o of impItems) if (!o.used && now - (o.at || 0) > 5000 && (!it || o.at < it.at)) it = o;
+      if (!it) return null;   // genuinely 44 in recent use: farthest holders lose items, nearest-first (cap behaviour)
+      scene.remove(it.obj);
+      it.obj.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); });
+      it.kind = kind; it.obj = crItem(kind); scene.add(it.obj);
+    } else { it = { kind, obj: crItem(kind), used: false, at: 0 }; scene.add(it.obj); impItems.push(it); } }
+  it.used = true; it.at = performance.now(); it.obj.visible = true; return it.obj;
 }
 let _impColSig = -1;   // skipped-entry identity signature colours were last compacted for (round29; count-only missed a same-frame skip swap)
 function impTick() {   // per-frame: stance-linear grounded gait; seated proxies sit on their real chairs
@@ -7649,7 +7656,7 @@ function crowdTick(dt) {
     else crTurn(e, e.homeRy, dt, 1.4);
     const cyc = (e.t + e.ph * 5) % 12;
     const dineStaff = e.post === 'potChef' || e.post === 'passChef' || e.post === 'bartender' || e.post === 'hostWaiter' || e.post === 'hallWaiter';   // no array alloc per standing person per frame
-    const nearSomeone = (Math.abs(Y - e.y) < 2.5 && Math.min(Math.hypot(P.x - e.x, P.z - e.z), Math.hypot(FR.x - e.x, FR.z - e.z)) < (dineStaff ? 11 : 4.5)) || !!e.clipHold;   // not for a hero a floor above; restaurant staff work while the room is occupied
+    const nearSomeone = heroNearPt(e.x, e.z, e.y, dineStaff ? 11 : 4.5) || !!e.clipHold;   // either hero on this floor (round33): Frank dining while Sydney was above left staff idle, Frank above phantom-worked them   // not for a hero a floor above; restaurant staff work while the room is occupied
     const seqHeld = e.kind === 'crewCopy' && window.__act && window.__act.staffHold && window.__act.staffHold.has(e.crew);   // a sequence owns this staffer: ambient order/serve/chat/scan leaked between beats (host order pad + menus in both hands, hall serve tray over the chair hold) while the full model stood idle/cradling (round30)
     e.clipNow = !seqHeld && !e.clipHold && e.clip && (e.mode === 'work' ? cyc < (dineStaff ? 8.5 : 7.5) && nearSomeone : cyc > 8 && cyc < 11) ? e.clip : null;   // work gestures need a customer/hero near, else idle/chat/scan; a seq clipHold owns the hands, ambient work clip must not leak its prop into the proxy tier (round28)
     e.pose = crewSeqPose(e, e.clipHold && e.clipHold.pose) || (seqHeld ? crewHeldPose(e) : null) || (e.clipNow || e.clipHold ? null

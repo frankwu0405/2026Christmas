@@ -717,5 +717,33 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 22. round33: partner reloads (seq resets to 1) and the relay's peer-join
+// is lost -- states must recover as a rejoin at once, not drop as stale
+// until the 4 s stale kick. A small regression (replay) still drops.
+{
+  const a = makeClient({ role: 'frank', room: 'seqreset1' });
+  const b = makeClient({ role: 'sydney', room: 'seqreset1' });
+  await sleep(10);
+  for (let i = 0; i < 50; i++) b.MP.sendState(state(1, 20, 1), true);
+  await sleep(10);
+  ok(a.MP.peerPresent && a.MP._peerSeq >= 40, 'seq-reset setup: long partner session, seq high');
+  const joins = a.events.filter((e) => e.t === 'peer-join').length;
+  // replay just behind the high-water mark: still stale, no rejoin
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: a.MP._peerSeq - 2, x: 9, y: 0.2, z: 9, ry: 0, speed: 0 });
+  ok(a.events.filter((e) => e.t === 'peer-join').length === joins, 'near replay still dropped, no phantom rejoin');
+  // reloaded partner, peer-join lost: seq restarts near zero at a new spot
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 1, x: -3, y: 0.2, z: 24, ry: 0, speed: 0 });
+  ok(a.MP.peerPresent && a.MP._peerSeq === 1 &&
+     a.events.filter((e) => e.t === 'peer-join').length === joins + 1 &&
+     !a.events.some((e) => e.t === 'peer-stale'),
+     'seq reset recovers as rejoin immediately, no stale kick');
+  a.tick(); a.tick();
+  ok(Math.abs(a.remotes.at(-1).x - -3) < 0.1, 'remote at reloaded partner spot, not frozen pre-reload');
+  // and the new session keeps flowing
+  a.MP._ws.deliver({ t: 'state', role: 'sydney', seq: 2, x: -2.8, y: 0.2, z: 24, ry: 0, speed: 0 });
+  ok(a.MP._peerSeq === 2, 'new session states accepted after reset');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
