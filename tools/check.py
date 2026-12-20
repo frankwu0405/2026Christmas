@@ -199,7 +199,6 @@ def main():
           "mp.js round21: creep send rate + speed clamp not reject")
     check("Math.min(5, Math.max(0, msg.speed))" in worker,
           "worker round21: state speed clamped before broadcast (rides next deploy, srv stays act3)")
-<<<<<<< HEAD
     # Round22 npcworld invariants: cap-overflow/zone-off people never
     # invisible-solid, proxy seated tables keep their items, roamer
     # proxies while loading, prop carry between marks, floor-gated
@@ -225,7 +224,6 @@ def main():
                         ("Math.exp(-cd / 14) * carouZone",
                          "carousel bell follows shop wall factor")]:
         check(needle in src, f"street round22: {why}", needle[:60])
-=======
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
@@ -237,7 +235,6 @@ def main():
           "mp.js round22: unbounded ry normalised + huge seq rejected (no freeze/poison)")
     check("Math.atan2(Math.sin(msg.ry), Math.cos(msg.ry))" in worker,
           "worker round22: ry normalised before broadcast (rides next deploy, srv stays act3)")
->>>>>>> origin/inspect22-state
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
