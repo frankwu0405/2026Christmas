@@ -2080,8 +2080,8 @@ const STAGE_H = .1, PIANO_SEAT = [-20.4, WALK + STAGE_H + .56, -51.7, -PI / 2]; 
   add('trim', box(.06, .2, .2).translate(.82, .9, .35), '#b81e2b');
   CM.identity();
   // bench + pedal plinth in world coords (bench decoupled from the piano matrix so it stays under him)
-  add('trim', box(.36, .09, .84).translate(-20.43, .765, -51.7), '#5a1a22');   // bench top .81, shifted west .03 to clear coat tails
-  add('gloss', box(.38, .05, .86).translate(-20.43, .70, -51.7), BLACK);
+  add('trim', box(.36, .09, .84).translate(-20.43, .735, -51.7), '#5a1a22');   // bench top .78 = play-clip thigh underside .779 (FK verts); top .81 clipped 3 cm into both thighs, shifted west .03 to clear coat tails
+  add('gloss', box(.38, .05, .86).translate(-20.43, .67, -51.7), BLACK);
   for (const [x, z] of [[-.14, -.38], [.14, -.38], [-.14, .38], [.14, .38]])
     add('gloss', cyl(.025, .02, .43, 6).translate(-20.43 + x, .465, -51.7 + z), BLACK);
   add('wood', box(.34, .28, .72).translate(-20.62, .39, -51.7), '#3a2216');   // pedal plinth, top .53 = left sole
@@ -5838,7 +5838,7 @@ function crSeatPose(e) {
 }
 function crowdPlace(e) {
   // seated: thighs rest on the seat top, not in it (blended while sitting down / standing up)
-  const seatY = e.seat !== undefined ? e.seat + .1 - STAND_HIP * e.h : e.y;
+  const seatY = e.seat !== undefined ? e.seat + .115 - STAND_HIP * e.h : e.y;   // +.115: thigh underside measured seat-.010 at +.10 (FK leg verts y.287 vs hip .36, k~h) -- 1 cm cushion clip at every chair/bench/stool; +.115 rests it on the cushion
   e.obj.position.set(e.x, e.y + (seatY - e.y) * e.sitAmt, e.z);
   e.obj.rotation.y = e.ry;
 }
@@ -7019,6 +7019,7 @@ const impParts = (() => {
     arm:   mk(new THREE.CapsuleGeometry(.052, .22, 3, 7).translate(0, -.15, 0), IMP_N * 2, 'lod-arm'),
     hand:  mk(new THREE.SphereGeometry(.04, 8, 6), IMP_N * 2, 'lod-hand'),
     leg:   mk(new THREE.CapsuleGeometry(.062, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
+    shin:  mk(new THREE.CapsuleGeometry(.052, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-shin'),   // seated second segment: one straight capsule planked diagonally into table cloths / speared stool discs
     shoe:  mk(new THREE.BoxGeometry(.095, .05, .17).translate(0, 0, .035), IMP_N * 2, 'lod-shoe') };
 })();
 const _impFeet = [{}, {}], _impHandPos = [[0, 0, 0], [0, 0, 0]], _impLp = [0, 0, 0]; let _impPartList = null;   // pooled hand spots: [null,null] + 2 fresh arrays per proxy per frame was ~216 allocations/frame at IMP_N
@@ -7059,6 +7060,7 @@ function impColors() {   // natural colours per person, coat by role; called on 
     impParts.hem.setColorAt(i, _impC.multiplyScalar(.82));   // coat hem a shade darker: torso/legs separation at distance
     _impC.set(IMP_TROU[(hsh >> 2) % IMP_TROU.length]);
     impParts.leg.setColorAt(i * 2, _impC); impParts.leg.setColorAt(i * 2 + 1, _impC);
+    impParts.shin.setColorAt(i * 2, _impC); impParts.shin.setColorAt(i * 2 + 1, _impC);
     _impC.set(IMP_SHOE[(hsh >> 4) % IMP_SHOE.length]);
     impParts.shoe.setColorAt(i * 2, _impC); impParts.shoe.setColorAt(i * 2 + 1, _impC); }
   for (const m of (_impPartList ??= Object.values(impParts))) if (m.instanceColor) m.instanceColor.needsUpdate = true; }
@@ -7110,9 +7112,8 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
     feet[0].fwd += shoeShift; feet[1].fwd += shoeShift;
     const stanceFwd = (feet[0].stance ? feet[0] : feet[1]).fwd;
     const hipWalk = .025 + Math.sqrt(Math.max(.16 - stanceFwd * stanceFwd, 0));   // hip from stance-leg geometry: highest at passing, lowest at split (old bob peaked at extremes, shoes hovered 3.6-12.8 cm)
-    const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .08) / h, .26, .55);   // hip ON the real seat, not fixed .47 hover
+    const seatHip = clamp(((e.seat ?? e.y + .44) - e.y + .11) / h, .26, .58);   // hip ON the real seat: +.11 = thigh capsule radius .062h clear of cushion + full-model hip parity (seat+.116); +.08 sank thigh 2.7 cm into every cushion
     const hipY = hipWalk + (seatHip - hipWalk) * sitA, shoY = hipY + .23, headY = hipY + .44;
-    const legA = Math.acos(clamp((seatHip - .03) / .40, .35, 1));   // seated leg tilt hip->floor/rung
     const bob = sp > .02 || Math.abs(e._eff || 0) > .02 || (e._turnEff || 0) > .02 || e._settling || sitA > 0 ? 0 : Math.sin(T * 1.4 + e.ph * 9) * .006 * h;
     const sy = Math.sin(e.ry), cy = Math.cos(e.ry);
     // idle bob rides the upper body ONLY: bobK was accepted and ignored, so
@@ -7216,12 +7217,20 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
       handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = -dl * Math.cos(rz) * Math.sin(rx);
       put(impParts.hand, i * 2 + sd, handPos[sd][0], handPos[sd][1], handPos[sd][2], 0, 1, 1);   // skin hand at the sleeve end, follows the state-aimed arm (item hand == hand sphere)
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
-      const lsw = lswWalk * (1 - sitA) - legA * sitA;
-      put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1, 0, 1.12);   // legs/shoes grounded: no bob; sy 1.12: capsule .356 long vs .40 hip geometry left a ~2.7 cm ankle gap above the shoe
-      const fwdSeat = Math.sin(legA) * .40, shoeYSeat = seatHip - Math.cos(legA) * .40 + .025;
+      /* seated two-segment legs (round27): thigh level hip->knee, shin knee->ankle,
+         shoe under the knee at full-model dangling height (sole ~seat-.27 at h1.72).
+         The old single capsule tilted 44-47 deg: shoe .50 m ahead INSIDE dine cloth
+         cone / under cafe pedestal, and vertical through sushi/bar stool discs. */
+      const kneeF = .16, shoeYSeat = Math.max(.03, seatHip - .20);
+      const lsw = lswWalk * (1 - sitA) - 1.42 * sitA;
+      put(impParts.leg, i * 2 + sd, side * .095, hipY, .03 * sitA, lsw, 1, 1, 0, 1.12 - .62 * sitA);   // thigh shortens to hip->knee when seated; walk length unchanged
+      const shinLen = Math.max(.04, seatHip - .04 - shoeYSeat);
+      put(impParts.shin, i * 2 + sd, side * .095, hipY - .015 * sitA, (.03 + kneeF) * sitA,
+        lswWalk * (1 - sitA) - .06 * sitA, Math.max(.001, sitA), Math.max(.001, sitA), 0,
+        Math.max(.001, shinLen / .364) * sitA);   // shin grows in through sit/stand blend, zero standing
       put(impParts.shoe, i * 2 + sd, side * .095,
         (.025 + ft.lift) * (1 - sitA) + shoeYSeat * sitA,
-        ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1, 0); }
+        ft.fwd * (1 - sitA) + (.03 + kneeF + .04) * sitA, 0, 1, 1, 0); }
     // pooled item in the same hand the full model holds it in (swap continuity)
     const kind = typeof e.holding === 'string' ? e.holding : e._xfer || baked;
     if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar' || kind === 'book')))) { const obj = impItem(kind);   // briefcase/guitar stay in hand through the wave, like the full model
@@ -7239,7 +7248,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
   for (const o of impItems) if (!o.used) o.obj.visible = false;
   if (skipped) impColors();   // a model landed since the pick: recolour at the compacted indices this same frame, no colour-shift flicker
   impParts.head.count = impParts.hair.count = impParts.scarf.count = impParts.torso.count = impParts.hem.count = w;
-  impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shoe.count = w * 2;
+  impParts.arm.count = impParts.hand.count = impParts.leg.count = impParts.shin.count = impParts.shoe.count = w * 2;
   for (const m of (_impPartList ??= Object.values(impParts))) m.instanceMatrix.needsUpdate = true; }
 const _crF = new THREE.Frustum(), _crM = new THREE.Matrix4(), _crS = new THREE.Sphere(), _crV = new V3();
 function crowdTick(dt) {
@@ -8833,7 +8842,7 @@ Person.prototype.update = function (dt) {
     // baked sets are prop joints: snap bone scale per clip (no crossfade
     // grow/shrink, no tray in greet/order/wave/bow/showway/walk)
     const standing = this.cur === 'idle' || (this.cur === 'loco' && (!this.locoW || (this.locoW.walk + this.locoW.run) < .35));
-    const hallTray = this.post === 'hallWaiter' && standing && !this.proc;   // full/slim/proxy parity: floor waiter stands tray-LEFT between serves; host waiter does not
+    const hallTray = this.post === 'hallWaiter' && (standing || this.cur === 'loco') && !this.proc;   // full/slim/proxy parity: floor waiter tray-LEFT between serves AND striding the lane (slim cradles it trayArmL, proxy keeps it; full faded it out walking and regrew it at the serve clip); host waiter does not
     const allow = new Set(this.proc ? [] : WAITER_SETS[this.cur] || ((hallTray || ((this._trayS || 0) > .02 && (this.cur === 'idle' || this.cur === 'loco'))) ? ['prop_tray'] : []));   // procedural reach never regrows a baked set
     const act = this.acts && this.acts[this.cur], clipT = act ? act.time : 9, clipD = act ? act.getClip().duration : 9;
     const clipRamp = WAITER_SETS[this.cur] ? clamp(Math.min(clipT / .28, (clipD - clipT) / .28), 0, 1) : 1;
@@ -9346,9 +9355,10 @@ const flyPropsStep = (entries, dur = .8) => { let starts = null;
   return step(dur, k => { if (!starts) return;
     entries.forEach((e, i) => { const u = clamp((k * dur - i * .07) / Math.max(.2, dur - entries.length * .07), 0, 1), ee = ease(u);
       e.prop.position.lerpVectors(starts[i], e.to, ee);
-      e.prop.position.y += Math.sin(ee * PI) * (e.lift ?? .12); }); },
+      e.prop.position.y += Math.sin(ee * PI) * (e.lift ?? .12);
+      if (e.grow) e.prop.scale.setScalar(Math.max(.001, ee)); }); },
     () => { starts = entries.map(e => { e.prop.visible = true; return e.prop.position.clone(); }); },
-    () => { entries.forEach(e => e.prop.position.copy(e.to)); }); };
+    () => { entries.forEach(e => { e.prop.position.copy(e.to); if (e.grow) e.prop.scale.setScalar(1); }); }); };
 /* checkpoint cancel (opts.checkpoint + opts.cleanup: () => steps): for the
    long staff/prop beats the instant registered cleanup cannot undo
    honestly (dinner service, seating, farewell). ✕ finishes the current
@@ -11411,11 +11421,11 @@ function checkoutSeq(item, till = null, opts = {}) {
   const gatherSteps = [['plush', '七款玩偶 · all seven plush'], ['cloth', 'T恤和連帽衫 · tees and hoodies'], ['small', '托特包和帽子 · totes and caps']]
     .flatMap(([grp, cap]) => { const grpItems = collItems.filter(q => q.userData.collGroup === grp);
       return [staffPose(c, 'reach', .45, .9),
-        doStep(() => { for (const it of grpItems)   // each piece starts at the clerk's hand height behind the counter, then travels to its row spot
-          it.position.set(clerkX + Math.sign(T.syd[0] - T.counterX) * .3, WALK + 1.25, T.slotZ); }),
-        flyPropsStep(grpItems.map(it => ({ prop: it, to: it.userData.collAt || it.position.clone(), lift: .1 })), .55 + grpItems.length * .07),
+        doStep(() => { for (const it of grpItems)   // each piece starts behind the counter at its own row z (clerk's hand lane), then travels the short arc to its row spot: all seven popping full-size at one hand point read as conjuring
+          it.position.set(clerkX + Math.sign(T.syd[0] - T.counterX) * .3, WALK + 1.25, (it.userData.collAt || it.position).z); }),
+        flyPropsStep(grpItems.map(it => ({ prop: it, to: it.userData.collAt || it.position.clone(), lift: .1, grow: true })), .55 + grpItems.length * .07),
         doStep(() => say2(cap)), wait(.3)]; });
-  const bagSteps = collItems.length ? [staffPose(c, 'reach', .45, .9),
+  const bagSteps = collItems.length ? [staffWalk(c, [[clerkX, T.slotZ]], 1.0), staffFace(c, T.syd[0], T.syd[1], .25), staffPose(c, 'reach', .45, .9),   // clerk at the bag slot before the batch flight, not reaching from wherever the gather left her
       doStep(() => { if (!hadBags) { DYN.shopBag.visible = true;
           DYN.shopBag.position.set(T.counterX, WALK + 1.06, T.slotZ); DYN.shopBag.rotation.y = 0; }
         for (const it of items) if (!it.visible && !ACT.held.has(it))
