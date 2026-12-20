@@ -5838,6 +5838,11 @@ function crItem(kind) {
   else if (kind === 'briefcase') { box(.34, .26, .09, '#4a3226', 0, -.16); box(.16, .03, .03, '#2e2018', 0, -.015); box(.34, .035, .095, '#c9a24a', 0, -.1); }
   else if (kind === 'phone') { box(.075, .15, .012, '#22262e', 0, .03); box(.065, .135, .014, '#bcd6e8', 0, .03, .002); }
   else if (kind === 'camera') { box(.17, .11, .09, '#2a2c30'); cyl(.038, .07, '#17181c', 0, 0, .07).rotation.x = PI / 2; box(.06, .035, .05, '#3a3d42', 0, .07); }
+  else if (kind === 'pan') { cyl(.11, .035, '#2e2e34', 0, 0); box(.16, .02, .035, '#1c1c20', -.16, .01); const f = new THREE.Mesh(new THREE.SphereGeometry(.07, 10, 7), mat('#d88a4a')); f.position.y = .035; f.scale.y = .5; g.add(f); }
+  else if (kind === 'shaker') { cyl(.045, .16, '#c9ccd2', 0, .02); cyl(.03, .05, '#9aa0a8', 0, .125); }
+  else if (kind === 'torch') { const b = cyl(.028, .15, '#22262e', 0, .02); b.rotation.x = PI / 2.4; const lens = cyl(.04, .03, '#ffe8a8', 0, .075, .045); lens.rotation.x = PI / 2.4; }
+  else if (kind === 'programme') { box(.15, .21, .02, '#9c2f3c'); box(.13, .19, .022, '#f4ead7', .006); box(.09, .05, .024, '#e0a83c', .006, .05); }
+  else if (kind === 'notepad') { box(.13, .18, .018, '#f4efe6'); box(.13, .03, .02, '#3d3d48', 0, .085); }
   else if (kind === 'guitar') { const b = new THREE.Mesh(new THREE.SphereGeometry(.17, 12, 9), mat('#b07a3e')); b.scale.set(1, 1.15, .42); b.position.set(0, -.1, 0); g.add(b);
     const nk = box(.045, .42, .03, '#6e4526', .1, .18); nk.rotation.z = -.42; }
   else { box(.17, .15, .17, col); box(.18, .04, .06, '#f2d27a'); box(.06, .04, .18, '#f2d27a'); }
@@ -6321,9 +6326,9 @@ function crQueueTick(dt) {
     for (let i = Q.members.length - 1; i >= 0; i--) if (Q.members[i].qin) { const e = Q.members.splice(i, 1)[0]; e.qState = 'inside'; e.insideT = 14; e.pose = 'chat'; e.qname = null; }
     { let waiter = null; for (const e of CROWD) if (e.qWait === Q && (!waiter || (e.qWaitT || 0) < (waiter.qWaitT || 0))) waiter = e;
       if (waiter && Q.members.length < Q.slots.length) crJoin(Q, waiter);   // capacity freed: earliest waiter joins (CROWD order let a later arrival jump the tail)
-      else if (waiter && waiter.reactT <= 0) { waiter.moving = 0; waiter.clipNow = null;   // waiting at the entry gap is a state, not a frozen statue facing the lane
-        const tail = Q.slots[Q.slots.length - 1]; crFacePt(waiter, tail[0], tail[1], dt, 1.5); waiter.homeRy = waiter.ry;
-        waiter.pose = ((waiter.t + waiter.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
+      for (const e of CROWD) if (e.qWait === Q && e.reactT <= 0) { e.moving = 0; e.clipNow = null;   // EVERY capacity waiter waits like a person (was: only the earliest got sway/scan + facing; later waiters stood as frozen statues at the entry gap, mode 'queue' with no driver)
+        const tail = Q.slots[Q.slots.length - 1]; crFacePt(e, tail[0], tail[1], dt, 1.5); e.homeRy = e.ry;
+        e.pose = ((e.t + e.ph * 3) % 11) < 4 ? 'sway' : 'scan'; } }
     const head = Q.members[0];
     if (Q.phase === 'serving') {   // order -> make -> handover: server reacts first, item lands in the head's extended hand
       Q.phaseT -= dt;
@@ -6858,7 +6863,7 @@ const impParts = (() => {
     leg:   mk(new THREE.CapsuleGeometry(.062, .24, 3, 7).translate(0, -.18, 0), IMP_N * 2, 'lod-leg'),
     shoe:  mk(new THREE.BoxGeometry(.095, .05, .17).translate(0, 0, .035), IMP_N * 2, 'lod-shoe') };
 })();
-const _impFeet = [{}, {}]; let _impPartList = null;
+const _impFeet = [{}, {}], _impHandPos = [[0, 0, 0], [0, 0, 0]]; let _impPartList = null;   // pooled hand spots: [null,null] + 2 fresh arrays per proxy per frame was ~216 allocations/frame at IMP_N
 const _impM = new THREE.Matrix4(), _impQ = new THREE.Quaternion(), _impE = new THREE.Euler(), _impC = new THREE.Color(), _impS = new V3(), _impP = new V3();
 const IMP_COAT = { waiter:'#3d3d48', chef:'#f0ead8', cinema:'#9c2f3c', vendor:'#a86a38', barista:'#6a4a38',
   bartender:'#7c3c4c', bobavendor:'#2e8a80', businessman:'#3a4c74', fashionclerk:'#8c5a78', giftclerk:'#9c4640',
@@ -6971,22 +6976,31 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
        hand. Seated states apply too, blended by sitA at the base. */
     const pose = e.pose, clip = (e.clipHold && e.clipHold.name) || e.clipNow || null;
     const osc = Math.sin(T * 2.4 + e.ph), mealPh = e.meal && e.meal.phase;
-    let baked = null, bakedSide = 'R';   // baked-prop twin for the proxy hand (crPropOn parity, simplified)
-    if (!e.holding && e.reactT <= 0) {
+    let baked = null, bakedSide = 'R';   // baked-prop twin for the proxy hand (crPropOn parity: every role/state the full model shows a baked prop in, the proxy shows its pooled twin in the same hand -- chef pan / bartender shaker / security torch / cinema programme / waiter notepad / vendor gift had NO proxy twin, so they vanished at the full->proxy swap and regrew at swap-in; barista/boba cup likewise vanished for chat/scan rest beats)
+    if (!e.holding && !(e.propBlankT > 0)) {   // propBlankT: just handed over -- the keeper's twin blanks on the proxy too (was: proxy keeper + customer held duplicates for 3.5 s); briefcase exempt below, crPropOn parity
       if (e.m === 'businessman' && e.seat === undefined)
         if (pose === 'lookdown' || clip === 'commute') baked = 'phone';
         else if (!['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }
       else if (e.m === 'photographer') { baked = 'camera'; bakedSide = 'L'; }
       else if ((e.kind === 'student' || e.kind === 'hipster') && e.seq && (sitA < .5 || clip === 'sip' || clip === 'coffee')) baked = 'cup';   // seated sip: table cup hides, hand cup must not
       else if ((e.m === 'streetwearclerk' || e.m === 'fashionclerk') &&
-          (clip === 'show' || clip === 'fold' || pose === 'showArmL' || pose === 'chat' || pose === 'scan' || (e.moving || 0) > .02)) { baked = 'garment'; bakedSide = 'L'; }
+          (clip === 'show' || clip === 'fold' || pose === 'showArm' || pose === 'showArmL' || pose === 'chat' || pose === 'scan' || (e.moving || 0) > .02)) { baked = 'garment'; bakedSide = 'L'; }
       else if (e.m === 'performer' && (clip === 'strum' || clip === 'wave' || pose === 'bow' || pose === 'chat')) { baked = 'guitar'; bakedSide = 'L'; }
-      else if (e.m === 'waiter' && (clip === 'serve' || e.post === 'hallWaiter')) baked = 'tray';
-      else if ((e.m === 'barista' && (clip === 'pour' || pose === 'showArm')) ||
-               (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm'))) baked = 'cup';
+      else if (e.m === 'waiter' && clip === 'order') baked = 'notepad';
+      else if (e.m === 'waiter' && (clip === 'serve' || clip === 'placefood' || e.post === 'hallWaiter')) baked = 'tray';
+      else if ((e.m === 'barista' && (clip === 'pour' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) ||
+               (e.m === 'bobavendor' && (clip === 'serve' || pose === 'showArm' || pose === 'chat' || pose === 'scan'))) baked = 'cup';
+      else if (e.m === 'chef' && (clip === 'stir' || pose === 'foldArm' || pose === 'chat' || pose === 'scan')) baked = 'pan';
+      else if (e.m === 'bartender' && (clip === 'shake' || pose === 'chat' || pose === 'scan')) baked = 'shaker';
+      else if (e.m === 'security' && (clip === 'patrol' || pose === 'radio' || pose === 'scan' || (e.moving || 0) > .02)) baked = 'torch';
+      else if (e.m === 'cinema' && (clip === 'usher' || pose === 'chat' || pose === 'scan') && e.post !== 'popcorn') baked = 'programme';
+      else if (e.m === 'vendor' && clip === 'sell' && e.giftPost && e.post !== 'popcornCart') baked = 'box';
       else if (e.m === 'giftclerk' && (clip === 'wrap' || pose === 'showArm' || pose === 'chat' || pose === 'scan')) baked = 'box';
     }
-    const handPos = [null, null];
+    if (!e.holding && e.propBlankT > 0 && e.m === 'businessman' && e.seat === undefined &&
+        !['photo', 'cheer', 'clap'].includes(pose)) { baked = 'briefcase'; bakedSide = 'L'; }   // crPropOn blanking exempts the briefcase
+    if (e.reactT > 0 && baked !== 'briefcase' && baked !== 'guitar') baked = null;   // wave hides baked props except briefcase (stiff L) + performer guitar (crPropOn parity; was: both vanished for the wave and regrew after)
+    const handPos = _impHandPos;
     for (let sd = 0; sd < 2; sd++) { const side = sd ? 1 : -1, ft = feet[sd], other = feet[1 - sd], R = sd === 0;
       const swing = -Math.asin(clamp(other.fwd / .37, -1, 1)) * 1.1;   // contralateral, shape-matched, no warp surge
       let rx = swing * (1 - sitA) - .55 * sitA, inw = .35 * sitA, asy = 1 - .08 * sitA, armSet = false;
@@ -7025,12 +7039,13 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         else if (baked === 'camera' || baked === 'garment') set(-1.2, .42, .93);
         else if (baked === 'guitar') set(-1.5, .3, .9);
         else if (baked === 'phone') set(-1.05, .48, .9);
+        else if (baked === 'torch') set(-1.35, .2, .95);   // flashlight aimed ahead on patrol/scan, not cradled
         else cradle();
       }
       const rz = inw * (R ? 1 : -1);
       put(impParts.arm, i * 2 + sd, side * .215, shoY, 0, rx, 1, 1, 1, asy, rz);
       const dl = .307 * asy;   // capsule end: hand spot for the pooled item
-      handPos[sd] = [side * .215 + dl * Math.sin(rz), shoY - dl * Math.cos(rz) * Math.cos(rx), -dl * Math.cos(rz) * Math.sin(rx)];
+      handPos[sd][0] = side * .215 + dl * Math.sin(rz); handPos[sd][1] = shoY - dl * Math.cos(rz) * Math.cos(rx); handPos[sd][2] = -dl * Math.cos(rz) * Math.sin(rx);
       put(impParts.hand, i * 2 + sd, handPos[sd][0], handPos[sd][1], handPos[sd][2], 0, 1, 1);   // skin hand at the sleeve end, follows the state-aimed arm (item hand == hand sphere)
       const lswWalk = -Math.asin(clamp(ft.fwd / .40, -1, 1));   // leg end z = -.40 sin(lsw) == shoe fwd exactly (old shoe was +sin: opposite the shin, 24 cm detached)
       const lsw = lswWalk * (1 - sitA) - legA * sitA;
@@ -7041,7 +7056,7 @@ function impTick() {   // per-frame: stance-linear grounded gait; seated proxies
         ft.fwd * (1 - sitA) + (.03 + fwdSeat) * sitA, 0, 1, 1, 0); }
     // pooled item in the same hand the full model holds it in (swap continuity)
     const kind = typeof e.holding === 'string' ? e.holding : e._xfer || baked;
-    if (kind && e.reactT <= 0) { const obj = impItem(kind);
+    if (kind && (e.reactT <= 0 || (!e.holding && (kind === 'briefcase' || kind === 'guitar')))) { const obj = impItem(kind);   // briefcase/guitar stay in hand through the wave, like the full model
       if (obj) { const lp = kind === 'popcorn' ? [0, seatHip + .1, .3]
           : pose === 'hold' && e.holding ? [(handPos[0][0] + handPos[1][0]) / 2, (handPos[0][1] + handPos[1][1]) / 2, (handPos[0][2] + handPos[1][2]) / 2]
           : handPos[!e.holding && !e._xfer && bakedSide === 'L' ? 1 : 0];
@@ -15678,6 +15693,7 @@ spot(0, -42.3, WALK, 3.6, '🎠 Carousel wave', () => {
     par([clipStep('sydney', 'wave', 2.2), clipStep('frank', 'wave', 2.2)]),
   ]);
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'riding'));
+const _carWp = new V3();
 spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel together · 已付 NT$100' : '🐴 Ride the carousel together · NT$100', () => {
   /* Frank rides too: Sydney horse 0 at the south boarding point, Frank the
      neighbouring horse 5 behind her to the east (where he already stands,
@@ -15686,7 +15702,7 @@ spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel toget
      seconds they turn and say hi to each other. */
   const st = { kind: 'riding', lockMove: true, horse: 0, frkHorse: 5, hiT: 2.4, hiPhase: 0, off: false,
     tick(dt) {
-      const wp = new V3();
+      const wp = _carWp;   // scratch, not a fresh Vector3 every riding frame
       CAR.horses[st.horse].getWorldPosition(wp);
       P.x = wp.x; P.z = wp.z; Y = vy = wp.y + .32 - .185 * 1.62;   // butt centred on the lowered saddle
       face = Math.atan2(Math.sin(st.horse / 6 * 2 * PI - CAR.ang), -Math.cos(st.horse / 6 * 2 * PI - CAR.ang)) + PI;

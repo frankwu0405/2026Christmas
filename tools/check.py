@@ -258,6 +258,19 @@ def main():
                         ("rewriting + re-uploading the colour buffer every frame for 21 cars",
                          "car tail colour only on level change")]:
         check(needle in src, f"street round23: {why}", needle[:60])
+    # Round24 world invariants: proxy baked-prop parity with crPropOn
+    # (chef/bartender/security/cinema/waiter/vendor twins, barista/boba
+    # rest-beat cup), propBlankT duplicate blanking on proxies, wave
+    # briefcase/guitar carry, every queue capacity waiter posed.
+    for needle, why in [("chef pan / bartender shaker / security torch / cinema programme",
+                         "proxy baked twins for every crPropOn role/state"),
+                        ("proxy keeper + customer held duplicates for 3.5 s",
+                         "propBlankT blanks the proxy keeper twin at handover"),
+                        ("briefcase/guitar stay in hand through the wave",
+                         "wave does not vanish briefcase/guitar on proxies"),
+                        ("EVERY capacity waiter waits like a person",
+                         "later queue waiters sway/scan, not frozen statues")]:
+        check(needle in src, f"street round24: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),
