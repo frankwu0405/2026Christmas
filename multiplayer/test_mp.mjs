@@ -667,5 +667,33 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.close(); b.MP.close();
 }
 
+// 20. round31: socket closed while offline schedules no reconnect timer;
+// recovery relied solely on the 'online' event. If that event is missed,
+// the tick watchdog must reconnect once the network is back (and must not
+// fire while still offline or defeat a pending backoff timer).
+{
+  const a = makeClient({ role: 'frank', room: 'offwatch1' });
+  const b = makeClient({ role: 'sydney', room: 'offwatch1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
+  await sleep(10);
+  ok(a.MP.peerPresent && a.MP.connected, 'offline-watchdog setup: connected with partner');
+  a.sandbox.navigator.onLine = false;
+  a.MP._ws.close();                      // closes while offline: no timer scheduled
+  await sleep(10);
+  ok(a.statuses.at(-1) === 'offline' && !a.MP._reconnectPending,
+     'close while offline: offline status, no reconnect timer');
+  a.clock.now += 5000; a.tick();         // still offline: watchdog must not fire
+  await sleep(10);
+  ok(!a.MP.connected && a.statuses.at(-1) === 'offline',
+     'watchdog stays quiet while still offline');
+  a.sandbox.navigator.onLine = true;     // network back, 'online' event missed
+  a.clock.now += 5000; a.tick();         // watchdog reconnects
+  await sleep(20);                       // welcome lands
+  ok(a.MP.connected && a.MP.peerPresent,
+     'missed online event: tick watchdog reconnects, welcome restores partner');
+  a.MP.close(); b.MP.close();
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

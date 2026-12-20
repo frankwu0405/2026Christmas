@@ -73,7 +73,7 @@ const REQUIRED = [
   [/crMove\(e, w\.leg\[0\], w\.leg\[1\], dt, 1\.05, w\.legs\.length \? \.3 : \.09\)/, 'dine waiter aisle nodes flow arr .3, final mark .09'],
   // proxy gait
   [/const feet = _impFeet/, 'proxy stance-linear feet (pooled, round18)'],
-  [/if \(skipped\) impColors\(\);/, 'proxy colour re-compaction on stale-entry skip (round18)'],
+  [/if \(skipSig !== _impColSig\) \{ _impColSig = skipSig; impColors\(\); \}/, 'proxy colour re-compaction on skip-signature change incl. un-skip to zero (round18/31)'],
   [/for \(const a of CR_HASH\.values\(\)\) a\.length = 0/, 'hash cell arrays pooled (round18)'],
   [/const nb = _crNb; nb\.length = 0/, 'crMove neighbour scratch pooled (round18)'],
   [/if \(!_crossers && typeof CROWD !== 'undefined' && CROWD\.length\) _crossers = CROWD\.filter/, 'moveCars crossers cached once (round19: was filter+spread per frame)'],

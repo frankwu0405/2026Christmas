@@ -739,6 +739,30 @@ def main():
         check(needle in src, f"street round30: {why}", needle[:60])
     check("sockOpen ? 4000 : 20000" in mpjs and "welcome is authoritative" in mpjs,
           "mp round30: peer-stale never races welcome on resume/reconnect, socket-down silence long-capped")
+    # Round31 world invariants: moving-car body solidity for heroes,
+    # queue capacity waiters posed under freeze/tourHold, proxy recolour
+    # on un-skip, seated blob by sitAmt, MP offline reconnect watchdog.
+    for needle, why in [("function carPush(o, y, ox, oz)",
+                         "inspect31 world: moving cars are bodies for heroes, least-penetration push-out"),
+                        ("carPush(P, Y, ox, oz)",
+                         "inspect31 world: Sydney solid to a stopped taxi flank, inward velocity killed"),
+                        ("carPush(FR, FR.y, _hox, _hoz)",
+                         "inspect31 world: handhold Frank solid to stopped taxis crossing the road"),
+                        ("carPush(FR, FR.y, _tox, _toz)",
+                         "inspect31 world: tour mark walk solid to stopped taxis"),
+                        ("carPush(FR, FR.y, ox0f, oz0f)",
+                         "inspect31 world: follow Frank never ends a step inside a car body"),
+                        ("function crQueueWaitersPose(Q, dt, join)",
+                         "inspect31 world: capacity waiters pose in every queue state, join only live"),
+                        ("crQueueWaitersPose(Q, dt, false)",
+                         "inspect31 world: waiters posed under tourHold/freeze without joining"),
+                        ("Recolour on EVERY signature change incl. back to zero skipped (round31)",
+                         "inspect31 world: proxy colours recompact when skip set empties"),
+                        ("(e.sitAmt ?? (e.seat !== undefined ? 1 : 0)) > .5 ? .72 : 1",
+                         "inspect31 world: proxy seated blob scale by sitAmt, tier-swap parity")]:
+        check(needle in src, f"street round31: {why}", needle[:60])
+    check("Reconnect watchdog (round31)" in mpjs and "_reconnectPending" in mpjs,
+          "mp round31: missed online event reconnects via tick watchdog, backoff never defeated")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
