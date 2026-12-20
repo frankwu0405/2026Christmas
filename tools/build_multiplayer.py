@@ -304,9 +304,9 @@ GLUE = r'''
     actPendingCancel = null;
     actActive = { key: key, nonce: nonce, started: performance.now(), sawRun: false, gen: -1 };
     window.__mpActAllow = nonce;   // latched until the beat ends (frame clears): a chained finish in done() is part of the beat
-    sc.pocketNow(); sc.bagsCarryNow(); spot._mpOrig();   // bags carried to the beat mark, aside beside his legs there (runSeq splice), not dropped at the tap spot
+    sc.pocketNow(); var stateBefore = sc.ACT.state; sc.bagsCarryNow(); spot._mpOrig();   // bags carried to the beat mark, aside beside his legs there (runSeq splice), not dropped at the tap spot
     actActive.gen = sc.ACT.seqGen;   // dormant-return convergence must not cancel a later solo sequence
-    if (!sc.ACT.run && !sc.ACT.state) {   // fn refused locally (gate inside): do not strand the partner
+    if (!sc.ACT.run && sc.ACT.state === stateBefore) {   // fn refused locally (gate inside, incl. a pre-existing holding state from a local pick-up while armed): do not strand the partner running solo for the 4 s never-started timeout
       sc.bagsCarryOff();   // no sequence consumed the carry: bags stay in hand, no stale splice later
       actActive = null; suppressAct(key, nonce); MP.sendAct('end', key, nonce); return false;
     }
@@ -403,6 +403,7 @@ GLUE = r'''
           : 'Partner is busy — try again in a moment · 等一下再試');
       }
     } else if (ev.phase === 'start') {
+      if (actSuppress && actSuppress.key === ev.id && actSuppress.nonce === ev.nonce) return;   // late/duplicate start for a beat we already cancelled/ended: never re-run it solo
       if (actArmed && actArmed.nonce === ev.nonce) { actArmed = null; actRun(ev.id, ev.nonce); }
       else if (!actActive && !actPending && actFree(sc) && spot && actNear(sc, spot) &&
           !(spot.when && !spot.when())) actRun(ev.id, ev.nonce);   // ack raced our timeout: still join — but never over our own pending propose, and never a beat whose gate has closed

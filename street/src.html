@@ -13964,7 +13964,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
   const restoreOld = () => {   // ✕ before the new photo exists: the old keepsake goes back exactly where it was — cancelling never destroys it
     if (printed || !fedOld || ACT.held.has(DYN.boothStrip) ||
         DYN.boothStrip.userData.pocketedIn || DYN.boothStrip.userData.inBag) return;
-    fedOld = false;
+    fedOld = false; ACT.stripFed = null;
     if (stripPocketedIn) { DYN.boothStrip.userData.pocketedIn = stripPocketedIn;
       if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip);
       DYN.boothStrip.visible = false;
@@ -13984,19 +13984,19 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
       if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip);
       say2('舊的拍貼放口袋 · Old strip in the pocket'); refreshAct(); } };
   runSeq([
-  doStep(() => { boothReset(); if (stripInSlot || stripOnWall) { fedOld = true;
+  doStep(() => { boothReset(); if (stripInSlot || stripOnWall) { fedOld = true; ACT.stripFed = 'sydney'; if (window.__xtSave) __xtSave();
       say2(stripOnWall ? '牆上那張會換成新的 · The new strip replaces the one on the wall'
         : '舊的會換成新的 · The new strip replaces the old one in the slot'); } }),
   walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera
   ...(stripSide ? [procStep(stripHolder, stripSide === 'L' ? 'reachL' : 'reach', .5, false, 1.0),
     doStep(() => { if (ACT.held.get(DYN.boothStrip)?.person !== PEOPLE[stripHolder]) return;
-      detach(DYN.boothStrip); DYN.boothStrip.visible = false; fedOld = true;
+      detach(DYN.boothStrip); DYN.boothStrip.visible = false; fedOld = true; ACT.stripFed = stripHolder; if (window.__xtSave) __xtSave();
       DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0);
       say2('舊的拍貼放回機器，新的會換掉它 · Old strip back in — the new one replaces it');
       if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }), wait(.4)]
     : stripPocketed ? [procStep(stripPocketedIn, 'reach', .5, false, 1.0),
       doStep(() => { if (DYN.boothStrip.userData.pocketedIn !== stripPocketedIn) return;
-        DYN.boothStrip.userData.pocketedIn = null; fedOld = true;
+        DYN.boothStrip.userData.pocketedIn = null; fedOld = true; ACT.stripFed = stripPocketedIn; if (window.__xtSave) __xtSave();
         ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.boothStrip);
         DYN.boothStrip.visible = false;
         DYN.boothStrip.position.set(17.46, WALK + 1.08, -8.38); DYN.boothStrip.rotation.set(0, -PI / 2, 0);
@@ -14011,7 +14011,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
   doStep(() => say2('照片印出來了 · Printing…')),
   step(1.1, k => { DYN.boothStrip.visible = true;   // slides west out of the slot beside the doorway
     DYN.boothStrip.position.x = lerp(17.46, 17.28, ease(k)); }),
-  doStep(() => { printed = true; }),
+  doStep(() => { printed = true; ACT.stripFed = null; }),   // new strip in the slot owns refresh now (slot fold), fed latch retired
   curtainStep(false),
   ...bagsAttachNowSteps(hadBags),   // bags back in his hands inside the booth, carried out — never fetched through the curtain
   walkTo({ syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),
@@ -15739,7 +15739,12 @@ const saveState = () => { if (!XT_PERSIST) return; try {
       ...(DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
           !DYN.boothStrip.userData.inBag &&
           Math.abs(DYN.boothStrip.position.x - 17.28) < .3 && Math.abs(DYN.boothStrip.position.z + 8.38) < .3
-        ? [['boothStrip', 'sydney']] : [])],
+        ? [['boothStrip', 'sydney']] : []),
+      // old strip fed back into the machine for a re-shoot (invisible inside,
+      // not held/pocketed/in-bag/on-wall/in-slot): refresh mid-booth must
+      // return it to a pocket like ✕ restoreOld does, never eat the keepsake
+      ...(ACT.stripFed && !DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
+          !DYN.boothStrip.userData.inBag ? [['boothStrip', ACT.stripFed]] : [])],
     stripBag: !!DYN.boothStrip.userData.inBag,
     stripWall: DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
       !DYN.boothStrip.userData.inBag && Math.abs(DYN.boothStrip.position.x - 14.9) < .3 &&
@@ -15833,7 +15838,7 @@ if (XT_PERSIST) {
           item.traverse(o => { o.visible = true; });
           item.visible = ACT.held.has(item) || ACT.setDownList.includes(item) || hungOrnament.item === item;   // in a hand / set down / hung on the rim: visible; in bag/pocket: stays hidden
           item.userData.loaded = true; refreshAct(); }, 1000); };
-      for (const name of Array.isArray(s.purchases) ? s.purchases : []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
+      for (const name of Array.isArray(s.purchases) ? s.purchases.slice(0, 64) : []) {   // spawn an instance per saved name (duplicates kept); never hide the shelf template
         if (name === 'sushiPup') { const pup = makeSushiPup();
           pup.visible = false; pup.userData.inBag = true;
           (ACT.purchases ??= []).push(pup); continue; }
@@ -15849,7 +15854,7 @@ if (XT_PERSIST) {
         // holdingExtra kept on restore: owned handbag still 背背看, ornament still Shows (extrasOf already filters the pay button for owned)
         (ACT.purchases ??= []).push(item);
         recloneWhenLoaded(item, name); }
-      for (const e of Array.isArray(s.pocket) ? s.pocket : []) { if (!Array.isArray(e)) continue; const [name, who] = e;   // keepsake pocket survives refresh; a corrupt entry must not abort the rest of restore
+      for (const e of Array.isArray(s.pocket) ? s.pocket.slice(0, 64) : []) { if (!Array.isArray(e)) continue; const [name, who] = e;   // keepsake pocket survives refresh; a corrupt entry must not abort the rest of restore
         if (name === 'sushiPup') { const pup = makeSushiPup();
           pup.visible = false; pup.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
           ACT.pocketList.push(pup); }
@@ -15900,8 +15905,11 @@ if (XT_PERSIST) {
         item.userData.setDownOff = off; item.userData.setDownSuppress = suppress;
         if (!ACT.setDownList.includes(item)) ACT.setDownList.push(item);
         refreshAct(); };
-      for (const e of Array.isArray(s.setDown) ? s.setDown : []) { if (!Array.isArray(e)) continue; const [name, x, y, z, ry, owned, portions, trash, label, sdOff, sdSuppress] = e;
-        if (![x, y, z, ry].every(Number.isFinite)) continue;
+      for (const e of Array.isArray(s.setDown) ? s.setDown.slice(0, 64) : []) { if (!Array.isArray(e)) continue; const [name, x, y, z, ry, owned, portions, trash, label, sdOff, sdSuppress] = e;
+        if (![x, y, z, ry].every(Number.isFinite) || Math.abs(x) > 200 || Math.abs(z) > 200 ||
+            y < -5 || y > 60) continue;   // corrupt set-down at 1e9 m: pick-up button could never reach it, paid piece effectively lost
+        const sdOffOk = Array.isArray(sdOff) && sdOff.length === 3 && sdOff.every(Number.isFinite) ? sdOff : null,
+          sdSupOk = Array.isArray(sdSuppress) || typeof sdSuppress === 'string' ? sdSuppress : null;
         if (DYN[name] && DYN[name].userData.edible && DYN[name].userData.name === name &&
             name !== 'sushiPlate') {   // restore-overflow edible set down beside her: same singleton back, portions/trash/label intact, pick-up live
           const prop = DYN[name];
@@ -15918,14 +15926,15 @@ if (XT_PERSIST) {
             if (drink) applyTeaLook(prop, drink); }
           setEdibleVisual(prop);
           prop.userData.setDownAt = [x, y, z];
-          prop.userData.setDownOff = Array.isArray(sdOff) ? sdOff : [0, -.08, .05];
-          prop.userData.setDownSuppress = sdSuppress || null;
+          prop.userData.setDownOff = sdOffOk || [0, -.08, .05];
+          prop.userData.setDownSuppress = sdSupOk;
           if (!prop.userData.holdingExtra) prop.userData.holdingExtra = () => edibleButtons(prop);
           ACT.setDownList.push(prop); continue; }
         if (POCHA_META[name]) {   // set-down Pochacco catalog piece: exact model back where she left it, never skipped
           const item = spawnCatalogItem(name);
           item.position.set(x, y, z); item.rotation.y = ry; item.visible = true;   // empty group until the GLB lands, then it appears in place
           item.userData.setDownAt = [x, y, z]; item.userData.collection = false;
+          item.userData.setDownOff = sdOffOk; item.userData.setDownSuppress = sdSupOk;   // pick-up grip the save recorded, not the generic default
           if (owned) item.userData.owned = true;
           item.userData.ready.then(() => { item.visible = ACT.held.has(item) || ACT.setDownList.includes(item); refreshAct(); }).catch(() => {});
           ACT.setDownList.push(item); continue; }
@@ -15934,6 +15943,7 @@ if (XT_PERSIST) {
         ACT.pendingSpawned = (ACT.pendingSpawned || []).filter(i => i !== item);
         item.position.set(x, y, z); item.rotation.y = ry; item.visible = true;
         item.userData.setDownAt = [x, y, z];
+        item.userData.setDownOff = sdOffOk; item.userData.setDownSuppress = sdSupOk;
         if (owned) { item.userData.owned = true; item.userData.putBack = null; }
         ACT.setDownList.push(item); recloneWhenLoaded(item, name); }
       if (s.sushi && typeof s.sushi === 'object') {   // unpaid plates, stack, gacha credit survive a refresh
@@ -15946,7 +15956,7 @@ if (XT_PERSIST) {
           pl.userData.edible.portions = Math.min(pl.userData.edible.max, num(su.portions));
           pl.userData.trash = !!su.trash || pl.userData.edible.portions <= 0;
           setEdibleVisual(pl); } }
-      for (const e of Array.isArray(s.heldEdible) ? s.heldEdible : []) {   // held drink/food/trash back in the same hand after refresh
+      for (const e of Array.isArray(s.heldEdible) ? s.heldEdible.slice(0, 64) : []) {   // held drink/food/trash back in the same hand after refresh
         if (!Array.isArray(e)) continue;
         const [name, who, side, portions, trash, label, off, ryOff, suppress] = e;
         const prop = DYN[name];
