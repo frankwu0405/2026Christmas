@@ -82,7 +82,7 @@ const REQUIRED = [
   [/GOV\.ema \+= \(acc \/ frames \* 1000 - GOV\.ema\)/, 'governor windowed frame time (round19: per-frame EMA stuck demoted on 90Hz)'],
   [/if \(Math\.hypot\(vx, vz\) > 3\.6\) \{ o\.avx = 0; o\.avz = 0;/, 'teleport zeroes tracked velocity (round19 phantom steering)'],
   [/let clear = crSolid\(tx, tz, e\.y \+ \.45, 0\) \|\| !crSolid\(nx, nz, e\.y \+ \.45, 0\);/, 'waypoint step body/furniture guard (round19 corner phasing)'],
-  [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,[\s\S]{0,220}0\); \} \}/, 'proxy shoes grounded, no idle bob sink (round19)'],
+  [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,[\s\S]{0,220}0\); \}/, 'proxy shoes grounded, no idle bob sink (round19; hands-crowd item pool after shoe put)'],
   [/GOV\.ema < 16\.9/, 'governor promote only on 60fps headroom (round18 anti-oscillation)'],
   [/crMove\(e2, e2\.crossTz < 15 \? 2\.6 : -2\.6, e2\.crossTz/, 'crosser fixed keep-right lane target (round18)'],
   [/const ampS = e\._impAmp \?\? clamp\(Math\.sqrt\(sp \/ \.72\), \.14, 1\)/, 'proxy ampS = single-owner _impAmp STRICT sqrt fallback floor .14'],
