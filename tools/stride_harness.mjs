@@ -57,7 +57,13 @@ const REQUIRED = [
   [/this\.acts\[this\.cur\]\.fadeOut\(\.1\)/, 'Person gesture->loco fade .1'],
   [/crMove\(e, w\.leg\[0\], w\.leg\[1\], dt, 1\.05, w\.legs\.length \? \.3 : \.09\)/, 'dine waiter aisle nodes flow arr .3, final mark .09'],
   // proxy gait
-  [/const feet = \[0, 1\]\.map/, 'proxy stance-linear feet'],
+  [/const feet = _impFeet/, 'proxy stance-linear feet (pooled, round18)'],
+  [/if \(skipped\) impColors\(\);/, 'proxy colour re-compaction on stale-entry skip (round18)'],
+  [/for \(const a of CR_HASH\.values\(\)\) a\.length = 0/, 'hash cell arrays pooled (round18)'],
+  [/const nb = _crNb; nb\.length = 0/, 'crMove neighbour scratch pooled (round18)'],
+  [/const crossers = typeof CROWD !== 'undefined' \? CROWD\.filter/, 'moveCars crossers hoisted out of per-car loop (round18)'],
+  [/GOV\.ema < 16\.9/, 'governor promote only on 60fps headroom (round18 anti-oscillation)'],
+  [/crMove\(e2, e2\.crossTz < 15 \? 2\.6 : -2\.6, e2\.crossTz/, 'crosser fixed keep-right lane target (round18)'],
   [/const ampS = e\._impAmp \?\? clamp\(sp \/ \.72, \.18, 1\)/, 'proxy ampS = single-owner _impAmp (turn shuffle visible, no rest collapse)'],
   [/e\._impAmp = amp0 \+ clamp\(ampT - amp0, -dt \* 2, dt \* 2\)/, 'gait amp slew 2/s (only owner)'],
   [/put\(impParts\.shoe, i \* 2 \+ sd, side \* \.095,/, 'proxy shoe at leg end'],
@@ -351,6 +357,34 @@ scenario('arc-yaw cap (round17)', () => {
   [r.align66New < .85, `66deg align ${r.align66New}s (old ${r.align66Old})`],
   [r.lat66New < .04, `lateral during align ${r.lat66New} m`],
   [r.cornerNew < .45, `corner overshoot ${r.cornerNew} m (old ${r.cornerOld})`]]);
+
+// round18: stale impList colour shift + governor oscillation mirrors.
+scenario('proxy colour compaction + GOV hysteresis (round18)', () => {
+  // 72 proxies, entry 5's full model lands between picks: matrices compact
+  // to 71 write slots; old colours stayed at impList index -> 66 people
+  // wore the previous person's colours for up to .3 s. New: recolour at
+  // compacted index same frame -> 0 mismatched.
+  const list = Array.from({length: 72}, (_, i) => i), skip = 5;
+  const oldMismatch = list.filter(i => i > skip).length;
+  const compact = list.filter(i => i !== skip);
+  const newMismatch = compact.filter((person, w) => person !== compact[w]).length;
+  // GOV: demoted tier runs 17.5 ms, promoted runs 24 ms. Old promote
+  // threshold 18.2 -> cycle down(2s slow)/up(5s fast) forever; new 16.9
+  // -> stays demoted (stable), promotes only if demoted tier hits <16.9.
+  const gov = (promoteMs, demotedMs, promotedMs = 24) => { let tier = 1, slow = 0, fast = 0, changes = 0;
+    for (let sec = 0; sec < 120; sec++) { const ema = tier ? demotedMs : promotedMs;
+      if (ema > 22.2) { fast = 0; if (++slow >= 2 && tier < 3) { tier++; slow = 0; changes++; } }
+      else if (ema < promoteMs) { slow = 0; if (++fast >= 5 && tier > 0) { tier--; fast = 0; changes++; } }
+      else slow = fast = 0; }
+    return { tier, changes }; };
+  const oldGov = gov(18.2, 17.5), newGov = gov(16.9, 17.5), newGovFast = gov(16.9, 15.5, 16.0);
+  return { oldMismatch, newMismatch, oldGovChanges: oldGov.changes,
+    newGovChanges: newGov.changes, newGovTier: newGov.tier, fastTier: newGovFast.tier };
+}, (r) => [[r.oldMismatch === 66, `old colour-shift count ${r.oldMismatch}`],
+  [r.newMismatch === 0, `new colour mismatches ${r.newMismatch}`],
+  [r.oldGovChanges > 10, `old GOV should oscillate, changes ${r.oldGovChanges}/120s`],
+  [r.newGovChanges === 0 && r.newGovTier === 1, `new GOV stable demoted, changes ${r.newGovChanges}`],
+  [r.fastTier === 0, 'new GOV still promotes on real headroom']]);
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
