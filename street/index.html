@@ -9988,7 +9988,7 @@ function refreshAct() {
           (bagsDist > 7 && bagsFloor ? ' · ' : '') + bagsFloor + ')' : ''), fn: pickBagsUp });
   if (!locked && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&
       !DYN.ticket.userData.scanned && DYN.ticket.userData.putBack)
-    btns.push({ id: 'ticketputback', prio: 3, must: true, label: '↩ Put back the tickets',
+    btns.push({ id: 'ticketputback', prio: 3, must: true, info: true, label: '↩ Put back the tickets',   // info: Head-out/Box-office-first refusal keeps the drawer (and its remedies) open, like every other put-back
       fn: DYN.ticket.userData.putBack });   // tickets live in her pocket, not her hand; refund/put-back still reachable
   if (!locked && ACT.purchases && ACT.purchases.some(q => q.userData.inBag))   // in-bag only (a taken-out piece is in her hand, not the bag); all-unloaded restore: button stays, tap says still loading
     btns.push({ id: 'inspect', prio: 5, tray: true, info: true, label: '🔍 Inspect from bag', fn: () => {   // info: bag-not-here refusal arms the pick-up button in the still-open drawer
@@ -10662,10 +10662,11 @@ function checkoutSeq(item, till = null, opts = {}) {
         : holders[a] === 'sydney' ? -1 : 1));
     const out = []; rank.forEach((itemIdx, r) => out[itemIdx] = slots[Math.min(r, slots.length - 1)]); return out; })();
   let apparelPlaced = 0;   // flat apparel wider than the slot spacing (top .65 / hoodie .67 vs .42-.5 slots): stagger each piece toward the clerk so overlapping sleeves layer like a pile, never coplanar z-fight at phone zoom
+  const depthOffs = items.map(it => !it.userData.collection &&
+    ['wardrobeTop', 'garment'].includes(it.userData.shopItem)
+    ? Math.sin(T.face) * (apparelPlaced++) * .07 : 0);   // toward the clerk (west plush / east fashion): first piece at the counter centre, later pieces behind it, all on the counter top; shared by place AND scan-return (scan used to put every piece back at counterX, restoring the coplanar pile for the pay/bagging window)
   const placeSteps = items.map((it, i) => [it, i]).filter(([it]) => !it.userData.collection).flatMap(([it, i]) => {
-    const sd = sides[i];
-    const depthOff = ['wardrobeTop', 'garment'].includes(it.userData.shopItem)
-      ? Math.sin(T.face) * (apparelPlaced++) * .07 : 0;   // toward the clerk (west plush / east fashion): first piece at the counter centre, later pieces behind it, all on the counter top
+    const sd = sides[i], depthOff = depthOffs[i];
     const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[holders[i]] &&
       h.side !== sd && !items.slice(0, i).includes(q));
     const pose = sd === 'L' ? (otherBusy ? 'reachLHoldR' : 'reachL') : (otherBusy ? 'reachHoldL' : 'reach');
@@ -10686,7 +10687,7 @@ function checkoutSeq(item, till = null, opts = {}) {
       ((it.userData.shopItem || it.userData.name) === 'giftBox' ? '（包裝 +NT$60）' : ''))),   // beep at scan peak, item in hand over the counter
     wait(.45),
     staffPose(c, 'reach', .4, .9),
-    doStep(() => { if (ACT.held.get(it)?.person === c.p) detach(it, [T.counterX, WALK + 1.06, slotZ[i]], T.face + PI); }),
+    doStep(() => { if (ACT.held.get(it)?.person === c.p) detach(it, [T.counterX + depthOffs[i], WALK + 1.06, slotZ[i]], T.face + PI); }),   // back to its staggered pile slot, not the shared counter centre
     wait(.4)]);
   const gatherSteps = [['plush', '七款玩偶 · all seven plush'], ['cloth', 'T恤和連帽衫 · tees and hoodies'], ['small', '托特包和帽子 · totes and caps']]
     .flatMap(([grp, cap]) => { const grpItems = collItems.filter(q => q.userData.collGroup === grp);
@@ -10695,7 +10696,7 @@ function checkoutSeq(item, till = null, opts = {}) {
           it.position.set(clerkX + Math.sign(T.syd[0] - T.counterX) * .3, WALK + 1.25, T.slotZ); }),
         flyPropsStep(grpItems.map(it => ({ prop: it, to: it.userData.collAt || it.position.clone(), lift: .1 })), .55 + grpItems.length * .07),
         doStep(() => say2(cap)), wait(.3)]; });
-  return runSeq([
+  const started = runSeq([
     staffReady(c),
     walkTo({ syd: [T.syd], frk: [T.frk], sydFace: T.face, frkFace: T.face,
       cam: [-T.face - .4, .26, 3.8] }),   // marks at the counter edge: hand-to-counter and tap-to-reader both land
@@ -10751,7 +10752,7 @@ function checkoutSeq(item, till = null, opts = {}) {
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => attachAllBags()),
       wait(.5)] : []),
-  ], () => refreshAct(),
+  ], () => { ACT.checkoutItems = null; refreshAct(); },
   { label: 'checkout', checkpoint: true, homeStaff: false,
     /* ✕ recovery, posed (cleanup) + instant backstop (onCancel / force):
        unpaid items placed on the counter go back into the hand that placed
@@ -10780,7 +10781,7 @@ function checkoutSeq(item, till = null, opts = {}) {
         steps.push(procStep('frank', 'pullchair', .5, false, 1.0),
           doStep(() => { ACT.bagsAside = false; attachAllBags(); }), wait(.4));
       return steps; },
-    onCancel: () => { staffHome(c); ACT.pendingPaid = null;   // refunded/unpaid again: no refresh copy in the bag
+    onCancel: () => { staffHome(c); ACT.pendingPaid = null; ACT.checkoutItems = null;   // refunded/unpaid again: no refresh copy in the bag
       for (const it of collItems) if (!it.userData.owned) scene.remove(it);   // unpaid collection back to the shelves, never owned, never stranded
       items.forEach((it, i) => { if (!it.userData.collection) recoverItem(it, i); }); recoverBag();
       if (!hadBags && DYN.shopBag.visible && !ACT.held.has(DYN.shopBag) && !items.every(it => it.userData.owned))
@@ -10788,6 +10789,8 @@ function checkoutSeq(item, till = null, opts = {}) {
       if (paid && items.some(it => !it.userData.owned)) refundCaption(total);   // after the 'Cancelled' caption, so the refund (with amount) wins
       if (hadBags && ACT.bagsDown) { ACT.bagsAside = false; attachAllBags(); }
       restoreHeldState(); } });   // whichever hand still holds something keeps its state
+  if (started) ACT.checkoutItems = items;   // counter-phase registry: the Maison plinth stays empty while its unpaid bag sits on the till counter (not held, not set down)
+  return started;
   function recoverItem(it, i) {   // hoisted: cleanup/onCancel closures above call it at cancel time
     if (it.userData.owned || ACT.held.get(it)?.person === PEOPLE[holders[i]]) return;
     const meta = (typeof SHOP_META !== 'undefined' && SHOP_META[it.userData.shopItem]) || {};
@@ -11172,9 +11175,9 @@ dynProp('handbag', g => { g.add(dynBox(.37, .27, .14, '#6a1e2a', 0, .135, 0), dy
     for (const dx of [-.1, .1]) g.add(dynBox(.03, .05, .012, '#d4a640', dx, .265, dz * 1.55)); }   // handle mounts on the flap faces
   for (const dx of [-.14, .14]) for (const dz of [-.045, .045]) g.add(dynSph(.012, '#d4a640', dx, .004, dz)); },   // feet studs
   [14.5, WALK + .98, -38.0], -PI / 2 + .4);   // the plinth bag itself (no static twin beneath)
-ANIM.push(() => { if (!DYN.handbag) return;   // plinth empties while the unpaid bag is out (held / set down), restocks once paid or put back
-  DYN.handbag.visible = ![...ACT.held.keys(), ...ACT.setDownList]
-    .some(q => q.userData.shopItem === 'handbag' && !q.userData.owned); });
+ANIM.push(() => { if (!DYN.handbag) return;   // plinth empties while the unpaid bag is out (held / set down / on the till counter mid-checkout), restocks once paid or put back
+  DYN.handbag.visible = ![...ACT.held.keys(), ...ACT.setDownList, ...(ACT.checkoutItems || [])]
+    .some(q => q.userData.shopItem === 'handbag' && !q.userData.owned); });   // checkoutItems: place->scan and scan->bagging gaps left the bag detached on the counter and a twin reappeared on the plinth for the whole payphone window
 /* shop holding registration, once: exact marks/faces/extras the pickup
    sequences used to install in done() (see finishHolding) */
 dynProp('hpTray', g => { const ring = new THREE.Mesh(new THREE.TorusGeometry(.3, .018, 6, 28), dynMat('#8a5a34'));
@@ -12093,7 +12096,7 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
 spot(-10.6, -51.8, WALK, 2.8, '🧍 Join the queue', () => {
   let adv = 0;
   const st = { kind: 'queue', lockMove: true, buttons: () => [
-    ...(adv < 3 ? [{ label: '👣 Shuffle forward', fn: () => { const myAdv = adv + 1;
+    ...(adv < 3 ? [{ info: true, label: '👣 Shuffle forward', fn: () => { const myAdv = adv + 1;   // info: inside-full refusal keeps Leave the queue in the drawer; a real shuffle hides it via the run path
         const inside = [[-12.55, -56.9], [-12.55, -57.65], [-12.55, -58.4]]
           .find(m => !CROWD.some(e => (e.qState === 'inside' || e.qin) && Math.hypot(e.x - m[0], e.z - m[1]) < .5));   // first FREE inside mark: leave+rejoin resets adv while inside guests (14 s) still hold marks, and myAdv-1 walked the new head into the guest standing there
         if (!inside) { say2('稍等一下 · One moment — inside is full'); refreshAct(); return; }
@@ -13892,7 +13895,7 @@ function bakeLeave() {
     par([procStep('sydney', 'hang', .6, false, 1.1), procStep('frank', 'hang', .6, false, 1.1)]),
     ...bagsAttachNowSteps(hadBags),   // bags back in hand at the wall
     doStep(() => { returnApron(DYN.apronS); returnApron(DYN.apronF); resetBakeTrays(); BAKE.stage = null; left = true;
-      say2(stage === 'box' ? '餅乾先放老師這邊 · The cookies stay with the teacher'
+      say2(stage === 'box' ? '這次先不裝盒，圍裙還好了 · No box this time — aprons back'   // trays reset on leave: no boxed cookies are kept for a later pick-up, so the caption must not promise them
         : '圍裙還好了，下次再來 · Aprons back — come bake again'); }),
     staffWalk(c, [[-17.9, -42.5]]), staffFace(c, -15.75, -41.8, .4), staffRelease(c),
   ], () => { if (left) setState(null); else refreshAct(); },
