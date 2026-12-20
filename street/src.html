@@ -4622,7 +4622,8 @@ class Person {
       if (tEff > Math.abs(sp)) sp = tEff; this.turnSp = 0; }
     if (this.cur !== 'loco') { if (this.cur && this.acts[this.cur]) this.acts[this.cur].fadeOut(.06);   // .22 diluted loco excursion 1/(1+f) through every gesture->lane start (planted-foot drag); .1 halves it, arms still crossfade
       for (const n of ['idle', 'walk', 'run']) if (this.acts[n]) { this.acts[n].reset().setLoop(THREE.LoopRepeat, Infinity).play(); }
-      this.cur = 'loco'; this.base = 'idle'; const amp0 = npc && Math.abs(sp) > .14 ? clamp(Math.abs(sp) / .72, .18, 1) : 0; this.locoW = { idle: 1 - amp0, walk: amp0, run: 0 }; }   // swap-in/gesture->lane at cruise: phase was synced but walk weight ramped from 0, diluted excursion dragged the planted foot
+      this.cur = 'loco'; this.base = 'idle'; const amp0 = npc && Math.abs(sp) > .02 ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : 0;   // round20: linear .18 init + .14 gate left gesture->lane starts at tiny excursion/high cadence while W ramped (slide read); sqrt floor matches steady amp
+      this.locoW = { idle: 1 - amp0, walk: amp0, run: 0 }; }   // swap-in/gesture->lane at cruise: phase was synced but walk weight ramped from 0, diluted excursion dragged the planted foot
     const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     const wRun = this.acts.run && sp > 0 ? sm((sp - VWALK) / 1.2) : 0;   // signed sp: NPC reverse steps (waiter chair pull) never blend run
     // stride amplitude scales with speed and the cycle length scales with it:
@@ -4630,7 +4631,7 @@ class Person {
     // queue/caroler speeds (.45 m/s = one full swing per 1.85 s). Amp ~sp/.72
     // keeps cadence near 1.7 steps/s at every stroll speed, excursion and
     // ground-per-cycle shrink together so the planted foot still matches.
-    const amp = npc ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : clamp(Math.abs(sp) / .72, .18, 1), wMove = sm((Math.abs(sp) - .005) / .03) * amp;   // NPC amp sqrt: linear amp left creep/follow legs at 18-25% excursion diluted by idle (walk loop triggered, feet near-still = Frank's slide); sqrt keeps visible steps, phase denom matches excursion so planted sole still exact; heroes unchanged   // low-speed ramp settles to idle at stop; ampEff floor .05 keeps creep phase matched to the smaller excursion
+    const amp = npc ? clamp(Math.sqrt(Math.abs(sp) / .72), .34, 1) : clamp(Math.abs(sp) / .72, .18, 1), wMove = sm((Math.abs(sp) - .005) / (npc ? .015 : .03)) * amp;   // round20 NPC: .03 ramp halved excursion at .02 creep (W=.17, +-4cm); heroes keep .03   // NPC amp sqrt: linear amp left creep/follow legs at 18-25% excursion diluted by idle (walk loop triggered, feet near-still = Frank's slide); sqrt keeps visible steps, phase denom matches excursion so planted sole still exact; heroes unchanged   // low-speed ramp settles to idle at stop; ampEff floor .05 keeps creep phase matched to the smaller excursion
     // stop-settle (NPC): at a full stop the walk weight used to decay with
     // the phase frozen, dragging the planted foot up to ~.21 m to centre at
     // ~1.7 m/s (Santa greeting, lane end, blocked staff). Hold the weight
@@ -4708,7 +4709,9 @@ function locoSpSigned(e) { const m = e.moving || 0;
    turn-first, serving face, staffFace ease, Santa near-stop pivot). */
 function crewLoco(c, sp, dt) { if (!c.p) return;
   if (c._locoRy !== undefined && dt > 0)
-    c.p.turnSp = clamp(Math.abs(angDiff(c._locoRy, c.ry)) / dt * .16 - .06, 0, .55);
+    c.p.turnSp = clamp(Math.abs(angDiff(c._locoRy, c.ry)) / dt * .16 - .02, 0, .55);   // round20 deadband .06->.02: shuffle eff was 32% of tangential foot speed at clip-pivot omega, 63% at 1 rad/s
+  if (c.avx !== undefined) { const latG = clamp(Math.abs(c.avx * Math.cos(c.ry) - c.avz * Math.sin(c.ry)) - .03, 0, .5) * .9;
+    if (latG > Math.abs(sp)) sp = sp < 0 ? -latG : latG; }   // round20: crew lateral (boundary projection/veer) had no shuffle eff at all -- forward-only sp froze legs while body strafed, crowd latG never applied to Person crew
   c._locoRy = c.ry;
   c.p.loco(sp, dt, { walkL: .55, runL: 1.24 }, 'idle'); }   // sole cycle
 const person = (role, h) => Promise.all([source(ROLE_FILE[role]), libs()]).then(([s]) => new Person(s, h, role === 'sydney' ? 'her' : 'frank'));
@@ -4985,7 +4988,7 @@ function crewUpdate(dt) {
       c.turnUsed = 0;   // crew turn budget resets per slice like the crowd's, or a returning usher glides sideways
       if (crMove(c, tx, tz, dt, 1.05 * clamp((c.h || 1.76) / 1.76, .82, 1.05), .07)) c.homeWalk.shift();
       if (c.p) crewLoco(c, locoSpSigned(c), dt);   // loco even while capped out: phase must advance or the visible slim copy (synced from crew phase) glides frozen-legged the whole lane home
-      if (!c.homeWalk.length) { c.homeWalk = null; c._hw = false; if (c.p) c.p.emote('idle', true); }   // no c.ry=homeRy snap (up to a half-turn in one frame): standing branch eases home with turn-shuffle, copy eases likewise
+      if (!c.homeWalk.length) { c.homeWalk = null; c._hw = false; if (c.p) crewLoco(c, 0, dt); }   // round20 settle-step, no idle fade-drag (see staffWalk end)   // no c.ry=homeRy snap (up to a half-turn in one frame): standing branch eases home with turn-shuffle, copy eases likewise
       if (c.copy && c.copy.obj && c.on && c.p) c.copy.obj.visible = false;   // no slim twin left standing at her post
       if (c.p && c.on) { c.p.wrap.position.set(c.x, c.y, c.z); c.p.wrap.rotation.y = c.ry; c.p.update(dt); }
       continue; }
@@ -5602,10 +5605,10 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // (23 deg/stance, sweep .27 m/s), rising to 3.0 as the cos(diff) speed
   // target slows a turn-first start, so corners self-correct (sim overshoot
   // .21->.28 m, 66 deg avoidance align .38->.65 s, lateral +.01 m).
-  const arcRate = clamp(1.5 / Math.max(e.vel || 0, .5), 1.2, 3.0);
+  const arcRate = clamp(1.35 / Math.max(e.vel || 0, .75), 1.05, 1.8);   // round20: 1.5/vel cap3 swept planted foot .27-.51 m/s tangential on every veer/corner (straight walker walks, veering same-kind slides); cap 1.8 + proportional diff below cuts avg tangential ~55% for +.08m corner overshoot (sim)
   const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
   if (d < arr) {
-    if (arr >= .2) { crTurn(e, Math.atan2(dx, dz), dt, arcRate);   // face the lane point while stepping through it (arc-yaw cap, see above)
+    if (arr >= .2) { crTurn(e, Math.atan2(dx, dz), dt, arcRate * clamp(Math.abs(angDiff(e.ry, Math.atan2(dx, dz))) / .45, .35, 1));   // proportional: small veers turn gently, not at full arc omega   // face the lane point while stepping through it (arc-yaw cap, see above)
       const st = Math.min(d, (e.vel || 0) * dt);   // take the step: returning with moving=vel but no displacement froze the body a frame per corner while legs advanced
       if (st > 0 && d > .001) { const fa = angDiff(e.ry, Math.atan2(dx, dz)), a = e.ry + clamp(fa, -.05, .05);   // step where the feet point like the main branch: unclamped, this one cruise step was up to 84% lateral slide at a corner (fa 1.0)
         const nx = e.x + Math.sin(a) * st, nz = e.z + Math.cos(a) * st;
@@ -5626,7 +5629,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
     // stop dead short of its mark; now speed -> .03 as d -> 0 and the last
     // step lands exactly at that speed, never a lunge.
     if (d > .001) {
-      crTurn(e, Math.atan2(dx, dz), dt, 2.7);
+      crTurn(e, Math.atan2(dx, dz), dt, 2.7 * clamp(Math.abs(angDiff(e.ry, Math.atan2(dx, dz))) / .45, .4, 1));   // round20 arrival turn proportional (2.7 flat swept .43 m/s tangential on small mark corrections)
       const wantV = clamp(3 * d, .055, sp * .5) * clamp(.25 + .75 * Math.cos(angDiff(e.ry, Math.atan2(dx, dz))), .1, 1);   // turn-first on the mark too: unscaled, a mark abeam/behind was crept to sideways/backward at up to .27 m/s lateral (sim fa=90deg: .057 m lateral); direction-clamping here orbits (turn radius ~ mark radius), speed-scaling does not
       e.vel = (e.vel || 0) + clamp(wantV - (e.vel || 0), -dt * 2.2, dt * 1.1);
       const stepLen = Math.min(d, e.vel * dt);   // never force-land the last centimetre in one frame (.012 m at 60 fps = .72 m/s lunge)
@@ -5717,7 +5720,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // .42+.10 rad by construction, so a 180 start accelerated to .91 m/s
   // while facing away and arced .32 m sideways instead of turning first.
   const want = Math.atan2(hx, hz), diff = Math.abs(angDiff(e.ry, want));
-  crTurn(e, want, dt, arcRate);   // face travel, arc-yaw capped: 3.0 swept planted feet sideways at cruise
+  crTurn(e, want, dt, arcRate * clamp(diff / .45, .35, 1));   // face travel, arc-yaw capped + proportional to diff: flat arcRate turned even a .15 rad veer at 1.58 rad/s (.32 m/s planted sweep)
   if (e.avHx !== undefined && e.vel > .05) {   // velocity-direction turn limit: no frame-to-frame heading flips
     const pa = Math.atan2(e.avHx, e.avHz), da = angDiff(pa, Math.atan2(hx, hz)), maxDa = 3.0 * dt + .01;
     if (Math.abs(da) > maxDa) { const a = pa + Math.sign(da) * maxDa; hx = Math.sin(a); hz = Math.cos(a); }
@@ -6573,7 +6576,7 @@ function crowdTick(dt) {
     // (hat-model scale included), creep gate .005, amp slewed + ramp-compensated.
     const dRy = e._ryPrev === undefined ? 0 : Math.abs(angDiff(e._ryPrev, e.ry)); e._ryPrev = e.ry;
     const sitA = clamp(e.sitAmt ?? (e.seat !== undefined ? 1 : 0), 0, 1);
-    const turnEff = e._turnEff = clamp((dt > 0 ? dRy / dt : 0) * .16 - .06, 0, .55) * (1 - clamp(Math.abs(fwd) / .3, 0, 1)) * (1 - sitA);
+    const turnEff = e._turnEff = clamp((dt > 0 ? dRy / dt : 0) * .16 - .02, 0, .55) * (1 - clamp(Math.abs(fwd) / .3, 0, 1)) * (1 - sitA);   // round20 deadband .02 (see crewLoco)
     // a work/serving clip owns the FULL model's legs, so no shuffle phase
     // under it there -- but the proxy's shoes are procedural: gating the
     // shared phase on clipNow/clipHold made every proxy staff/performer/
@@ -6590,7 +6593,7 @@ function crowdTick(dt) {
     // lateral equivalent (like the turn shuffle) so legs cycle; the
     // fore-aft planted match is untouched when fwd dominates.
     const lat = e.avx === undefined ? 0 : clamp(e.avx * Math.cos(e.ry) - e.avz * Math.sin(e.ry), -mv, mv);
-    const latG = e._latEff = (sitA < .5 && !e._trans) ? clamp(Math.abs(lat) - .06, 0, .45) * .75 : 0;
+    const latG = e._latEff = (sitA < .5 && !e._trans) ? clamp(Math.abs(lat) - .03, 0, .5) * .9 : 0;   // round20: .06 deadband + .75 discount left shuffle eff at 38-65% of strafe speed (legs cycled too slow while body slid sideways)
     const shuffle = Math.max(turnG, latG);
     // measured displacement is ground truth for the walk trigger: some
     // per-instance states translate the body while moving/av say 0 (stale
@@ -6605,7 +6608,7 @@ function crowdTick(dt) {
     e._gx = e.x; e._gz = e.z;
     let eff = Math.abs(fwd) >= shuffle ? (e._trans && fwd < 0 ? fwd * (1 - sitA) : fwd)   // sit/stand: forward travel leg counts full (scaling by 1-sitA froze phase at half rate = .25 m/s skate); only backward back-in plant-suppressed
       : (fwd < 0 ? -shuffle : shuffle);
-    if (!e._trans && sitA < .5 && Math.abs(dispEff) > Math.abs(eff)) eff = dispEff;
+    if (!e._trans && sitA < .5 && Math.abs(dispEff) > Math.abs(eff) && mv < (e._dispSp || 0) * .6) eff = dispEff;   // round20 gate: dispEff is LAST frame's travel -- ungated it overrode exact fwd on every brake/corner (phase ran 5% fast at 60fps, 14-26% at 20-30fps = backward skate); only rescue translators that under-report moving
     e._eff = eff;
     // stop-settle: stopped with feet split, hold amp and step the phase to
     // the nearest passing point (feet meet) at <=.35 m/s-equivalent, then
@@ -6614,7 +6617,7 @@ function crowdTick(dt) {
     const h0 = (((e._impPh ?? e.ph * 3) / 2) % 1 + 1) % 1 % .5, settleD = .25 - h0;
     const amp0 = e._impAmp ?? clamp(Math.sqrt(Math.abs(eff) / .72), .34, 1);
     const settling = e._settling = Math.abs(eff) <= .005 && !e.tourHold && sitA < .5 &&
-      !clipLegs && !e._crewSync && amp0 >= .18 && Math.abs(settleD) > .02;
+      !e._crewSync && amp0 >= .18 && Math.abs(settleD) > .02;   // round20: clipLegs gate removed -- full model arriving into a work clip fade-dragged split feet to centred clip legs over .4s while its proxy twin settle-stepped (same kind, full slides / proxy walks); settle step now delays clip ~.3s
     const ampT = Math.abs(eff) > .005 ? clamp(Math.sqrt(Math.abs(eff) / .72), .34, 1) : settling ? amp0 : .34;   // sqrt amp (see Person.loco): cruise amp 1 while queue/arrival/follow creep slid at linear amp .18-.28 under idle dilution
     // crewCopy phase synced from the crew Person this frame: that loco
     // already advanced the phase at its smoothed walk weight, so the
@@ -6624,14 +6627,14 @@ function crowdTick(dt) {
     // planted skate). Mirror W.walk (now sqrt-amp based); gait loop
     // resumes when crew loco stops advancing (gesture/standing capped out).
     if (e._crewSync && e.crew.p.locoW) e._impAmp = clamp(e.crew.p.locoW.walk, .05, 1);
-    else e._impAmp = amp0 + clamp(ampT - amp0, -dt * 2, dt * 2);
+    else e._impAmp = amp0 + clamp(ampT - amp0, -dt * 2, dt * 4);   // round20 asymmetric slew: amp lagged sqrt target on accel (small excursion, high cadence start); down-slew stays 2/s for stop-settle
     if (!e._crewSync && (Math.abs(eff) > .005 || settling || Math.abs(e._impAmp - amp0) > 1e-4) && !e.tourHold) {
       let rate;
       if (settling) { const cap = .35 / (.55 * crK(e) * Math.max(e._impAmp, .18));
         rate = clamp(settleD / Math.max(dt, 1e-4), -cap, cap); }
       else { rate = eff / (.55 * crK(e) * e._impAmp);   // cycles/s, sole cycle
         if (eff !== 0 && dt > 0) rate += ((e._impAmp - amp0) / dt) * (1 - 4 * h0) / (4 * e._impAmp); }   // amp-ramp blend-drag compensation, both signs (reverse included)
-      e._impPh = (e._impPh ?? e.ph * 3) + rate * 2 * dt; } }
+      e._impPh = (e._impPh ?? e.ph * 3) + rate * 2 * dt * ((window.__act && __act.skip && e._shuffle) ? 6 : 1); } }   // round20 skip: ACT queue shuffle body fast-forwards 6 chunks/frame but gait phase advanced 1 (proxy members 83% skate under skip; full was patched via setWalk mult, now gait owns it for both)
   // every few frames: pick who is drawn (nearest first; rooms only while their lights are on)
   // (by the clock, not the frame count, so slow phones refresh as often; at once after a jump such as a tour stop)
   if ((crowdPickT += dt) > .3 || crowdCam.distanceTo(camera.position) > 6) { crowdPickT = 0; crowdCam.copy(camera.position); const cx = camera.position.x, cz = camera.position.z;
@@ -6754,7 +6757,7 @@ function crowdTick(dt) {
     const walking = groundSp > .008 || Math.abs(walkSp) > .012 || e._settling;   // concurrent creep trigger .008 (full models idle-glided .008-.02 while proxies stepped) + round19 walkSp .012; lateral/backward/turn/settle animate too
     const decayAmp = () => { e._ampS = e._impAmp; };   // amp memory is the gait loop's _impAmp (decays there after the settle step); just mirror it for swap-in
     if (heroQueue && e.qname === 'dine') { e.wantClip = walking ? 'walk' : 'idle'; crowdPlay(e, e.wantClip, .12);   // queue creep .05 m/s glided on idle under the old .1 threshold
-      if (e.wantClip === 'walk') setWalk((window.__act && __act.skip) ? 6 : 1); else decayAmp(); }   // skip fast-forward strides with the body
+      if (e.wantClip === 'walk') setWalk(1); else decayAmp(); }   // skip phase owned by gait loop (_shuffle x6, full+proxy alike)
     else {   // the hero queue interaction drives those people itself
       // wave only once roughly facing the hero (was waving to their back for ~.5 s while turning)
       const waveOk = e.reactT > 0 && (e.reactX === undefined ||
@@ -8737,13 +8740,13 @@ function staffWalk(c, pts, speed = 1.05) { speed = Math.min(speed, 1.05) * clamp
         if (od < .57 && od > .01) { const nx = o.x + ox / od * .57, nz = o.z + oz / od * .57;
           if (support(nx, nz, c.y) !== null) { c.x = nx; c.z = nz; } } });
       c.ry += angDiff(c.ry, Math.atan2(dx, dz)) * Math.min(1, dt * 7); },
-    end() { c.moving = 0; c.vel = 0; c.avx = 0; c.avz = 0; if (c.p) c.p.emote('idle', true); } };   // stale av froze slim-copy proxy in a straddle at the table
+    end() { c.moving = 0; c.vel = 0; c.avx = 0; c.avz = 0; if (c.p) crewLoco(c, 0, .016); } };   // round20: emote idle fade-dragged split feet to centre over .22s at lane end; loco stop-settle steps to passing (staged/standing branch keeps calling crewLoco(0)); stale av zeroed (froze slim-copy proxy in a straddle)
 }
 const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0, t = 0;   // target angle at step start, not build time: preceding staffWalk steps move c first
   const s = step(dur, (k, dt) => { c.ry = r0 + angDiff(r0, t) * ease(k);
       if (c.p && c.p.busy <= 0 && !c.p.held && (c.p.cur === 'loco' || c.p.cur === 'idle')) crewLoco(c, 0, dt || .016); },   // turn-shuffle legs, not a pivot on idle feet
     () => { r0 = c.ry; t = Math.atan2(tx - c.x, tz - c.z);
-      s.dur = Math.max(dur, Math.abs(angDiff(r0, t)) / (c.p && (c.p.busy > 0 || c.p.held) ? .8 : 1.7));   // ease peak omega <=2.55 rad/s with shuffle, <=1.2 under a gesture/sing hold (legs owned, pivot slide): fixed .4 s spun a half-turn at 11.8 rad/s
+      s.dur = Math.max(dur, Math.abs(angDiff(r0, t)) / (c.p && (c.p.busy > 0 || c.p.held) ? .37 : 1.7));   // round20: ease peak omega =1.5*divisor -- .8 peaked 1.2 rad/s under gesture (tangential .19 m/s, 2.2x the .55 clip-pivot cap everywhere else); .37 peaks .55. Shuffle case peak 2.55 unchanged
       ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); });
   return s; };
 const staffRelease = c => doStep(() => ACT.staffHold.delete(c));
@@ -11589,7 +11592,7 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
       prev = [c.x, c.z, P.x, P.z, FR.x, FR.z];
       if (camFollow) { yaw += angDiff(yaw, wf + PI + .18) * Math.min(1, dt * 1.7); pitch = lerp(pitch, .26, Math.min(1, dt * 2));
         zoomT = lerp(zoomT, 4.0, Math.min(1, dt * 1.5)); } },   // indoor framing: 5.2 zoom desired positions were through walls/over tables, clamp-snapping at every door
-    end() { c.moving = 0; c.vel = 0; if (c.p) c.p.emote('idle', true);
+    end() { c.moving = 0; c.vel = 0; if (c.p) crewLoco(c, 0, .016);   // round20 waiter settle-step, no idle fade-drag
       if (PEOPLE.sydney) PEOPLE.sydney.emote('idle', true);
       if (PEOPLE.frank) PEOPLE.frank.emote('idle', true); } };
 }
