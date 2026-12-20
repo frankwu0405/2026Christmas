@@ -9202,7 +9202,7 @@ function refreshAct() {
       if (!btns.some(x => x.fn === b.fn)) { const dup2 = [...ACT.held.keys()].filter(q => q !== prop &&
         extrasOf(q).some(x => x.label === b.label && x.fn !== b.fn)).length;   // shared fn (Pay at the till pays both) is one button, not a one-hand button
       const ep = b.label === '💳 Pay at the till' ? 1 : 4;
-      btns.push(dup2 ? { id: 'extra:' + b.label + ':' + ACT.held.get(prop).side, prio: ep, must: ep === 1,
+      btns.push(dup2 ? { ...b, id: 'extra:' + b.label + ':' + ACT.held.get(prop).side, prio: ep, must: ep === 1,   // spread b: dup rows keep info/edible (two trash Throw-away refusals closed the drawer)
         label: b.label + ' (' + (ACT.held.get(prop).side === 'L' ? '左手' : '右手') + ')', fn: b.fn }
         : { ...b, prio: ep, must: ep === 1 }); } } }   // till extra is must: ranked with exits in the drawer, never buried under extras
   const sdist = s => { const [sx, sz] = s.pos ? s.pos() : [s.x, s.z]; return Math.hypot(sx - P.x, sz - P.z); };
@@ -9217,10 +9217,10 @@ function refreshAct() {
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
   for (const s of near) { const lab = typeof s.label === 'function' ? s.label() : s.label;   // dynamic labels: buy-all total incl. held pieces, sushi plates due — the drawer price is the charged price
-    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag/.test(lab);   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
+    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag|轉扭蛋|結帳 Pay for sushi/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
     btns.push({ id: s.id, label: lab, fn: s.fn, info,
-      prio: s.prio ?? (/pays at the till/.test(lab) ? 1 : info ? 4 : 2),
-      must: /pays at the till/.test(lab) }); }
+      prio: s.prio ?? (/pays at the till|結帳 Pay for sushi/.test(lab) ? 1 : info ? 4 : 2),
+      must: /pays at the till|結帳 Pay for sushi/.test(lab) }); }
   if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>
     runSeq([procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown(); ACT.bagsAside = false; say2('Bags down here · 先放這裡'); })], () => refreshAct()) });
@@ -9880,7 +9880,8 @@ const tillOf = it => TILLS[it?.userData.till] || TILLS.plush;
 function checkoutSeq(item, till = null, opts = {}) {
   const items = (Array.isArray(item) ? item : item ? [item] : []).filter(Boolean);
   const T = till || tillOf(items[0]);
-  const c = staffAt(T.role, T.staff[0], T.staff[1]), hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);   // bag + handed-over item: bag down for payphone, purchases merge into it
+  const c = staffAt(T.role, T.staff[0], T.staff[1]), hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
+  const frkKeepsakes = [...ACT.held.entries()].filter(([q, h]) => h.person === PEOPLE.frank && isPocketable(q) && !items.includes(q)).map(([q]) => q);   // MP skips wrapper auto-pocket: his keepsake pockets at the counter, never through the two-arm payphone (cafe/flowers/tea parity)   // bag + handed-over item: bag down for payphone, purchases merge into it
   /* place each item with the hand actually holding it (L-only and both-hands
      included), other hand cradling whatever it still holds; R slot north,
      L slot south, so neither hand crosses her body to the counter */
@@ -9936,6 +9937,7 @@ function checkoutSeq(item, till = null, opts = {}) {
       : items.flatMap(it => [staffPose(c, 'scan', .8),
         doStep(() => say2('Beep · 嗶 — NT$' + priceOf(it).toLocaleString('en-US') +
           ((it.userData.shopItem || it.userData.name) === 'giftBox' ? '（包裝 +NT$60）' : '')))]))] : []),
+    ...frkKeepsakes.flatMap(q => pocketSteps(q)),
     ...(hadBags ? [procStep('frank', 'pullchair', .5, false, 1.0),
       doStep(() => { setBagsDown([T.bagsAt[0], T.bagsAt[1], WALK]); ACT.bagsAside = true; })] : []),   // beside his south leg, not behind him (east); aside-flag so ✕ re-arms the bags watch
     ...(items.length ? [doStep(() => say2('一共 NT$' + total.toLocaleString('en-US') + (wrapFee ? '（含包裝）' : '') + ' · Frank 請客'))] : []),
@@ -13543,6 +13545,7 @@ spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
   runSeq([
     staffReady(c),
     walkTo({ syd: [[16.35, -.35]], frk: [[16.35, .55]], sydFace: PI / 2, frkFace: PI / 2, cam: [-.5, .22, 3.8] }),
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes away before browse/wave, his payphone and the R-hand ears take
     ...staffGreet(c, 16.35, -.35, 'Props for the booth? · 挑個道具拍照？', 'More props? · 再挑一個？'),
     par([procStep('sydney', 'browse', 1.8, true), staffEmote(c, 'sell', 1.8)]),
     ...(worn ? [doStep(() => say2('耳朵還給你 · Returning the ears')),
@@ -14626,6 +14629,7 @@ spot(0, -42.3, WALK, 3.6, () => ACT.carouselPaid ? '🐴 Ride the carousel toget
     walkTo({ syd: [[-1.1, -42.3]], frk: [[1.6, -42.3]], sydFace: PI, frkFace: PI,
       cam: [.55, .35, 9.0] }),
     ...bagsAsideSteps([2.18, -42.3, WALK]),
+    ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes tuck away before his payphone + both rail holds / hi waves
     ...(ACT.carouselPaid ? [doStep(() => { paid = true; say2('已付過了 · Already paid — hop on'); })]   // refresh ate the paid ride: this one is the make-up, Frank never pays twice
       : [clipStep('frank', 'payphone', 2.0),   // Frank pays the operator before boarding, like every other priced beat
          doStep(() => { paid = true; ACT.carouselPaid = true; if (window.__xtSave) __xtSave(); say2('NT$100 · Frank 請客'); })]),   // credit latched at the tap, cleared only on a completed get-off / refund
