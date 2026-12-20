@@ -165,7 +165,7 @@ const REQUIRED = [
   [/if \(this\.cur === 'loco' && !this\._locoOn\)/, 'round21 stale cur=loco reschedules walk/run actions'],
   [/STRICT UNIVERSAL INVARIANT/, 'Person.update measured-displacement enforcer (any translator)'],
   [/this\._strictX !== undefined && this\._locoT !==/, 'enforcer only when nobody drove legs this frame'],
-  [/if \(_d > \.0015 && _d < 1\)/, 'enforcer displacement gate 1.5mm..1m (teleport exempt)'],
+  [/if \(_d > .0005 && _d < 1\)/, 'enforcer displacement gate .5mm..1m (teleport exempt)'],
   [/Math\.abs\(phaseSp\) <= \.001 && !settling0 && baseIdle/, 'STRICT base/carry clip only at true standstill'],
   [/const latEff = clamp\(Math\.abs\(latSp\) - \.01, 0, \.55\) \* \.8/, 'STRICT Person lateral .01/.8'],
 ];
@@ -872,6 +872,13 @@ scenario('STRICT invariant eff-magnitude/gates/creep-cadence', () => {
   [r.diagNew > .62 && r.diagOld <= .5, `diagonal eff old ${r.diagOld} new ${r.diagNew} ground ${r.diagGround}`],
   [r.turn15New > r.turn15Old * 1.4, `turn eff w1.5 old ${r.turn15Old} new ${r.turn15New}`],
   [r.creep02New > r.creep02Old * 1.6 && r.creep05New > r.creep05Old, `creep cadence .02: ${r.creep02Old}->${r.creep02New} steps/s .05: ${r.creep05Old}->${r.creep05New}`]]);
+
+for (const [re, name] of [
+  [/Math\.max\(\.55, 1 - clamp\(Math\.abs\(sp\) \/ \.3, 0, 1\)\)/, 'STRICT2 Person turn shuffle floor .55 translating'],
+  [/STRICT2 dedupe/, 'STRICT2 crewLoco same-frame dedupe'],
+  [/const fwd = ACT\.lock \? 0 : heroStride/, 'STRICT2 Sydney no double heroStride under ACT lock'],
+  [/player\.position\.x = P\.x; player\.position\.z = P\.z; player\.rotation\.y = face/, 'STRICT2 Sydney visual lag re-set after actTick'],
+]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
 
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

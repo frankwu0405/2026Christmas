@@ -161,7 +161,7 @@ const ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4;   // anisotropy c
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220ab';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
+const BUILD = '20261220ac';  // slide2 + concurrent action-legs (both s) integration; memories v24/vault v8 unchanged
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4671,7 +4671,7 @@ class Person {
     // are the sideways/pivot components of the same displacement.
     const turnSp = this.turnSp || 0, latSp = this.latSp || 0; this.turnSp = 0; this.latSp = 0;
     const latEff = clamp(Math.abs(latSp) - .01, 0, .55) * .8;   // STRICT invariant (Frank): position changing => walk cycle triggered; lateral deadband/discount cut (.03/.6 let a .1 m/s strafe step at .042 = visible glide)
-    const turnEff = Math.abs(turnSp) * (1 - clamp(Math.abs(sp) / .3, 0, 1));   // pivot shuffle, fades as arc travel takes over; turnSp signed for heroes (oscillation cancels), unsigned crew
+    const turnEff = Math.abs(turnSp) * Math.max(.55, 1 - clamp(Math.abs(sp) / .3, 0, 1));   // STRICT2 turn shuffle floor .55 while translating (fade to zero at fwd>=.3 swept planted shoe .27 m/s on corners/veers)   // pivot shuffle, fades as arc travel takes over; turnSp signed for heroes (oscillation cancels), unsigned crew
     const shuf = Math.hypot(latEff, turnEff);
     const shufSign = latEff >= turnEff ? (Math.sign(latSp) || 1) : (Math.sign(turnSp) || 1);
     const phaseSp = (Math.abs(sp) > .01 ? Math.sign(sp) : shufSign) * Math.hypot(sp, shuf);   // STRICT eff = ground-vector MAGNITUDE (was max of discounted components: diagonal fwd.5/lat.5 stepped at .5 vs ground .71 = 29% skate)
@@ -4786,7 +4786,7 @@ class Person {
     // slower steps). Scaling amplitude alone left the phase cycling at the
     // full-length rate, so at .24 m/s the feet covered half the ground per
     // cycle and the pair glided at 52% skate.
-    const latEff = clamp(Math.abs(this.latSp || 0) - .01, 0, .55) * .8, turnEff = Math.abs(this.turnSp || 0) * (1 - clamp(Math.abs(sp) / .3, 0, 1));   // ONE lateral rule; turnSp signed
+    const latEff = clamp(Math.abs(this.latSp || 0) - .01, 0, .55) * .8, turnEff = Math.abs(this.turnSp || 0) * Math.max(.55, 1 - clamp(Math.abs(sp) / .3, 0, 1));   // ONE lateral rule; turnSp signed
     const shufSign = latEff >= turnEff ? (Math.sign(this.latSp) || 1) : (Math.sign(this.turnSp) || 1);
     this.latSp = 0; this.turnSp = 0;
     const shuf = Math.max(latEff, turnEff), phaseSp = shuf > Math.abs(sp) ? shufSign * shuf : sp;   // sidestep steps; signed shuffle cancels oscillation
@@ -4825,7 +4825,7 @@ class Person {
     if (dt > 0 && this._strictX !== undefined && this._locoT !== (typeof T !== 'undefined' ? T : 0) &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur || '') && this.base !== 'sit') {
       const _dx = _wx - this._strictX, _dz = _wz - this._strictZ, _d = Math.hypot(_dx, _dz);
-      if (_d > .0015 && _d < 1) { const _yaw = Math.atan2(_mw[8], _mw[10]);
+      if (_d > .0005 && _d < 1) { const _yaw = Math.atan2(_mw[8], _mw[10]);   // STRICT2 threshold .5mm/frame
         this.latSp = clamp((_dx * Math.cos(_yaw) - _dz * Math.sin(_yaw)) / dt, -3, 3);
         this.loco(clamp((_dx * Math.sin(_yaw) + _dz * Math.cos(_yaw)) / dt, -3, 3), dt,
           this._locoNat || { walkL: .55, runL: 1.24 }, this._locoBase || 'idle'); } }
@@ -4883,6 +4883,8 @@ function heroStride(p, dx, dz, dt, faceV, dFace = 0) {
   p.turnSp = Math.sign(dFace) * clamp(Math.abs(dFace) / dt * .26 - .02, 0, .65);   // STRICT turn shuffle .20w-.05 -> .26w-.02   // ONE turn rule, signed: face oscillation cancels in phase instead of rectifying forward
   return clamp((dx * Math.sin(faceV) + dz * Math.cos(faceV)) / dt, -4.5, 4.5); }
 function crewLoco(c, sp, dt) { if (!c.p) return;
+  if (c._crewT === (typeof T !== 'undefined' ? T : 0) && c._crewSp !== undefined && Math.abs(sp) <= Math.abs(c._crewSp)) return;   // STRICT2 dedupe: staffFace/staged double call advanced weight+settle 2x/frame
+  c._crewT = (typeof T !== 'undefined' ? T : 0); c._crewSp = sp;
   /* STRICT pivot compensation for crew (auditor: crew/Santa/caroler had NO
      pivot comp -- arc yaw 1.05-1.8 rad/s at cruise swept the planted shoe
      .18-.50 m/s tangential with phase driven by fwd only; slim copy
@@ -6849,7 +6851,7 @@ function crowdTick(dt) {
     const dRyS = e._ryPrev === undefined ? 0 : angDiff(e._ryPrev, e.ry), ryPrev = e._ryPrev ?? e.ry;
     const dRy = Math.abs(dRyS); e._ryPrev = e.ry;
     const sitA = clamp(e.sitAmt ?? (e.seat !== undefined ? 1 : 0), 0, 1);
-    const turnEff = e._turnEff = clamp((dt > 0 ? dRy / dt : 0) * .26 - .02, 0, .65) * (1 - clamp(Math.abs(fwd) / .3, 0, 1)) * (1 - sitA);   // STRICT turn shuffle .26w-.02   // was .16w-.06: chat/queue turns stepped .9/s at 124 deg/step (swivel-slide); .20w-.05 + shuffle amp cap = 1.8 steps/s, 64 deg/step
+    const turnEff = e._turnEff = clamp((dt > 0 ? dRy / dt : 0) * .26 - .02, 0, .65) * Math.max(.55, 1 - clamp(Math.abs(fwd) / .3, 0, 1)) * (1 - sitA);   // STRICT2 crowd turn floor .55   // STRICT turn shuffle .26w-.02   // was .16w-.06: chat/queue turns stepped .9/s at 124 deg/step (swivel-slide); .20w-.05 + shuffle amp cap = 1.8 steps/s, 64 deg/step
     // a work/serving clip owns the FULL model's legs, so no shuffle phase
     // under it there -- but the proxy's shoes are procedural: gating the
     // shared phase on clipNow/clipHold made every proxy staff/performer/
@@ -15457,7 +15459,7 @@ function peopleTick(dt, mag) {
     // fwd + lat/turn shuffle; prev updates even under ACT lock so release
     // never feeds sequence travel as one stride spike
     const _pp = peopleTick._prev || [P.x, P.z, face];
-    const fwd = heroStride(s, P.x - _pp[0] - (PV.escDx || 0), P.z - _pp[1], dt, face, angDiff(_pp[2], face));
+    const fwd = ACT.lock ? 0 : heroStride(s, P.x - _pp[0] - (PV.escDx || 0), P.z - _pp[1], dt, face, angDiff(_pp[2], face));   // STRICT2 ACT steps already fed heroStride inside actTick: second feed double-counted latch/net + turn shuffle, and carousel/escalator/sit travel polluted the latch
     peopleTick._prev = [P.x, P.z, face]; PV.escDx = 0;
     if (!ACT.lock && (!ACT.handhold || FR.hhFar)) s.loco(fwd, dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');
     else if (ACT.lock && (s.cur === 'loco' || s.cur === 'idle') && s.locoW && s.locoW.walk + s.locoW.run >= .05 && !(ACT.run && ACT.run.isWalk) && !ACT.handhold)
@@ -15470,7 +15472,7 @@ function peopleTick(dt, mag) {
         fp.hhPhase = ((fp.hhPhase + clamp(dph, -dt * .08, dt * .08)) % 1 + 1) % 1; } }
     else if (s.hhAmt > 0) s.handholdStride(0, dt, .525);
     else { s.latSp = 0; s.turnSp = 0; }   // no consumer this frame (lock/walk-actor): never feed stale shuffle later
-    s.update(dt); }
+    s.update(dt); player.position.x = P.x; player.position.z = P.z; player.rotation.y = face; }   // STRICT2 Sydney visual lag: player.position was set before actTick moved P (2.5cm offset walkTo, ~15cm skip) -- body rendered where legs were not
   frankTick(dt); crewUpdate(dt); crowdTick(dt); finaleTick(); blinkTick(dt); tourTick(dt); blobTick();
   if (ACT.held.size && [PEOPLE.sydney, PEOPLE.frank].some(p => p && !p.proc)) applyCarry();   // re-apply after a gesture proc expires (skip/cancel), not only at seq end
   heldTick(dt * (ACT.skip ? 6 : 1));
