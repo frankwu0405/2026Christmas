@@ -299,8 +299,8 @@ def main():
                          "hidden tour Next cannot run midnight/finish with no tour UI"),
                         ("crash in the 2 s interval must not resurrect the paid credit",
                          "refund clears pay latch and saves immediately"),
-                        ("FILM_PICK = film || FILM_PICK",
-                         "film pick latched at the pay tap, refresh keeps picked film"),
+                        ("FILM_PICK = film || null; CINE_PLAY.watched = false; if (window.__xtSave)",
+                         "film pick latched at the pay tap (ambient null clears old pick), refresh keeps picked film"),
                         ("the film <video> bypasses the WebAudio master",
                          "film audio follows town mute/hide, pauses unseen")]:
         check(needle in src, f"street round24: {why}", needle[:60])
