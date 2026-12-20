@@ -5092,7 +5092,7 @@ class Person {
       else a.timeScale = 1; }
   }
   gesture(n) { const a = this.acts[n]; if (!a || this.busy > 0) return false; if (this.held) { this.held = null; this.base = 'idle'; }
-    procRelease(this);   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s)
+    procRelease(this, LAYER_CLIP.test(n));   // round30: decay the live pose over the clip fade-in, never snap it off; round21 no-double-bend holds at plateau (release ends at rest, .38 s); round31: layered clip owns the arms, so release ends at base not carry (carry is [] over layered, cradle end snapped at expiry)
     if (!LAYER_CLIP.test(n)) this.fadeLoco(); else this.legBase();   // layered wave rides over walking legs, never fades them out
     if (this.cur && this.cur !== 'loco' && this.acts[this.cur] !== a &&
         !/^(sit|standup|handhold_|escalatorhug|treehug|sidehug|forehead|twirl|jump|play)/.test(this.cur)) fadeOutFrom(this.acts[this.cur], .2);
@@ -9108,7 +9108,8 @@ Person.prototype.update = function (dt) {
        Attach/detach/putting of an arm the pose does not specify mid-beat
        rebases over .28 s instead of jumping 30-34 cm in one frame. */
     const poseA = {}; for (const [bone, x, y, z] of this.proc.pose(k)) poseA[bone] = [x, y, z];
-    const heldSides = (typeof ACT !== 'undefined' && ACT.held)
+    const heldSides = this.proc.toBase ? []   // round31: release into a layered clip ends at base, not carry -- carry pose is [] over layered clips, so ending at cradle snapped .20-.29 m to the clip arm at release expiry
+      : (typeof ACT !== 'undefined' && ACT.held)
       ? [...ACT.held.values()].filter(h => h.person === this && !h.putting).map(h => h.side) : [];
     const from = this.proc.from || null, wasBusy = this.proc.busy || [];
     const inP = this.proc.hold ? clamp(this.proc.t * 3.2, 0, 1) : clamp(k * 5, 0, 1);
@@ -9195,13 +9196,15 @@ function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p)
    had no carry to resume into). Release instead: pose [] from the live
    angles, two-phase tick blends start -> rest (carry if still busy, else
    base) over .38 s, ends exactly at rest. No-op on carry/release/no pose. */
-function procRelease(p) { if (!p || !p.proc || p.proc.carry || p.proc.name === 'release') return;
+function procRelease(p, toBase = false) { if (!p || !p.proc || p.proc.carry) return;
+  if (p.proc.name === 'release') {   // cancel release already decaying, then a layered clip starts: retarget its rest to base (sig rebase smooths it), else it ends at cradle and snaps to the clip arm
+    if (toBase && !p.proc.toBase) { p.proc.toBase = true; p.proc.busy = []; } return; }
   const from = p._procAngles;
   if (!from || !Object.values(from).some(a => a.some(v => Math.abs(v) > .01))) { procRestore(p); p.proc = null; return; }
-  const held = (typeof ACT !== 'undefined' && ACT.held)
+  const held = toBase ? [] : (typeof ACT !== 'undefined' && ACT.held)
     ? [...ACT.held.values()].filter(h => h.person === p && !h.putting).map(h => h.side) : [];
   procRestore(p);
-  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release',
+  p.proc = { t: 0, dur: .38, pose: () => [], hold: true, name: 'release', toBase,
     from, busy: held, carryBoth: held.length > 1 }; }
 /* crafted poses (bone, rotX, rotY, rotZ); +X swings the arm forward/up on this rig */
 const POSES = {
@@ -10483,6 +10486,7 @@ function faceEachOther(dur = .55) {
 const clipStep = (who, name, dur, loop = false, suppress = null) => step(dur, () => {},
   () => { const p = who === 'frank' ? PEOPLE.frank : PEOPLE.sydney;
     if (p && p.proc && p.proc.carry) p.proc = null;   // the clip owns both arms (show/drink/hug); carry re-applies at seq end
+    else if (p) procRelease(p, LAYER_CLIP.test(name));   // round31: a live gesture proc (procDur tail past its step, dinner-chat hold, cancel release) kept ticking its overlay over the clip arms until its own expiry -- FK hand dev .16-.46 vs clip alone (warmhands over eat .42, toast over wave .46, pull tail over payphone); release decays it over the clip fade-in instead, no snap, ending at base under a layered clip (release proc itself is a no-op here)
     if (suppress) suppressCount(ACT.suppress[who], suppress, 1); if (p) p.emote(name, loop); },
   () => { if (suppress) suppressCount(ACT.suppress[who], suppress, -1); });   // gating regrows the baked twin only in its owning clip, never at detach
 const procStep = (who, pose, dur, hold = false, procDur = dur) => step(dur, () => {},
@@ -10697,12 +10701,20 @@ function toggleHandhold() {
       const cx = P.x + rx * r + Math.sin(face) * f, cz = P.z + rz * r + Math.cos(face) * f;
       if (support(cx, cz, Y) !== null) { ax = cx; az = cz; break; } }
   const aside = ACT.bagsCarry ? [] : bagsAsideSteps();   // drawer carry splice asides after the walk; a direct call asides explicitly — never palms-meet with bags in his fist
+  /* round31: the spot gate allows pocketable-only hands, but nothing tucked
+     an inner-hand keepsake (her R / his L ticket or strip) away: applyCarry
+     cradled that arm over the handhold clip and the palms never met (FK gap
+     .047 empty -> .222 her ticket / .268 his / .319 both; outer-hand keepsake
+     is fine, gap unchanged). Pocket the inner hand first, like bags aside. */
+  const tuck = [...ACT.held.entries()]
+    .filter(([q, h]) => isPocketable(q) && ((h.person === PEOPLE.sydney && h.side === 'R') ||
+      (h.person === PEOPLE.frank && h.side === 'L'))).flatMap(([q]) => pocketSteps(q));
   if ((Math.hypot(FR.x - ax, FR.z - az) > .85 || Math.hypot(FR.x - P.x, FR.z - P.z) > 1.25) && support(ax, az, Y) !== null) {
     say2('Frank 走過來牽手 · Here he comes');
     PEOPLE.sydney.emote('idle', true);   // she waits: no marching in place while he walks over
-    runSeq([walkTo({ frk: [[ax, az]], frkFace: face }), ...aside], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
-  if (aside.length || ACT.bagsCarry) {   // already beside her but bags in hand: set them beside his legs first, then begin (splice asides at step 0 under bagsCarry)
-    runSeq([...aside, wait(.05)], begin, { checkpoint: true, cleanup: () => [] }); return; }
+    runSeq([...tuck, walkTo({ frk: [[ax, az]], frkFace: face }), ...aside], begin, { checkpoint: true, cleanup: () => [] }); return; }   // if a sequence already runs, do nothing rather than start mid-sequence
+  if (aside.length || tuck.length || ACT.bagsCarry) {   // already beside her but bags/keepsake in hand: set them aside first, then begin (splice asides at step 0 under bagsCarry)
+    runSeq([...tuck, ...aside, wait(.05)], begin, { checkpoint: true, cleanup: () => [] }); return; }
   begin();   // already beside her, hands free (or every fallback blocked: hhFar + steering still govern)
 }
 
