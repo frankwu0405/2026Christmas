@@ -18,25 +18,25 @@ const rooms = new Map();
 function relayJoin(ws, room, want) {
   const conns = rooms.get(room) || [];
   rooms.set(room, conns);
-  const taken = new Set(conns.map((c) => c.role));
-  let role = want && !taken.has(want) ? want
-    : !taken.has('sydney') ? 'sydney' : !taken.has('frank') ? 'frank' : null;
-  ws.conn = { ws, role, last: null, connectedAt: Date.now(), savedAt: 0 };
+  ws.conn = { ws, role: null, last: null, connectedAt: Date.now(), savedAt: 0 };
   setTimeout(() => {
-    if (!role && want) { // mirror worker ghost eviction: stale same-role seat only
+    if (want) { // mirror worker: evict stale same-role ghost before any role flip
       const stale = conns.find((c) => c.role === want &&
         Date.now() - (c.savedAt || c.connectedAt || 0) > 8000);
       if (stale) {
         conns.splice(conns.indexOf(stale), 1);
         stale.ws.serverClose(); // evicted: no peer-leave broadcast
-        role = want; ws.conn.role = role;
       }
     }
+    const taken = new Set(conns.map((c) => c.role));
+    const role = want && !taken.has(want) ? want
+      : !taken.has('sydney') ? 'sydney' : !taken.has('frank') ? 'frank' : null;
+    ws.conn.role = role;
     if (!role) { ws.deliver({ t: 'error', code: 'room-full' }); ws.serverClose(); return; }
     const peers = conns.filter((c) => c.role !== role && c.last).map((c) => c.last);
     conns.push(ws.conn);
     ws.readyState = 1;
-    ws.deliver({ t: 'welcome', role, room, peers, srv: 'act2' });
+    ws.deliver({ t: 'welcome', role, room, peers, srv: 'act3' });
     for (const c of conns) if (c !== ws.conn) { c.ws.deliver({ t: 'peer-join', role }); c.ws.deliver({ t: 'state-request' }); }
   }, 0);
 }
@@ -388,8 +388,8 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   await sleep(10);
   a.MP.sendState(state(0, 20), true); b.MP.sendState(state(1, 20), true);
   await sleep(10);
-  ok(a.MP.srv === 'act2' && !a.events.some((e) => e.t === 'srv-old'),
-     'welcome srv act2 recorded, no relay warning');
+  ok(a.MP.srv === 'act3' && !a.events.some((e) => e.t === 'srv-old'),
+     'welcome srv act3 recorded, no relay warning');
   // Sydney backgrounds: socket close lags, no fresh state for >8 s.
   const ghost = rooms.get('ghost1').find((c) => c.role === 'sydney');
   ghost.savedAt = Date.now() - 9000;
@@ -402,7 +402,7 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [], srv: 'act1' });
   await sleep(10);
   ok(a.events.some((e) => e.t === 'srv-old' && e.srv === 'act1'),
-     'pre-act2 relay emits srv-old warning');
+     'pre-act3 relay emits srv-old warning');
   a.MP.close(); b.MP.close(); b2.MP.close();
 }
 {
@@ -416,7 +416,7 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.setHandhold(true); // grab queued while down
   a.clock.now += 6000;    // stale by welcome time
   a.MP._ws.readyState = 1;
-  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: peer, srv: 'act2' });
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: peer, srv: 'act3' });
   await sleep(10);
   ok(!b.events.some((e) => e.t === 'handhold' && e.on === true),
      'stale queued handhold grab expired, not flushed on later welcome');
@@ -424,7 +424,7 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   a.MP.setHandhold(false); // let-go queued while down
   a.clock.now += 60000;
   a.MP._ws.readyState = 1;
-  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: peer, srv: 'act2' });
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: peer, srv: 'act3' });
   await sleep(10);
   ok(b.events.some((e) => e.t === 'handhold' && e.on === false),
      'queued let-go still converges however old');
@@ -498,7 +498,7 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   b.MP.close();
   await sleep(10);
   a.MP.sendAct('clear', 'tree-hug', 'nonce456');
-  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [], srv: 'act2' }); // we reconnect first, room empty
+  a.MP._ws.deliver({ t: 'welcome', role: 'frank', peers: [], srv: 'act3' }); // we reconnect first, room empty
   await sleep(10);
   ok(!!a.MP._pendingAct, 'queued terminal kept through welcome into empty room');
   const b2 = makeClient({ role: 'sydney', room: 'termqueue2' });
@@ -506,6 +506,23 @@ const state = (x, z, speed = 0) => ({ x, y: 0.2, z, ry: Math.PI, speed, state: s
   ok(b2.events.some((e) => e.t === 'act' && e.phase === 'clear'),
      'kept terminal flushed when partner rejoins after our empty welcome');
   a.MP.close(); b2.MP.close();
+}
+
+// 13. round20: stale same-role ghost ALONE in room (partner already left)
+// must be evicted before the free-role flip, or the reconnecting player
+// flips identity for the whole session.
+{
+  const a = makeClient({ role: 'sydney', room: 'ghostalone1' });
+  await sleep(10);
+  a.MP.sendState(state(0, 20), true);
+  await sleep(10);
+  const ghost = rooms.get('ghostalone1').find((c) => c.role === 'sydney');
+  ghost.savedAt = Date.now() - 9000;
+  const b = makeClient({ role: 'sydney', room: 'ghostalone1' });
+  await sleep(30);
+  ok(b.MP.role === 'sydney' && !b.events.some((e) => e.t === 'role-mismatch'),
+     'stale ghost alone: reconnect keeps own role, no identity flip');
+  a.MP.close(); b.MP.close();
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
