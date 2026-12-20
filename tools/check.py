@@ -396,6 +396,27 @@ def main():
                         ("filmTitleNow", "re-sit mid-film caption names the film on screen, not Winter Night"),
                         ("✕ after the dismount walk: ride completed, credit spent", "carousel get-off cleanup spends NT$100 credit + saves")]:
         check(needle in src, f"street round26-venues: {why}", needle[:60])
+    # Round26 world invariants: camera corner-graze sampling, tour user-close
+    # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
+    for needle, why in [("for (let d = .18; d <= dist; d += .09)",
+                         "inspect26 world: uniform .09 camera march, no corner-chord jump past walls"),
+                        ("Math.min(40, Math.ceil(segLen / .09))",
+                         "inspect26 world: segHit .09 spacing, no pane-corner sweep on fast yaw"),
+                        ("function tourCloseBlocked()",
+                         "inspect26 world: tourb/credits/tend user-close guards (MP join close stays direct)"),
+                        ("stale av cycled the gait under the wave",
+                         "inspect26 world: wave zeroes av (shuffle exempt), no march-in-place"),
+                        ("get standalone() { return CINE_CAM.active && CINE_CAM.standalone; }",
+                         "inspect26 world: MP glue can gate shared beats on local standalone cine"),
+                        ("_crCandQ = [0, .38, -.38, .75, -.75]",
+                         "inspect26 world: pooled crMove candidate arrays + best, no per-mover alloc"),
+                        ("function crAsideTo(e, away, pref)",
+                         "inspect26 world: hoisted step-aside, no per-member closure"),
+                        ("function blobPut(x, y, z, ry, k = 1)",
+                         "inspect26 world: hoisted blob put, no per-frame closure")]:
+        check(needle in src, f"street round26: {why}", needle[:60])
+    check("window.__cine.standalone" in bmp,
+          "mp glue round26: shared beat never starts over local standalone opening/return")
     mv = re.search(r"memories/memories\.js\?v=(\d+)", src)
     check(bool(mv) and f"../street/memories/memories.js?v={mv.group(1)}" in mp,
           "memories.js ?v= matches src<->multiplayer (stale-cache guard)",
