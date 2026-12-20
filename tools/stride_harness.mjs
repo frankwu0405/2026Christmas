@@ -126,7 +126,7 @@ const REQUIRED = [
   [/e\._dispStreak = dsp > \.02 && mv < dsp \* \.5 \? \(e\._dispStreak \|\| 0\) \+ 1 : 0/, 'dispEff sustained-underreport streak (slide2 diagonal/abrupt-stop hijack)'],
   [/e\._dispStreak >= 2 && Math\.abs\(dispEff\) > Math\.abs\(eff\)/, 'dispEff override only on streak>=2 (slide2)'],
   [/rate \* 2 \* dt \* \(\(window\.__act && __act\.skip && e\._shuffle\) \? 6 : 1\)/, 'fast-forward gait phase x6 full+proxy, ONE skip rule (slide2 integration)'],
-  [/Math\.abs\(fwd\) > \.25 && sitA < \.5 && !e\._trans && !e\.tourHold/, 'pivot compensation while translating (slide2 corner yaw sweep)'],
+  [/Math\.abs\(fwd\) > \.25 \|\| e\.holding \|\| e\.clipNow/, 'pivot compensation translating + holding/clip face-back turns (twohand)'],
   [/const sh = \.5 \* \.55 \* crK\(e\) \* e\._impAmp \* rate \* dt/, 'settle half root-shift (slide2 planted drag .35->.14)'],
   [/if \(typeof crowdPickT !== 'undefined'\) crowdPickT = 9/, 'governor tier repick same frame (slide2)'],
   [/e\.asideT <= 0\) \{   \/\/ aside mark was recomputed/, 'aside mark committed, no hero-chase heading flips (slide2)'],
