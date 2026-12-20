@@ -391,13 +391,21 @@
     // the ground travel on exactly the slow phones that need it least).
     const rdt = MP._lastTickAt ? Math.min(.25, Math.max(.001, (now - MP._lastTickAt) / 1000)) : dt;
     MP._lastTickAt = now;
-    if (MP.peerPresent && MP._lastRemoteAt && now - MP._lastRemoteAt > 4000 && !MP._staleFired) {
+    // Stale means partner silent while OUR connection is healthy (round30).
+    // Our socket down/connecting explains the silence: firing here raced the
+    // authoritative welcome on resume/reconnect -- peerGone broke a live
+    // handhold + queued let-go, then welcome found the partner still there.
+    // Socket-down silence gets a long cap instead (offline for good still
+    // returns the companion to AI); suspended never fires (welcome decides).
+    const sockOpen = !!MP._bc || !!(MP._ws && MP._ws.readyState === 1);
+    if (MP.peerPresent && MP._lastRemoteAt && !MP._suspended &&
+        now - MP._lastRemoteAt > (sockOpen ? 4000 : 20000) && !MP._staleFired) {
       MP._staleFired = true;
       MP._pendingAct = null;   // stale session's queued terminal dies with it
       MP._pendingHandhold = null;
       MP._pendingEmote = null;   // stale session's queued emote dies with it too (round29)
       clearPeer();
-      status('connected');
+      status(sockOpen ? 'connected' : navigator.onLine ? 'reconnecting' : 'offline');
       emit({ t: 'peer-stale', role: other() });
       return;
     }
@@ -524,6 +532,11 @@
         if (!MP._suspended || document.hidden) return;
         MP._suspended = false;
         MP._backoff = 500;
+        // Partner was present when we suspended: welcome is authoritative
+        // for whether they stayed (round30). Restart the silence clock so
+        // the first tick after a long background cannot stale-fire before
+        // welcome lands; empty welcome / no welcome still clears them.
+        if (MP.peerPresent) MP._lastRemoteAt = performance.now();
         connectWs();
       };
       document.addEventListener('visibilitychange', () => {
