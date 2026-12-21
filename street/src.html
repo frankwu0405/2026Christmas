@@ -135,7 +135,7 @@ body.touring .actb{min-height:36px}body.touring .actb.primary{min-height:40px}} 
 .actb.trayrow.primary{min-height:54px;font-size:14.5px}
 .actb.trayrow .ic{width:28px;height:28px;font-size:15px}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261221n">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261221p">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -173,8 +173,8 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=33"></script>
-<script src="assets/invite/invite.js?v=20261221n"></script>
+<script src="memories/memories.js?v=34"></script>
+<script src="assets/invite/invite.js?v=20261221p"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -199,7 +199,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261221o';  // crowd walk action re-enabled on restart (stop-then-walk bind-pose glide), on n; memories v33
+const BUILD = '20261221p';  // intro fixes on Claude sliding o: longer couple hold, password after rotation, Frank beside pavement, shop name not location, real activity completion; memories v34
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -5058,6 +5058,9 @@ window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.i
     ring.material.opacity = .45 + .45 * pu; const rs = 1 + .35 * pu; ring.scale.set(rs, rs, 1); });
   window.__town.guideState = () => guideAt ? [orb.position.x, orb.position.z, orb.visible] : null;
 }
+/* Real activity completion (Frank 2026-12-21): each stop's true completion
+   point calls inviteDone(id); golden ! only then. No dwell proxy. */
+const inviteDone = id => { if (!id) return; try { if (window.__invite && __invite.done) __invite.done(id); } catch (e) {} };
 /* ---------- people: Sydney (the player), Frank beside her, Frank's working replicas, Santa and the caroler ----------
    Models are in street/chars/ (meshopt copies of outfits/modeled, not simplified). They load after the town is up;
    until Sydney arrives the little placeholder walks for her. */
@@ -11410,6 +11413,21 @@ function cineCamMarkOpeningSeen() {
   CINE_CAM.seen = true;
   try { sessionStorage.setItem('xt-opening-v1', '1'); } catch (e) {}
 }
+/* Frank right next to her (Frank 2026-12-21): on the far pavement he walks
+   to a level beside-her mark and stands there, no wandering behind, so the
+   zoom pan and card handover stage smoothly from a known position. */
+window.__town.stageFrankBeside = cb => {
+  if (window.__act && __act.run) { cb && cb(); return; }
+  const rx = Math.cos(face), rz = -Math.sin(face);
+  let mark = null;
+  for (const r of [.9, -.9, 1.1, -1.1]) {
+    const x = P.x + rx * r, z = P.z + rz * r;
+    if (support(x, z, Y) !== null) { mark = [x, z]; break; }
+  }
+  if (!mark || Math.hypot(mark[0] - FR.x, mark[1] - FR.z) < .25) { cb && cb(); return; }
+  runSeq([walkTo({ frk: [mark], frkFace: Math.atan2(P.x - mark[0], P.z - mark[1]) })],
+    () => { heroesIdle(); cb && cb(); }, { checkpoint: false });
+};
 window.__town.handover = cb => {   // Frank physically hands Sydney the invitation card (first character action)
   if (window.__act && __act.run) { cb && cb(); return; }
   runSeq([faceEachOther(.55), par([clipStep('frank', 'present', 1.8, false, 'prop_gift'), clipStep('sydney', 'receive', 1.8, false, 'prop_gift')]), wait(.35)],
@@ -13030,7 +13048,9 @@ function checkoutSeq(item, till = null, opts = {}) {
     ...(hadBags ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
       doStep(() => attachAllBags()),
       wait(.5)] : []),
-  ], () => { ACT.checkoutItems = null; refreshAct(); },
+  ], () => { ACT.checkoutItems = null; refreshAct();
+      if (paid && items.length && items.every(it => it.userData.owned))
+        inviteDone(T === TILLS.plush ? 'plush' : T === TILLS.bake ? 'bake' : (T === TILLS.fashion || T === TILLS.bags) ? 'fashion' : null); },
   { label: 'checkout', checkpoint: true, homeStaff: false,
     /* ✕ recovery, posed (cleanup) + instant backstop (onCancel / force):
        unpaid items placed on the counter go back into the hand that placed
@@ -14131,7 +14151,7 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
       if (ACT.base.frank === 'carrybag') { ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }
       applyCarry(); })] : []),
     staffWalk(c, [[-18.85, -5.7]]), staffFace(c, -17.12, -5.85, .4), staffRelease(c),   // back on her post: slim copy never hops .18 m
-  ], finishHolding(DYN.cafeCup, 'the cocoa'),
+  ], () => { finishHolding(DYN.cafeCup, 'the cocoa')(); if (paid && ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) inviteDone('cafe'); },
   { label: 'cafe-cocoa', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => { servePaidClear(DYN.cafeCup, DYN.cafeCupF); staffHome(c, [DYN.cafeCup, DYN.cafeCupF]);   // Frank's cup too: it stranded at the machine/counter
       const gotS = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney,
@@ -14282,7 +14302,7 @@ function deliverCafe(item, cup, cupF) {
     staffFace(c, -13.95, -1.12, .4),
     doStep(() => say2(item.name + ' · 來了')),
     ...staffPlace(c, prop, CAFE.treatSpot),
-    doStep(() => { treat.delivered = true; servePaidClear(prop); }),   // on her table: the seated session owns it, latch was for the carry window
+    doStep(() => { treat.delivered = true; servePaidClear(prop); inviteDone('cafe'); }),   // on her table: the seated session owns it, latch was for the carry window
     staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3),
     staffFace(c, -14.1, -0.9, .4), staffRelease(c),
   ], () => refreshAct(),
@@ -14300,6 +14320,7 @@ function deliverCafe(item, cup, cupF) {
     onCancel: () => { servePaidClear(prop); if (!treat.delivered && !ACT.held.has(prop) &&
         Math.hypot(prop.position.x - CAFE.treatSpot[0], prop.position.z - CAFE.treatSpot[2]) < .4)
         treat.delivered = true;   // placed, flag step not reached: physical truth, retry must not re-deliver
+      if (treat.delivered) inviteDone('cafe');
       if (paid && !treat.delivered) refundCaption(CAFE_TREAT_PRICE[item.key]);
       if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)   // force-cancel bypassed cleanup routing: home by the north-end lane, never straight through the counter
         staffHome(c, [], c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]]); } });   // paid at the scan, treat went back to the case: money back
@@ -15469,7 +15490,7 @@ function rsvSeatedState() {
       doStep(() => say2('The bill, Frank — NT$2,880 · Frank，帳單 NT$2,880')),
       ...pocketHeldSteps('frank'),   // keepsake in his scan hand tucks away: Frank taps NT$2,880 with a real free hand, never through a keepsake fist
       par([staffPose(c, 'holdReach', .95, 2.3), procStep('frank', scanPose(scanSide), .95, true, 2.3)]),   // reader held out, Frank taps with his free hand: both hands peak together
-      doStep(() => { RSV.paid = true; say2('Tap · 嗶，謝謝'); }),   // latch + beep at the tap peak, before bill/reader return to the bar
+      doStep(() => { RSV.paid = true; inviteDone('dine'); say2('Tap · 嗶，謝謝'); }),   // latch + beep at the tap peak, before bill/reader return to the bar
       wait(1.0),
       wGrab(c, DYN.bill, 'L', [0, -.05, .05], 'prop_tray'),
       staffWalk(c, [APP, ...TO_BAR_BILL], 1.55), staffFace(c, -18.15, -54.75, .45),   // no bartender shake at the bill/reader
@@ -15984,7 +16005,7 @@ spot(16.6, -60.55, WALK, 3.0, '💐 Flowers for Sydney · NT$880', () => {   // 
       say2('For you — Frank 請客 · 給妳'); item.userData.owned = true; ACT.bouquetPaid = false; ACT.staffHold.delete(c); }),   // hers now: held-bouquet record owns refresh, latch retired
     wait(.45),
     ...bagsAttachNowSteps(BAG_PROPS().some(q => ACT.held.get(q)?.person === PEOPLE.frank) || !!ACT.bagsDown),
-  ], finishHolding(item, 'the bouquet'),
+  ], () => { finishHolding(item, 'the bouquet')(); if (ACT.held.get(item)?.person === PEOPLE.sydney) inviteDone('flowers'); },
   { checkpoint: true, homeStaff: false, adoptSpawned: true,
     cleanup: () => [doStep(() => {   // ✕ with the bouquet in Frank's hand: remove the instance, finishHolding only checks Sydney
       if (ACT.held.get(item)?.person === PEOPLE.frank) { detach(item); scene.remove(item); } })],
@@ -16247,7 +16268,7 @@ spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
     ...pay.steps,
     doStep(() => { tapped = true; ACT.sushiPaidPending = n; if (window.__xtSave) __xtSave(); }),   // ✕ during/after the tap: refund said out loud, plates stay unpaid; a refresh in the tap window must not charge Frank twice
     par([procStep('frank', scanPose(pay.side), .8, true, 2.1), staffPose(c, 'holdReach', .8, 2.1)]),   // Frank taps with the freed hand, never Sydney, never the cocoa hand; hands peak together
-    doStep(() => { applied = true; ACT.sushiPaidPending = 0; SUSHI.credit += n; SUSHI.plates = 0; SUSHI.stacked = 0; sushiSyncStack();   // chef clears the stack
+    doStep(() => { applied = true; inviteDone('sushi'); ACT.sushiPaidPending = 0; SUSHI.credit += n; SUSHI.plates = 0; SUSHI.stacked = 0; sushiSyncStack();   // chef clears the stack
       say2('Frank 請客 · Frank pays NT$' + total + ' 嗶，謝謝' + (SUSHI.credit >= 5 ? ' · 可以轉扭蛋了！' : ' · 扭蛋進度 ' + SUSHI.credit + '/5'));
       ACT.staffHold.delete(c); }),   // beep at scan peak
     wait(.9),
@@ -16459,7 +16480,7 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
         doStep(() => { if (!attach(item, PEOPLE.sydney, boxSide, SHOP_META.cookieBox.off, 0, 'prop_gift')) {
             say2('手上沒空 · Hands full — the box stays with the teacher'); return; }   // refused handover: cookies stay on their trays, stage stays box, no phantom boxed state
           resetBakeTrays();   // cookies into the box at handover; fresh dough trays for the next class
-          boxed = true; BAKE.stage = null; say2('裝好了，NT$880 櫃檯結帳 · Boxed — NT$880 at the counter'); }),
+          boxed = true; BAKE.stage = null; inviteDone('bake'); say2('裝好了，NT$880 櫃檯結帳 · Boxed — NT$880 at the counter'); }),
         wait(.5), ...pocketHeldSteps('frank'),   // Frank's pocket take-out tucks away before his apron hang (Sydney's box hand is authored reachHoldL)
         ...bagsAttachSteps(),   // Frank's bags back on beside the island before the apron walk
         walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI }),
@@ -16721,7 +16742,7 @@ for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
       if (ACT.base.frank === 'carrybag') { ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }
       applyCarry(); })] : []),
     staffWalk(c, [[18.4, -52.2]]), staffFace(c, 16.7, -52.6, .4), staffRelease(c),
-  ], finishHolding(DYN.teaCup, name),
+  ], () => { finishHolding(DYN.teaCup, name)(); if (paid && ACT.held.get(DYN.teaCup)?.person === PEOPLE.sydney) inviteDone('tea'); },
   { label: 'tea-order', checkpoint: true, homeStaff: false, cleanup: () => [],
     onCancel: () => { servePaidClear(DYN.teaCup, DYN.teaCupF); staffHome(c, [DYN.teaCup, DYN.teaCupF]);   // a cup left on the counter stays there; the next order carries it back to the sealer
       const gotS = ACT.held.get(DYN.teaCup)?.person === PEOPLE.sydney,
@@ -16890,8 +16911,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
   walkTo({ syd: [[16.95, -8.38]], frk: [[16.9, -7.1]], sydFace: PI / 2, cam: [-.4, .2, 3.4] }),
   ...heroTake('sydney', DYN.boothStrip, 'R', [0, -.12, .06], 'prop_gift'),   // suppress: showitem's allow-list regrew the baked gift box beside the strip
   doStep(() => say2(DYN.boothEars.userData.worn ? '拿到了 · 耳朵先戴著' : '拿到了 · Got the strip')),   // ears stay on; return them at the props counter
-], () => printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney
-    ? setState(holdingState(DYN.boothStrip, 'the photo strip')) : refreshAct(),
+], () => { if (printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney) { inviteDone('booth'); setState(holdingState(DYN.boothStrip, 'the photo strip')); } else refreshAct(); },
   { label: 'photo-booth', checkpoint: true,
     cleanup: () => [curtainStep(false, .4)],
     onCancel: () => {   // runs after done + the Cancelled caption, so these captions win; force-cancel lands here too
@@ -16917,7 +16937,7 @@ spot(16.6, -7.5, WALK, 3.2, '📸 拿拍貼 Take the strip', () => {
     ...heroTake('sydney', DYN.boothStrip, takeSide, [0, -.12, .06], 'prop_gift'),
     doStep(() => { took = ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney;
       if (took) say2('拿到了 · Got the strip'); }),
-  ], () => took ? setState(holdingState(DYN.boothStrip, 'the photo strip')) : refreshAct(),
+  ], () => { if (took) { inviteDone('booth'); setState(holdingState(DYN.boothStrip, 'the photo strip')); } else refreshAct(); },
   { label: 'booth-take-strip', checkpoint: true, cleanup: () => [], homeStaff: false });
 }, () => P.x > 11.8 && DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) &&
   !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag &&
@@ -17092,7 +17112,7 @@ function hotpotSeatedState(phase = {}) {
       ...chefToTable(c), staffFace(c, 14.66, -71.2, .45),
       doStep(() => say2('一共 NT$880 · NT$880 in total')),
       par([staffPose(c, 'holdReach', .8, 2.1), procStep('frank', scanPose(scanSide), .8, true, 2.1)]),   // Frank taps with his free hand, chef holds the reader out; hands peak together
-      doStep(() => { HP.paid = true; HP.stage = 'done'; say2('Frank 請客 · Frank pays NT$880 嗶，謝謝'); }),   // beep at scan peak
+      doStep(() => { HP.paid = true; HP.stage = 'done'; inviteDone('hotpot'); say2('Frank 請客 · Frank pays NT$880 嗶，謝謝'); }),   // beep at scan peak
       wait(.9),
       staffEmote(c, 'bow', 1.4),
       staffWalk(c, LANE_BACK, 1.3), staffFace(c, 14.1, -71.2, .4), staffRelease(c),
@@ -17872,7 +17892,7 @@ function cineStart(k) {
   C.cam = { t: 0, dur: 1.6, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { ...CINE_FILM_CAM } };   // behind the two seats, the room and the screen in view (Frank: watch it in the cinema, not zoomed in)
   tourHoldCrowd(['cinemaSit'], 'film'); if (C.mat) { C.mat.toneMapped = false; C.mat.needsUpdate = true; }
   v.onended = () => { if (C.vid !== v) return;   // the film ends: house lights come up slowly, the end credits roll on loop until they stand up
-    C.state = 'credits'; usherToExitPost(); cineCamReturn(2.4); tourHoldCrowd(null, 'film'); renderer.setPixelRatio(DPR); resize(); refreshAct();   // usher takes the exit post during the credits, ready for the stub; camera eases back to couple framing as the credits begin (Frank 2026-12-21), house lights rising with it; film hold only: tour queue/window hold survives credits (round29); credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
+    C.state = 'credits'; inviteDone('film'); usherToExitPost(); cineCamReturn(2.4); tourHoldCrowd(null, 'film'); renderer.setPixelRatio(DPR); resize(); refreshAct();   // usher takes the exit post during the credits, ready for the stub; camera eases back to couple framing as the credits begin (Frank 2026-12-21), house lights rising with it; film hold only: tour queue/window hold survives credits (round29); credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
     const roll = url => { if (C.vid !== v || C.state !== 'credits') return; v.loop = true; v.src = url; if (MEM.filmRelease && C.k) MEM.filmRelease(C.k); const pr = v.play();   // film blob freed once the credits own the screen
       if (pr && pr.catch) pr.catch(() => { if (C.vid === v) { v.muted = true; const p2 = v.play(); if (p2 && p2.catch) p2.catch(() => {}); } }); };   // a browser that refuses sound without a tap still rolls the credits, silently
     const now = MEM.filmCached && MEM.filmCached('credits'); if (now) roll(now); else MEM.film('credits').then(roll).catch(() => {}); };

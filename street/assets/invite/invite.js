@@ -26,6 +26,7 @@
   var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false };
   try { var saved = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null'); if (saved) state = Object.assign(state, saved); } catch (e) {}
   var returning = !!state.mode;
+  if (!returning && !state.handed) window.__inviteOpening = true; // password veil waits until rotation done (Frank 2026-12-21)
   function save(){ if (window.__xtStaleTab) return; try { if ((localStorage.getItem('xt-fresh-epoch')||'') !== (window.__xtFreshEpoch||'')) { window.__xtStaleTab = true; return; } localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
   function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
     if (state.mode === 'short' && state.extended) list = LONG.slice();
@@ -34,12 +35,13 @@
   function allDone(){ return state.mode && state.midnight && !current(); }
   var nearSaid = {};
   function syncGuide(){
-    var cur = current();
-    if (window.__town && __town.guide) __town.guide(cur && !state.pendingCheck ? cur.at : null);
+    // Frank 2026-12-21: shop NAME told, location not told. No golden glow
+    // guiding her door to door; she wanders and finds it herself.
+    if (window.__town && __town.guide) __town.guide(null);
   }
   function sayHint(prefix){
-    var cur = current(); if (!cur || !cur.hint) return;
-    frankSay((prefix || '') + cur.hint + '，跟著金色光點走就好');
+    var cur = current(); if (!cur) return;
+    frankSay((prefix || '') + '下一站是' + cur.place + '喔，' + cur.task);
   }
 
   /* ---- Frank subtitle bar ---- */
@@ -190,10 +192,12 @@
           (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
         revisitOpts(s);
       } else {
-        // default right column: ? only, next stop never revealed ahead
-        main.innerHTML = '<div class="big-q">?</div><div class="kicker">下一站</div>' +
-          '<div class="task guess">猜猜我們下一站<br>要去哪阿～</div>' +
-          (s.hint ? '<div class="clue-hint">✦ ' + s.hint + '<br><span>跟著門口的金色光點走</span></div>' : '') +
+        // Frank 2026-12-21: tell her the shop name, not where it is.
+        // No guess-next-stop, no directions/glow: she wanders and finds it.
+        main.innerHTML = '<div class="kicker">下一站</div>' +
+          '<div class="place">' + s.place + '</div><div class="gold-line"></div>' +
+          '<div class="task">' + s.task + '</div>' +
+          (s.sub ? '<div class="sub">' + s.sub + '</div>' : '') +
           (list.some(function(x){ return state.done[x.id]; }) ? '<div class="swipe-hint">↓ 滑動可以看去過的地方</div>' : '');
         {
           if (state.mode === 'long' || state.extended) {
@@ -233,7 +237,7 @@
       // Frank tutorial right after he shows the card: light, his voice
       frankSay('這張卡收好喔，線索都在裡面，左邊的點可以點、也可以上下滑');
       frankSay('點左邊紅紅那條合起來，點卡片外面就收小，隨時點它再打開');
-      frankSay('跟著金色光點走就好，不用急，整條街都可以逛');
+      frankSay('卡片會告訴你下一間店的名字，慢慢逛、自己找找看，不用急');
       frankSay('一站玩完卡片會冒金色驚嘆號，點它看看下一站');
     }
   }
@@ -348,28 +352,24 @@
   var dwell = {};
   function markDone(id){
     if (state.done[id]) return;
-    state.done[id] = 1; state.pendingCheck = true; save(); viewStop = null; syncMini(); syncGuide();
+    var wasCurrent = !!(state.mode && current() && current().id === id); // pre-mode activity records silently, no false golden !
+    state.done[id] = 1;
+    if (!wasCurrent) { save(); render({ scrollToCurrent:true }); return; } // real activity done out of order: recorded, no golden ! ambush
+    state.pendingCheck = true; save(); viewStop = null; syncMini(); syncGuide();
     var cur = current();
     if (allDone()) { state.pendingCheck = false; save(); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
       setTimeout(function(){ openCard(); root.classList.add('open'); setTimeout(showGrade, 900); }, 1200);
     } else if (cur) {
-      var prompts = ['都買到了嗎? 我們要前往下一站喽','猜猜我們下一站要去哪阿~','欸?我們等等要去哪，幫我看一下'];
+      var prompts = ['都買到了嗎? 我們要前往下一站喽','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
     }
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   }
-  setInterval(function(){
-    if (!state.mode || state.pendingCheck || !window.__town || !__town.pos) return;
-    var p = __town.pos(), cur = current(); if (!cur || blocked() || Date.now() - goAt < 3000) return;
-    var d = Math.hypot(p[0]-cur.at[0], p[2]-cur.at[1]);
-    syncGuide();
-    if (d < 15 && d > 7 && !nearSaid[cur.id]) { nearSaid[cur.id] = 1; frankSay('快到了，就是前面金色光點那間'); }
-    if (d < 7) dwell[cur.id] = (dwell[cur.id] || 0) + 1;
-    else if (dwell[cur.id] > 20 && d > 11) { dwell[cur.id] = 0;
-      if (cur.id === 'tree' && !state.midnight) triggerMidnight(); else markDone(cur.id); }
-    else if (d > 11) dwell[cur.id] = 0;
-  }, 1000);
+  // Completion is REAL activity only (Frank 2026-12-21): src.html calls
+  // __invite.done(id) at each stop's true completion point. The old
+  // dwell-near-stop-then-leave proxy is gone: standing near a shop and
+  // walking away no longer completes it, and doing the activity does.
   function triggerMidnight(){
     var boom = function(){};
     if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.midnight(boom, function(){}); }); else MEM.midnight(boom, function(){}); }
@@ -377,7 +377,8 @@
   }
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
-    state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini(); syncGuide();
+    var treeCurrent = !!(state.mode && current() && current().id === 'tree');
+    state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent; save(); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
@@ -452,6 +453,7 @@
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
     if (returning || state.handed) {
+      window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
       if (returning) { frankSay('歡迎再次回到聖誕小鎮');
         setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
@@ -459,13 +461,13 @@
     }
     if (!window.__town || !__town.pos) { setTimeout(boot, 600); return; }
     var p0 = __town.pos();
-    if (p0[2] < 8) { waitCineThenHandover(); return; } // restored inside town: no replay of street intro
+    if (p0[2] < 8) { window.__inviteOpening = false; waitCineThenHandover(); return; } // restored inside town: no replay of street intro
     // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
-    var t0 = performance.now(), DUR = 6800; // Frank: beginning pan way too fast — hold on couple, slow rotate, hold town
+    var t0 = performance.now(), DUR = 10400; // Frank: stay longer on Sydney+Frank, slow rotate, hold town; password only after rotation done
     if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
     (function camTick(now){
       var k = Math.min(1, (now - t0) / DUR);
-      var rk = Math.min(1, Math.max(0, (k * DUR - 1200) / 4600)); // 1.2s face couple, 4.6s rotate, 1s hold town
+      var rk = Math.min(1, Math.max(0, (k * DUR - 3200) / 5600)); // 3.2s face couple, 5.6s rotate, 1.6s hold town
       var e = rk*rk*(3-2*rk);
       var p = __town.pos(), cx = p[0], cz = p[2];
       var ang = Math.PI * e; // north of couple (facing them) -> south behind them (town ahead)
@@ -473,7 +475,7 @@
       __town.cam(cx + Math.sin(ang) * r * .55, 1.7 + 1.5 * e, cz - Math.cos(ang) * r,
                  cx, 1.15 + .8 * e, cz - 6 * e);
       if (k < 1) requestAnimationFrame(camTick);
-      else { __town.cam(); if (__town.setMemLock) __town.setMemLock(false, 'invite-opening'); waitCodeThenZebra(); }
+      else { __town.cam(); if (__town.setMemLock) __town.setMemLock(false, 'invite-opening'); window.__inviteOpening = false; waitCodeThenZebra(); }
     })(t0);
   }
   function waitCodeThenZebra(){
@@ -496,8 +498,13 @@
       if (window.__act && (__act.run || __act.handhold)) return;
       if (p[2] < 7.8 && Math.abs(p[0]) < 9) { // both feet on far pavement
         clearInterval(iv);
-        if (window.__cine && !__cine.state().active && !__cine.state().seen) __cine.start('opening');
-        waitCineThenHandover();
+        // Frank stands right next to her on the pavement first (no wandering
+        // behind), so zoom pan + handover staging is smooth.
+        var begin = function(){
+          if (window.__cine && !__cine.state().active && !__cine.state().seen) __cine.start('opening');
+          waitCineThenHandover();
+        };
+        if (window.__town && __town.stageFrankBeside) __town.stageFrankBeside(begin); else begin();
       }
     }, 250);
   }
