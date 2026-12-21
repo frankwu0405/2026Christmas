@@ -297,11 +297,20 @@
     }, 400);
   }
   var cardOpenedOnce = false;
-  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on','expand');
+  // Overlay movement lock, film/concessions-menu pattern: WASD/arrows (and
+  // stick) must not walk her behind the open card/grade. Refcounted by
+  // source in src, so closing the grade never unlocks a still-open card.
+  function overlayLock(on, src, tries){
+    if (window.__town && __town.setMemLock) { __town.setMemLock(on, src); return; }
+    if (on && (tries || 0) < 10) setTimeout(function(){
+      var el = src === 'invite-grade' ? grade : root;
+      if (el.classList.contains('on')) overlayLock(on, src, (tries || 0) + 1); }, 600); // module may lag boot; bounded retry, only while still open
+  }
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on','expand'); overlayLock(true, 'invite-card');
     setTimeout(function(){ root.classList.remove('expand'); }, 900);
     mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
-  var closing=false; function closeCard(){ if(closing) return; closing=true; if(!root.classList.contains('on')){closing=false;mini.classList.add('on');syncMini();return;}
-    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');mini.classList.add('on');syncMini();};
+  var closing=false; function closeCard(){ if(closing) return; closing=true; if(!root.classList.contains('on')){closing=false;overlayLock(false,'invite-card');mini.classList.add('on');syncMini();return;}
+    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');overlayLock(false,'invite-card');mini.classList.add('on');syncMini();}; // lock held through flip-close/put-away, released when the card is actually gone
     if(root.classList.contains('open')){ flipClosed(); setTimeout(function(){root.classList.add('putaway');setTimeout(finish,520);},1300); }
     else { root.classList.add('putaway'); setTimeout(finish,520); } }
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
@@ -395,7 +404,7 @@
   spine.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spine.onclick(); } };
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
-    if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(); return; }
+    if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); overlayLock(true, 'invite-card'); mini.classList.remove('on'); render(); return; }
     openCard(); setTimeout(function(){ if (root.classList.contains('on') && !closing) flipOpen(); }, 480); // expand closed cover first, then hinge flip
   };
 
@@ -410,7 +419,7 @@
     var cur = current();
     if (allDone()) { state.pendingCheck = false; save(); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
-      setTimeout(function(){ openCard(); flipOpen(); setTimeout(showGrade, 900); }, 1200);
+      setTimeout(function(){ autoGrade(0); }, 1200); // deferred below: never ambush mid-sequence/seated
     } else if (cur) {
       var prompts = ['都買到了嗎? 我們要前往下一站喽','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
@@ -434,6 +443,19 @@
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
 
+  // Auto-grade only (manual 打分數 tap is immediate): wait until no sequence
+  // is running and no lockMove state (seated/riding/queue) holds her, so the
+  // card+grade never ambush the final stop's own beat. Bounded poll; if it
+  // expires she can still open the card and tap 打分數 herself.
+  function autoGrade(tries){
+    if (state.graded || grade.classList.contains('on')) return;
+    var a = window.__act;
+    if (a && (a.run || (a.state && a.state.lockMove))) {
+      if ((tries || 0) < 600) setTimeout(function(){ autoGrade((tries || 0) + 1); }, 1000);
+      return;
+    }
+    openCard(); flipOpen(); setTimeout(showGrade, 900);
+  }
   /* ---- grade card ---- */
   var QUESTIONS = [
     ['今天有幫你提東西嗎?', '有', '都我自己提'],
@@ -448,7 +470,7 @@
     ['不及格', '欸?? 好啦好啦，那你去找本人算帳', 0]
   ];
   function showGrade(){
-    grade.classList.add('on');
+    grade.classList.add('on'); overlayLock(true, 'invite-grade');
     var qi = 0;
     function shell(inner){
       grade.innerHTML = '<img class="head" src="'+BASE+'frank-head-288.png"><div class="scallop"></div>' +
@@ -472,7 +494,7 @@
                           : '不滿意這個男朋友? 把這個連結傳給他，叫他自己來陪你逛哈哈哈';
       shell('<div class="gline">' + s[1] + '</div><div class="gline">' + linkLine + '</div>' +
         '<div class="gopts"><button class="gopt picked" id="g-share">傳給他</button><button class="gopt" id="g-skip">先不要</button></div>');
-      grade.querySelector('#g-skip').onclick = function(){ state.graded = true; save(); grade.classList.remove('on'); render(); };
+      grade.querySelector('#g-skip').onclick = function(){ state.graded = true; save(); grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); }; // card lock (if open) still holds until the card itself closes
       grade.querySelector('#g-share').onclick = function(){
         var room = Math.random().toString(36).slice(2,8);
         var base = location.origin + location.pathname.replace(/(street|multiplayer)\/?(index\.html)?$/, '');
@@ -493,7 +515,7 @@
   function fontsReady(cb){ var done=false; var go=function(){if(!done){done=true;cb();}}; try{ Promise.all([document.fonts.load('62px "Great Vibes"'),document.fonts.load('16px "LXGW WenKai TC"')]).then(go); setTimeout(go,1800);}catch(e){go();} }
   function presentCard(){
     state.handed = true; save(); fontsReady(function(){
-    root.classList.add('on','rise'); document.body.classList.add('invite-open'); render();
+    root.classList.add('on','rise'); document.body.classList.add('invite-open'); overlayLock(true, 'invite-card'); render();
     setTimeout(function(){ root.classList.remove('rise'); }, 1100); });
   }
   function handoverThenCard(){

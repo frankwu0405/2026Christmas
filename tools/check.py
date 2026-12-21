@@ -1820,6 +1820,34 @@ def main():
           "verifier1222: 再約一次 repoints __invite.state (no stale done.tree)")
     check("bags/*.png (6 textures)" in (repo / "ASSETS.md").read_text(encoding="utf-8"),
           "verifier1222: ASSETS ledger row for bag pack textures")
+    # Overnight inspector fixes 2026-12-22: paid-item put-back truth, named
+    # hands-full refusals, bunny-ears refund, card lock + deferred grade.
+    for needle, why in [("item.userData.owned = true; item.userData.putBack = null; ACT.bouquetPaid = false",
+                         "paid bouquet handover clears put-back (no silent NT$880 loss)"),
+                        ("boxed = her baked cookies, not shelf stock",
+                         "boxed cookie box clears put-back"),
+                        ("() => refundCaption(65)",
+                         "paid tea put-back refunds per cup NT$65"),
+                        ("then join the queue",
+                         "Etoile queue-tail hands-full refusal names blocker"),
+                        ("then go in the booth",
+                         "photo-booth entry hands-full refusal names blocker"),
+                        ("then wave or ride",
+                         "carousel wave/ride hands-full refusal names blocker"),
+                        ("let earsPaidNow = false",
+                         "bunny ears refund keyed to real tap, not pre-tap latch"),
+                        ("if (refund) refundCaption();",
+                         "bunny ears paid-not-worn refund caption, no invented price"),
+                        ("src === 'invite-card'",
+                         "memLock reconcile knows invite card/grade sources")]:
+        check(needle in src, f"overnight1222: {why}", needle[:70])
+    for needle, why in [("overlayLock(true, 'invite-card')",
+                         "open card takes memLock source (no WASD behind card)"),
+                        ("overlayLock(false,'invite-card')",
+                         "close card releases memLock source"),
+                        ("function autoGrade(tries)",
+                         "auto-grade defers until no run/lockMove, bounded poll")]:
+        check(needle in invite_js, f"overnight1222: {why}", needle[:70])
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
