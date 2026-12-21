@@ -863,8 +863,8 @@ def main():
     # the arch photo spot stays so the town keeps its photo life.
     check("[0, -54.7," not in src and "[0, -51.6]" not in src,
           "street tree-npcs: no stationed photo pair/photographer in front of the big tree")
-    check("[0, 1.7, [[0, 5.3], [-1.7, 4.7], [1.7, 4.7]]]" in src,
-          "street tree-npcs: arch photo spot kept (town not depopulated)")
+    check("[0, 1.7, [[0, 5.3], [-1.7, 4.7], [1.7, 4.7]]]" not in src,
+          "street gate-npcs: arch photo pair/photographer deleted (Frank 2026-12-21, gate clear for handover)")
     check("'tree-photo': { dur: 5.6, flashAt: 3.4, flashPos: [2.3, 1.75, -52.4], keys:" in src,
           "street tree-npcs: tree-photo cine keys/flash unchanged, kind-hold dropped with the pair")
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
