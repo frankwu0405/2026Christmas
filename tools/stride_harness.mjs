@@ -106,7 +106,7 @@ const REQUIRED = [
   [/this\.acts\.run\.time = warpRunPhase\(this\.phase, this\.kind === 'her'\)/, 'Person run warp (slide2)'],
   [/function crewLoco\(c, sp, dt\)/, 'crewLoco turn-shuffle driver'],
   [/crewLoco\(c, clamp\(c\.avx \* Math\.sin\(c\.ry\) \+ c\.avz \* Math\.cos\(c\.ry\)/, 'waiterSlide signed stride'],
-  [/s\.dur = Math\.max\(dur, Math\.abs\(angDiff\(r0, t\)\) \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : \.9\)\)/, 'staffFace peak omega .55 gesture / 1.35 shuffle (round22 was 2.55)'],
+  [/s\.dur = ang < \.12 \? \.08[\s\S]{0,220}: Math\.max\(dur, ang \/ \(c\.p && \(c\.p\.busy > 0 \|\| c\.p\.held\) \? \.37 : \.9\)\)/, 'staffFace peak omega .55 gesture / 1.35 shuffle + .12 facing deadband (round22 was 2.55; cinema stageA parking)'],
   // slide2-crew: arrival settle-under-gesture, crowd clip settle, Person lateral, skip copy
   [/_locoSettle = true/, 'Person fadeLoco keeps walk for settle-under-gesture (slide2-crew)'],
   [/if \(!layered && this\._locoSettle && this\.cur !== 'loco'/, 'shops-slide Person settle heroes+crew counter arrival'],

@@ -2647,7 +2647,17 @@ const CZ0 = az0 + .65, CZ1 = az1 - .65, CX0 = 11.65, CXW = 23, CX1 = 35.35, ZM =
   add('trim', box(1.0, 1.1, 5).translate(19.5, CF + .55, ZM), '#b3202c'); add('gloss', box(1.1, .06, 5.1).translate(19.5, CF + 1.13, ZM), GOLD); BLK.push([18.9, 20.1, ZM - 2.6, ZM + 2.6, CF - .2, CF + 1.3]);
   for (let i = 0; i < 5; i++) { if (i === 1) continue;   // hero bucket's slot stays empty, no static twin
     add('trim', box(.22, .22, .22).translate(19.4, CF + 1.27, ZM - 1.8 + i * .9), i % 2 ? '#f4efe6' : '#c41f2e'); add('trim', sph(.15, 8, 6).scale(1, .6, 1).translate(19.4, CF + 1.42, ZM - 1.8 + i * .9), '#f6e3a8'); }
-  PROPS.push(['popcorn-kettle.glb', 20.65, CF, ZM + 1.9, 1.42, -PI / 2]); // kettle on the floor behind the counter's north end, glass front to the lobby (was floating east of the counter top in the usher lane)
+  // kettle on its own stand cabinet behind the counter's north end (Frank
+  // 2026-12-21: machine on the floor; originally counter-height but floating
+  // east of the counter top, then dropped to the floor in 4326be2). Cabinet
+  // top CF+.98, kettle 1.18 tall to CF+2.16, glass front to the lobby;
+  // seller lane mark (20.65, ZM+1.15) and bucket home inside the glass keep
+  // their xz, only the bucket height follows the kettle up.
+  add('trim', box(.86, .92, .92).translate(20.65, CF + .46, ZM + 1.9), '#7a1622');
+  add('gloss', box(.94, .06, 1.0).translate(20.65, CF + .95, ZM + 1.9), GOLD);
+  add('trim', box(.7, .1, .76).translate(20.65, CF + .05, ZM + 1.9), '#1a1014');
+  BLK.push([20.35, 20.95, ZM + 1.55, ZM + 2.25, CF - .2, CF + 1.0]);   // inset from the cabinet faces: seller arrival probe at ZM+1.15 stays clear
+  PROPS.push(['popcorn-kettle.glb', 20.65, CF + .98, ZM + 1.9, 1.18, -PI / 2]);
   PROPS.push(['card-reader.glb', 19.15, CF + 1.16, ZM - 1.25, .17, -PI / 2]);   // .6 ahead, .35 to Sydney's left: the free (non-ticket) hand lands on it
   // menu screens over the concessions counter, facing the customer (west) — not over the ticket counter
   { const c = cv(2048, 256), g = c.getContext('2d');
@@ -4793,6 +4803,23 @@ function frame() {
     // actual ground speed (after collision) drives the stride, never the stick
     const inst = dt > 0 ? Math.hypot(P.x - ox, P.z - oz) / dt : 0;
     PV.sp += (inst - PV.sp) * Math.min(1, dt * 14);
+    { // stuck watchdog: pushing hard, going nowhere, and already inside a
+      // collider/support ring (seat row, counter ring, body pin) -- shuffle
+      // to the nearest real support within 1 m, stick direction preferred.
+      // Never fires from honest ground (support non-null), so it cannot
+      // tunnel a wall she is merely leaning on; seated/seq states zero dv.
+      if (mag > .5 && (dvx || dvz) && inst < .04 && support(P.x, P.z, Y) === null) {
+        if ((PV.stuckT = (PV.stuckT || 0) + dt) > 1.2) { PV.stuckT = 0;
+          const dl = Math.hypot(dvx, dvz) || 1, ux = dvx / dl, uz = dvz / dl;
+          let best = null, bs = 1e9;
+          for (const r of [.4, .7, 1.0]) for (let i = 0; i < 16; i++) { const a = i / 16 * 2 * PI,
+              nx2 = P.x + Math.sin(a) * r, nz2 = P.z + Math.cos(a) * r, h2 = support(nx2, nz2, Y);
+            if (h2 === null) continue;
+            const score = r - (Math.sin(a) * ux + Math.cos(a) * uz) * .35;
+            if (score < bs) { bs = score; best = [nx2, nz2, h2]; } }
+          if (best) { P.x = best[0]; P.z = best[1]; Y = vy = best[2]; PV.x = PV.z = PV.sp = 0;
+            if (typeof refreshAct === 'function') refreshAct(); } } }
+      else PV.stuckT = 0; }
     if (PV.sp > .5) hideHint();   // she has demonstrably learned the stick
     moving = PV.sp > .12;
     // face the DESIRED direction at a real pivot rate: facing the velocity
@@ -5859,7 +5886,7 @@ function crewUpdate(dt) {
       if (c.p && !c._hw) { c._hw = true; if (c.copy && c.copy._impPh !== undefined) { c.p.phase = (((c.copy._impPh / 2) % 1) + 1) % 1; c.copy._crewPh = c.p.phase; }   // TRANSITION: capped copy gait settled/shuffled while crew phase froze split; lane start sync snapped copy feet up to ~11 cm
       c.p.busy = 0; c.p.held = null; c.vel = 0; c.blockedT = 0; c.detourT = 0; c._pt = null; c._detourN = 0; c.avHx = undefined; }   // no c.on gate: capped-out start skipped the busy/held clear and loco early-returned while crMove translated the body
       c.turnUsed = 0;   // crew turn budget resets per slice like the crowd's, or a returning usher glides sideways
-      if (crMove(c, tx, tz, dt, 1.05 * clamp((c.h || 1.76) / 1.76, .82, 1.05), .07)) c.homeWalk.shift();
+      if (crMove(c, tx, tz, dt, 1.05 * clamp((c.h || 1.76) / 1.76, .82, 1.05), c.homeWalk.length > 1 ? .30 : .14)) c.homeWalk.shift();   // lane points flow, final post settles .14 out: exact .07 on every point orbited corners/posts (scan parking)
       if (c.p) crewLoco(c, locoSpSigned(c), dt);   // loco even while capped out: phase must advance or the visible slim copy (synced from crew phase) glides frozen-legged the whole lane home
       if (!c.homeWalk.length) { c.homeWalk = null; c._hw = false; c.moving = 0; c.vel = 0; c.avx = 0; c.avz = 0; if (c.p) crewLoco(c, 0, dt); }   // stale moving/av fed ambient crewLoco(0) a lateral creep at the static post (march-in-place)   // round20 settle-step, no idle fade-drag (see staffWalk end)   // no c.ry=homeRy snap (up to a half-turn in one frame): standing branch eases home with turn-shuffle, copy eases likewise
       if (c.copy && c.copy.obj && c.on && c.p) c.copy.obj.visible = false;   // no slim twin left standing at her post
@@ -11520,7 +11547,8 @@ function standUp(who, outPos, yT = WALK) {
 /* --- staff movement: crew members walk their real lanes (barista behind the
    counter, waiter through the reserved-room door) instead of gesturing in place --- */
 ACT.staffHold = new Set();
-function staffWalk(c, pts, speed = 1.05) { speed = Math.min(speed, 1.05) * clamp((c.h || 1.76) / 1.76, .82, 1.05);   // 1.18 cap was 2.86 steps/s on the .82 m cycle; lanes still finish via dyn extension
+function staffWalk(c, pts, speed = 1.05, arrFinal = .07) {   // arrFinal: authored arrival radius for the last mark (scan usher parks .16 out, never orbits an exact mark inside a hero's separation ring)
+  speed = Math.min(speed, 1.05) * clamp((c.h || 1.76) / 1.76, .82, 1.05);   // 1.18 cap was 2.86 steps/s on the .82 m cycle; lanes still finish via dyn extension
   let w = null, total = 1;
   return { isWalk: true, dyn: () => (w && w.i < w.pts.length && ACT.t < total + 12) ? ACT.t + .5 : total,   // deadline: blocked lane ends step, never date; finish the lane however long steering round people took
     start() { ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); c.homeWalk = null; c._hw = false; c.on = true;   // stale ambient homeWalk must not resume from wherever a sequence leaves him
@@ -11536,14 +11564,14 @@ function staffWalk(c, pts, speed = 1.05) { speed = Math.min(speed, 1.05) * clamp
       { const [gx, gz] = w.pts[w.i], gd = Math.hypot(gx - c.x, gz - c.z), last = w.i === w.pts.length - 1;
         if (w.bestI !== w.i) { w.bestI = w.i; w.best = gd; w.noProg = 0; }
         if (gd < w.best - .03) { w.best = gd; w.noProg = 0; }
-        else if ((w.noProg += dt) > 3.5) {   // circling / orbiting a mark: never wander round and round
+        else if ((w.noProg += dt) > (last ? 2.2 : 3.5)) {   // circling / orbiting a mark: never wander round and round (final mark bounded tighter: parking is a beat, not a process)
           if (!last || gd < .85 || !Number.isFinite(gd) || ++w.retries > 2) { w.i++; w.noProg = 0; if (w.i >= w.pts.length) return; }   // near enough to serve, or a lane point: move on
           else { c.detourT = 0; c.blockedT = 0; c._pt = null; c._detourN = 0; w.noProg = 0; w.best = gd; } } }   // far final mark: drop the detour, head straight again (people stay solid in crMove)
       const [tx, tz] = w.pts[w.i];
       // same people-aware steering as the crowd: round heroes/queues/bartender, never through them
       if (typeof crMove === 'function') { const n = Math.max(1, Math.ceil(dt / .05));   // substep under skip fast-forward
         for (let i = 0; i < n && w.i < w.pts.length; i++) { c.turnUsed = 0;   // turn budget is per crMove dt slice, never spent for the whole session
-          if (crMove(c, w.pts[w.i][0], w.pts[w.i][1], dt / n, speed, w.i === w.pts.length - 1 ? .07 : .30)) w.i++; }   // lane points are flow, not marks to orbit: .07 exact on every waypoint made staff circle table corners
+          if (crMove(c, w.pts[w.i][0], w.pts[w.i][1], dt / n, speed, w.i === w.pts.length - 1 ? arrFinal : .30)) w.i++; }   // lane points are flow, not marks to orbit: .07 exact on every waypoint made staff circle table corners
         crewLoco(c, locoSpSigned(c), dt);
         return; }
       const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
@@ -11562,7 +11590,9 @@ const staffFace = (c, tx, tz, dur = .5) => { let r0 = 0, t = 0;   // target angl
   const s = step(dur, (k, dt) => { c.ry = r0 + angDiff(r0, t) * ease(k);
       if (c.p) crewLoco(c, 0, dt || .016); },   // turn-shuffle legs under any clip: loco gates non-layered busy/held itself, layered serve/sell shuffles through the turn (was: after a clip, no loco call at all = pivot on frozen legs)
     () => { r0 = c.ry; t = Math.atan2(tx - c.x, tz - c.z);
-      s.dur = Math.max(dur, Math.abs(angDiff(r0, t)) / (c.p && (c.p.busy > 0 || c.p.held) ? .37 : .9));   // round20: ease peak omega =1.5*divisor -- .37 peaks .55 under gesture; round22 shuffle case 1.7->.9 peaks 1.35 (was 2.55, tangential .43 m/s, 70deg/yaw-step at every cafe/tea/till face-back; crowd layered cap is 1.2)
+      const ang = Math.abs(angDiff(r0, t));
+      s.dur = ang < .12 ? .08   // facing deadband: already facing them, one eased micro-turn, never a full beat of parking spin
+        : Math.max(dur, ang / (c.p && (c.p.busy > 0 || c.p.held) ? .37 : .9));   // round20: ease peak omega =1.5*divisor -- .37 peaks .55 under gesture; round22 shuffle case 1.7->.9 peaks 1.35 (was 2.55, tangential .43 m/s, 70deg/yaw-step at every cafe/tea/till face-back; crowd layered cap is 1.2)
       ACT.staffHold.add(c); if (ACT.seqStaff) ACT.seqStaff.add(c); });
   return s; };
 const staffRelease = c => doStep(() => ACT.staffHold.delete(c));
@@ -13096,7 +13126,7 @@ dynProp('cookieBox', g => { g.add(dynBox(.36, .14, .28, '#fbeef0', 0, .07, 0), d
   [-16.75, WALK + 1.06, -42.55]);                                        // display box on the counter south of the register; pickups spawn instances
 dynProp('popcorn', g => { g.add(dynCyl(.135, .095, .26, '#fbf6ef', 0, .13, 0), dynCyl(.14, .12, .07, '#c41f2e', 0, .225, 0));
   for (let i = 0; i < 9; i++) g.add(dynSph(.042, '#f6e2b0', Math.cos(i * 2.4) * .07, .285 + (i % 3) * .02, Math.sin(i * 2.4) * .07)); },
-  [20.65, CF + .70, ZM + 1.9]);                                        // inside the kettle: the fresh bucket's real origin, seller fetches it from there (no arc from the counter display slot)
+  [20.65, CF + 1.48, ZM + 1.9]);                                        // inside the kettle (on its stand cabinet, base CF+.98): the fresh bucket's real origin, seller fetches it from there (no arc from the counter display slot)
 dynProp('hotdog', g => { g.add(dynBox(.09, .05, .26, '#f0d0a0', 0, .03, 0));
     const s = new THREE.Mesh(new THREE.CapsuleGeometry(.032, .2, 3, 8), dynMat('#c46a3a')); s.rotation.x = PI / 2; s.position.y = .065; g.add(s); },
   [19.55, CF + 1.16, ZM + 1.6]);                                       // in front of the hot-dog case
@@ -14728,7 +14758,7 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
       else yieldT = 0;
       const n = Math.max(1, Math.ceil(dt / .05));
       const finalSettle = tgtArc >= L - .01 && Math.hypot(wx - c.x, wz - c.z) < .8;
-      for (let i = 0; i < n; i++) { c.turnUsed = 0; crMove(c, wx, wz, dt / n, speed, finalSettle ? .07 : .30); }   // waypoint-flow until the lane end: final-approach braking (.07) capped him ~.77 m/s under a 1.33 m/s clock
+      for (let i = 0; i < n; i++) { c.turnUsed = 0; crMove(c, wx, wz, dt / n, speed, finalSettle ? .14 : .30); }   // final settle .14: exact .07 inside the following heroes' separation ring orbited the lane end   // waypoint-flow until the lane end: final-approach braking (.07) capped him ~.77 m/s under a 1.33 m/s clock
       const project = (get, set) => {   // heroes slide round bodies on the lane, same hard radius as free roam, twice for squeezes
         for (let pass = 0; pass < 2; pass++) for (const e of [...CROWD, ...CREW.filter(v => v.path || v.ring)]) {
           if (e.tourHold || (e.crew && e.crew === c) || Math.abs((e.y || 0) - y) > 2) continue;
@@ -17223,7 +17253,7 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     arrivedOrCancel(holderWho, 18.95, gateZ),
     arrivedOrCancel(holderWho === 'frank' ? 'sydney' : 'frank', 18.95, partnerZ,
       holderWho === 'frank' ? '等 Sydney 過來 · Wait for Sydney' : '等 Frank 過來 · Wait for Frank', 2.0),
-    staffWalk(c, [[19.85, -70.8]], 1.35),   // usher is already stationed at the gate: one step west to Sydney, collection in plain sight
+    staffWalk(c, [[20.02, -70.8]], 1.35, .16),   // authored parking mark 1.07 m from the holder (outside her .92 hero-separation ring; the old 19.85 mark sat inside it and she orbited/spun ~6 s parking), arrival radius .16, then one eased face in the greet
     ...staffGreet(c, 18.95, -70.8, 'Tickets, please · 請出示票', 'Tickets, please · 請出示票'),
     ...(!heldSide ? pocketHeldSteps(holderWho) : []),   // Scan is pocket-exempt: item+keepsake pockets the keepsake inside first (round37)
     ...(takeSide && !heldSide ? [procStep(holderWho, holderOther ? (takeSide === 'L' ? 'pocketLHoldR' : 'pocketRHoldL') : (takeSide === 'L' ? 'pocketL' : 'pocketR'), .45, false, .9),
@@ -17234,8 +17264,8 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
       DYN.ticket.userData.pocketed = false; DYN.ticket.userData.pocketedIn = null;
       ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.visible = true;
       say2('Staff collect the tickets · 工作人員收票'); }),   // baked ticket off while the DYN ticket is in her hand, even mid-usher-clip
-    wait(.85),   // hold the collected tickets up a beat: the collection itself must be seen, not blink past
-    staffEmote(c, 'usher', 1.2),   // the usher herself, not nearest-cinema-to-her-post (that is the seller once she has led them to the door)
+    wait(.5),   // hold the collected tickets up a beat: the collection itself must be seen, not blink past
+    staffEmote(c, 'usher', .9),   // the usher herself, not nearest-cinema-to-her-post (that is the seller once she has led them to the door)
     staffPose(c, 'pullchair', .55, 1.0),   // both hands to the ticket for the tear (usher clip alone is one hand + palm-out)
     doStep(() => say2('Tearing the stub · 撕下票根')),
     par([staffPose(c, 'reach', .45, .9),
@@ -17246,13 +17276,13 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
     leadFollow(c, [[20.6, -68.8], [21.9, -66.35]], 1.12, CF, false),   // heroes follow in her lane up the foyer
     staffFace(c, 23, -66.35, .45),          // gesture AT the door leaf (east), not SW
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', 1); }),   // Sydney holds the DYN ticket: no baked ticket regrows for the gesture
-    staffEmote(c, 'usher', 1.2),
+    staffEmote(c, 'usher', .9),
     doStep(() => { if (c.p) suppressCount(c.p.propOff, '*', -1); }),
     doStep(() => say2('Your seats are just inside · 座位就在裡面')),
     walkTo({ syd: [[20.95, -66.35, CF]], frk: [[20.95, -67.3, CF]],
       sydFace: PI / 2, frkFace: PI / 2 }),
     doStep(() => say2('Enjoy the film · 觀影愉快')),
-    doStep(() => { c.homeWalk = [[22.25, -70], [20.65, -71.0], [20.35, -70.8]]; c._hw = false; ACT.staffHold.delete(c); }),   // heroes free now; she walks the offset return lane home ambiently
+    doStep(() => { c.homeWalk = [[22.25, -70], [20.65, -71.0], [20.35, -70.8]]; c._hw = false; c.homeRy = -PI / 2; ACT.staffHold.delete(c); }),   // heroes free now; she walks the offset return lane home ambiently
   ], () => refreshAct(),
   { label: 'scan', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => {
@@ -17262,6 +17292,18 @@ spot(18.6, -70.8, CF, 2.9, '📲 Scan the tickets', () => {   // gate north of c
       restoreHeldState(); } });   // combo in both hands: concessions keep their holding state past the pocketed ticket
 }, () => (ACT.held.has(DYN.ticket) || DYN.ticket.userData.pocketed) && !DYN.ticket.userData.scanned && P.x < 20.1 && P.z > -72.6,
   { hands: 'any' });   // usher collects from hand or pocket, whatever else the four hands hold; foyer side
+/* Usher exit post (Frank 2026-12-21): she pre-positions beside the exit
+   door while the credits roll / they stand / they walk out, offset clear of
+   the couple's exit marks (syd 21.7,-66.35 / frk 21.9,-67.15; post is 1.1 m
+   from Sydney's mark, clear of the leaf arc), so the stub collect + goodbye
+   happen immediately instead of after a 5.6 m walk from the ticket gate
+   while the couple waits in the foyer. Ambient homeWalk: heroes stay free. */
+const USHER_EXIT_POST = [20.95, -65.55];
+const usherToExitPost = () => { const u = staffAtPost('usher') || staffAt('cinema', 20.35, -70.8);
+  if (!u || ACT.staffHold.has(u)) return;
+  if (Math.hypot(u.x - USHER_EXIT_POST[0], u.z - USHER_EXIT_POST[1]) < .3) return;
+  u.homeWalk = (u.z < -68.8 ? [[20.6, -68.8]] : []).concat([[...USHER_EXIT_POST]]);
+  u._hw = false; u.homeRy = Math.atan2(21.7 - USHER_EXIT_POST[0], -66.35 - USHER_EXIT_POST[1]); };   // waiting facing the couple's exit mark, not the wall
 /* Frank holds the auditorium door. Regression guard: this must stay
    available whatever either hero is holding. The old hands gate only
    allowed Frank free-or-bags-only, so after the hand-over / trash
@@ -17289,10 +17331,11 @@ const doorCancel = (heldR, exiting) => () => { const split = (P.x > 23.2) !== (F
 spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
   const sydIn = P.x > 23.2, frkIn = FR.x > 23.2, split = sydIn !== frkIn;
   const usher = sydIn ? (staffAtPost('usher') || staffAt('cinema', 20.35, -70.8)) : null;   // staff gather the stub on the way out
+  if (sydIn) usherToExitPost();   // she walks to the exit post while Frank holds the door, not after it closes
   const heldR = doorHeldR();
-  const frankMark = inside => inside ? [24.8, -67.7, CF] : [22.35, -67.05, CF];
-  const sydMark = inside => inside ? [25.1, -66.1, CF] : [21.7, sydIn ? -66.35 : -66.0, CF];
-  const setDownAt = frkIn ? [24.7, CF, -68.3] : [22.2, CF, -67.75];   // beside him, clear of her path + leaf arc
+  const frankMark = inside => inside ? [24.5, -67.55, CF] : [22.35, -67.05, CF];   // inside marks west of seat row 1 (BLK x24.95..25.75): the old syd [25.1,-66.1] sat INSIDE the row collider and frank [24.8,-67.7] inside its .3 support ring -- she landed pinned in the seats, sit gate (x<25.2) one overshoot from vanishing (Frank soft-lock 2026-12-21)
+  const sydMark = inside => inside ? [24.5, -66.2, CF] : [21.7, sydIn ? -66.35 : -66.0, CF];
+  const setDownAt = frkIn ? [24.55, CF, -68.25] : [22.2, CF, -67.75];   // beside him, clear of her path + leaf arc
   const noCancel = steps => steps.map(st => Object.assign(st, { noCancel: true }));
   runSeq([
     walkTo({ frk: [frankMark(frkIn)], syd: [sydMark(sydIn)],
@@ -17310,10 +17353,11 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
       doStep(() => doorReattach(heldR)), wait(.4)]) : []),   // picked back up before he follows her through (or stays, when split)
     ...(split ? [] : [Object.assign(walkTo(sydIn
         ? { frk: [[21.9, -67.15, CF]], frkFace: -PI / 2 }
-        : { frk: [[23.9, -67.0, CF], [24.8, -67.7, CF]], frkFace: PI / 2 }), { noCancel: true })]),   // both beyond the closing leaf's arc
+        : { frk: [[23.9, -67.0, CF], [24.5, -67.55, CF]], frkFace: PI / 2 }), { noCancel: true })]),   // both beyond the closing leaf's arc
     Object.assign(doorSwing(0, 1.1), { noCancel: true }),
     ...(sydIn && (DYN.ticket.userData.pocketed || DYN.ticket.userData.scanned || ACT.held.get(DYN.ticket)?.person === PEOPLE.sydney) ? noCancel([
-      staffWalk(usher, [[20.65, -71.0], [20.6, -68.8], [20.95, -65.55]], 1.35),
+      staffWalk(usher, () => Math.hypot(usher.x - 20.95, usher.z + 65.55) < .35 ? [[20.95, -65.55]]
+        : usher.z < -68.8 ? [[20.65, -71.0], [20.6, -68.8], [20.95, -65.55]] : [[20.95, -65.55]], 1.35, .16),   // lazy lane from wherever the pre-positioning got her; arrival radius .16, no parking orbit beside the couple
       staffFace(usher, 21.7, -66.35, .45),
       doStep(() => say2('Stub, please · 票根給我回收就好')),
       ...(() => { const holder = ACT.held.get(DYN.ticket)?.person;
@@ -17336,7 +17380,7 @@ spot(21.9, -66.35, CF, 3.4, '🚪 Frank holds the door', () => {
           ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.ticket); DYN.ticket.visible = true; }
         say2('Staff collect the stub · 工作人員回收票根'); }),
       wait(.45),
-      doStep(() => { collectTicket(); usher.homeWalk = [[20.6, -68.8], [20.65, -71.0], [20.35, -70.8]]; usher._hw = false;
+      doStep(() => { collectTicket(); usher.homeWalk = [[20.6, -68.8], [20.65, -71.0], [20.35, -70.8]]; usher._hw = false; usher.homeRy = -PI / 2;   // back to gate facing
         ACT.staffHold.delete(usher); say2('Thank you · 謝謝光臨'); }),
     ]) : []),   // exit: staff gather the stub; Sydney never carries it out in hand, re-entry buys/scans fresh
   ], () => refreshAct(), { label: sydIn ? 'door-out' : 'door-in', cancel: doorCancel(heldR, sydIn) });
@@ -17390,7 +17434,7 @@ function popcornPutBack() {   // reverse of the buy: counter, then the seller ca
       staffWalk(c, [[20.65, ZM + 1.15]], 1.2),
       staffFace(c, 20.65, ZM + 1.9),
       staffPose(c, 'reach', .45, .9),
-      doStep(() => { if (arrived) detach(DYN.popcorn, [20.65, CF + .70, ZM + 1.9], 0); }),   // back inside the kettle, its home; no detach-teleport if she never arrived
+      doStep(() => { if (arrived) detach(DYN.popcorn, [20.65, CF + 1.48, ZM + 1.9], 0); }),   // back inside the kettle, its home; no detach-teleport if she never arrived
       wait(.45),
       staffWalk(c, [[20.65, ZM - .9]], 1.2),
       staffFace(c, 18.55, ZM - .9),
@@ -17637,7 +17681,7 @@ function cineStart(k) {
   C.cam = { t: 0, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { yaw: -PI / 2, pitch: .04, zoomT: 2.6, lift: 1.1 } };   // behind the two seats, the room and the screen in view (Frank: watch it in the cinema, not zoomed in)
   tourHoldCrowd(['cinemaSit'], 'film'); if (C.mat) { C.mat.toneMapped = false; C.mat.needsUpdate = true; }
   v.onended = () => { if (C.vid !== v) return;   // the film ends: house lights come up slowly, the end credits roll on loop until they stand up
-    C.state = 'credits'; tourHoldCrowd(null, 'film'); renderer.setPixelRatio(DPR); resize(); refreshAct();   // film hold only: tour queue/window hold survives credits (round29); credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
+    C.state = 'credits'; usherToExitPost(); tourHoldCrowd(null, 'film'); renderer.setPixelRatio(DPR); resize(); refreshAct();   // usher takes the exit post during the credits, ready for the stub; film hold only: tour queue/window hold survives credits (round29); credits: audience back, normal resolution; they may stand up and walk, the credits keep rolling
     const roll = url => { if (C.vid !== v || C.state !== 'credits') return; v.loop = true; v.src = url; if (MEM.filmRelease && C.k) MEM.filmRelease(C.k); const pr = v.play();   // film blob freed once the credits own the screen
       if (pr && pr.catch) pr.catch(() => { if (C.vid === v) { v.muted = true; const p2 = v.play(); if (p2 && p2.catch) p2.catch(() => {}); } }); };   // a browser that refuses sound without a tap still rolls the credits, silently
     const now = MEM.filmCached && MEM.filmCached('credits'); if (now) roll(now); else MEM.film('credits').then(roll).catch(() => {}); };
@@ -17682,7 +17726,7 @@ ANIM.push((T, dt) => { const C = CINE_PLAY, step = Math.min(.1, dt || .016);
     if (C.state !== 'credits') { const pr = Math.min(devicePixelRatio || 1, 3); if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); } } } });
 const CINE = { x: 27.87, hf: CF - 1.6 * (27.87 - 24.8) / 7.4, sydZ: -71.53, frkZ: -70.97,   // adjacent bays nearest the centre aisle
   shX: 28.44, shY: CF - 1.6 * (28.44 - 24.8) / 7.4 };
-spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
+spot(27.9, -69.575, CF - .6, 7.0, '🎬 Sit for the film', () => {   // whole auditorium 1: centre aisle + door strip + side aisles + screen strip all enable it (was r4 at 26.5,-69.6 with an x<25.2/aisle gate: entering off-aisle disabled the button at the exact spot she was stuck)
   const seatTop = CINE.hf + .47; let seated = false;
   // every concession she carries gets a real seat spot (armrest / cup holder / Frank-side
   // armrest) and a seated Eat/Drink button; nothing rides in a hand for the whole film
@@ -17801,6 +17845,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
           const hands = ['R', 'L'].filter(side => ![...ACT.held.entries()].some(([q, h]) =>
             h.person === PEOPLE[who] && h.side === side && !isPocketable(q))).length;
           if (mine > hands) { authoredHandsSay([[who, '*']]); return; } }
+        usherToExitPost();   // she heads for the exit post while they stand and walk the aisle
         let stood = false, down = false; runSeq([   // standing never stops the film or the credits: only walking out of the auditorium does
         ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pocket take-outs seated: tuck away or the armrest item's original hand refuses and it strands on the armrest past the stand
         doStep(() => { reattachItems(); FILM_SHOW = null; if (CINE_PLAY.watched) FILM_PICK = null; }),   // each item back to its own hand; a watched film's pick is spent on standing (unwatched pick survives a popcorn run)
@@ -17825,7 +17870,7 @@ spot(26.5, -69.6, CF - .6, 4.0, '🎬 Sit for the film', () => {
       reattachItems();   // force after the armrest detach, before the sit: items back in their hands, never stranded on the armrest with a phantom holding state
       setState(sydItem() ? holdingState(sydItem().q, sydItem().q.userData.label || 'the popcorn')
         : ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null); } } });
-}, () => P.x > 23.2 && P.x < 28.8 && (P.x < 25.2 || Math.abs(P.z + 69.575) < 1.05) && !(ACT.state && ACT.state.kind === 'seated'),
+}, () => P.x > 23.2 && P.x < 33.2 && P.z > -74.4 && P.z < -64.75 && !(ACT.state && ACT.state.kind === 'seated'),   // auditorium 1 only (foyer x<23.2 and hall 2 z<-74.5 never offer it); the sit walk stages via the centre aisle from anywhere in the room
   { hands: 'any' });   // door strip / centre aisle only; whatever the four hands hold gets an armrest or stays held
 
 /* ================= escalators =================
