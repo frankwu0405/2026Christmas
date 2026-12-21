@@ -60,6 +60,7 @@ a license; the flip-private-after-the-gift plan stands.
 | S3/S5 print art (baked into merch-*.glb textures) | Halloween pumpkin / susu prints | NOT RECORDED | SOURCE_URL_NEEDED | NOT RECORDED | | baked into fabric texture | NO |
 | pochacco-house-banner.jpg | Pochacco House banner | Frank-supplied | — | Personal gift art; Sanrio IP in subject | | downsized | NO |
 | qingxin-qiquan-banner.jpg | 清心齊全 shop banner | Frank-supplied | — | Personal gift art | | downsized 1024x256, EXIF stripped | NO |
+| bags/*.png (6 textures) | MAISON boutique pack: sign fascia, marble, niche panel, boucle, floor lattice, price card | Claude (pack 2026-12-21), lettering jf openhuninn 2.1 (OFL, pack fonts/) | — | Original pack art; original wordmark only, no brand logo/monogram | 2026-12-21 | as supplied, PNG | NO |
 | tea/*.png (9 textures) | 半糖少冰 counter pack: fascia, SINCE band, counter front, lightboxes, window strips, standing board, back menu | Claude (pack 2026-12-21), lettering jf openhuninn 2.1 (OFL, pack fonts/) | — | Original pack art; brand-avoidance redesign, no real-brand marks | 2026-12-21 | as supplied, PNG | NO |
 | poster-graduation.jpg | "The Graduation" poster | Frank Wu (own artwork, logos/billing included) | — | Own work | | downsized | Owner's call |
 | poster-syd-land.jpg | "雪梨來愛你 / Syd Syd Land" poster | Frank Wu (own artwork, logos/billing included) | — | Own work | | downsized 896x1344, EXIF stripped | Owner's call |

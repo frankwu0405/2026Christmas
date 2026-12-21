@@ -185,7 +185,7 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep }; if (window.__invite) __invite.state = state; if (!window.__MP_ROLE) { try { localStorage.removeItem('xt-fw-main'); } catch(e){} } if (window.__fwResetSeen) __fwResetSeen(); save(); viewStop = null; tlScroll = 0; syncMini(); render(); }); // new date: tree stop AND fireworks-seen reset together, and __invite.state must follow the replaced object or the town reads the old done.tree forever
     } else {
       var s = viewStop || cur;
       if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }

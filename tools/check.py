@@ -478,7 +478,7 @@ def main():
     # allocation hysteresis).
     for needle, why in [("const CINE_SHOTS = {", "data-driven cine shot registry"),
                         ("xt-opening-v1", "opening once-per-session latch"),
-                        ("'xt-state-v1','xt-invite-v1','xt-hint-v1','xt-unlock-v1'", "?fresh clears state+invite+hint+unlock early"),
+                        ("'xt-state-v1','xt-invite-v1','xt-hint-v1','xt-unlock-v1','xt-fw-main'", "?fresh clears state+invite+hint+unlock+fireworks-seen early"),
                         ("xt-fresh-epoch", "?fresh epoch stale-tab latch"),
                         ("window.__town.stageFrankBeside", "intro: Frank beside her on pavement before pan/handover"),
                         ("inviteDone('cafe')", "intro: cafe real completion hook, no dwell proxy"),
@@ -1775,6 +1775,51 @@ def main():
     for needle, why in [("openingMusic(true, 'tut')", "tutorial holds opening music floor outside arch"),
                         ("openingMusic(false)", "tutorial end releases floor, arch exit fades as before")]:
         check(needle in invite_js, f"opening/cafe-cam: {why}", needle)
+    # Verifier fixes 2026-12-22 (Claude packs on 225bd5c): fireworks state/camera/
+    # teleport/duck/fade, bag texture gate, plaque supports. Behaviour evidence is
+    # the headless probe in the batch report; these needles pin the guards.
+    for needle, why in [("if (!window.__MP_ROLE) { try { FWS.seen = localStorage.getItem('xt-fw-main')",
+                         "MP same-origin: fireworks-seen neither read nor written in MP"),
+                        ("seen && !done.tree must still complete: replay the MAIN show",
+                         "seen-but-not-done replays main, encore never completes"),
+                        ("fwEnd(FWS.mode === 'main' && FWS.t >= 90)",
+                         ">45m walk-away completes only after the finale was watched"),
+                        ("encore never seizes -- pill only",
+                         "encore crane is pill-only, no auto seize"),
+                        ("window.__fwCamOn = () => FWS.cam && !fwBusy()",
+                         "busy pauses the crane too"),
+                        ("CINE outranks the fireworks crane",
+                         "crane never outranks an authored CINE shot"),
+                        ("if (Math.hypot(P.x, P.z + 63.5) > 14) return;",
+                         "no couple-spot teleport when far"),
+                        ("fwBusy() || window.__MP_PEER) return;",
+                         "no teleport while busy or together in MP"),
+                        ("gen !== fwFadeGen",
+                         "fade generation: stale callback cannot re-seize crane"),
+                        ("another owner (tour) already holds the fade black",
+                         "fireworks fade never clears the tour fade"),
+                        ("duckState: () => ({ tgt: duckTgt, restore: duckRestore, until: duckUntil })",
+                         "duck ownership probe exported"),
+                        ("Math.min(FWS.duckPrior ?? SFX.bed(), SFX.bed())",
+                         "duck restores the interrupted level, capped at bed"),
+                        ("Texture gate (verifier 2026-12-22): map is assigned ONLY on load",
+                         "bag textures gated: fallback colour until load"),
+                        ("asset('assets/bags/' + file) + '&r=1'",
+                         "bag texture one retry, then fallback colour"),
+                        ("asymmetric footprint: A-frame feet splay BEHIND the board",
+                         "plaque collider covers back feet, face side unchanged"),
+                        ("FW.push({ pts, vel, t: -b * .45 })",
+                         "midnight burst array FW, not show-state FWS (name collision)"),
+                        ("QUESTION FOR CLAUDE (verifier 2026-12-22): CAR_QUEUE is dead code",
+                         "carousel queue dead code left with Claude question")]:
+        check(needle in src, f"verifier1222: {why}", needle[:70])
+    invite_js = (street / "assets/invite/invite.js").read_text(encoding="utf-8")
+    check("localStorage.removeItem('xt-fw-main')" in invite_js and "__fwResetSeen" in invite_js,
+          "verifier1222: 再約一次 clears fireworks-seen with the card")
+    check("__invite.state = state" in invite_js,
+          "verifier1222: 再約一次 repoints __invite.state (no stale done.tree)")
+    check("bags/*.png (6 textures)" in (repo / "ASSETS.md").read_text(encoding="utf-8"),
+          "verifier1222: ASSETS ledger row for bag pack textures")
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
