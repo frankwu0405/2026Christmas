@@ -1041,7 +1041,8 @@ const cyl = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
 const sph = (r, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h);
 const FRANK_POSTERS = ['thunderwu', 'basalt', 'cake'];   // Frank's cinema posters, sealed in memories/posters.json (same key as the vault); newest last
 const VPOSTERS = [];   // [key, x, y, z, ry, w, h, zone] frames waiting for a vault poster (hangVaultPosters)
-const SUSHI_GACHA = [];   // [x, z] of the sushi shop's gacha handle (set by DRESS.sushi)
+const SUSHI_SLOT = { set: () => {} };   // seat-side slot screen (Claude sushi pack A): DRESS.sushi wires set(0..6) to the sheet UV
+const SUSHI_BELT = { take: () => {} };   // DRESS.sushi wires take(z): nearest east-lane belt plate hides, refills on the west straight
 const TEA_MENU = [   // Sydney's exact list for 半糖少冰 (brand names kept for now, Frank 2026-12-21): [brand + drink, her sugar/ice, drink colour, topping]
   ['清心福全 珍奶', '半糖少冰', '#c9925a', 'pearl'],
   ['可不可熟成紅茶 太妃紅茶', '微糖微冰', '#8a3b1e', 'none'],
@@ -1408,26 +1409,49 @@ const DRESS = {
       t -= PI * rr; if (t < straight) return [cx - rr, zB - t, PI];
       t -= straight; const a = PI + t / rr; return [cx + Math.cos(a) * rr, zA + Math.sin(a) * rr, a]; };
     const ZN = ZONE, beltY = WALK + H + .065;
+    const beltHidden = new Set(), beltPos = Array.from({ length: N }, () => [cx, 0]), S0 = new THREE.Vector3(0, 0, 0);
     const place = T => { for (let i = 0; i < N; i++) { const [x, z, a] = at2(T * .32 + i * L / N);
-        Q.setFromEuler(E3.set(0, -a, 0)); M4.compose(P3.set(x, beltY, z), Q, S1); plates.setMatrixAt(i, M4);
-        for (const k of [0, 1]) { M4.compose(P3.set(x + Math.cos(a) * (k ? .04 : -.04), beltY + .045, z - Math.sin(a) * (k ? .04 : -.04)), Q, S1); tops.setMatrixAt(i * 2 + k, M4); } }
+        beltPos[i] = [x, z];
+        if (beltHidden.has(i) && x < cx - .3) beltHidden.delete(i);   // the gap refills on the west straight, out of the heroes' sight — like the chef put a fresh one on (pack §4)
+        const sc = beltHidden.has(i) ? S0 : S1;
+        Q.setFromEuler(E3.set(0, -a, 0)); M4.compose(P3.set(x, beltY, z), Q, sc); plates.setMatrixAt(i, M4);
+        for (const k of [0, 1]) { M4.compose(P3.set(x + Math.cos(a) * (k ? .04 : -.04), beltY + .045, z - Math.sin(a) * (k ? .04 : -.04)), Q, sc); tops.setMatrixAt(i * 2 + k, M4); } }
       plates.instanceMatrix.needsUpdate = true; tops.instanceMatrix.needsUpdate = true; };
     place(0); ANIM.push(T => { if (ZN.on) place(T); });
-    // cashier: same post as before, so "Frank carries the bags" keeps working here
-    counter(sh, 6.3, len / 2 - 4.2, len / 2 - 1.2, '#3a2a22', '#e8dcc4'); register(sh, 6.3, len / 2 - 1.8); staff(sh, 7.1, len / 2 - 2.6, 'chef', '');   // sushi chef at his till, not a gift clerk wrapping boxes; '' = no stir/pan mime
-    priceBoard(sh, 5.8, len / 2 - 3.55, '迴轉壽司 SUSHI', [['一盤 Plate', 'NT$40'], ['五盤 5 plates', '扭蛋一次'], ['熱茶 Tea', '免費']]);
-    // the gacha machine by the door
-    { const gx = X(XS + 1.0), gz = zc - len / 2 + 1.1;
-      add('trim', box(.6, .85, .55).translate(gx, WALK + .425, gz), '#c8303a'); add('glow', box(.62, .08, .57).translate(gx, WALK + .9, gz), [1.4, 1.2, .9]);
-      add('pane', sph(.3, 14, 10).translate(gx, WALK + 1.2, gz), '#fff'); add('trim', cyl(.31, .31, .05, 16).translate(gx, WALK + .95, gz), '#f4efe6');
-      for (let i = 0; i < 12; i++) add('trim', sph(.06, 8, 6).translate(gx + R(-.17, .17), WALK + 1.03 + R(0, .2), gz + R(-.17, .17)), pick(['#f2d36b', '#e86a7a', '#5fa8d8', '#7ac47a', '#f4efe6']));
-      add('metal', cyl(.07, .07, .04, 12).rotateZ(PI / 2).translate(gx - s * .31, WALK + .62, gz), '#c9ccd2');
-      add('trim', box(.04, .14, .18).translate(gx - s * .3, WALK + .28, gz), '#1c1a22');
-      BLK.push([gx - .35, gx + .35, gz - .32, gz + .32, -1, 1.6]); SUSHI_GACHA.push(gx - s * .34, gz); }
-    // their selfie from the sushi place, on the south wall (hung from the sealed media file, dark until then)
-    { const px = X(XS + 5.0), py = WALK + 1.75, pz = zc - len / 2 + .33;
-      add('trim', box(1.14, .9, .04).translate(px, py, pz), '#3a2a22'); add('trim', box(1.02, .78, .02).translate(px, py, pz + .025), '#f4ead7');
-      VPOSTERS.push(['v:sushi', px, py, pz + .045, 0, 1.0, .76, ZONE]); }
+    SUSHI_BELT.take = z => { let bi = -1, bd = 1e9;   // she takes the nearest plate on her (east) lane: that instance vanishes into her hand, never two plates at once
+      for (let i = 0; i < N; i++) { if (beltHidden.has(i) || beltPos[i][0] < cx) continue;
+        const d = Math.abs(beltPos[i][1] - z); if (d < bd) { bd = d; bi = i; } }
+      if (bi >= 0) beltHidden.add(bi); };
+    // cashier (pack §2): counter 1 m shorter and .9 m north, so the till no
+    // longer plugs the belt's north end; queue/checkout floor inside the shop
+    counter(sh, 6.3, len / 2 - 3.1, len / 2 - 1.1, '#3a2a22', '#e8dcc4'); register(sh, 6.3, len / 2 - 1.7); staff(sh, 7.1, len / 2 - 2.1, 'chef', '');   // sushi chef at his till, not a gift clerk wrapping boxes; '' = no stir/pan mime
+    priceBoard(sh, 5.8, len / 2 - 2.6, '迴轉壽司 SUSHI', [['一盤 Plate', 'NT$40'], ['五盤 5 plates', '扭蛋一次'], ['熱茶 Tea', '免費']]);
+    // staff half-door (pack §2): the lane behind the counter is staff-only;
+    // the chef's post is north of it, he never has to cross it
+    add('wood', box(1.3, 1.0, .06).translate(-18.85, WALK + .5, -14.85), '#7a4f30');
+    add('trim', box(1.34, .05, .09).translate(-18.85, WALK + 1.02, -14.85), '#3a2a22');
+    BLK.push([-19.5, -18.2, -14.9, -14.8, -1, WALK + 1.0]);
+    // A (default): seat-side plate slot at her left hand — finished plates go
+    // IN the slit, the screen counts 0/5..4/5, the fifth spins and the white
+    // puppy drops into the outlet. Zero floor footprint; housing sits east of
+    // the belt lane (plates clear its west face) on the counter edge.
+    { add('trim', box(.14, .42, .38).translate(-14.45, WALK + 1.16, -19.2), '#c8303a');
+      add('trim', box(.16, .04, .4).translate(-14.45, WALK + .97, -19.2), '#3a2a22');
+      add('trim', box(.03, .035, .26).translate(-14.37, WALK + 1.06, -19.2), '#1c1a22');   // plate slit
+      add('trim', box(.03, .11, .18).translate(-14.37, WALK + .99, -19.2), '#1c1a22');   // prize outlet under the screen
+      const slotTex = new THREE.TextureLoader().load(asset('assets/sushi-slot-sheet.png'),
+        t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(ANISO, renderer.capabilities.getMaxAnisotropy()); _anisoTex.add(t); });
+      slotTex.wrapS = THREE.RepeatWrapping; slotTex.repeat.set(1 / 7, 1);   // 7 frames: 0/5..4/5, spinning, won
+      SUSHI_SLOT.set = i => { slotTex.offset.x = Math.max(0, Math.min(6, i)) / 7; };
+      const scr = new THREE.Mesh(plane(.3, .22), new THREE.MeshBasicMaterial({ map: slotTex }));
+      scr.position.set(-14.375, WALK + 1.24, -19.2); scr.rotation.y = PI / 2; scene.add(scr); ZONE.meshes.push(scr); }
+    // their selfie from the sushi place, on the WEST wall facing the belt
+    // (pack §2: the south wall hid it behind the belt's south end)
+    { const px = -19.47, py = WALK + 1.75, pz = -18.4;
+      at(px, py, pz, PI / 2);
+      add('trim', box(1.14, .9, .04).translate(0, 0, 0), '#3a2a22'); add('trim', box(1.02, .78, .02).translate(0, 0, .025), '#f4ead7');
+      CM.identity();
+      VPOSTERS.push(['v:sushi', px + .045, py, pz, PI / 2, 1.0, .76, ZONE]); }
     for (let i = 0; i < 5; i++) { const z = zA + .3 + i * (zB - zA - .6) / 4; add('glow', cyl(.16, .2, .26, 12).translate(cx, WALK + 2.75, z), [1.5, 1.05, .7]); light(cx, WALK + 2.5, z, [1, .8, .55], .6, 3.2, 'led'); }
     sh.wall = '#efe4d0'; sh.dado = '#3a2a1e'; sh.floor = ['wood', '#c9a77c']; sh.lc = [1, .84, .62];
   },
@@ -14074,10 +14098,11 @@ function applyTeaLook(prop, drink) {   // the cup she ordered: drink colour + to
     m.material.color.set(top === 'bean' ? '#8a2f35' : '#2a1a12');
     m.material.emissive.set(top === 'bean' ? '#8a2f35' : '#2a1a12');
     m.scale.setScalar(top === 'bean' ? 1.3 : 1); m.visible = top !== 'none'; } }
-dynProp('sushiPlate', g => { g.add(dynCyl(.11, .085, .03, '#fbf6ef', 0, .015, 0),
+const sushiPlateBuild = g => { g.add(dynCyl(.11, .085, .03, '#fbf6ef', 0, .015, 0),
   dynBox(.075, .04, .045, '#fbf6ef', -.04, .05, 0), dynBox(.08, .022, .05, '#f08a5d', -.04, .078, 0),   // nigiri 1: rice + salmon
-  dynBox(.075, .04, .045, '#fbf6ef', .045, .05, .01), dynBox(.08, .022, .05, '#c8303a', .045, .078, .01)); },   // nigiri 2: rice + tuna
-  [-14.58, WALK + .95, -18.6]);   // on the belt counter in front of her stool
+  dynBox(.075, .04, .045, '#fbf6ef', .045, .05, .01), dynBox(.08, .022, .05, '#c8303a', .045, .078, .01)); };   // nigiri 2: rice + tuna
+dynProp('sushiPlate', sushiPlateBuild, [-14.58, WALK + .95, -18.6]);   // Sydney's place at the belt counter
+dynProp('sushiPlateF', sushiPlateBuild, [-14.58, WALK + .95, -17.75]);   // Frank's place: one plate each, never one shared plate
 dynProp('wardrobeTop', g => {   // a real top on a real hanger: sleeves, colour-block chest + hem (flush panels, no floating print), shoulder bar, stem, hook over the rail
   g.add(dynBox(.42, .58, .045, '#9fb7c9', 0, .30, 0), dynBox(.425, .09, .05, '#f4efe6', 0, .43, 0),
     dynBox(.43, .06, .05, '#f4efe6', 0, .035, 0), dynBox(.17, .07, .052, '#7d97ab', 0, .555, 0));
@@ -14405,8 +14430,9 @@ registerHolding(DYN.teaCup, '半糖少冰的飲料', () => edibleButtons(DYN.tea
 setupEdible(DYN.teaCupF, { portions: 4, verb: '🧋 Drink', trash: 'the empty cup', parts: [[1, 'level'], [2, 'hide'], [3, 'hide'], [4, 'hide'], [5, 'hide']] });   // 'Drink': in Sydney's hand the button is hers; in Frank's it reads Ask Frank to drink
 registerHolding(DYN.teaCupF, "Frank 的半糖少冰飲料", () => edibleButtons(DYN.teaCupF),
   putBack(DYN.teaCupF, [[16.7, -52.6]], [[16.7, -51.7]], PI / 2, PI / 2, 'frank', 'reach', [17.5, WALK + 1.11, -51.7]));   // Frank reaches from his own mark -51.7 (paths were swapped)
-setupEdible(DYN.sushiPlate, { portions: 2, verb: '🍣 Eat', trash: 'the empty plate', parts: [[1, 'hide'], [2, 'hide'], [3, 'hide'], [4, 'hide']] });
-registerHolding(DYN.sushiPlate, 'the sushi plate', () => edibleButtons(DYN.sushiPlate), null);   // seated flow stacks it; no put-back-as-food
+for (const pl of [DYN.sushiPlate, DYN.sushiPlateF]) {
+  setupEdible(pl, { portions: 2, verb: '🍣 Eat', trash: 'the empty plate', parts: [[1, 'hide'], [2, 'hide'], [3, 'hide'], [4, 'hide']] });
+  registerHolding(pl, 'the sushi plate', () => edibleButtons(pl), null); }   // seated flow slots it; no put-back-as-food
 setupEdible(DYN.chestnuts, { portions: 4, verb: '🌰 Eat', trash: 'the empty bag', parts: [[2,'hide'],[3,'hide'],[4,'hide'],[5,'hide'],[6,'hide']] });
 registerHolding(DYN.chestnuts, 'the chestnuts', () => edibleButtons(DYN.chestnuts),
   putBack(DYN.chestnuts, [[5.35, -24.55]], [[5.35, -23.55]], PI / 2, 1.94));
@@ -16374,10 +16400,10 @@ spot(-20.7, -54.2, WALK, 3.0, '🎹 Listen to the piano', () => {
 }, () => { if (P.x < -19.8 && P.z < -49.8 && sydFreeOrPocket() && frkObserverOrPocket()) { ensurePianist(); return true; } return false; });   // listen pose + clap need both pairs of hands
 
 /* ================= gift shop =================
-   Counter x=-17.8 (top y1.21, z-15.8..-12.8), clerk (-18.6,-14.2) facing east,
+   Counter x=-17.8 (top y1.21, z-14.7..-12.7), clerk (-18.6,-13.7) facing east,
    display table (-15.7,-17.6) top y0.90. */
-spot(-16.4, -14.2, WALK, 3.0, '🛍️ Frank carries the bags', () => {
-  const c = staffAt('chef', -18.6, -14.2);   // the bags wait on the sushi till; its chef hands them over
+spot(-16.4, -13.7, WALK, 3.0, '🛍️ Frank carries the bags', () => {
+  const c = staffAt('chef', -18.6, -13.7);   // the bags wait on the sushi till; its chef hands them over
   runSeq([
     staffReady(c),
     walkTo({ frk: [[-17.05, -13.85]], syd: [[-16.6, -14.6]], frkFace: -PI / 2, sydFace: -PI / 2,
@@ -16703,30 +16729,32 @@ document.addEventListener('xt-posters', hangVaultPosters); hangVaultPosters();
 if (DYN.giftBox) DYN.giftBox.visible = false;   // the old gift-shop box sat on what is now the sushi till
 if (DYN.book) DYN.book.visible = false;         // the old bookshop's live book; the handbag boutique has no table there
 const oneOf = a => a[Math.floor(Math.random() * a.length)];
-/* 迴轉壽司: sit at the belt, take real plates (NT$40, counted), eat/share
-   portions, stack the empty plate; pay the plate count at the till on the
-   way out — five paid plates earn one gacha turn (the board's promise). */
-const SUSHI = { plates: 0, credit: 0, hasPlate: false, stacked: 0, pups: 0 };
+/* 迴轉壽司 (Claude pack A + Frank's pair logic 4774ccc, adapted to the
+   seat-side slot): one click takes TWO plates, one at each place (counts
+   two, NT$40 each) — never finish-one-then-get-one. Sydney can take a plate
+   for Frank, or give him hers and then take her own, as many times as she
+   wants. Each eats their own; the finished plate goes INTO the slot at her
+   left hand, counted per person, and every fifth inserted plate spins the
+   slot and drops the white puppy — always the puppy. Pay the plate count
+   at the till on the way out (Frank pays; that is the completion). */
+const SUSHI_SPOT = { sydney: [-14.58, WALK + .95, -18.6], frank: [-14.58, WALK + .95, -17.75] };   // each place, in front of its stool
+const SUSHI_SLIT = [-14.34, WALK + 1.06, -19.2], SUSHI_OUTLET = [-14.32, WALK + 1.0, -19.2];   // slot slit / prize outlet, her left
+const SUSHI = { plates: 0, slot: 0, pups: 0, pendingPup: false, place: {
+  sydney: { has: false, inserted: 0, prop: DYN.sushiPlate },
+  frank: { has: false, inserted: 0, prop: DYN.sushiPlateF } } };
 const SUSHI_DISH = ['鮭魚握壽司 · Salmon', '炙燒鮭魚 · Seared salmon', '玉子燒 · Egg', '豆皮壽司 · Inari', '鮪魚握壽司 · Tuna', '小黃瓜卷 · Cucumber roll', '鮭魚卵軍艦 · Salmon roe'];
 const SUSHI_LOOK = [   // [rice, top] per dish above: the plate in hand matches the named dish
   ['#fbf6ef', '#f08a5d'], ['#fbf6ef', '#f2b183'], ['#fbf6ef', '#f2c94c'], ['#c98d4b', '#a86a32'],
   ['#fbf6ef', '#c8303a'], ['#fbf6ef', '#5da85a'], ['#2e4a3a', '#e86a1e']];
-function applySushiLook(i) { const [rice, top] = SUSHI_LOOK[i], ch = DYN.sushiPlate.children;
+function applySushiLook(prop, i) { const [rice, top] = SUSHI_LOOK[i], ch = prop.children;
   for (const [m, col] of [[ch[1], rice], [ch[3], rice], [ch[2], top], [ch[4], top]])
     if (m) { m.material.color.set(col); m.material.emissive.set(col); } }
-// shared plate between the two stools (both can reach it); stack beside it;
-// free-tea cups at each place (the board's promise, actually drinkable below)
-const sushiPlateSpot = [-14.58, WALK + .95, -18.35], sushiStackSpot = [-14.58, WALK + .95, -17.98];
-DYN.sushiPlate.position.set(...sushiPlateSpot); DYN.sushiPlate.visible = false;   // no phantom plate at her place before she takes one off the belt
-const sushiStackDiscs = [];
-for (let i = 0; i < 8; i++) { const d = dynCyl(.11, .085, .028, '#fbf6ef', 0, 0, 0);
-  d.position.set(sushiStackSpot[0], sushiStackSpot[1] + .014 + i * .03, sushiStackSpot[2]);
-  d.visible = false; scene.add(d); sushiStackDiscs.push(d); }
-const sushiSyncStack = () => sushiStackDiscs.forEach((d, i) => d.visible = i < Math.min(SUSHI.stacked, 8));
+for (const who of ['sydney', 'frank']) { const pl = SUSHI.place[who].prop;
+  pl.position.set(...SUSHI_SPOT[who]); pl.visible = false; }   // no phantom plate at either place before one is taken off the belt
 const sushiTeaCups = {};
-for (const [who, z] of [['sydney', -18.95], ['frank', -17.42]]) { const cup = new THREE.Group();   // place-setting tea cups, always at the two hero places
+for (const who of ['sydney', 'frank']) { const cup = new THREE.Group();   // free-tea cups on the belt island by the tea taps, in front of each place (the counter lane beside her is the slot now)
   cup.add(dynCyl(.045, .035, .07, '#f4ead7', 0, .035, 0), dynCyl(.04, .04, .012, '#7a9a4a', 0, .068, 0));
-  cup.position.set(-14.62, WALK + .95, z); cup.userData.home = [-14.62, WALK + .95, z];
+  cup.position.set(-15.02, WALK + .99, SUSHI_SPOT[who][2]); cup.userData.home = [-15.02, WALK + .99, SUSHI_SPOT[who][2]];
   scene.add(cup); sushiTeaCups[who] = cup; }
 // gacha prize: a real keepsake instance per turn (pocket / bag / show / give,
 // never throwable, never vanishing); factory at top level so pocket/bag
@@ -16749,10 +16777,10 @@ ANIM.push(() => { const inside = P.x < -11.8 && P.z < -11.6 && P.z > -23.6;
   if (inside) sushiExitWarned = false;
   else if (!sushiExitWarned && SUSHI.plates > 0 && P.x > -11.8 && Math.abs(Y - WALK) < 2.2 &&
       !(ACT.state && ACT.state.kind === 'seated')) { sushiExitWarned = true;
-    say2('壽司還沒結帳 NT$' + SUSHI.plates * 40 + ' · Sushi not paid yet — the till is inside'); } });
+    say2('欸～還沒結帳喔 NT$' + SUSHI.plates * 40 + ' · Hey — not paid yet, the till is inside'); } });
 function sushiSeatedState(phase = {}) {
-  const plate = DYN.sushiPlate;
   const bothSat = () => PEOPLE.sydney?.base === 'sit' && PEOPLE.frank?.base === 'sit';
+  const due = () => '共 ' + SUSHI.plates + ' 盤 · NT$' + SUSHI.plates * 40;
   const reachPose = who => { const pocket = [...ACT.held.entries()]
       .find(([q, h]) => h.person === PEOPLE[who] && isPocketable(q));
     const side = freeHand(PEOPLE[who]) || pocket?.[1].side || 'R';   // item R + keepsake L: pocket steps free L, reach must be L (was R through the item, plate landed in L)
@@ -16760,69 +16788,203 @@ function sushiSeatedState(phase = {}) {
     return { side, pose: other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach') }; };
   const handsFull = who => !freeHand(PEOPLE[who]) &&
     ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && isPocketable(q));
-  const eatPlate = who => {   // plate stays on the counter between them; the eater's fork hand does the work
+  const fullSay = who => { say2((who === 'frank' ? '欸 Frank 手都滿了啦，先放一個' : '欸你手都滿了啦，先放一個') +
+    ' · Hands full — pocket or set something down first'); refreshAct(); };   // warm refusal, Frank's voice (cross-shop §3)
+  /* one fresh plate off the belt for one place, grabbed by one person.
+     The count + has flag commit in the same doStep as the set-down, so a
+     ✕ before it counts nothing and hides the plate, and a ✕ after it
+     leaves a real counted plate at that place — never half a plate. */
+  const grab = (placeWho, grabber, say) => {
+    const place = SUSHI.place[placeWho], prop = place.prop;
+    const { side, pose } = reachPose(grabber);
+    let dish = 0, took = false, committed = false;
+    return { committed: () => committed,
+      steps: [...pocketHeldSteps(grabber), procStep(grabber, pose, .55, true, 1.1),   // hold: sit clip stays under the reach; a keepsake pockets first to free the plate hand
+        doStep(() => { prop.position.set(-14.71, WALK + .95, SUSHI_SPOT[grabber][2]);   // at the belt edge in front of the grabber — not off a pile
+          SUSHI_BELT.take(SUSHI_SPOT[grabber][2]);   // the nearest belt plate is the one in the hand (pack §4)
+          dish = Math.floor(Math.random() * SUSHI_DISH.length); applySushiLook(prop, dish);   // look set before it lands in the hand
+          resetEdible(prop); took = attach(prop, PEOPLE[grabber], freeHand(PEOPLE[grabber]) || side, [0, -.03, .07], 0, 'prop_plate'); }),   // side at attach time: auto-pocket may have freed the other hand
+        wait(.4), procStep(grabber, pose, .45, true, .9),
+        doStep(() => { if (!took || ACT.held.get(prop)?.person !== PEOPLE[grabber]) { prop.visible = false; return; }
+          detach(prop, SUSHI_SPOT[placeWho], 0); place.has = true; SUSHI.plates++; committed = true;
+          if (say) say(SUSHI_DISH[dish]); })],
+      cleanup: () => (!committed && ACT.held.get(prop)?.person === PEOPLE[grabber])
+        ? [doStep(() => detachHide(prop, SUSHI_SPOT[placeWho], 0))] : [] };   // visible arc home, hides at touchdown, never counted
+  };
+  const takeOne = (placeWho, grabber = 'sydney') => {
     if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
-    if (!SUSHI.hasPlate || plate.userData.trash) { refreshAct(); return; }
-    if (handsFull(who)) { say2((who === 'frank' ? 'Frank 手上沒空' : '手上沒空') +
-      ' · Hands full — pocket or set something down first'); refreshAct(); return; }
+    if (SUSHI.place[placeWho].has) { refreshAct(); return; }
+    if (handsFull(grabber)) { fullSay(grabber); return; }
+    const g = grab(placeWho, grabber, dishName => say2(dishName +
+      (placeWho === 'frank' && grabber === 'sydney' ? ' · 給 Frank 的' : '') + ' · ' + due()));
+    runSeq(g.steps, () => refreshAct(),
+      { label: 'sushi-take-' + placeWho, checkpoint: true, cleanup: g.cleanup, onCancel: () => refreshAct() }); };
+  /* the pair take: one click, two plates, one at each place (counts TWO).
+     Frank grabs his own when he has a hand for it; when both his hands are
+     full Sydney takes both for them — the pair never refuses over Frank's
+     hands, and a ✕ between her two grabs leaves her counted plate real. */
+  const takePair = () => {
+    if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
+    if (SUSHI.place.sydney.has || SUSHI.place.frank.has) { refreshAct(); return; }
+    if (handsFull('sydney')) { fullSay('sydney'); return; }
+    if (handsFull('frank')) {
+      const a = grab('sydney', 'sydney', null), b = grab('frank', 'sydney', null);
+      runSeq([...a.steps, ...b.steps,
+        doStep(() => { if (a.committed() && b.committed())
+          say2('一人一盤 · Two plates, one each · ' + due()); })],
+        () => refreshAct(),
+        { label: 'sushi-take-pair', checkpoint: true,
+          cleanup: () => [...a.cleanup(), ...b.cleanup()], onCancel: () => refreshAct() });
+      return; }
+    const grabs = ['sydney', 'frank'].map(who => { const place = SUSHI.place[who], prop = place.prop;
+      const { side, pose } = reachPose(who); let dish = 0, took = false;
+      return { who, place, prop, side, pose, dish: () => dish, took: () => took,
+        attach: () => { prop.position.set(-14.71, WALK + .95, SUSHI_SPOT[who][2]);
+          SUSHI_BELT.take(SUSHI_SPOT[who][2]);
+          dish = Math.floor(Math.random() * SUSHI_DISH.length); applySushiLook(prop, dish);
+          resetEdible(prop); took = attach(prop, PEOPLE[who], freeHand(PEOPLE[who]) || side, [0, -.03, .07], 0, 'prop_plate'); } }; });
+    let committed = false;
+    runSeq([...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),
+      par(grabs.map(g => procStep(g.who, g.pose, .55, true, 1.1))),
+      doStep(() => grabs.forEach(g => g.attach())),
+      wait(.4), par(grabs.map(g => procStep(g.who, g.pose, .45, true, .9))),
+      doStep(() => { let n = 0;
+        for (const g of grabs) { if (g.took() && ACT.held.get(g.prop)?.person === PEOPLE[g.who]) {
+            detach(g.prop, SUSHI_SPOT[g.who], 0); g.place.has = true; SUSHI.plates++; n++; }
+          else g.prop.visible = false; }
+        committed = n > 0;
+        say2(n === 2 ? '一人一盤 · Two plates — ' + SUSHI_DISH[grabs[0].dish()] + ' + ' +
+            SUSHI_DISH[grabs[1].dish()] + ' · ' + due()
+          : n === 1 ? '只拿到一盤 · Only one plate landed · ' + due()
+          : '沒拿到 · No plate landed — try again'); })],
+      () => refreshAct(),
+      { label: 'sushi-take-pair', checkpoint: true,
+        cleanup: () => committed ? [] : grabs
+          .filter(g => ACT.held.get(g.prop)?.person === PEOPLE[g.who])
+          .map(g => doStep(() => detachHide(g.prop, SUSHI_SPOT[g.who], 0))),
+        onCancel: () => refreshAct() }); };
+  /* give hers to Frank: the actual plate (portions and all) moves to his
+     place, no new charge; then she takes her own. Repeatable every time
+     his place is empty — she never has to finish hers first. */
+  const giveMine = () => {
+    if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
+    const mine = SUSHI.place.sydney, his = SUSHI.place.frank, prop = mine.prop;
+    if (!mine.has || prop.userData.trash || his.has) { refreshAct(); return; }
+    if (handsFull('sydney')) { fullSay('sydney'); return; }
+    const { side, pose } = reachPose('sydney'); let committed = false;
+    runSeq([...pocketHeldSteps('sydney'), procStep('sydney', pose, .5, true, 1.0),
+      doStep(() => attach(prop, PEOPLE.sydney, freeHand(PEOPLE.sydney) || side, [0, -.03, .07], 0, 'prop_plate')),
+      wait(.4), procStep('sydney', pose, .45, true, .9),
+      doStep(() => { if (ACT.held.get(prop)?.person !== PEOPLE.sydney) return;
+        detach(prop, SUSHI_SPOT.frank, 0);   // arcs across to his place
+        his.prop = prop; mine.prop = DYN.sushiPlate === prop ? DYN.sushiPlateF : DYN.sushiPlate;
+        his.has = true; mine.has = false; committed = true;
+        say2('這盤給 Frank · This one is Frank’s — 拿自己的吧, take your own'); })],
+      () => refreshAct(),
+      { label: 'sushi-give', checkpoint: true,
+        cleanup: () => (!committed && ACT.held.get(prop)?.person === PEOPLE.sydney)
+          ? [doStep(() => detach(prop, SUSHI_SPOT.sydney, 0))] : [],   // ✕ mid-give: her plate goes back to her place, still hers, still counted once
+        onCancel: () => refreshAct() }); };
+  /* the puppy, out of the outlet into her hand — always the white dog,
+     the nth one. No free hand: it waits in the outlet (pendingPup), the
+     turn is never eaten. */
+  const pupSteps = () => [...pocketHeldSteps('sydney'),
+    procStep('sydney', reachPose('sydney').pose, .45, true, .9),
+    doStep(() => { const side = freeHand(PEOPLE.sydney);
+      if (!side) { SUSHI.pendingPup = true; SUSHI_SLOT.set(6);
+        say2('中了！小白狗在出口等你，先放一個東西 · You won — the puppy waits in the outlet, free a hand first'); return; }
+      const prize = makeSushiPup();
+      prize.position.set(...SUSHI_OUTLET);   // in the outlet mouth, arcs the short way to her hand
+      if (!attach(prize, PEOPLE.sydney, side, [0, -.12, .08], 0, 'prop_plush')) {
+        scene.remove(prize); SUSHI.pendingPup = true; SUSHI_SLOT.set(6);
+        say2('欸你手都滿了啦，先放一個 · Hands full — the puppy waits in the outlet'); return; }
+      SUSHI.slot = Math.max(0, SUSHI.slot - 5); SUSHI.pups++;   // plates inserted while it waited already count toward the next puppy
+      SUSHI.pendingPup = SUSHI.slot >= 5; SUSHI_SLOT.set(SUSHI.pendingPup ? 6 : SUSHI.slot);
+      say2('中了！又是小白狗，第 ' + SUSHI.pups + ' 隻 · Again — the white puppy #' + SUSHI.pups +
+        ' — pocket it or put it in the bag'); })];
+  const takePup = () => {
+    if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
+    if (handsFull('sydney')) { fullSay('sydney'); return; }
+    runSeq(pupSteps(), () => refreshAct(),
+      { label: 'sushi-pup', checkpoint: true, cleanup: () => [], onCancel: () => refreshAct() }); };
+  /* eat your own plate; the finishing bite sends it INTO the slot in the
+     same beat — counted per person, screen ticks up, every fifth plate
+     spins 1.5 s and drops the puppy while the chef turns and waves.
+     A ✕ after the finishing bite still inserts (cleanup), never strands
+     a trash plate with no way forward. */
+  const eatOwn = who => {
+    const place = SUSHI.place[who], prop = place.prop;
+    if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
+    if (!place.has || prop.userData.trash) { refreshAct(); return; }
+    if (handsFull(who)) { fullSay(who); return; }
     if ([...ACT.held.entries()].filter(([q, h]) => h.person === PEOPLE[who] && !isPocketable(q)).length > 1 &&
         authoredHandsSay([[who, '*']])) return;   // both hands carry: no fork hand at all (round28)
     const partner = who === 'frank' ? 'sydney' : 'frank', pSide = freeHand(PEOPLE[partner]);
     const pOther = [...ACT.held.entries()].some(([, h]) => h.person === PEOPLE[partner]);
-    runSeq([...pocketHeldSteps(who),   // 🍣 Eat（ is pocket-exempt: keepsake+item seated must pocket or the bite counts with both hands full
+    let finished = false, inserted = false, won = false;
+    const insertNow = () => { if (!finished || inserted) return; inserted = true;
+      place.has = false; place.inserted++; SUSHI.slot++;
+      if (ACT.held.has(prop)) detachHide(prop, SUSHI_SLIT, 0); else prop.visible = false;
+      won = SUSHI.slot === 5;
+      SUSHI_SLOT.set(SUSHI.pendingPup ? 6 : won ? 5 : SUSHI.slot);   // spinning frame while it decides (it always decides puppy)
+      if (!won) say2((who === 'frank' ? 'Frank 投了 ' : '投進去了 ') + place.inserted +
+        ' 盤 · 扭蛋 ' + (SUSHI.pendingPup ? (SUSHI.slot - 5) + '/5（小白狗等你）' : SUSHI.slot + '/5') +
+        ' · 結帳 ' + due()); };
+    const autoInsert = () => {   // the eater slides the empty plate into the slot at her left
+      const { side, pose } = reachPose(who), chef = staffAt('chef', -18.6, -13.7);
+      runSeq([procStep(who, pose, .45, true, .9),
+        doStep(() => { if (!attach(prop, PEOPLE[who], freeHand(PEOPLE[who]) || side, [0, -.03, .07], 0, 'prop_plate')) insertNow(); }),
+        wait(.35), procStep(who, pose, .4, true, .85),
+        doStep(insertNow),
+        ], () => { if (!won) { refreshAct(); return; }
+          // fifth plate: spin 1.5 s, won frame, chef turns and waves (pack §7), puppy drops
+          runSeq([doStep(() => say2('扭蛋中… · Spinning…')), wait(1.5),
+            doStep(() => SUSHI_SLOT.set(6)),
+            ...(chef ? [staffFace(chef, -14.1, -18.6), staffEmote(chef, 'wave', .8), staffFace(chef, -17.05, -13.7)] : []),
+            doStep(() => { if (chef) ACT.staffHold.delete(chef); }),
+            ...pupSteps()],
+            () => refreshAct(),
+            { label: 'sushi-slot-win', checkpoint: true,
+              cleanup: () => [doStep(() => { if (SUSHI.slot >= 5 && !SUSHI.pendingPup) {
+                SUSHI.pendingPup = true; SUSHI_SLOT.set(6); } })],
+              onCancel: () => refreshAct() }); },
+        { label: 'sushi-autoslot', checkpoint: true,
+          cleanup: () => [doStep(() => { insertNow(); if (won && !SUSHI.pendingPup && SUSHI.slot >= 5) {
+            SUSHI.pendingPup = true; SUSHI_SLOT.set(6); } })],
+          onCancel: () => refreshAct() }); };
+    runSeq([...pocketHeldSteps(who),   // 🍣 Eat is pocket-exempt: keepsake+item seated must pocket or the bite counts with both hands full
       par([procStep(who, () => { const r = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && h.side === 'R' && !isPocketable(q)),
             l = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[who] && h.side === 'L' && !isPocketable(q));
           return r ? 'seatedEatLHoldR' : l ? 'seatedEatHoldL' : 'seatedEat'; }, 2.2, true),   // fork with the free hand, take-out cradles (round28)
-                 ...(pSide ? [procStep(partner, pOther ? (pSide === 'L' ? 'reachLHoldR' : 'reachHoldL')
-                   : (pSide === 'L' ? 'reachL' : 'reach'), 1.2, true, 1.2)] : [])]),   // partner reaches with a free hand only, other cradling, sit clip kept under the pose
-      doStep(() => { consumeEdible(plate, who);
-        if (plate.userData.trash) say2('吃完了，疊盤子吧 · Finished — stack the plate'); })],
-      () => refreshAct(),
-      { label: 'sushi-eat', checkpoint: true, cleanup: () => [], onCancel: () => refreshAct() }); };
+                 ...(pSide && SUSHI.place[partner].has ? [procStep(partner, pOther ? (pSide === 'L' ? 'reachLHoldR' : 'reachHoldL')
+                   : (pSide === 'L' ? 'reachL' : 'reach'), 1.2, true, 1.2)] : [])]),   // partner reaches toward their own plate only, other hand cradling, sit clip kept under the pose
+      doStep(() => { consumeEdible(prop, who);
+        if (prop.userData.trash) { finished = true;
+          say2('吃完了，投進去 · Finished — into the slot it goes'); } })],
+      () => { if (finished && !inserted) autoInsert(); else refreshAct(); },
+      { label: 'sushi-eat', checkpoint: true,
+        cleanup: () => [doStep(() => { insertNow(); if (won && SUSHI.slot >= 5) {
+          SUSHI.pendingPup = true; SUSHI_SLOT.set(6); } })],
+        onCancel: () => refreshAct() }); };
+  const syd = SUSHI.place.sydney, frk = SUSHI.place.frank;
   return { kind: 'seated', lockMove: true, buttons: () => [
-    ...(!SUSHI.hasPlate ? [{ info: true, label: '🍣 拿一盤 Take a plate · NT$40' +   // info: not-seated/hands-full refusal keeps Stand up + remedies in the drawer
-        (SUSHI.plates ? '（已 ' + SUSHI.plates + ' 盤 NT$' + SUSHI.plates * 40 + '）' : ''), fn: () => {
-        if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
-        if (handsFull('sydney')) { say2('手上沒空 · Hands full — pocket or set something down first'); refreshAct(); return; }
-        const { side, pose } = reachPose('sydney'); let took = false, dish = 0;
-        runSeq([...pocketHeldSteps('sydney'), procStep('sydney', pose, .55, true, 1.1),   // hold: sit clip stays under the reach; keepsake+item (MP / exempt sit): pocket frees the plate hand
-          doStep(() => { plate.position.set(-14.71, WALK + .95, -18.35);   // at the belt edge, in her reach — not off the stack
-            dish = Math.floor(Math.random() * SUSHI_DISH.length); applySushiLook(dish);   // look set before it lands in her hand
-            resetEdible(plate); took = attach(plate, PEOPLE.sydney, freeHand(PEOPLE.sydney) || side, [0, -.03, .07], 0, 'prop_plate'); }),   // side at attach time: auto-pocket may have freed the other hand
-          wait(.4), procStep('sydney', pose, .45, true, .9),
-          doStep(() => { if (!took || ACT.held.get(plate)?.person !== PEOPLE.sydney) return;
-            detach(plate, sushiPlateSpot, 0); SUSHI.hasPlate = true; SUSHI.plates++;
-            say2(SUSHI_DISH[dish] + ' · 第 ' + SUSHI.plates + ' 盤 · NT$' + SUSHI.plates * 40); })],
-          () => refreshAct(),
-          { label: 'sushi-take', checkpoint: true,
-            cleanup: () => [doStep(() => { if (ACT.held.get(plate)?.person === PEOPLE.sydney && !SUSHI.hasPlate) {
-              detachHide(plate, sushiPlateSpot, 0); } })],   // visible arc home, hides at touchdown (round38: was instant-hide + invisible arc pinning her hand)
-            onCancel: () => { if (ACT.held.get(plate)?.person === PEOPLE.sydney && !SUSHI.hasPlate) {
-              detachHide(plate, sushiPlateSpot, 0); } refreshAct(); } }); } }] : []),   // visible arc home, hides at touchdown (round38)
-    ...(SUSHI.hasPlate && !plate.userData.trash ? [
-      { info: true, label: '🍣 Eat（剩 ' + plate.userData.edible.portions + ' 口）', fn: () => eatPlate('sydney') },   // info: hands-full refusal keeps the drawer
-      { info: true, label: '🙋 Ask Frank to eat', fn: () => eatPlate('frank') }] : []),
-    ...(SUSHI.hasPlate && plate.userData.trash ? [{ info: true, label: '🍽️ 疊盤子 Stack the plate（已疊 ' + SUSHI.stacked + ' 盤）', fn: () => {   // info: hands-full refusal keeps the drawer
-        if (handsFull('sydney')) { say2('手上沒空 · Hands full — pocket or set something down first'); refreshAct(); return; }
-        const { side, pose } = reachPose('sydney');
-        runSeq([...pocketHeldSteps('sydney'), procStep('sydney', pose, .5, true, 1.0),   // stack parity with take: pocket-freed hand lifts the finished plate, sit kept
-          doStep(() => attach(plate, PEOPLE.sydney, freeHand(PEOPLE.sydney) || side, [0, -.03, .07], 0, 'prop_plate')),
-          wait(.4), procStep('sydney', pose, .45, true, .9),
-          doStep(() => { if (ACT.held.get(plate)?.person !== PEOPLE.sydney) return;
-            detachHide(plate, sushiStackSpot, 0);   // hides at touchdown on the stack; the discs are the stack (round38, was a 600 ms timer)
-            SUSHI.hasPlate = false; SUSHI.stacked++; sushiSyncStack();
-            say2('疊好 ' + SUSHI.stacked + ' 盤 · ' + SUSHI.stacked + ' stacked' +
-              (SUSHI.plates ? '，結帳 NT$' + SUSHI.plates * 40 : '')); })], () => refreshAct(),
-          { label: 'sushi-stack', checkpoint: true,
-            cleanup: () => [doStep(() => {
-              if (ACT.held.get(plate)?.person === PEOPLE.sydney) detach(plate, sushiPlateSpot, 0); })],
-            onCancel: () => { if (ACT.held.get(plate)?.person === PEOPLE.sydney) detach(plate, sushiPlateSpot, 0); refreshAct(); } }); } }] : []),
+    ...(SUSHI.pendingPup ? [{ info: true, label: '🐶 拿小白狗 Take the puppy', fn: takePup }] : []),
+    ...(!syd.has && !frk.has ? [{ info: true, label: '🍣 拿兩盤 Take two plates · 一人一盤 NT$80' +
+        (SUSHI.plates ? '（已 ' + SUSHI.plates + ' 盤 NT$' + SUSHI.plates * 40 + '）' : ''), fn: takePair }] : []),
+    ...(!syd.has && frk.has ? [{ info: true, label: '🍣 拿一盤 Take a plate · NT$40', fn: () => takeOne('sydney') }] : []),
+    ...(syd.has && !frk.has ? [
+      { info: true, label: '🍣 再拿一盤給 Frank Take one for Frank · NT$40', fn: () => takeOne('frank') },
+      { info: true, label: '🙌 這盤給 Frank Give mine to Frank', fn: giveMine }] : []),
+    ...(syd.has && !syd.prop.userData.trash ? [
+      { info: true, label: '🍣 Eat mine（剩 ' + syd.prop.userData.edible.portions + ' 口）', fn: () => eatOwn('sydney') }] : []),
+    ...(frk.has && !frk.prop.userData.trash ? [
+      { info: true, label: '🙋 Frank 吃他的 Frank, eat yours（剩 ' + frk.prop.userData.edible.portions + ' 口）', fn: () => eatOwn('frank') }] : []),
     { info: true, label: '🍵 熱茶 Tea · 免費', fn: () => {   // info: not-seated/both-hands-full refusal keeps the drawer
         if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
         const sydPocket = !freeHand(PEOPLE.sydney) &&
           [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))?.[0];
         const sydTeaSide = freeHand(PEOPLE.sydney) || (sydPocket && ACT.held.get(sydPocket)?.side);
-        if (!sydTeaSide) { say2('兩手都滿了 · Both hands full — pocket or set something down first'); refreshAct(); return; }
+        if (!sydTeaSide) { say2('欸你手都滿了啦，先放一個再喝茶 · Both hands full — pocket or set something down first'); refreshAct(); return; }
         const frkPocket = !freeHand(PEOPLE.frank) &&
           [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE.frank && isPocketable(q))?.[0];
         const frankTeaSide = freeHand(PEOPLE.frank) || (frkPocket && ACT.held.get(frkPocket)?.side);   // either free hand, or a keepsake pockets: Frank joins instead of silently skipping the free tea
@@ -16850,7 +17012,9 @@ function sushiSeatedState(phase = {}) {
           ...(!phase.sydUp ? [standUp('sydney', [-13.35, -18.6]), doStep(() => phase.sydUp = true)] : []),
           ...bagsAttachSteps(),
           doStep(() => { stood = true;
-            if (SUSHI.hasPlate && !plate.userData.trash) say2('這盤還沒吃完 · That plate is still on the counter');
+            if (SUSHI.pendingPup) say2('小白狗還在扭蛋出口等你喔 · The puppy is still waiting in the slot outlet');
+            else if ((syd.has && !syd.prop.userData.trash) || (frk.has && !frk.prop.userData.trash))
+              say2('盤子還沒吃完 · Plates still on the counter');
             else if (SUSHI.plates) say2('去櫃台結帳 · Pay at the till: NT$' + SUSHI.plates * 40); })],
         () => { if (stood) setState(null); else refreshAct(); },
         { label: 'sushi-stand', checkpoint: true, homeStaff: false, cleanup: () => [],
@@ -16872,7 +17036,10 @@ spot(-13.7, -18.2, WALK, 2.8, '🍣 坐下來吃壽司 · NT$40/盤', () => {
     ...bagsAsideSteps([-13.5, -17.75, WALK]),   // behind Frank's stool, beside his legs — not in front of the next stool
     par([sitDown('sydney', [-14.1, -18.6], -PI / 2, SIT_Y.sydney + .235),   // stool top WALK+.675 vs chair .44
          sitDown('frank', [-14.3, -17.75], -PI / 2, SIT_Y.frank + .235)]),   // Frank .2 toward the counter: same sit-clip hips-back offset as the cinema seat -- at the stool centre his hips hung off the disc's east edge and his shins speared the disc; at -14.3 hips centre on the disc and shins clear its west edge, matching Sydney's knee/hip marks
-    doStep(() => { seated = true; say2('坐好了，拿一盤吧 · Take a plate off the belt'); }),
+    doStep(() => { seated = true; say2(SUSHI.pendingPup ? '小白狗還在扭蛋出口等你喔 · The puppy is still waiting in the slot outlet'
+      : !SUSHI.place.sydney.has && !SUSHI.place.frank.has
+        ? (SUSHI.pups ? '又來啦～拿兩盤吧 · Back again — take two plates, one each' : '坐好了，拿兩盤吧 · Take two plates off the belt — one each')
+        : '坐好了，慢慢吃 · Seated at the belt'); }),
   ], () => { const [a, b] = physSat(); if (!seated && a && b) seated = true;
       if (seated) setState(sushiSeatedState()); else refreshAct(); },
   { label: 'sushi-sit', checkpoint: true, homeStaff: false,
@@ -16885,15 +17052,15 @@ spot(-13.7, -18.2, WALK, 2.8, '🍣 坐下來吃壽司 · NT$40/盤', () => {
       if (ACT.bagsDown && ACT.bagsAside) watchBagsPickup(); } });
 }, () => P.x < -11.8 && P.z < -11.6 && P.z > -23.6 && sushiSitOk() && !(ACT.state && ACT.state.kind === 'seated'),
   { hands: () => sushiSitOk() });
-spot(-13.7, -18.2, WALK, 2.8, '🙌 Hands full', () => say2('先收口袋、放下，或把手上的放下，再坐下來吃 · Pocket it, set it down, or put that down first, then sit'),
+spot(-13.7, -18.2, WALK, 2.8, '🙌 Hands full', () => say2('欸你手都滿了啦，先收口袋或放下，再坐下來吃 · Hands full — pocket it or set it down, then sit'),
   () => P.x < -11.8 && P.z < -11.6 && P.z > -23.6 && !(ACT.state && ACT.state.kind === 'seated') &&
     !sushiSitOk(), { hands: 'any' });   // say-only: never hidden by the gate it explains
-spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.plates * 40, () => {
+spot(-16.9, -13.7, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.plates * 40, () => {   // inside-only gate below (P.x < -11.8 = 0.3 m past the glass, cross-shop §2); completion is this checkout
   // Frank always pays: free hand, keepsake pocketed, or bags beside his legs;
   // both hands full of non-bag things refuses naming Frank, plates stay unpaid
   const pay = frankPaySteps([-17.05, -13.2, WALK]);
-  if (!pay) { say2('Frank 手上沒空結帳 · Frank needs a free hand to pay — put something down first'); return; }
-  const c = staffAt('chef', -18.6, -14.2), n = SUSHI.plates, total = n * 40;
+  if (!pay) { say2('欸 Frank 手都滿了啦，先放一個再結帳 · Frank needs a free hand to pay — put something down first'); return; }
+  const c = staffAt('chef', -18.6, -13.7), n = SUSHI.plates, total = n * 40;
   let tapped = false, applied = false;
   runSeq([
     staffReady(c),
@@ -16904,8 +17071,10 @@ spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
     ...pay.steps,
     doStep(() => { tapped = true; ACT.sushiPaidPending = n; if (window.__xtSave) __xtSave(); }),   // ✕ during/after the tap: refund said out loud, plates stay unpaid; a refresh in the tap window must not charge Frank twice
     par([procStep('frank', scanPose(pay.side), .8, true, 2.1), staffPose(c, 'holdReach', .8, 2.1)]),   // Frank taps with the freed hand, never Sydney, never the cocoa hand; hands peak together
-    doStep(() => { applied = true; inviteDone('sushi'); ACT.sushiPaidPending = 0; SUSHI.credit += n; SUSHI.plates = 0; SUSHI.stacked = 0; sushiSyncStack();   // chef clears the stack
-      say2('Frank 請客 · Frank pays NT$' + total + ' 嗶，謝謝' + (SUSHI.credit >= 5 ? ' · 可以轉扭蛋了！' : ' · 扭蛋進度 ' + SUSHI.credit + '/5'));
+    doStep(() => { applied = true; inviteDone('sushi'); ACT.sushiPaidPending = 0; SUSHI.plates = 0;
+      SUSHI.place.sydney.inserted = 0; SUSHI.place.frank.inserted = 0;   // chef clears the slot count; slot progress itself already counted at insertion
+      say2(n + ' 盤，謝謝～Frank 請客 · Frank pays NT$' + total + ' 嗶' +
+        (SUSHI.pendingPup ? ' · 小白狗還在座位扭蛋出口等你喔' : ' · 扭蛋進度 ' + SUSHI.slot + '/5'));
       ACT.staffHold.delete(c); }),   // beep at scan peak
     wait(.9),
     ...bagsAttachNowSteps(pay.bagsDown),
@@ -16918,51 +17087,7 @@ spot(-16.9, -14.2, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
       if (ACT.bagsDown && ACT.bagsAside) watchBagsPickup(); } });
 }, () => P.x < -11.8 && P.z < -11.6 && P.z > -23.6 && SUSHI.plates > 0 && !(ACT.state && ACT.state.kind === 'seated'),
   { hands: 'any' });   // Frank taps; bags set down / keepsake pocketed at the till inside, refusal names him
-{ // 扭蛋: five PAID plates per turn, counted — never free, never caption-only;
-  // the prize lands in a real hand as a keepsake (pocket/bag/show/give)
-  const [gx, gz] = SUSHI_GACHA;
-  if (gx !== undefined) spot(gx + .9, gz + .1, WALK, 2.4, () => '🎰 轉扭蛋 · 五盤換一次（' + SUSHI.credit + '/5）', () => {
-    if (SUSHI.credit < 5) {   // honest refusal at the machine, with the real count
-      runSeq([walkTo({ syd: [[gx + .52, gz]], frk: [[gx + .52, gz + .9]], sydFace: -PI / 2, frkFace: -PI / 2 }),
-        arrivedOrCancel('sydney', gx + .52, gz),
-        arrivedOrCancel('frank', gx + .52, gz + .9, '等 Frank 過來 · Wait for Frank', 2.0),   // partner mark checked like the success turn: no count caption to an absent Frank
-        doStep(() => say2('五盤換一次，還差 ' + (5 - SUSHI.credit) + ' 盤（吃完結帳才算）· ' +
-          (5 - SUSHI.credit) + ' more paid plates to go'))],
-        () => refreshAct(), { label: 'sushi-gacha-refuse', checkpoint: true, cleanup: () => [] });
-      return; }
-    const pocketRecv = who => [...ACT.held.entries()]
-      .find(([q, h]) => h.person === PEOPLE[who] && isPocketable(q))?.[0];
-    const recv = freeHand(PEOPLE.sydney) ? 'sydney' : freeHand(PEOPLE.frank) ? 'frank'
-      : pocketRecv('sydney') ? 'sydney' : pocketRecv('frank') ? 'frank' : null;   // keepsake pockets at the machine, prize lands in the freed hand
-    if (!recv) { say2('四隻手都滿了 · All four hands are full — pocket or set something down, then turn'); return; }
-    const recvPocket = !freeHand(PEOPLE[recv]) ? pocketRecv(recv) : null;
-    const side = freeHand(PEOPLE[recv]) || ACT.held.get(recvPocket)?.side || 'R';
-    const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE[recv] && !isPocketable(q));   // recvPocket pockets before the handle turn: only a real held thing needs the cradle
-    const pose = other ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL') : (side === 'L' ? 'reachL' : 'reach');
-    let prize = null;
-    const sydZ = recv === 'frank' ? gz + .9 : gz, frkZ = recv === 'frank' ? gz : gz + .9;   // receiver stands at the handle
-    runSeq([walkTo({ syd: [[gx + .52, sydZ]], frk: [[gx + .52, frkZ]], sydFace: -PI / 2, frkFace: -PI / 2 }),   // at the handle face, hand can actually reach it
-      arrivedOrCancel('sydney', gx + .52, sydZ), arrivedOrCancel('frank', gx + .52, frkZ, '等 Frank 過來 · Wait for Frank', 2.0),
-      ...(recvPocket ? pocketSteps(recvPocket) : []),
-      procStep(recv, crankPose(recv, side), 1.1, false, 1.1),   // receiver cranks the handle low, circling, with the hand that will take the prize
-      procStep(recv, reachLowPose(recv, side), .4, false, .85),   // down to the chute to collect
-      doStep(() => { if (SUSHI.credit < 5 || prize) return;
-        if (!freeHand(PEOPLE[recv])) { say2('手上沒空 · Hands full — the turn is still yours'); return; }
-        prize = makeSushiPup();
-        prize.position.set(gx + .08, WALK + .30, gz);   // in the chute mouth, arcs the short way to the collecting hand
-        if (!attach(prize, PEOPLE[recv], side, [0, -.12, .08], 0, 'prop_plush')) {
-          scene.remove(prize); prize = null;   // attach refused: the turn is NOT spent, no orphan pup at the chute
-          say2('手上沒空 · Hands full — the turn is still yours'); return; }
-        SUSHI.credit -= 5; SUSHI.pups++;
-        say2('扭蛋：小白狗，第 ' + SUSHI.pups + ' 隻 · Gacha puppy #' + SUSHI.pups +
-          '（剩 ' + SUSHI.credit + '/5）— pocket it or put it in the bag'); }),
-      wait(.5), faceEachOther(),
-      procStep(recv, pose, 1.6, false, 1.6)],   // held up to look at, other hand cradling whatever it holds
-      () => { if (prize && ACT.held.get(prize)?.person === PEOPLE.sydney)
-          setState(holdingState(prize, 'the gacha puppy')); else refreshAct(); },
-      { label: 'sushi-gacha', checkpoint: true, cleanup: () => [], onCancel: () => refreshAct() });
-  }, () => P.x < -11.8 && P.z < -11.6 && P.z > -23.6, { hands: 'any' });   // the count caption must show even with full hands
-}
+// (no door gacha machine: pack A puts the slot at her seat, above)
 // 烘焙教室 · walk to the cake pedestal and actually look at it
 spot(-13.6, -40.9, WALK, 2.4, '🍓 看看蛋糕', () => {
   runSeq([walkTo({ syd: [[-13.55, -40.9]], frk: [[-13.55, -40.0]], sydFace: PI / 2, frkFace: 2.2, cam: [-PI / 2 + .5, .22, 3.6] }),
@@ -19594,17 +19719,21 @@ const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { 
       !DYN.boothStrip.userData.inBag && Math.abs(DYN.boothStrip.position.x - 14.9) < .3 &&
       Math.abs(DYN.boothStrip.position.z + 9.2) < .3,   // hung by the strip wall: refresh keeps it hanging, not vanished
     ornHung: !!hungOrnament.item,   // paid ornament left hanging on the planter rim: purchases record excludes it (not in-bag/held), this record owns it — exactly one copy
-    sushi: { plates: ACT.sushiPaidPending ? 0 : SUSHI.plates,   // paid in the tap window: plates settled, gacha credit earned
-      credit: SUSHI.credit + (ACT.sushiPaidPending || 0),
-      stacked: ACT.sushiPaidPending ? 0 : SUSHI.stacked, pups: SUSHI.pups,
-      hasPlate: SUSHI.hasPlate, portions: DYN.sushiPlate.userData.edible.portions,
-      trash: !!DYN.sushiPlate.userData.trash },
-    setDown: ACT.setDownList.filter(p => p.userData.shopItem || (p.userData.edible && DYN[p.userData.name] === p)).map(p =>
+    sushi: { plates: ACT.sushiPaidPending ? 0 : SUSHI.plates,   // paid in the tap window: plates settled; slot progress counted at insertion, never re-earned
+      slot: SUSHI.slot, credit: SUSHI.slot, pups: SUSHI.pups, pendingPup: SUSHI.pendingPup,
+      place: Object.fromEntries(['sydney', 'frank'].map(who => { const pl = SUSHI.place[who];
+        return [who, { has: pl.has, inserted: ACT.sushiPaidPending ? 0 : pl.inserted,
+          portions: pl.prop.userData.edible.portions, trash: !!pl.prop.userData.trash }]; })),
+      // legacy mirror (Sydney's place) so an older build reading this save still sees her plate
+      stacked: ACT.sushiPaidPending ? 0 : SUSHI.place.sydney.inserted + SUSHI.place.frank.inserted,
+      hasPlate: SUSHI.place.sydney.has, portions: SUSHI.place.sydney.prop.userData.edible.portions,
+      trash: !!SUSHI.place.sydney.prop.userData.trash },
+    setDown: ACT.setDownList.filter(p => p !== DYN.sushiPlate && p !== DYN.sushiPlateF && (p.userData.shopItem || (p.userData.edible && DYN[p.userData.name] === p))).map(p =>
       [p.userData.name, p.position.x, p.position.y, p.position.z, p.rotation.y, !!p.userData.owned,
        p.userData.edible ? p.userData.edible.portions : null, !!p.userData.trash,
        p.userData.label || null, p.userData.setDownOff || null, p.userData.setDownSuppress || null]),   // edible entry = restore-overflow set-down only (normal set-down refuses food): portions/trash/grip ride along, exactly one copy
     heldEdible: [...ACT.held.entries()]   // a paid drink/food (or its trash) in a hero hand survives refresh, portions and all; DYN singletons only, sushi plate has its own record
-      .filter(([p, h]) => p.userData.edible && p !== DYN.sushiPlate && DYN[p.userData.name] === p &&
+      .filter(([p, h]) => p.userData.edible && p !== DYN.sushiPlate && p !== DYN.sushiPlateF && DYN[p.userData.name] === p &&
         (h.person === PEOPLE.sydney || h.person === PEOPLE.frank))
       .map(([p, h]) => [p.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney', h.side,
         p.userData.edible.portions, !!p.userData.trash, p.userData.label || null,
@@ -19618,7 +19747,7 @@ const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { 
       // resting on the café table / cinema armrest: same record, current
       // portions (not fresh), exactly one copy — held/servePaid excluded above
       ...Object.values(DYN)
-        .filter(q => q.userData.edible && q !== DYN.sushiPlate && DYN[q.userData.name] === q &&
+        .filter(q => q.userData.edible && q !== DYN.sushiPlate && q !== DYN.sushiPlateF && DYN[q.userData.name] === q &&
           !ACT.held.has(q) && q.visible && !q.userData.disposed &&
           !ACT.setDownList.includes(q) &&
           !(ACT.servePaid || {})[q.userData.name] && restingEdible(q))
@@ -19763,7 +19892,7 @@ if (XT_PERSIST) {
         const sdOffOk = Array.isArray(sdOff) && sdOff.length === 3 && sdOff.every(Number.isFinite) ? sdOff : null,
           sdSupOk = Array.isArray(sdSuppress) || typeof sdSuppress === 'string' ? sdSuppress : null;
         if (DYN[name] && DYN[name].userData.edible && DYN[name].userData.name === name &&
-            name !== 'sushiPlate') {   // restore-overflow edible set down beside her: same singleton back, portions/trash/label intact, pick-up live
+            name !== 'sushiPlate' && name !== 'sushiPlateF') {   // restore-overflow edible set down beside her: same singleton back, portions/trash/label intact, pick-up live
           const prop = DYN[name];
           if (ACT.held.has(prop) || prop.userData.pocketedIn || prop.userData.inBag ||
               ACT.setDownList.includes(prop)) continue;
@@ -19798,21 +19927,28 @@ if (XT_PERSIST) {
         item.userData.setDownOff = sdOffOk; item.userData.setDownSuppress = sdSupOk;
         if (owned) { item.userData.owned = true; item.userData.putBack = null; }
         ACT.setDownList.push(item); recloneWhenLoaded(item, name); }
-      if (s.sushi && typeof s.sushi === 'object') {   // unpaid plates, stack, gacha credit survive a refresh
-        const su = s.sushi, num = v => Number.isFinite(v) ? Math.min(999, Math.max(0, Math.floor(v))) : 0;   // corrupt 1e9 plates/credit must not mint a lifetime of gacha
-        SUSHI.plates = num(su.plates); SUSHI.credit = num(su.credit);
-        SUSHI.stacked = num(su.stacked); SUSHI.pups = num(su.pups);
-        SUSHI.hasPlate = !!su.hasPlate; sushiSyncStack();
-        if (SUSHI.hasPlate) { const pl = DYN.sushiPlate;
-          pl.position.set(...sushiPlateSpot); pl.visible = true;
-          pl.userData.edible.portions = Math.min(pl.userData.edible.max, num(su.portions));
-          pl.userData.trash = !!su.trash || pl.userData.edible.portions <= 0;
-          setEdibleVisual(pl); } }
+      if (s.sushi && typeof s.sushi === 'object') {   // unpaid plates, per-person slot counts, puppy survive a refresh
+        const su = s.sushi, num = v => Number.isFinite(v) ? Math.min(999, Math.max(0, Math.floor(v))) : 0;   // corrupt 1e9 plates must not mint a lifetime of puppies
+        SUSHI.plates = num(su.plates); SUSHI.pups = num(su.pups);
+        const legacyCredit = num(su.credit);   // pre-slot saves: paid-plate credit; >=5 was a turn owed
+        SUSHI.slot = su.slot !== undefined ? Math.min(14, num(su.slot)) : legacyCredit >= 5 ? Math.min(4, legacyCredit - 5) : legacyCredit;
+        SUSHI.pendingPup = !!su.pendingPup || SUSHI.slot >= 5 || (su.slot === undefined && legacyCredit >= 5);
+        for (const who of ['sydney', 'frank']) { const place = SUSHI.place[who], pl = place.prop;
+          const rec = (su.place && typeof su.place === 'object' && su.place[who]) ||
+            (who === 'sydney' ? { has: su.hasPlate, inserted: su.stacked, portions: su.portions, trash: su.trash } : {});   // legacy save: the one shared plate was at her place
+          place.inserted = num(rec.inserted ?? rec.stacked);
+          pl.userData.edible.portions = Math.min(pl.userData.edible.max, num(rec.portions));
+          place.has = !!rec.has && !rec.trash && pl.userData.edible.portions > 0;
+          if (rec.has && !place.has) { place.inserted++;   // a finished plate goes into the slot, even across a refresh
+            SUSHI.slot++; if (SUSHI.slot >= 5) SUSHI.pendingPup = true; }
+          pl.userData.trash = !place.has && !!rec.trash;
+          pl.position.set(...SUSHI_SPOT[who]); pl.visible = place.has; setEdibleVisual(pl); }
+        SUSHI_SLOT.set(SUSHI.pendingPup ? 6 : SUSHI.slot); }
       for (const e of Array.isArray(s.heldEdible) ? s.heldEdible.slice(0, 64) : []) {   // held drink/food/trash back in the same hand after refresh
         if (!Array.isArray(e)) continue;
         const [name, who, side, portions, trash, label, off, ryOff, suppress] = e;
         const prop = DYN[name];
-        if (!prop || !prop.userData.edible || prop === DYN.sushiPlate || ACT.held.has(prop) ||
+        if (!prop || !prop.userData.edible || prop === DYN.sushiPlate || prop === DYN.sushiPlateF || ACT.held.has(prop) ||
             prop.userData.pocketedIn || prop.userData.inBag || ACT.setDownList.includes(prop)) continue;
         const holder = who === 'frank' ? 'frank' : 'sydney';
         let tries = 0;

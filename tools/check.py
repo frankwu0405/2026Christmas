@@ -1086,6 +1086,30 @@ def main():
                         ("both holder hands full of non-pocketables: no reach through a held item, counter collects from the pocket (scan parity)",
                          "ticket put-back both-full no reach through item")]:
         check(needle in src, f"street round36-venues: {why}", needle[:60])
+    # Sushi pack A (Claude) + Frank pair logic: seat-side slot, 5 plates,
+    # white puppy; pair take counts two, give/take-for-Frank unlimited,
+    # per-person inserted counts, completion at checkout, Frank pays.
+    for needle, why in [("counter(sh, 6.3, len / 2 - 3.1, len / 2 - 1.1", "sushi counter shortened/north (till unplugged)"),
+                        ("BLK.push([-19.5, -18.2, -14.9, -14.8", "sushi staff half-door collider"),
+                        ("assets/sushi-slot-sheet.png", "sushi slot screen sheet wired"),
+                        ("SUSHI_BELT.take(SUSHI_SPOT[grabber][2])", "belt plate hides into the hand"),
+                        ("beltHidden.has(i) && x < cx - .3", "belt gap refills on west straight"),
+                        ("拿兩盤 Take two plates · 一人一盤 NT$80", "pair take counts two"),
+                        ("這盤給 Frank Give mine to Frank", "Sydney gives Frank hers, then takes her own"),
+                        ("再拿一盤給 Frank Take one for Frank", "take a plate for Frank"),
+                        ("place.inserted++; SUSHI.slot++", "per-person slot counting"),
+                        ("won = SUSHI.slot === 5", "five inserted plates spin the slot"),
+                        ("又是小白狗，第 ' + SUSHI.pups + ' 隻", "prize is always the white puppy, nth"),
+                        ("SUSHI.pendingPup = true; SUSHI_SLOT.set(6)", "puppy waits in outlet, turn never eaten"),
+                        ("spot(-16.9, -13.7, WALK, 3.0, () => '💳 結帳 Pay for sushi", "checkout spot north, completion at till"),
+                        ("欸你手都滿了啦，先放一個", "warm hands-full refusal"),
+                        ("欸～還沒結帳喔", "warm unpaid-exit chef line"),
+                        ("VPOSTERS.push(['v:sushi', px + .045, py, pz, PI / 2", "sushi selfie on west wall facing belt")]:
+        check(needle in src, f"sushi pack A: {why}", needle[:60])
+    check((street / "assets/sushi-slot-sheet.png").exists(),
+          "sushi pack A: slot screen sheet asset present")
+    check("SUSHI_GACHA" not in src and "轉扭蛋 · 五盤換一次" not in src,
+          "sushi pack A: door gacha machine gone (slot at seat)")
     # Round37 venues invariants: ticket holder pocket parity (scan/door
     # stub pockets keepsake inside, stub returns to holder's pocket),
     # buy-tickets combo both-full no reach through popcorn, concessions
