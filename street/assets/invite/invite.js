@@ -102,29 +102,40 @@
     var wrap = root.querySelector('.timeline-wrap');
     var rows = root.querySelector('.timeline-rows');
     if (wrap) tlScroll = wrap.scrollTop;
-    var shown = state.mode ? list.filter(function(s){ return state.done[s.id] || (cur && s.id===cur.id && !state.pendingCheck); }) : [];
+    // v3: rail = line + dots only. Every stop gets a dot; done = filled/check,
+    // current = glowing, future = opaque plain and NOT tappable. No place
+    // names/titles/labels in the rail; future names never enter DOM/aria.
+    // pendingCheck: next stop stays an opaque future dot until she taps 看看.
+    var shown = state.mode ? list : [];
     wrap.style.display = shown.length ? '' : 'none';
     rows.innerHTML = '';
     shown.forEach(function(s, i){
-      var done = !!state.done[s.id], isCur = !!(cur && s.id === cur.id);
+      var done = !!state.done[s.id];
+      var isCur = !!(cur && s.id === cur.id && !state.pendingCheck);
+      var future = !done && !isCur;
       var selected = viewStop ? viewStop.id === s.id : isCur;
       var b = document.createElement('button'); b.type = 'button';
-      b.className = 'tl-row' + (done ? ' done' : '') + (isCur ? ' current' : '') +
+      b.className = 'tl-dot-btn' + (done ? ' done' : isCur ? ' current' : ' future') +
         (selected ? ' selected' : '') + (i === 0 ? ' first' : '') + (i === shown.length - 1 ? ' last' : '');
-      b.setAttribute('aria-pressed', selected ? 'true' : 'false');
-      b.setAttribute('aria-label', done ? s.place + '，去過了，點一下可以再去一次' : '下一站');
-      if (ro.animate) b.style.animationDelay = (i * 0.07) + 's';
-      b.innerHTML = '<span class="tl-dot">' + (done ? '' : '?') + '</span>' +
-        '<span class="tl-text"><span class="tl-place">' + (done ? s.place.replace('／', '／<br>') : '?') + '</span></span>';
-      b.onpointerdown = function(){ b.classList.add('pressed'); };
-      b.onclick = function(){
-        // pale-gold press feedback, right column fade only: no replay
-        rows.querySelectorAll('.tl-row').forEach(function(x){ x.classList.remove('selected'); x.setAttribute('aria-pressed','false'); });
-        b.classList.add('selected','pressed'); b.setAttribute('aria-pressed','true');
-        viewStop = (done && !(viewStop && viewStop.id === s.id)) ? s : null;
-        confirmGo = false;
-        render({ fadeRight:true });
-      };
+      if (future) { b.tabIndex = -1; b.setAttribute('aria-disabled', 'true'); b.setAttribute('aria-label', '還沒到的站'); }
+      else {
+        b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        b.setAttribute('aria-label', done ? s.place + '，去過了，點一下看這一站' : '目前這一站');
+      }
+      b.innerHTML = '<span class="tl-dot">' + (done ? '✓' : isCur ? '?' : '') + '</span>';
+      if (!future) {
+        b.onpointerdown = function(){ b.classList.add('pressed'); };
+        b.onclick = function(){
+          // immediate selected ring + content fade only: no reanimation
+          rows.querySelectorAll('.tl-dot-btn').forEach(function(x){ x.classList.remove('selected'); if (x.hasAttribute('aria-pressed')) x.setAttribute('aria-pressed','false'); });
+          b.classList.add('selected','pressed'); b.setAttribute('aria-pressed','true');
+          var prevIdx = viewStop ? list.indexOf(viewStop) : list.indexOf(cur);
+          viewStop = (done && !(viewStop && viewStop.id === s.id)) ? s : null;
+          confirmGo = false;
+          var newIdx = viewStop ? list.indexOf(viewStop) : list.indexOf(cur);
+          render({ slide: newIdx >= prevIdx ? 1 : -1, scrollToSelected:true });
+        };
+      }
       rows.appendChild(b);
     });
     var main = root.querySelector('.main'), opts = root.querySelector('.opts');
@@ -142,11 +153,10 @@
         opt('先不要', '', function(){ confirmGo = false; render({ fadeRight:true }); });
       } else {
         opt('再去一次', 'primary', function(){ confirmGo = true; render({ fadeRight:true }); });
-        var hint = document.createElement('div'); hint.className = 'revisit-hint';
-        hint.textContent = '← 點左邊回到目前這一站'; opts.appendChild(hint);
       }
     }
-    if (ro.fadeRight) { [main,opts].forEach(function(el){ el.classList.remove('fade-swap'); void el.offsetWidth; el.classList.add('fade-swap'); }); }
+    if (ro.fadeRight || ro.slide) { var cls = ro.slide ? (ro.slide > 0 ? 'slide-next' : 'slide-prev') : 'fade-swap';
+      [main,opts].forEach(function(el){ el.classList.remove('fade-swap','slide-next','slide-prev'); void el.offsetWidth; el.classList.add(cls); }); }
     if (!state.mode) {
       main.innerHTML = '<div class="task">今天體力如何，想走長的還是短的行程呢?</div>';
       opts.className = 'opts choice-opts';
@@ -167,13 +177,14 @@
         opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); });
       } else if (viewStop) {
         main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(s)+1) + ' 站</div>' +
-          '<div class="place">' + s.place + '</div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
+          '<div class="place">' + s.place + '</div><div class="gold-line"></div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
           (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
         revisitOpts(s);
       } else {
         // default right column: ? only, next stop never revealed ahead
         main.innerHTML = '<div class="big-q">?</div><div class="kicker">下一站</div>' +
-          '<div class="task guess">猜猜我們下一站要去哪阿～</div>';
+          '<div class="task guess">猜猜我們下一站<br>要去哪阿～</div>' +
+          (list.some(function(x){ return state.done[x.id]; }) ? '<div class="swipe-hint">↓ 滑動可以看去過的地方</div>' : '');
         {
           if (state.mode === 'long' || state.extended) {
             if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
@@ -193,11 +204,11 @@
     // auto-position on the current stop for reveal/state changes
     requestAnimationFrame(function(){
       if (!wrap || wrap.style.display === 'none') return;
-      if (ro.scrollToCurrent) {
+      if (ro.scrollToCurrent || ro.scrollToSelected) {
         // opens at bottom: ? row sits in lower third of the column
-        var el = rows.querySelector('.tl-row.current') || rows.querySelector('.tl-row.selected') || rows.querySelector('.tl-row:last-child');
-        if (el) wrap.scrollTo({ top: Math.max(0, el.offsetTop - wrap.offsetTop - wrap.clientHeight * 2 / 3 + el.offsetHeight / 2),
-          behavior: ro.smooth ? 'smooth' : 'auto' });
+        var el = rows.querySelector('.tl-dot-btn.selected') || rows.querySelector('.tl-dot-btn.current') || rows.querySelector('.tl-dot-btn:last-child');
+        if (el) wrap.scrollTo({ top: Math.max(0, el.offsetTop - wrap.offsetTop - wrap.clientHeight / 2 + el.offsetHeight / 2),
+          behavior: (ro.smooth || ro.scrollToSelected) ? 'smooth' : 'auto' });
       } else {
         wrap.scrollTop = tlScroll;
       }
@@ -243,6 +254,62 @@
   root.querySelector('.cover').onclick = function(){
     if (root.classList.contains('open')) flipClosed(); else flipOpen();
   };
+  /* swipe up/down on the content page changes page among done stops +
+     current (or the merry page when all done). Future pages unreachable.
+     Rail itself scrolls natively (line + dots). */
+  function navPages(){
+    var pages = stops().filter(function(s){ return state.done[s.id]; });
+    if (state.mode) pages.push(null); // current ? page / pending page / merry page (never a future stop)
+    return pages;
+  }
+  function swipeNav(dir){ // dir +1 = next page (swipe up), -1 = previous (swipe down)
+    if (!state.mode || confirmGo) return false;
+    var pages = navPages(); if (pages.length < 2) return false;
+    var idx = viewStop ? pages.indexOf(viewStop) : pages.length - 1;
+    if (idx < 0) idx = pages.length - 1;
+    var next = idx + dir;
+    if (next < 0 || next >= pages.length) return false; // bounds: no future
+    viewStop = pages[next]; confirmGo = false;
+    render({ slide:dir, scrollToSelected:true });
+    return true;
+  }
+  var swipe = null, suppressClickUntil = 0;
+  var rightEl = root.querySelector('.right');
+  rightEl.addEventListener('pointerdown', function(e){
+    swipe = { x:e.clientX, y:e.clientY, id:e.pointerId, moved:false, t:Date.now() };
+  });
+  rightEl.addEventListener('pointermove', function(e){
+    if (!swipe || e.pointerId !== swipe.id) return;
+    var dy = e.clientY - swipe.y, dx = e.clientX - swipe.x;
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+      swipe.moved = true;
+      var main = root.querySelector('.main'), opts = root.querySelector('.opts');
+      var t = Math.max(-64, Math.min(64, dy * 0.6));
+      [main, opts].forEach(function(el){ el.style.transition = 'none'; el.style.transform = 'translateY(' + t + 'px)'; });
+    }
+  });
+  function endSwipe(e){
+    if (!swipe || e.pointerId !== swipe.id) return;
+    var dy = e.clientY - swipe.y, dx = e.clientX - swipe.x, moved = swipe.moved, swipeT = swipe.t;
+    swipe = null;
+    var main = root.querySelector('.main'), opts = root.querySelector('.opts');
+    [main, opts].forEach(function(el){ el.style.transition = 'transform .16s ease-out'; el.style.transform = ''; });
+    var vel = Math.abs(dy) / Math.max(1, Date.now() - (swipeT || Date.now()));
+    if (moved && (Math.abs(dy) > 56 || (Math.abs(dy) > 28 && vel > 0.55)) && Math.abs(dy) > Math.abs(dx) * 1.3) {
+      suppressClickUntil = Date.now() + 350;
+      swipeNav(dy < 0 ? 1 : -1);
+    } else if (moved) suppressClickUntil = Date.now() + 250;
+  }
+  rightEl.addEventListener('pointerup', endSwipe);
+  rightEl.addEventListener('pointercancel', endSwipe);
+  rightEl.addEventListener('click', function(e){
+    if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  var wheelAt = 0;
+  rightEl.addEventListener('wheel', function(e){
+    if (Math.abs(e.deltaY) < 24 || Date.now() - wheelAt < 450) return;
+    if (swipeNav(e.deltaY > 0 ? 1 : -1)) { wheelAt = Date.now(); e.preventDefault(); }
+  }, { passive:false });
   var spine = root.querySelector('.spine');
   spine.onclick = function(){ if (root.classList.contains('open')) flipClosed(); };
   spine.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spine.onclick(); } };
@@ -412,5 +479,6 @@
   }
   setTimeout(boot, 800);
   window.__invite = { state: state, done: markDone, say: frankSay, open: openCard, grade: showGrade,
-    setState: function(patch){ Object.assign(state, patch); save(); render(); } };
+    setState: function(patch){ Object.assign(state, patch); save(); render(); },
+    view: function(){ return viewStop ? viewStop.id : null; }, swipe: swipeNav };
 })();
