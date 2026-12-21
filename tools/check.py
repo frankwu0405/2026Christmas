@@ -1070,6 +1070,46 @@ def main():
                         ("strip lands in the freed hand, never refused into the keepsake fist",
                          "booth take-strip freed-hand attach")]:
         check(needle in src, f"street round35-venues: {why}", needle[:60])
+    # Photo pack (Claude pack + Frank framed booth, 2026-12-22): NT$100
+    # Frank pays before the curtain (no refund caption), pack art HUD +
+    # countdown sprite + in-use header, blue booth sealed with shoes,
+    # props-counter half-door, buttons shop-inside only, 3 poses in pack
+    # order, canvas captures into the strip, completion = strip in hand.
+    for needle, why in [("const BOOTH_CAM = { active: false",
+                         "booth framed lens state"),
+                        ("if (BOOTH_CAM.active) return;   // framed booth view",
+                         "booth angle cannot toggle (pointer refused)"),
+                        ("Frank 請客 · NT$100",
+                         "booth NT$100 Frank pays before curtain"),
+                        ("下次再來拍 · Next time",
+                         "booth paid-then-cancel no-refund caption"),
+                        ("assets/photo-booth/pov-frame-overlay.png",
+                         "booth pack POV frame art wired"),
+                        ("assets/photo-booth/countdown-sheet.png",
+                         "booth pack countdown art wired"),
+                        ("boothTexPlane('assets/photo-booth/in-use-header.png'",
+                         "blue booth in-use header art"),
+                        ("shoe toes peek out under the curtain hem",
+                         "blue booth shoes under closed curtain"),
+                        ("props-counter half-door (pack §3E)",
+                         "props counter dead lane sealed"),
+                        ("const boothShopIn = () => P.x > 11.8 && P.z > -9.3 && P.z < 1.9",
+                         "booth buttons shop-inside only"),
+                        ("['wave', 'wave', '揮手 · Wave']",
+                         "booth poses pack order heart/wave/photopose"),
+                        ("boothWaitStep('select')",
+                         "booth props-shelf picker wait (skip-proof, cancelable)"),
+                        ("boothReturnAllProps();   // loan props back on the shelf",
+                         "booth props returned after shooting"),
+                        ("renderer.render(scene, camera);   // same-task render",
+                         "booth canvas capture without preserveDrawingBuffer"),
+                        ("boothStripRestoreImage(BOOTH.oldStrip)",
+                         "booth cancel restores old strip image"),
+                        ("printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney) { inviteDone('booth')",
+                         "booth completion only when strip in Sydney hand"),
+                        ("never trapped in the booth",
+                         "booth cancel walks out, bags back")]:
+        check(needle in src, f"street photo-pack: {why}", needle[:60])
     # Round36 venues invariants: sushi free tea pockets keepsakes inside
     # (free hand + keepsake: solo wrapper auto-pocketed, MP skipped, and
     # the keepsake rode the steady arm); ticket put-back is holder-aware

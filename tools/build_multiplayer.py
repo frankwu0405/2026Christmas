@@ -1071,21 +1071,25 @@ def main():
         ("carousel wave marks by identity",
          "    walkTo({ syd: [[1.1, -89.2]], frk: [[-1.0, -89.2]], sydFace: 0, frkFace: 0,",
          "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -1.0 : 1.1, -89.2]], frk: [[window.__MP_ROLE === 'frank' ? 1.1 : -1.0, -89.2]], sydFace: 0, frkFace: 0,"),
-        ("booth heart marks by identity",
-         "  walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera",
+        ("booth framed marks by identity",
+         "  walkTo({ syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),",
          "  walkTo(window.__MP_ROLE === 'frank'   // MP: Sydney companion on her authored bench side, Frank player on his\n"
-         "    ? { syd: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], frk: [[16.9, -7.9], [18.35, -7.85]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }\n"
-         "    : { syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),"),
-        ("booth exit marks by identity",
-         "  walkTo({ syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),",
-         "  walkTo(window.__MP_ROLE === 'frank'\n"
-         "    ? { syd: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]], frk: [[16.9, -7.9]] }\n"
-         "    : { syd: [[16.9, -7.9]], frk: [[17.9, -7.65], [16.9, -7.65], [16.9, -7.1]] }),"),
+         "    ? { syd: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], frk: [[16.35, -7.9], [18.35, -7.8]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }\n"
+         "    : { syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),"),
         ("strip wall marks by identity",
          "    walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it",
          "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? 15.8 : 14.9, -8.15]], frk: [[window.__MP_ROLE === 'frank' ? 14.9 : 15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it"),
     ]:
         html = replace(html, name, old, new)
+    html = replace(
+        html, "booth exit marks by identity",
+        "walkTo({ syd: [[16.35, -7.9]], frk: [[17.6, -7.15], [16.35, -7.1]] })",
+        "walkTo(window.__MP_ROLE === 'frank' ? { syd: [[17.6, -7.15], [16.35, -7.1]], frk: [[16.35, -7.9]] } : { syd: [[16.35, -7.9]], frk: [[17.6, -7.15], [16.35, -7.1]] })",
+        count=2)   # sequence exit + cancel-cleanup exit, same authored lanes
+    html = replace(
+        html, "booth prop wearer by identity",
+        "function boothWearProp(def, who) {\n  const p = PEOPLE[who], head = p && p.bone('head'); if (!head) return false;",
+        "function boothWearProp(def, who) {\n  const p = PEOPLE[window.__MP_ROLE === 'frank' ? (who === 'frank' ? 'sydney' : 'frank') : who], head = p && p.bone('head'); if (!head) return false;   // MP: prop on the named identity, whichever slot they sit in")
     # Holding-state buttons together: Show/Put back/share are couple
     # sequences and stay hidden, but the local hero's own Drink/Eat/Throw
     # away stay live — joining while she holds a drink must not trap her
