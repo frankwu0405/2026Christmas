@@ -64,7 +64,7 @@
   /* ---- card DOM ---- */
   var root = document.createElement('div'); root.id = 'invite';
   root.innerHTML =
-    '<div class="card"><div class="spine"></div>' +
+    '<div class="card"><div class="spine" role="button" tabindex="0" aria-label="收起邀請卡" title="點左邊紅色收起"></div>' +
     '<div class="face cover">' +
       '<div class="frame"></div><div class="frame2"></div>' +
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-tr" src="'+BASE+'gold-corner-scroll.svg">' +
@@ -82,9 +82,9 @@
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
       '<div class="in-head">今天的約會</div><div class="in-line"></div><img class="in-flake" src="'+BASE+'gold-snowflake.svg">' +
       '<img class="holly-red" src="'+BASE+'holly-red-line.svg">' +
-      '<div class="timeline"></div><div class="dots"></div>' +
-      '<div class="main"></div><div class="opts"></div>' +
-      '<button class="close" type="button">收起來</button>' +
+      '<div class="main"></div>' +
+      '<div class="timeline-wrap" aria-label="去過的地方"><div class="timeline-rows"></div></div>' +
+      '<div class="opts"></div>' +
     '</div></div>';
   document.body.appendChild(root);
   var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button';
@@ -92,21 +92,37 @@
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
   var viewStop = null; // done stop being revisited on card
-  function render(){
+  var tlScroll = 0; // preserved across presses: tapping never resets the list
+  function render(ro){
+    ro = ro || {};
     var list = stops(), cur = current();
-    var tl = root.querySelector('.timeline');
-    tl.className = 'timeline' + (state.mode ? ' solid' : '');
-    var dots = root.querySelector('.dots'); dots.innerHTML = '';
-    var shown = state.mode ? list.filter(function(s){ return state.done[s.id] || (cur && s.id===cur.id && !state.pendingCheck); }).length : 0;
-    tl.style.bottom = 'auto'; tl.style.height = Math.max(0, (shown - 1) * 34) + 'px';
-    if (state.mode) list.filter(function(s){ return state.done[s.id] || (cur && s.id===cur.id && !state.pendingCheck); }).forEach(function(s, i){
-      var d = document.createElement('button'); d.type = 'button';
-      d.className = 'dot' + (state.done[s.id] ? ' done' : '') + (cur && s.id === cur.id ? ' current' : '');
-      d.style.top = (96 + i * 34) + 'px';
-      d.style.animationDelay = (i * 0.08) + 's';
-      d.setAttribute('aria-label', s.place);
-      if (state.done[s.id] && !state.pendingCheck) d.onclick = function(){ viewStop = s; render(); };
-      dots.appendChild(d);
+    var wrap = root.querySelector('.timeline-wrap');
+    var rows = root.querySelector('.timeline-rows');
+    if (wrap) tlScroll = wrap.scrollTop;
+    var shown = state.mode ? list.filter(function(s){ return state.done[s.id] || (cur && s.id===cur.id && !state.pendingCheck); }) : [];
+    wrap.style.display = shown.length ? '' : 'none';
+    rows.innerHTML = '';
+    shown.forEach(function(s, i){
+      var done = !!state.done[s.id], isCur = !!(cur && s.id === cur.id);
+      var selected = viewStop ? viewStop.id === s.id : isCur;
+      var b = document.createElement('button'); b.type = 'button';
+      b.className = 'tl-row' + (done ? ' done' : '') + (isCur ? ' current' : '') +
+        (selected ? ' selected' : '') + (i === 0 ? ' first' : '') + (i === shown.length - 1 ? ' last' : '');
+      b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      b.setAttribute('aria-label', s.place + (done ? '，去過了，點一下可以再去一次' : '，下一站'));
+      if (ro.animate) b.style.animationDelay = (i * 0.07) + 's';
+      b.innerHTML = '<span class="tl-dot">' + (done ? '✓' : '') + '</span>' +
+        '<span class="tl-text"><span class="tl-place">' + s.place + '</span>' +
+        '<span class="tl-status">' + (done ? '去過了' : '下一站') + '</span></span>' +
+        (done ? '<span class="tl-action">再去一次 ›</span>' : '');
+      b.onclick = function(){
+        // immediate pressed feedback, then plain re-render: no reanimation
+        rows.querySelectorAll('.tl-row').forEach(function(x){ x.classList.remove('selected'); x.setAttribute('aria-pressed','false'); });
+        b.classList.add('selected','pressed'); b.setAttribute('aria-pressed','true');
+        viewStop = done ? s : null;
+        render();
+      };
+      rows.appendChild(b);
     });
     var main = root.querySelector('.main'), opts = root.querySelector('.opts');
     main.innerHTML = ''; opts.innerHTML = ''; opts.className = 'opts';
@@ -122,40 +138,51 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; syncMini(); render(); });
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
     } else {
       var s = viewStop || cur;
-      if (!s) { main.innerHTML = '<div class="task">去看那棵樹吧</div>'; return; }
-      if (state.pendingCheck && !viewStop) {
+      if (!s) { main.innerHTML = '<div class="task">去看那棵樹吧</div>'; }
+      else if (state.pendingCheck && !viewStop) {
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
-        opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); render(); });
-        return;
-      }
-      main.innerHTML = '<div class="kicker">' + (viewStop ? '去過了' : '下一站') + '</div>' +
-        '<div class="place">' + s.place + '</div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
-        (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
-      if (viewStop) {
-        opt('再去一次', 'primary', function(){ go(s); });
-        opt('回下一站', '', function(){ viewStop = null; render(); });
+        opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); });
       } else {
-        if (state.mode === 'long' || state.extended) {
-          if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
-            stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
-            frankSay('累了吧~我們進入重頭戲吧');
-            var tree = LONG.filter(function(x){return x.id==='tree';})[0]; go(tree);
-          });
-        } else if (s.id !== 'tree' && !state.midnight) {
-          opt('還想逛', '', function(){
-            var ci = LONG.findIndex(function(x){return x.id===s.id;}); LONG.slice(0,ci).forEach(function(x){state.done[x.id]=1;}); state.extended = true; save(); frankSay('都聽你的~'); render();
-          });
+        main.innerHTML = '<div class="kicker">' + (viewStop ? '去過了' : '下一站') + '</div>' +
+          '<div class="place">' + s.place + '</div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
+          (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
+        if (viewStop) {
+          opt('再去一次', 'primary', function(){ go(s); });
+          opt('回下一站', '', function(){ viewStop = null; render({ scrollToCurrent:true }); });
+        } else {
+          if (state.mode === 'long' || state.extended) {
+            if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
+              stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
+              frankSay('累了吧~我們進入重頭戲吧');
+              var tree = LONG.filter(function(x){return x.id==='tree';})[0]; go(tree);
+            });
+          } else if (s.id !== 'tree' && !state.midnight) {
+            opt('還想逛', '', function(){
+              var ci = LONG.findIndex(function(x){return x.id===s.id;}); LONG.slice(0,ci).forEach(function(x){state.done[x.id]=1;}); state.extended = true; save(); frankSay('都聽你的~'); render({ scrollToCurrent:true });
+            });
+          }
         }
       }
     }
+    // scroll: restore where she left it on ordinary presses; only
+    // auto-position on the current stop for reveal/state changes
+    requestAnimationFrame(function(){
+      if (!wrap || wrap.style.display === 'none') return;
+      if (ro.scrollToCurrent) {
+        var el = rows.querySelector('.tl-row.current') || rows.querySelector('.tl-row.selected');
+        if (el) wrap.scrollTop = Math.max(0, el.offsetTop - wrap.clientHeight / 2 + el.offsetHeight / 2);
+      } else {
+        wrap.scrollTop = tlScroll;
+      }
+    });
   }
   function choose(mode){
     state.mode = mode; save();
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
-    render();
+    reveal();
   }
   var goAt = 0;
   function go(s){ goAt = Date.now();
@@ -168,15 +195,30 @@
     }, 190);
   }
   function syncMini(){ mini.classList.toggle('check', !!state.pendingCheck); }
-  function reveal(){ root.classList.remove('reveal'); void root.offsetWidth; root.classList.add('reveal'); }
-  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(); }
+  var revealTimer = null;
+  function reveal(){
+    root.classList.remove('reveal'); void root.offsetWidth; root.classList.add('reveal');
+    render({ animate:true, scrollToCurrent:true });
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(function(){ root.classList.remove('reveal'); }, 1750);
+  }
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render({ scrollToCurrent:true }); }
   function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open','rise','reveal'); mini.classList.add('on'); syncMini(); }
-  root.querySelector('.cover').onclick = function(){
-    root.classList.add('open'); reveal(); render();
+  var revealedOnce = false;
+  function flipOpen(){
+    root.classList.add('open');
+    if (!revealedOnce) { revealedOnce = true; reveal(); } else render();
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
+  }
+  function flipClosed(){ root.classList.remove('open','reveal'); }
+  root.querySelector('.cover').onclick = function(){
+    if (root.classList.contains('open')) flipClosed(); else flipOpen();
   };
-  root.querySelector('.close').onclick = closeCard;
-  mini.onclick = function(){ openCard(); root.classList.add('open'); if (state.pendingCheck) { /* clue revealed only on check tap inside */ } reveal(); };
+  var spine = root.querySelector('.spine');
+  spine.onclick = function(){ if (root.classList.contains('open')) flipClosed(); };
+  spine.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spine.onclick(); } };
+  root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
+  mini.onclick = function(){ revealedOnce = true; openCard(); root.classList.add('open'); /* ordinary reopen: no reanimation; pending clue reveals only on 看看 */ };
 
   /* ---- completion: dwell near stop then leave (proxy; __invite.done hook for climax wiring) ---- */
   var dwell = {};
@@ -191,7 +233,7 @@
       var prompts = ['都買到了嗎? 我們要前往下一站喽','猜猜我們下一站要去哪阿~','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
     }
-    render();
+    if (root.classList.contains('on')) reveal(); else render();
   }
   setInterval(function(){
     if (!state.mode || state.pendingCheck || !window.__town || !__town.pos) return;
@@ -211,7 +253,7 @@
     if (state.midnight) return;
     state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini();
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
-    render();
+    if (root.classList.contains('on')) reveal(); else render();
   });
 
   /* ---- grade card ---- */
