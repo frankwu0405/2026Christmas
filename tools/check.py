@@ -1894,6 +1894,15 @@ def main():
     check(src.count("info: true, fn: () => showSeq(") >= 18,
           "overnight1222c: every show/try/hug extra keeps drawer on refusal",
           str(src.count("info: true, fn: () => showSeq(")))
+    # Overnight verifier P2s 2026-12-22 (batch 4): handbag cam inside the
+    # glass (south axis; north hits the boutique north wall), café cocoa
+    # put-back caption honest about the actual no-refund behaviour.
+    for needle, why in [("cam: [PI + .45, .22, 3.6]", "handbag pickup cam south inside glass"),
+                        ("Back on the counter · 放回櫃檯 — no refund · NT$110 不退款",
+                         "café cocoa put-back caption: NT$110 not refunded, said plainly"),
+                        ("Frank's back on the counter · Frank 的放回櫃檯 — no refund · NT$110 不退款",
+                         "Frank's café cocoa put-back caption: NT$110 not refunded")]:
+        check(needle in src, f"overnight1222d: {why}", needle[:70])
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
