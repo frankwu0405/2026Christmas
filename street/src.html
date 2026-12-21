@@ -1479,7 +1479,7 @@ const DRESS = {
     tray(iz - .6, 'heart'); tray(iz + .5, 'bear');
     add('metal', sph(.15, 10, 6).scale(1, .55, 1).translate(ix, WALK + 1.0, iz + 1.0), '#d8dde2');
     // the two-tier strawberry cake, pink, on a pedestal in the window
-    { const kx = X(XS + 1.15), kz = zc + 3.3;
+    { const kx = X(XS + .55), kz = zc + 4.2;   // Claude bake pack: window corner (-12.05,-40.0), no dead nook behind the pedestal
       add('trim', box(.8, .95, .8).translate(kx, WALK + .475, kz), '#f4efe6'); add('gloss', cyl(.34, .34, .03, 20).translate(kx, WALK + .965, kz), '#d4a640');
       add('trim', cyl(.3, .3, .2, 20).translate(kx, WALK + 1.08, kz), '#f5bfd0'); add('trim', cyl(.2, .2, .17, 20).translate(kx, WALK + 1.265, kz), '#f7cfdc');
       for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * PI; add('trim', sph(.03, 6, 5).translate(kx + Math.cos(a) * .28, WALK + 1.19, kz + Math.sin(a) * .28), '#fff6f0'); }
@@ -1492,6 +1492,10 @@ const DRESS = {
     for (let i = 0; i < 3; i++) { const x = X(XS + 2.2 + i * 1.5), y = WALK + 1.75, z = zc - len / 2 + .33, [w, h] = i === 1 ? [.94, .7] : [.7, .94];   // the middle photo is landscape
       add('trim', box(w + .12, h + .12, .04).translate(x, y, z), '#fffdf8'); add('trim', box(w, h, .02).translate(x, y, z + .025), '#f3e6e8');
       VPOSTERS.push(['v:bake' + (i + 1), x, y, z + .045, 0, w, h, ZONE]); }
+    { const x0 = X(XS + 5.85), x1 = X(XS + DEEP), gz = zc + len / 2 - 2.0;   // staff half-door at the counter's north end (z-40.8, x-17.35..-19.5): players stay out of the 9 m staff lane, teacher passes ('player' BLK, Q9)
+      add('trim', box(Math.abs(x1 - x0), .95, .06).translate((x0 + x1) / 2, WALK + .475, gz), '#f4efe6');
+      add('gloss', box(Math.abs(x1 - x0), .04, .1).translate((x0 + x1) / 2, WALK + .97, gz), '#e8c4cf');
+      BLK.push([Math.min(x0, x1), Math.max(x0, x1), gz - .05, gz + .05, -1, WALK + .95, 'player']); }
     sh.wall = '#fbeef0'; sh.dado = '#e8a0b4'; sh.floor = ['wood', '#e8d2b4']; sh.lc = [1, .86, .7]; sh.li = 1.3;
   },
   fashion(sh) { const { s, X, zc, len } = sh, f = faceIn(s);
@@ -7081,7 +7085,7 @@ function crSolid(x, z, y, p) {
   if (!items) return false;
   for (const [kind, b] of items) {
     if (kind === 'b') { if (y < (b[4] ?? 60) && inR(b, x, z, p)) return true; }
-    else if (kind === 'k') { if (y > b[4] && y < b[5] && inR(b, x, z, p)) return true; }
+    else if (kind === 'k') { if (b[6] !== 'player' && y > b[4] && y < b[5] && inR(b, x, z, p)) return true; }   // 'player' BLK (bake half-door): heroes blocked, teacher/NPC lanes pass (Claude bake Q9)
     else if (kind === 'c') { const dx = x - b[0], dz = z - b[1], r = b[2] + p;
       if (y < (b[3] ?? 1.2) && !(y < b[4]) && dx * dx + dz * dz < r * r) return true; }
   }
@@ -7363,6 +7367,24 @@ const heroNearPt = (x, z, y, r) => (Math.abs(Y - y) < 2.5 && Math.hypot(P.x - x,
   (Math.abs(FR.y - y) < 2.5 && Math.hypot(FR.x - x, FR.z - z) < r);   // per-hero floor (round33): the Y-gated min(P,FR) form read Sydney's floor for BOTH heroes -- Frank camping a mark / sitting on the seat / standing at the counter while Sydney was a floor away did not count (routine stalled, sit glide into him, clerk gestured to nobody), and Frank above at the same xz phantom-counted while she stood on the floor
 function crSeq(e, steps, loop = true) { e.seq = steps; e.si = 0; e.st = 0; e.seqLoop = loop; e.mode = 'routine'; return e; }
 function crSeqTick(e, dt) {
+  if (e.bakeBrowser) {   // Claude bake Q11: while a class runs (BAKE.stage set) browsers leave the studio and wait on the sidewalk; island east marks stay the heroes'
+    const baking = typeof BAKE !== 'undefined' && BAKE.stage !== null;
+    const insideBake = e.x < -11.5 && e.z < -38.8 && e.z > -49.6;
+    if (baking && !e._bakeOut && insideBake) {
+      e._bakeOut = { seq: e.seq, si: e.si };
+      crSeq(e, [['go', -13.2, Math.max(-48.5, Math.min(-39.5, e.z)), .95],
+        ['go', -13.2, -44.2, .95], ['go', -10.7, e.bakeDoorZ ?? -44.2, .95],
+        ['wait', 9999, null, 'scan']], false); }   // trailing wait keeps e.seq alive so the gate above can hold/resume her (crowdTick only ticks seq members)
+    else if (baking && e._bakeOut && !insideBake) {   // out: wait facing the shop, no re-entry mid-class
+      if (e.holding) setHolding(e, false);
+      e.moving = 0; e.avx = 0; e.avz = 0; e.pose = 'scan'; e.clipNow = null;
+      crFacePt(e, -13.2, e.z, dt, 1.9); return; }
+    else if (!baking && e._bakeOut) {   // class over: resume the browse loop at its next go step (never mime a pickup on the sidewalk)
+      const saved = e._bakeOut; e._bakeOut = null;
+      if (saved.seq) { let si = saved.si;
+        while (si < saved.seq.length && saved.seq[si][0] !== 'go') si++;
+        crSeq(e, saved.seq); e.si = si < saved.seq.length ? si : 0; } }
+  }
   if (!e.seq) return;
   if (e.holdT > 0) { e.holdT -= dt; e.pose = (e.clipHold && e.clipHold.pose) || null; e.clipNow = null; e.moving = 0;   // clipHold.pose: keeper reach (sell clip cradled a gift that never shows at vendor posts)
     crFacePt(e, e.holdX, e.holdZ, dt, 2.4); e.homeRy = e.ry; return; }   // serving a customer: face them, no seq overlay on clipHold
@@ -9359,6 +9381,7 @@ if (!NOCROWD) {
       }
       steps.push(['go', laneX, doorZ, .95], ['face', shelfX, zc, .45, null, 'scan'], ['wait', R(1.6, 3), null, 'scan']);
       crSeq(e, steps);
+      if (sh.kind === 'bake') { e.bakeBrowser = true; e.bakeDoorZ = doorZ; }   // class-time exclusion + sidewalk wait mark (bake pack Q11)
       const k0 = n % stops.length;   // start already at a customer stop facing the goods (shop alive; pair split across stops)
       e.x = e.hx = shelfX; e.z = e.hz = stops[k0];
       e.ry = e.homeRy = Math.atan2(sh.s * (XS + DEEP) - shelfX, 0); e.si = stopStep[k0];
@@ -12379,6 +12402,7 @@ const staffReady = c => { let t = 0, said = false, gaveUp = false;
 
 /* --- persistent states + proximity spots --- */
 const SPOTS2 = [];
+const inBakeShop = () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6;   // cross-shop rules: bake buttons only inside the studio (0.3 m past the glass), never through glass/from the sidewalk
 let spotSeq = 0;
 const spot = (x, z, y, r, label, fn, when, opts = {}) => { const o = { id: 's' + (++spotSeq), x, z, y, r, label, fn, when, ...opts }; SPOTS2.push(o); return o; };
 /* Cross-shop shared rules (Claude pack 2026-12-21, shared layer only):
@@ -13571,6 +13595,28 @@ function checkoutSeq(item, till = null, opts = {}) {
     SHOP_META[it.userData.shopItem || it.userData.name]?.price) ||
     (typeof POCHA_META !== 'undefined' && POCHA_META[it.userData.shopItem || it.userData.name]?.price)) || 0;   // board prices, stated at scan/total/refund
   const collItems = items.filter(it => it.userData.collection);   // clerk-gathered one-of-everything: already on the counter, never in a hand
+  /* Claude bake pack + cross-shop completion: the cookie box is NOT bagged
+     to Frank. Frank pays NT$880, the teacher hands the box back two-handed
+     into Sydney's hand, and only then is the stop complete (inviteDone in
+     the bookkeeping step below, gated on her actually holding it). */
+  const bakeHandBack = T === TILLS.bake && items.length > 0 &&
+    items.every(it => it.userData.shopItem === 'cookieBox');
+  const sydPocketBake = bakeHandBack && holders[0] !== 'sydney' && !freeHand(PEOPLE.sydney)
+    ? [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))?.[0] : null;
+  const bakeDests = (() => { if (!bakeHandBack) return [];
+    const occ = new Set([...ACT.held.entries()]
+      .filter(([q, h]) => (h.person === PEOPLE.sydney || h.person === PEOPLE.frank) &&
+        !items.includes(q) && !frkKeepsakes.includes(q) && q !== sydPocketBake &&
+        !(hadBags && BAG_PROPS().includes(q)))
+      .map(([, h]) => (h.person === PEOPLE.frank ? 'frank' : 'sydney') + h.side));
+    return items.map((it, i) => {
+      const want = i === 0 ? [['sydney', holders[0] === 'sydney' ? sides[0] : 'R'], ['sydney', 'L'], ['sydney', 'R']]
+        : [[holders[i], sides[i]], ['sydney', 'R'], ['sydney', 'L'], ['frank', 'R'], ['frank', 'L']];
+      for (const [who, side] of want) if (!occ.has(who + side)) { occ.add(who + side); return { who, side }; }
+      return null; }); })();
+  if (bakeHandBack && !bakeDests[0]) {   // her hands are both full of non-pocketables and Frank carried the box in: no Sydney hand to complete into
+    say2('Sydney 手上沒空，先放下一樣再結帳 · Sydney needs a free hand for the cookie box first');
+    return false; }
   const wrapFee = items.filter(it => (it.userData.shopItem || it.userData.name) === 'giftBox').length * 60;   // wrapping NT$60 per gift box, matching the per-item scan caption
   const total = items.reduce((a, it) => a + priceOf(it), 0) + wrapFee;
   let paid = false;
@@ -13647,6 +13693,32 @@ function checkoutSeq(item, till = null, opts = {}) {
            doStep(() => { if (ACT.held.get(it)?.person === c.p) detach(it, [T.counterX, WALK + 1.48, T.slotZ], T.face + PI); }),
            wait(.55),   // let the hand-led putting arc land in the bag mouth before it disappears inside
            doStep(() => { it.visible = false; })])]);   // dropped through the bag mouth by hand; final owned/inBag bookkeeping below is unchanged
+  const bakeHandBackSteps = !bakeHandBack ? [] : [
+    ...(sydPocketBake ? pocketSteps(sydPocketBake) : []),   // her keepsake pockets so the box lands in a real free hand
+    ...items.flatMap((it, i) => { const dest = bakeDests[i]; if (!dest) return [];
+      const otherBusy = [...ACT.held.entries()].some(([q, h]) =>
+        h.person === PEOPLE[dest.who] && h.side !== dest.side && !items.includes(q) && q !== sydPocketBake);
+      const pose = dest.side === 'L' ? (otherBusy ? 'reachLHoldR' : 'reachL')
+        : (otherBusy ? 'reachHoldL' : 'reach');
+      return [
+        ...(items.length > 1 ? [staffWalk(c, [[clerkX, slotZ[i]]], 1.0), staffFace(c, T.syd[0], T.syd[1], .25)] : []),
+        staffPose(c, 'pullchair', .45, .9),   // teacher two hands under the box (bake pack P2), not a one-hand reach
+        doStep(() => { if (c.p && !ACT.held.has(it)) attach(it, c.p, 'R', [0, -.05, .07], 0, '*'); }),
+        wait(.4),
+        par([staffPose(c, 'pullchair', .5, 1.0), procStep(dest.who, pose, .5, false, 1.0)]),
+        doStep(() => { if (ACT.held.get(it)?.person === c.p &&
+            !attach(it, PEOPLE[dest.who], dest.side, SHOP_META.cookieBox.off, 0, 'prop_gift'))
+            detach(it, [T.counterX, WALK + 1.06, slotZ[i]], T.face + PI); }),   // refused: box back on the counter, bookkeeping bags it rather than stranding it owned
+        wait(.45)]; }),
+    doStep(() => { ACT.pendingPaid = null;
+      for (const it of items) { const held = ACT.held.get(it);
+        it.userData.owned = true; it.userData.putBack = null; it.userData.collection = false;
+        it.userData.inBag = !(held && (held.person === PEOPLE.sydney || held.person === PEOPLE.frank));
+        it.visible = !it.userData.inBag;   // in her hand it stays visible; only a refused hand-back goes in the bag
+        (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
+      say2('餅乾拿好 · Here are your cookies');
+      if (items.some(it => ACT.held.get(it)?.person === PEOPLE.sydney)) inviteDone('bake');   // completion moment: paid NT$880 AND the box is in Sydney's hands (cross-shop rules)
+      if (window.__xtSave) __xtSave(); })];
   const started = runSeq([
     staffReady(c),
     walkTo({ syd: [T.syd], frk: [T.frk], sydFace: T.face, frkFace: T.face,
@@ -13676,7 +13748,8 @@ function checkoutSeq(item, till = null, opts = {}) {
     /* clerk bags the exact thing (never a default-model swap: the held model
        goes into the bag) and hands the bag to Frank, who carries it.
        Things only — food/drink consumables never come through the till. */
-    ...(items.length ? [...bagSteps,
+    ...(items.length && bakeHandBack ? bakeHandBackSteps
+      : items.length ? [...bagSteps,
       doStep(() => { ACT.pendingPaid = null; for (const it of items) { it.visible = false; it.userData.owned = true; it.userData.inBag = true; it.userData.putBack = null; it.userData.collection = false;
           it.traverse(o => { if (o.userData.hanger) o.visible = false; });   // clerk bags the hoodie off its hanger
           (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it); }
@@ -13697,8 +13770,11 @@ function checkoutSeq(item, till = null, opts = {}) {
     ...(hadBags ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
       doStep(() => attachAllBags()),
       wait(.5)] : []),
-  ], () => { ACT.checkoutItems = null; refreshAct();
-      if (paid && items.length && items.every(it => it.userData.owned))
+  ], () => { ACT.checkoutItems = null;
+      const sydBox = bakeHandBack && items.find(it => ACT.held.get(it)?.person === PEOPLE.sydney);
+      if (sydBox) setState(holdingState(sydBox, 'the cookie box')); else refreshAct();
+      if (paid && items.length && items.every(it => it.userData.owned) &&
+          (!bakeHandBack || sydBox))   // bake: never complete into a bag/Frank's hand
         handoverDone(T === TILLS.plush ? 'plush' : T === TILLS.bake ? 'bake' : (T === TILLS.fashion || T === TILLS.bags) ? 'fashion' : null); },
   { label: 'checkout', checkpoint: true, homeStaff: false,
     /* ✕ recovery, posed (cleanup) + instant backstop (onCancel / force):
@@ -16582,12 +16658,12 @@ spot(-15.4, -42.6, WALK, 2.8, '🍰 Taste a sample', () => {
     doStep(() => { consumeEdible(DYN.sample); say2('Mmm · 好吃'); ACT.staffHold.delete(c); }),
   ], finishHolding(DYN.sample, 'the sample plate'),
   { checkpoint: true, cleanup: () => [], homeStaff: false });   // teacher at her counter: no straight homeWalk
-}, () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6 && (!!freeHand(PEOPLE.sydney) || [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) && !ACT.held.has(DYN.sample),
+}, () => inBakeShop() && (!!freeHand(PEOPLE.sydney) || [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) && !ACT.held.has(DYN.sample),
   { hands: () => (!!freeHand(PEOPLE.sydney) || [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) && !ACT.held.has(DYN.sample) });
 spot(-15.4, -42.6, WALK, 2.8, '🙌 Hands full',
   () => say2(ACT.held.has(DYN.sample) ? '試吃盤還在手上 · The sample plate is still in hand — eat it or put it back'
     : '先把手上的放下，再試吃 · Put that down first, then taste'),
-  () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6 && ((!freeHand(PEOPLE.sydney) && ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) || ACT.held.has(DYN.sample)) &&
+  () => inBakeShop() && ((!freeHand(PEOPLE.sydney) && ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) || ACT.held.has(DYN.sample)) &&
     !(Math.hypot(P.x - TILLS.bake.syd[0], P.z - TILLS.bake.syd[1]) < 2.8 &&
       heldShopItems().some(it => it.userData.till === 'bake') &&
       (!!ACT.bagsDown || !frkPayOkFor(heldShopItems().filter(it => it.userData.till === 'bake')))) &&
@@ -17089,18 +17165,20 @@ spot(-16.9, -13.7, WALK, 3.0, () => '💳 結帳 Pay for sushi · NT$' + SUSHI.p
   { hands: 'any' });   // Frank taps; bags set down / keepsake pocketed at the till inside, refusal names him
 // (no door gacha machine: pack A puts the slot at her seat, above)
 // 烘焙教室 · walk to the cake pedestal and actually look at it
-spot(-13.6, -40.9, WALK, 2.4, '🍓 看看蛋糕', () => {
-  runSeq([walkTo({ syd: [[-13.55, -40.9]], frk: [[-13.55, -40.0]], sydFace: PI / 2, frkFace: 2.2, cam: [-PI / 2 + .5, .22, 3.6] }),
-    arrivedOrCancel('sydney', -13.55, -40.9), arrivedOrCancel('frank', -13.55, -40.0, '等 Frank 過來 · Wait for Frank', 2.0),
+spot(-13.0, -40.9, WALK, 2.4, '🍓 看看蛋糕', () => {
+  runSeq([walkTo({ syd: [[-12.95, -40.95]], frk: [[-13.7, -41.3]], sydFace: .76, frkFace: .9, cam: [-2.5, .22, 3.4] }),   // Claude bake pack: cake in the window corner, both facing NE at it
+    arrivedOrCancel('sydney', -12.95, -40.95), arrivedOrCancel('frank', -13.7, -41.3, '等 Frank 過來 · Wait for Frank', 2.0),
     par([procStep('sydney', () => browsePose('sydney'), 2.2, true), procStep('frank', () => browsePose('frank'), 2.2, true)]),
     doStep(() => say2('兩層草莓蛋糕 · The strawberry cake they made'))]);
-}, () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6, { hands: 'any' });   // looking needs no free hand
+}, () => inBakeShop(), { hands: 'any' });   // looking needs no free hand; button inside only
 /* 烘焙教室 · the class itself, persistent at the island: borrow the aprons
    off their hooks, one tray each (her strawberry hearts, his green bears —
    the trays already on the island), roll, decorate, teacher bakes them in
    the wall ovens, eat one warm, box the rest and pay NT$880 at her till.
    Every stage is a state button; leaving returns the aprons first. */
 const BAKE = { stage: null, ate: false };
+const APRON_CAM = [PI, .22, 3.4];   // Claude bake pack Q10: from the south, both heroes + pink/green aprons on the north wall in frame (was [0,.22,3.8] inside the wall)
+const BAKE_CAM = [0.43, 0.32, 3.2];   // island from the NE inside the studio: her profile, both trays, Frank (was [PI/2+.45,.24,4.0] outside the glass)
 const BAKE_SYD = [-13.35, -47.0], BAKE_FRK = [-13.35, -45.9];   // east side of the island, facing their trays
 const bakeTeacher = () => staffAt('chef', -17.9, -42.5);
 const apronsWorn = () => !!(DYN.apronS.userData.worn || DYN.apronF.userData.worn);
@@ -17124,15 +17202,15 @@ function resetBakeTrays() { BAKE.ate = false;
     else { tray.position.copy(tray.userData.home); tray.rotation.y = 0; }
     tray.visible = true; setTrayStage(tray, 'dough'); } }
 const bakeIslandSteps = () => [walkTo({ syd: [BAKE_SYD], frk: [BAKE_FRK], sydFace: -PI / 2, frkFace: -PI / 2,
-    cam: [PI / 2 + .45, .24, 4.0] }),
+    cam: BAKE_CAM }),
   arrivedOrCancel('sydney', BAKE_SYD[0], BAKE_SYD[1]), arrivedOrCancel('frank', BAKE_FRK[0], BAKE_FRK[1], '等 Frank 過來 · Wait for Frank', 2.0)];
 function bakeLeave() {
-  const c = bakeTeacher(), stage = BAKE.stage; let left = false;
+  const c = bakeTeacher(); let left = false;
   const hadBags = !!ACT.bagsDown || BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
   runSeq([
     ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // class pocket take-outs tuck away before the two-arm apron hang
     ...bagsAttachSteps(),   // bags back on beside the island, never arced from the apron wall
-    walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: [0, .22, 3.8] }),
+    walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: APRON_CAM }),
     arrivedOrCancel('sydney', -13.5, -39.85), arrivedOrCancel('frank', -14.2, -39.85, '等 Frank 過來 · Wait for Frank', 2.0),
     ...(hadBags ? [procStep('frank', () => BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) ? frankPullPose() : 'browseLook', .5, false, 1.0),   // bags beside his legs at the wall BEFORE the hang; attach failed at the island (both hands take-outs): cradle-watch, no pull mime at the wall (round33)
       doStep(() => { if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)) {
@@ -17140,8 +17218,8 @@ function bakeLeave() {
     par([procStep('sydney', apronHangPoseFor('sydney'), .6, false, 1.1), procStep('frank', apronHangPoseFor('frank'), .6, false, 1.1)]),   // free-hand hang: take-out in R hangs with L, never spears the hooks (round30)
     ...bagsAttachNowSteps(hadBags),   // bags back in hand at the wall
     doStep(() => { returnApron(DYN.apronS); returnApron(DYN.apronF); resetBakeTrays(); BAKE.stage = null; left = true;
-      say2(stage === 'box' ? '這次先不裝盒，圍裙還好了 · No box this time — aprons back'   // trays reset on leave: no boxed cookies are kept for a later pick-up, so the caption must not promise them
-        : '圍裙還好了，下次再來 · Aprons back — come bake again'); }),
+      say2('下次再來 · Come again next time'); }),   // Claude bake pack P2: mid-class leave, teacher only says this -- no keeping them, no charge, trays reset
+    staffFace(c, -13.85, -39.85), staffPose(c, 'reach', .5, 1.0),
     staffWalk(c, [[-17.9, -42.5]]), staffFace(c, -15.75, -41.8, .4), staffRelease(c),
   ], () => { if (left) setState(null); else refreshAct(); },
   { label: 'bake-leave', checkpoint: true, homeStaff: false, cleanup: () => [],
@@ -17230,12 +17308,12 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
         staffWalk(c, [[-17.9, -40.4], [-15.05, -40.4], [-15.05, -46.45]]),   // round the counter north end to the island's west side, opposite Sydney: box and handover both within reach (was 1.65 m arc from the island's north end)
         staffFace(c, -14.2, -46.45, .4),
         doStep(() => say2('老師幫你們裝盒 · Let me box these for you')),
-        staffPose(c, 'reach', .6, 1.2),
+        staffPose(c, 'pullchair', .6, 1.2),   // teacher two hands lift/present the box (bake pack P2)
         doStep(() => {   // trays stay baked (eaten cookie stays eaten) until the box lands: ✕ here must not resurrect it
           item.position.set(-14.2, WALK + 1.02, -46.45);   // the box is here on the island, never arced from the counter template
           if (c.p) attach(item, c.p, 'R', [0, -.05, .07], 0, '*'); }),
         wait(.5),
-        par([staffPose(c, 'reach', .5, 1.0), procStep('sydney', [...ACT.held.entries()].some(([q, h]) =>
+        par([staffPose(c, 'pullchair', .5, 1.0), procStep('sydney', [...ACT.held.entries()].some(([q, h]) =>   // two-handed handover into her real free hand
             h.person === PEOPLE.sydney && !isPocketable(q)) ? (boxSide === 'L' ? 'reachLHoldR' : 'reachHoldL')
             : (boxSide === 'L' ? 'reachL' : 'reach'), .5, false, 1.0)]),   // teacher hands the box over the island into her real free hand, take-out cradles (was plain R reach through it)
         doStep(() => { if (!attach(item, PEOPLE.sydney, boxSide, SHOP_META.cookieBox.off, 0, 'prop_gift')) {
@@ -17244,7 +17322,7 @@ function bakeState() { return { kind: 'baking', lockMove: true, buttons: () => [
           boxed = true; BAKE.stage = null; say2('裝好了，NT$880 櫃檯結帳 · Boxed — NT$880 at the counter'); }),
         wait(.5), ...pocketHeldSteps('frank'),   // Frank's pocket take-out tucks away before his apron hang (Sydney's box hand is authored reachHoldL)
         ...bagsAttachSteps(),   // Frank's bags back on beside the island before the apron walk
-        walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI }),
+        walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: APRON_CAM }),   // box in hand, aprons back: same apron-wall framing
         arrivedOrCancel('sydney', -13.5, -39.85), arrivedOrCancel('frank', -14.2, -39.85, '等 Frank 過來 · Wait for Frank', 2.0),
         ...(hadBagsBox ? [procStep('frank', () => BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank) ? frankPullPose() : 'browseLook', .5, false, 1.0),   // bags beside his legs at the wall before the hang; attach failed at the island: cradle-watch (round33 bakeLeave parity)
           doStep(() => { if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)) {
@@ -17275,7 +17353,7 @@ spot(-13.4, -46.4, WALK, 3.0, '🧑‍🍳 上烘焙課 Bake cookies · NT$880',
     doStep(() => say2('雙人餅乾 NT$880，裝盒後櫃檯結帳 · NT$880, pay at the counter after boxing')),
     ...(apronsWorn() ? [] : [
       ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // 烘焙課 is pocket-exempt: keepsakes tuck away before the two-arm apron hang, not only before rolling
-      walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: [0, .22, 3.8] }),
+      walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: APRON_CAM }),
       arrivedOrCancel('sydney', -13.5, -39.85), arrivedOrCancel('frank', -14.2, -39.85, '等 Frank 過來 · Wait for Frank', 2.0),
       ...(hadBagsEntry ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
         doStep(() => { if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)) {
@@ -17294,12 +17372,12 @@ spot(-13.4, -46.4, WALK, 3.0, '🧑‍🍳 上烘焙課 Bake cookies · NT$880',
   ], () => { if (seated2) setState(bakeState()); else refreshAct(); },
   { label: 'bake-class', checkpoint: true, homeStaff: false, cleanup: () => [],
     onCancel: () => { if (BAKE.stage && !(ACT.state && ACT.state.kind === 'baking')) BAKE.stage = null; } });
-}, () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6 && !(ACT.state && ACT.state.kind === 'baking') &&
+}, () => inBakeShop() && !(ACT.state && ACT.state.kind === 'baking') &&
     sydFreeOrPocket() && frkObserverOrPocket(),
   { hands: () => sydFreeOrPocket() && frkObserverOrPocket() });   // rolling needs both pairs of hands; keepsakes pocket, bags go beside his legs
 spot(-13.4, -46.4, WALK, 3.0, '🙌 Hands full — 先放下手上的東西',   // Hands-full label: info/bag/pocket exempt — a refusal tap closes nothing and pockets/sets down nothing
   () => say2('揉麵糰要兩隻手，先把手上的放下或交給 Frank · Baking needs both hands — set that down or hand it over first'),
-  () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6 && !(ACT.state && ACT.state.kind === 'baking') &&
+  () => inBakeShop() && !(ACT.state && ACT.state.kind === 'baking') &&
     !(sydFreeOrPocket() && frkObserverOrPocket()) &&
     !(!freeHand(PEOPLE.sydney) && !ACT.held.has(DYN.sample) &&
       Math.hypot(P.x + 15.4, P.z + 42.6) < 2.8 &&
@@ -17320,7 +17398,7 @@ spot(-13.85, -39.85, WALK, 2.6, '🧑‍🍳 還圍裙 Return the aprons', () =>
   const apronHangPose = busy => busy.includes('R') ? 'hangLHoldR' : busy.includes('L') ? 'hangHoldL' : 'hangFree';   // round27: comment promised the other hand cradles; plain hang/hangL left it on the .6-forearm steadying arm
   const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
   runSeq([...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),
-    walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: [0, .22, 3.8] }),
+    walkTo({ syd: [[-13.5, -39.85]], frk: [[-14.2, -39.85]], sydFace: PI, frkFace: PI, cam: APRON_CAM }),
     arrivedOrCancel('sydney', -13.5, -39.85), arrivedOrCancel('frank', -14.2, -39.85, '等 Frank 過來 · Wait for Frank', 2.0),
     ...(hadBags ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
       doStep(() => { if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)) {
@@ -17330,7 +17408,7 @@ spot(-13.85, -39.85, WALK, 2.6, '🧑‍🍳 還圍裙 Return the aprons', () =>
     doStep(() => { returnApron(DYN.apronS); returnApron(DYN.apronF); say2('圍裙還好了 · Aprons back on their hooks'); }),
     staffFace(c, -13.85, -39.85), staffRelease(c)],
   () => refreshAct(), { label: 'bake-aprons', checkpoint: true, homeStaff: false, cleanup: () => [] });
-}, () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6 && apronsWorn() && !(ACT.state && ACT.state.kind === 'baking'),
+}, () => inBakeShop() && apronsWorn() && !(ACT.state && ACT.state.kind === 'baking'),
   { hands: 'any' });   // ✕ mid-class-start with aprons on: the return is always reachable
 // 烘焙教室 · their baking-day photos on the south wall
 spot(-15.2, -48.2, WALK, 2.6, '📸 看烘焙照片 Baking-day photos', () => {
@@ -17338,7 +17416,7 @@ spot(-15.2, -48.2, WALK, 2.6, '📸 看烘焙照片 Baking-day photos', () => {
     arrivedOrCancel('sydney', -15.2, -48.35), arrivedOrCancel('frank', -14.35, -48.35, '等 Frank 過來 · Wait for Frank', 2.0),
     par([procStep('sydney', () => browsePose('sydney'), 2.4, true), procStep('frank', () => browsePose('frank'), 2.4, true)]),
     doStep(() => say2('那天烤的餅乾跟蛋糕 · The cookies and cake from that day'))]);
-}, () => P.x < -11.8 && P.z < -38.8 && P.z > -49.6, { hands: 'any' });   // looking needs no free hand
+}, () => inBakeShop(), { hands: 'any' });   // looking needs no free hand; button inside only
 // 衣櫥 · pick a top off the rail, hold it up, pay at the wardrobe till or put it back.
 // Four hands: Sydney takes it, else Frank does (bags set beside his legs first if
 // that is his only free hand); all four full gets an honest refusal, not a vanish.
@@ -17408,20 +17486,21 @@ spot(14.6, -38.4, WALK, 2.8, '👜 已經在試了', () => warmRefusal(staffNear
 // extras duplicated the generic refusal and inflated the drawer count.
 for (const [kind, T] of [['fashion', TILLS.fashion], ['bags', TILLS.bags], ['bake', TILLS.bake], ['orn', TILLS.orn]]) {
   const mineHeld = () => heldShopItems().filter(it => it.userData.till === kind);
+  const tillInside = () => kind !== 'bake' || inBakeShop();   // bake till buttons inside the studio only, never through the glass
   spot(T.syd[0], T.syd[1], WALK, 2.8, () => '💳 Frank pays at the till · NT$' + tillTotal(mineHeld()).toLocaleString('en-US'),
     () => checkoutSeq(mineHeld(), T),   // own shop's goods only; other shops' stay in hand; drawer amount = scan/total/refund
-    () => (kind !== 'bags' || inShop('bags')) && mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown,
+    () => tillInside() && (kind !== 'bags' || inShop('bags')) && mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown,
     { hands: () => mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown });
   spot(T.syd[0], T.syd[1], WALK, 2.8, '🛍️ 先拿袋子 · Bags first',
     () => { ACT.bagsWanted = true; clearActHold(); refreshAct();   // arm the distance pick-up button; drawer stays open (info tap)
       say2((frkObserver() || freeHand(PEOPLE.frank)) ? '先把袋子拿回來再結帳 · Pick the bags up first, then pay'
         : 'Frank 先放下手上的東西 · Frank needs a free hand first'); },
-    () => (kind !== 'bags' || inShop('bags')) && heldShopItems().some(it => it.userData.till === kind) && !!ACT.bagsDown,
+    () => tillInside() && (kind !== 'bags' || inShop('bags')) && heldShopItems().some(it => it.userData.till === kind) && !!ACT.bagsDown,
     { hands: () => heldShopItems().some(it => it.userData.till === kind) });
   spot(T.syd[0], T.syd[1], WALK, 2.8, '🙌 Hands full',
     () => kind === 'bags' ? warmRefusal(staffNear(T.role, T.staff[0], T.staff[1]), '欸你手都滿了啦，先放一個 · ' + frkPayBlockerSay(mineHeld()))
       : say2(frkPayBlockerSay(mineHeld())),   // names the other shop's item in Frank's hand when that is the blocker
-    () => (kind !== 'bags' || inShop('bags')) && mineHeld().length && !frkPayOkFor(mineHeld()) && !ACT.bagsDown,
+    () => tillInside() && (kind !== 'bags' || inShop('bags')) && mineHeld().length && !frkPayOkFor(mineHeld()) && !ACT.bagsDown,
     { hands: () => mineHeld().length });   // at the till with Frank's hands full: named blocker, not a vanished pay button
 }
 /* 半糖少冰: Sydney orders one of her exact seven drinks at the counter

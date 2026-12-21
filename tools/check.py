@@ -1608,6 +1608,36 @@ def main():
         check(needle in src, f"cross-shop: {why}", needle[:70])
     check("refundCaption(880)" not in src,
           "cross-shop: bouquet refund no longer uses the generic refund caption")
+    # Bake pack (Claude, 2026-12-22) + cross-shop completion/buttons:
+    # island/apron/cake cameras inside the studio, cake in the window
+    # corner, staff half-door (player-only BLK, teacher passes), class-time
+    # NPC exclusion, teacher two-hand box + leave line, and completion only
+    # when Frank has paid NT$880 AND the box is back in Sydney's hands.
+    for needle, why in [("const BAKE_CAM = [0.43, 0.32, 3.2]", "island camera inside, NE of the trays"),
+                        ("const APRON_CAM = [PI, .22, 3.4]", "apron camera from the south, aprons in frame"),
+                        ("cam: APRON_CAM", "apron walks share APRON_CAM"),
+                        ("spot(-13.0, -40.9, WALK, 2.4, '🍓 看看蛋糕'", "cake spot at the window corner"),
+                        ("syd: [[-12.95, -40.95]], frk: [[-13.7, -41.3]]", "cake marks facing NE"),
+                        ("cam: [-2.5, .22, 3.4]", "cake camera per pack"),
+                        ("const kx = X(XS + .55), kz = zc + 4.2", "cake pedestal moved to (-12.05,-40.0), no dead nook"),
+                        ("gz - .05, gz + .05, -1, WALK + .95, 'player'", "staff half-door BLK is player-only"),
+                        ("b[6] !== 'player'", "crSolid skips player BLK: teacher lane passes the half-door"),
+                        ("e.bakeBrowser = true", "bake browsers tagged for class exclusion"),
+                        ("browsers leave the studio and wait on the sidewalk", "NPC exclusion while BAKE.stage set"),
+                        ("const inBakeShop = () => P.x < -11.8", "bake buttons inside only (cross-shop)"),
+                        ("tillInside() && mineHeld().length", "bake till button inside only"),
+                        ("teacher two hands lift/present the box", "teacher two-hand box handover"),
+                        ("say2('下次再來 · Come again next time')", "mid-class leave: teacher only says come again"),
+                        ("const bakeHandBack = T === TILLS.bake", "cookie box hand-back, not bagged to Frank"),
+                        ("paid NT$880 AND the box is in Sydney's hands", "completion moment per cross-shop rules"),
+                        ("(!bakeHandBack || sydBox)", "done callback never completes bake into a bag"),
+                        ("Sydney needs a free hand for the cookie box", "four-hands refusal names Sydney"),
+                        ("cookieBox: { till: 'bake'", "cookie box still pays at the bake till"),
+                        ("price: 880", "NT$880 price unchanged")]:
+        check(needle in src, f"bake pack: {why}", needle[:70])
+    check("cam: [0, .22, 3.8] })" not in src.split("spot(-13.85, -39.85")[1].split("spot(")[0]
+          if "spot(-13.85, -39.85" in src else False,
+          "bake pack: return-aprons walk no longer uses the in-wall camera")
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
