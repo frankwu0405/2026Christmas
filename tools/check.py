@@ -417,6 +417,18 @@ def main():
     for needle, why in [("MAKEQ partial-build cleanup round42", "mid-build throw leaves no origin body / per-frame render throw, proxy covers, bounded retry really runs"),
                         ("crew preload dead revival round42", "ensureCrew c.dead latch no longer defeats the 120 s preload revival")]:
         check(needle in src, f"street round42-world: {why}", needle[:60])
+    # NPC life (Frank 2026-12-21): sparse quiet-corner people, corner
+    # exclusion, belt-carried escalator riders exempt from stride (not glide).
+    for needle, why in [("sparse life in the quiet corners", "14 guest-deck NPCs, caps/pool unchanged"),
+                        ("kind: 'treeBrowse'", "two browsers behind the big tree, not photo subjects"),
+                        ("kind: 'stairSit'", "steps sitters clear of the corner SPOT"),
+                        ("kind: 'grassChat'", "lawn chat trio on the grass deck"),
+                        ("kind: 'streetArtist'", "artist + easel on east pavement next to grass"),
+                        ("kind: 'escRide'", "escalator loop riders, no teleport"),
+                        ("kind: 'ticketMachine'", "fake-interacting at corridor ticket machines"),
+                        ("kind: 'atriumKiosk'", "customer at ground-floor atrium kiosk"),
+                        ("!e.belt", "belt displacement excluded from stride trigger (legs stand on the step)")]:
+        check(needle in src, f"street npc-life: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
     # the partner's hand then set-down (never deleted), MP ry/seq poison.
     for needle, why in [("ACT.earsPaid = true", "booth ears paid window latched + saved before the tap"),

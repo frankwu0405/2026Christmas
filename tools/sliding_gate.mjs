@@ -72,7 +72,7 @@ window.__slideGate = (seconds, dt) => {
   const C = window.__crowd.CROWD;
   const snap = e => ({ x:e.x, z:e.z, ry:e.ry, ph:(e._impPh ?? e.ph*3), amp:(e._impAmp ?? 0),
     tier:(e.on && e.obj) ? 'full' : (e._imp ? 'proxy' : 'undrawn'),
-    mode:e.mode, kind:e.kind||'', q:!!e.qname, clip:e.clipNow||(e.clipHold&&e.clipHold.name)||'',
+    mode:e.mode, kind:e.kind||'', q:!!e.qname, belt:!!e.belt, clip:e.clipNow||(e.clipHold&&e.clipHold.name)||'',
     want:e.wantClip||'', sit:(e.sitAmt||0), settling:!!e._settling,
     avoid:((e.blockedT||0)>0 || (e.detourT||0)>0),
     walkT:(e.acts && e.acts.walk) ? e.acts.walk.time : null,
@@ -103,7 +103,7 @@ window.__slideGate = (seconds, dt) => {
         const k=e.h/(MH[e.m]||1), ampAvg=(a.amp+b.amp)/2;
         const sole=Math.abs(b.ph-a.ph)/2*0.55*k*ampAvg;
         rows.push({ kind:b.kind, mode:b.mode, tier:b.tier, q:b.q, clip:!!b.clip,
-          speed:+speed.toFixed(3), ratio: speed>=0.08 ? +(sole/rootD).toFixed(3) : null,
+          speed:+speed.toFixed(3), ratio: speed>=0.08 && !a.belt && !b.belt ? +(sole/rootD).toFixed(3) : null,  // belt-carried escalator rider: root moves, legs stand (hero escDx parity), not glide
           dRy:+Math.abs(angD(b.ry,a.ry)).toFixed(3),
           phaseCyc:+(Math.abs(b.ph-a.ph)/2).toFixed(4),
           sit:b.sit>0.5, settling:b.settling, avoid:f.avoid, state:f.state,
@@ -250,7 +250,7 @@ async function runViewport(srv, { name, width, height, mobile }) {
       await ev(`window.__rtRows=null; (()=>{ const rows=[]; let last=performance.now(), frames=0;
         const t0=last; const C=window.__crowd.CROWD;
         const snap=e=>({x:e.x,z:e.z,ry:e.ry,ph:(e._impPh??e.ph*3),amp:(e._impAmp??0),
-          tier:(e.on&&e.obj)?'full':(e._imp?'proxy':'undrawn'),mode:e.mode,kind:e.kind||'',q:!!e.qname,
+          tier:(e.on&&e.obj)?'full':(e._imp?'proxy':'undrawn'),mode:e.mode,kind:e.kind||'',q:!!e.qname,belt:!!e.belt,
           clip:!!(e.clipNow||e.clipHold),want:e.wantClip||'',sit:(e.sitAmt||0)>0.5,settling:!!e._settling,
           avoid:((e.blockedT||0)>0||(e.detourT||0)>0),
           walkT:(e.acts&&e.acts.walk)?e.acts.walk.time:null,
@@ -264,10 +264,10 @@ async function runViewport(srv, { name, width, height, mobile }) {
               const rootD=Math.hypot(b.x-a.x,b.z-a.z), speed=rootD/dur;
               const k=e.h/(MH[e.m]||1), sole=Math.abs(b.ph-a.ph)/2*0.55*k*(a.amp+b.amp)/2;
               rows.push({kind:b.kind,mode:b.mode,tier:b.tier,q:b.q,clip:b.clip,
-                speed:+speed.toFixed(3), ratio:speed>=0.08?+(sole/rootD).toFixed(3):null,
+                speed:+speed.toFixed(3), ratio:speed>=0.08&&!a.belt&&!b.belt?+(sole/rootD).toFixed(3):null,
                 dRy:+Math.abs(angD(b.ry,a.ry)).toFixed(3), phaseCyc:+(Math.abs(b.ph-a.ph)/2).toFixed(4),
                 sit:b.sit, settling:b.settling, avoid:b.avoid, state:false, swap:0, swapJump:0,
-                clipErr:(a.walkT!==null&&b.walkT!==null&&b.tier==='full'&&a.tier==='full'&&speed>=0.08)
+                clipErr:(a.walkT!==null&&b.walkT!==null&&b.tier==='full'&&a.tier==='full'&&speed>=0.08&&!a.belt&&!b.belt)
                   ?+Math.abs(Math.abs(b.walkT-a.walkT)/b.walkD-Math.abs(b.ph-a.ph)/2).toFixed(4):null,
                 x:+b.x.toFixed(1), z:+b.z.toFixed(1)}); winStart[i]=b; });
             winT=now; }
