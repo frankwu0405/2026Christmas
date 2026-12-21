@@ -1568,7 +1568,13 @@ const DRESS = {
     plaque(X(XS + 6.25), WALK + 2.48, zc - len / 2 + 1.42, 0, 1.15, .34, [['試衣間 FITTING', 1, '#ffffff']], '#2a2a3a', '#f3e4c4', false, null);
     // a tall mirror flush on the north wall near the door (try-on mark in front of it)
     { const mx = X(XS + 1.6), mz = zc + len / 2 - .26; add('chrome', box(.7, 1.8, .03).translate(mx, WALK + 1.1, mz), '#e8eef2'); add('trim', box(.8, 1.9, .02).translate(mx, WALK + 1.1, mz + .025), '#2a2a3a'); }
-    priceBoard(sh, 6.4, 0, '衣櫥 WARDROBE', [['上衣 Top', 'NT$890'], ['照鏡子 Mirror', '門邊 by the door']]);
+    priceBoard(sh, 6.4, 0, '衣櫥 WARDROBE', [['上衣 Top', 'NT$890'], ['試衣間 Fitting', '後面 at the back'], ['照鏡子 Mirror', '門邊 by the door']]);   // sign 9 + clothes are placeholders awaiting Frank's art/models (wardrobe pack)
+    { const x0 = X(XS + 6.85), x1 = X(XS + DEEP);   // staff half-doors at both counter ends: no walking behind the till (wardrobe pack C)
+      for (const gz of [zc + len / 2 - 3.65, zc + len / 2 - 1.15]) { add('trim', box(x1 - x0, .95, .06).translate((x0 + x1) / 2, WALK + .475, gz), '#2a2a3a'); add('gloss', box(x1 - x0, .04, .1).translate((x0 + x1) / 2, WALK + .97, gz), '#d4a640'); BLK.push([Math.min(x0, x1), Math.max(x0, x1), gz - .05, gz + .05, -1, WALK + 1.2]); } }
+    { const px = X(XS + 4.4), pz = zc - len / 2 + .75;   // potted olive tree closes the notch between the rail and the fitting rooms (wardrobe pack C)
+      add('trim', cyl(.28, .22, .5, 12).translate(px, WALK + .25, pz), '#2a2a3a'); add('trim', sph(.45, 10, 8).scale(1, 1.3, 1).translate(px, WALK + 1.25, pz), '#6f8a5a'); add('wood', cyl(.03, .03, .6, 6).translate(px, WALK + .7, pz), '#6b4a2a'); BLK.push([px - .5, px + .5, pz - .5, pz + .5, -1, WALK + 2]); }
+    { const sx = X(XS + 5.6), sz = zc - len / 2 + 3.0;   // the boyfriend stool facing the fitting rooms: Frank sits here (wardrobe pack A/Q23)
+      add('trim', cyl(.22, .22, .08, 14).translate(sx, WALK + .46, sz), '#7a2430'); add('metal', cyl(.025, .025, .42, 6).translate(sx, WALK + .21, sz), '#2a2a3a'); add('metal', cyl(.18, .18, .02, 10).translate(sx, WALK + .01, sz), '#2a2a3a'); CIRC.push([sx, sz, .25, WALK + .55, WALK - .2]); }
     counter(sh, 6.4, len / 2 - 3.6, len / 2 - 1.2, '#2a2a3a', '#d4a640'); register(sh, 6.4, len / 2 - 3.25); staff(sh, 7.2, len / 2 - 2.4, 'vendor');   // register+plaque at the counter's south end (z-25.05), clear of the checkout slots (z-24.6..-23.1)   // clothes clerk sells, does not wrap gifts
     for (let i = 0; i < 4; i++) { const z = zc - len / 2 + 2 + i * (len - 4) / 3; add('glow', cyl(.14, .14, .04, 14).translate(X(XS + 4.2), F1 - .1, z), [1.5, 1.4, 1.2]); }
     sh.wall = '#f3efe9'; sh.dado = '#2a2a3a'; sh.floor = ['wood', '#c9b49a']; sh.lc = [1, .9, .78];
@@ -5394,6 +5400,11 @@ function frame() {
   if (FREECAM) { camSnap = false; camera.position.set(FREECAM[0], FREECAM[1], FREECAM[2]); camera.lookAt(FREECAM[3], FREECAM[4], FREECAM[5]); }
   else if (BOOTH_CAM.active) { camSnap = false; boothCamApply(); }   // fixed booth-screen lens; tgt = look so zones/sky follow it
   else if (window.__fwCamOn && __fwCamOn()) { camSnap = false; camera.position.set(2.5, 13.5, -27); tgt.set(0, 16, -70); camera.lookAt(tgt); }   // fireworks far crane (pack §2), no follow collision
+  else if (window.__wardCam) { camSnap = false; const wc = window.__wardCam;   // wardrobe pack fixed cam: authored pos/look, eased in, follow cam resumes on clear
+    camera.position.x += (wc[0] - camera.position.x) * Math.min(1, dt * 3.5);
+    camera.position.y += (wc[1] - camera.position.y) * Math.min(1, dt * 3.5);
+    camera.position.z += (wc[2] - camera.position.z) * Math.min(1, dt * 3.5);
+    tgt.set(wc[3], wc[4], wc[5]); camera.lookAt(tgt); }
   else if (CINE_CAM.active) { camSnap = false; cineCamRender(); }   // authored pos/look; tgt becomes the cine look so zones/screens/sky follow the travelling lens
   else { // if the lerp chord itself crosses geometry (fast yaw / clamp release), snap instead of sweeping through it;
     // sample spacing <= .18 m so a thin pane/column cannot hide between samples
@@ -7300,6 +7311,8 @@ function crBlocked(e, mx, mz) {   // deadlock watchdog: sidestep detour; queues 
 const _crNb = [], _crNbPool = [], _crBest = { hx: 0, hz: 0, score: 0, solid: false }, _crCandQ = [0, .38, -.38, .75, -.75], _crCandNone = [], _crCand = [0, .4, -.4, .75, -.75, 1.15, -1.15, 1.65, -1.65];   // pooled: candidate array + best object were allocated per mover per frame (crMove never re-enters, so one best is safe)
 // steered walking: arrive exactly, face travel, keep clear of heroes, each other and furniture
 function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
+  if (window.__act && __act.wardFitting &&   // wardrobe fitting: NPCs neither enter nor linger in x15.5-19, z-33..-30 (pack Q22) -- browsers/clerk reroute west, camera stays clear
+      ((e.x > 15.5 && e.x < 19 && e.z < -30 && e.z > -33) || (tx > 15.5 && tx < 19 && tz < -30 && tz > -33))) { tx = 13.6; tz = -29.5; }
   // a pause since the last crMove (wave, queue delay, chat, waitT, seq beat)
   // must not resurrect cruise velocity or the old heading: that launched
   // people at full speed in the first frame after standing still
@@ -13862,6 +13875,8 @@ function checkoutSeq(item, till = null, opts = {}) {
     staffFace(c, T.syd[0], T.syd[1]),
     ...(T === TILLS.bags ? staffGreet(c, T.syd[0], T.syd[1],
       '這款很襯您 · That one suits you', '又見面了 · Lovely to see you again') : []),   // Maison clerk actually greets her at her own till
+    ...(T === TILLS.fashion ? staffGreet(c, T.syd[0], T.syd[1],
+      '試衣間在後面，慢慢看 · Fitting rooms at the back', '又來啦～ · Back again') : []),   // wardrobe clerk: entry line + revisit line (pack P2)
     ...(items.length ? [staffWalk(c, [[clerkX, items.length === 1 ? slotZ[0] : T.slotZ]], 1.1), staffFace(c, T.syd[0], T.syd[1], .4),   // clerk at the counter back edge, aligned with a single item's slot so the scan lift is in reach, before anything is placed/scanned/bagged
       ...placeSteps,
       ...(collItems.length ? [   // clerk gathers the whole collection onto the counter in three batches, exact models, each piece travelling from her hand to its row
@@ -13888,6 +13903,8 @@ function checkoutSeq(item, till = null, opts = {}) {
         if (ACT.state && items.includes(ACT.state.prop)) restoreHeldState();
         say2(items.some(it => it.userData.shopItem === 'handbag')
           ? (hadBags ? '包好了，放進袋子 · Bagged up, into your bag' : '包好了，Frank 拿 · Bagged up — Frank carries it')
+          : items.some(it => it.userData.shopItem === 'wardrobeTop')
+            ? (hadBags ? '謝謝～放進袋子裡 · Thank you — into your bag' : '謝謝～您的袋子 · Thank you — here is your bag')   // wardrobe checkout thanks (pack P2); inviteDone fires only paid+owned below, top bagged in hand
           : hadBags ? 'Into your bag · 放進袋子裡' : 'Here is your bag · 您的袋子'); }),   // Maison bags it (dust bag + shop bag); she can take it out and carry it as-is
       ...(hadBags ? [] : [procStep('frank', 'reach', .5, false, 1.0),
         doStep(() => { const bs = freeHand(PEOPLE.frank);
@@ -14322,6 +14339,32 @@ dynProp('wardrobeTop', g => {   // a real top on a real hanger: sleeves, colour-
   hang(dynCyl(.01, .01, .09, '#c9ccd2', 0, .705, 0));   // stem the hand grips (off -.68 lands here)
   const hook = hang(new THREE.Mesh(new THREE.TorusGeometry(.05, .009, 6, 14, PI * 1.25), dynMat('#c9ccd2')));
   hook.position.set(0, .765, 0); hook.rotation.z = PI * .85; }, [14.8, WALK + 1.02, -32.85], PI / 2);   // face-out in its cleared display slot, hook over the floor-rail bar (y 1.87)
+/* wardrobe stock (pack P2): the display top taken -> slot empty 2 s -> another
+   colour in the same slot; the rail never keeps a permanent gap. Put-back
+   before the timer shows the display again at once (that IS the top back). */
+const WARD_COLS = [['#9fb7c9', '#7d97ab'], ['#e8c4cf', '#c99aa9'], ['#3f5a46', '#2f4536'], ['#7a2430', '#5c1a24'], ['#d8c08a', '#b89a62']];
+let wardColI = 0, wardRestockAt = 0;
+const wardTaken = () => { DYN.wardrobeTop.visible = false; wardRestockAt = T + 2; };
+ANIM.push(() => { const tpl = DYN.wardrobeTop; if (!tpl || tpl.visible || !wardRestockAt) return;
+  const out = [...ACT.held.keys(), ...ACT.setDownList, ...(ACT.checkoutItems || [])]
+    .some(q => q.userData.shopItem === 'wardrobeTop' && !q.userData.owned);
+  if (out && T < wardRestockAt) return;   // still hers and 2 s not up: slot honestly empty
+  wardRestockAt = 0; wardColI = (wardColI + 1) % WARD_COLS.length;
+  const [main, shade] = WARD_COLS[wardColI], mains = WARD_COLS.map(c => c[0].slice(1)), shades = WARD_COLS.map(c => c[1].slice(1));
+  tpl.traverse(o => { if (!o.isMesh || !o.material.color) return; const hx = o.material.color.getHexString();
+    if (mains.includes(hx)) o.material = dynMat(main); else if (shades.includes(hx)) o.material = dynMat(shade); });   // replace, never mutate: the held clone shares the old material objects
+  tpl.visible = true; });
+/* fitting-room curtain (left room): dynamic overlay in front of the baked
+   curtain, bunched west when open, drawn across for the change (pack A/Q21) */
+const fitCurtain = new THREE.Group();
+fitCurtain.add(dynBox(1.1, 1.9, .03, '#7a2430', 0, 0, 0));
+for (let k = 0; k < 5; k++) fitCurtain.add(dynBox(.07, 1.9, .045, '#671e28', -.44 + k * .22, 0, .01));
+fitCurtain.position.set(16.55 + .55 * .12, WALK + 1.2, -32.94); fitCurtain.scale.x = .12; scene.add(fitCurtain);
+const fitCurtainStep = (closed, dur = .7) => { let from = null;
+  return step(dur, k => { const t = lerp(from, closed ? 1 : .12, ease(k));
+      fitCurtain.scale.x = t; fitCurtain.position.x = 16.55 + .55 * t; },
+    () => { from = fitCurtain.scale.x; }); };
+const inWardrobe = () => P.x > 11.8 && P.x < 19.5 && P.z < -22.1 && P.z > -34.3 && Math.abs(Y - WALK) < 2.2;   // buttons inside only: threshold+0.3 m, shop z-span, no through-wall/neighbour buttons (cross-shop rule 2)
 dynProp('handbag', g => { g.add(dynBox(.37, .27, .14, '#6a1e2a', 0, .135, 0), dynBox(.38, .1, .145, '#7d2434', 0, .23, 0),
   dynBox(.38, .012, .146, '#d4a640', 0, .182, 0),   // gold piping under the flap, reads at phone zoom
   dynBox(.07, .04, .014, '#d4a640', 0, .2, .075), dynBox(.03, .018, .016, '#f2d27a', 0, .2, .078),   // clasp + tongue
@@ -14350,11 +14393,15 @@ const sauceBuild = col => g => { g.add(dynCyl(.065, .045, .05, '#f4efe6', 0, .02
   g.add(dynCyl(.055, .055, .012, col, 0, .052, 0)); };                  // white bowl, sauce surface already mixed in
 dynProp('sauceS', sauceBuild('#a83a2a'), [15.38, WALK + .77, -71.08]); // her bowl on the hero table; carried to the sauce bar and back
 dynProp('sauceF', sauceBuild('#c9a86a'), [15.82, WALK + .77, -71.08]); // his bowl, sesame side
-/* wardrobe try-on/show, holder-aware: Sydney or Frank can hold the top up.
-   Try-on walks to the real mirror by the door, faces it (Frank beside her),
-   holds the top up, then turns to each other for the verdict. */
+/* wardrobe try-on/show/fitting, holder-aware (Claude wardrobe pack):
+   mirror = fixed side cam (pack B, was lens 0.45 m behind her hair);
+   fitting = she fades behind the left curtain, Frank sits the stool,
+   she steps out holding the top up (placeholder until Frank's clothes
+   model lands -- then she wears it, flow unchanged), asks 好看嗎？
+   Frank's reply line is Frank's to write: none is invented here. */
 function wardrobeShow(prop, mirror) {
   const h = ACT.held.get(prop); if (!h) { refreshAct(); return false; }
+  if (!inWardrobe()) { say2('鏡子跟試衣間都在衣櫥裡 · The mirror and fitting rooms are inside the Wardrobe'); refreshAct(); return false; }   // no through-wall buttons from the Maison next door
   const who = h.person === PEOPLE.frank ? 'frank' : 'sydney', side = h.side;
   const otherBusy = [...ACT.held.entries()].some(([q, hh]) => hh.person === h.person && q !== prop);
   const showStep = who === 'sydney' ? cradleShow(side, 'showclothes', 2.4, otherBusy)
@@ -14363,19 +14410,74 @@ function wardrobeShow(prop, mirror) {
   if (!mirror) return runSeq([...approachFrankSteps(), faceEachOther(), showStep,
     doStep(() => say2(who === 'sydney' ? '這件好看嗎？ · How does this one look?' : '這件如何？ · How about this one?'))],
     () => refreshAct(), { checkpoint: true, cleanup: () => [] });
-  const sydMark = who === 'sydney' ? [13.1, -22.6] : [12.15, -22.75];
-  const frkMark = who === 'frank' ? [13.1, -22.6] : [12.15, -22.75];
+  const sydMark = who === 'sydney' ? [13.1, -22.7] : [12.15, -22.75];
+  const frkMark = who === 'frank' ? [13.1, -22.7] : [12.15, -22.75];
+  const clearCam = () => { window.__wardCam = null; };
   return runSeq([
-    walkTo({ syd: [sydMark], frk: [frkMark], sydFace: who === 'sydney' ? 0 : 1.41, frkFace: who === 'frank' ? 0 : 1.41,
-      cam: [PI - .5, .22, 3.8] }),   // holder faces the north-wall mirror, partner beside facing them
-    arrivedOrCancel(who, 13.1, -22.6, 'Could not reach the mirror · 沒走到鏡子那邊，先拿著', 0.8),
+    doStep(() => { window.__wardCam = [15.1, 1.85, -23.6, 12.9, 1.25, -22.3]; }),   // pack B fixed mirror cam: her side, the top and the mirror in frame
+    walkTo({ syd: [sydMark], frk: [frkMark], sydFace: who === 'sydney' ? 0 : 1.41, frkFace: who === 'frank' ? 0 : 1.41 }),
+    arrivedOrCancel(who, 13.1, -22.7, 'Could not reach the mirror · 沒走到鏡子那邊，先拿著', 0.8),
     arrivedOrCancel(who === 'sydney' ? 'frank' : 'sydney', 12.15, -22.75,
       who === 'sydney' ? '等 Frank 過來 · Wait for Frank' : '等 Sydney 過來 · Wait for Sydney', 2.0),
     showStep,
     doStep(() => say2('照鏡子比比看 · Up against the mirror')),
     faceEachOther(),
     doStep(() => say2(who === 'sydney' ? '好看嗎？ · Does it suit me?' : 'Frank 比比看 · Frank, it suits you too')),
-  ], () => refreshAct(), { checkpoint: true, cleanup: () => [] });
+  ], () => { clearCam(); refreshAct(); }, { checkpoint: true, cleanup: () => [doStep(clearCam)], onCancel: clearCam });
+}
+function wardrobeFitting(prop) {
+  const h = ACT.held.get(prop); if (!h) { refreshAct(); return false; }
+  if (!inWardrobe()) { say2('試衣間在衣櫥裡面 · The fitting rooms are inside the Wardrobe'); refreshAct(); return false; }
+  if (h.person !== PEOPLE.sydney) { say2('先給她拿著，她去試 · Hand it to her first — she is the one trying it on'); refreshAct(); return false; }   // this stop is Frank buying for her, never her dressing Frank (pack §6)
+  const side = h.side, otherBusy = [...ACT.held.entries()].some(([q, hh]) => hh.person === PEOPLE.sydney && q !== prop);
+  const clerk = staffAt('vendor', 18.7, -24.2);
+  const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);
+  let faded = false;
+  const setFade = op => { const p = PEOPLE.sydney; if (!p) return;
+    p.wrap.traverse(o => { if (!o.isMesh) return;
+      if (!o.userData.wardMat) { o.material = o.material.clone(); o.userData.wardMat = 1; }   // clone once: fading her never fades a shared material
+      o.material.transparent = op < 1; o.material.opacity = op; o.material.depthWrite = op >= 1; }); };
+  const restore = () => { if (faded) { setFade(1); faded = false; }
+    for (const [q, hh] of ACT.held) if (hh.person === PEOPLE.sydney) q.visible = true;
+    fitCurtain.scale.x = .12; fitCurtain.position.x = 16.55 + .55 * .12;
+    window.__wardCam = null; ACT.wardFitting = false; };
+  const fadeStep = (to, dur = .3) => { let from = 1;
+    return step(dur, k => setFade(lerp(from, to, ease(k))),
+      () => { from = to ? 0 : 1; if (!to) { faded = true;
+        for (const [q, hh] of ACT.held) if (hh.person === PEOPLE.sydney) q.visible = false; } },   // top + anything else in her hands goes in with her
+      () => { if (to) { faded = false;
+        for (const [q, hh] of ACT.held) if (hh.person === PEOPLE.sydney) q.visible = true; } }); };
+  ACT.wardFitting = true;   // NPC exclusion from the tap: the front of the fitting rooms clears during the walk in
+  const started = runSeq([
+    doStep(() => { window.__wardCam = [17.1, 2.05, -28.6, 17.1, 1.05, -33.2]; }),   // pack A cam: over Frank's shoulder, her + curtain centred
+    walkTo({ syd: [[16.2, -31.9], [17.1, -32.55]], frk: [[17.1, -30.9]], sydFace: PI, frkFace: PI }),
+    arrivedOrCancel('sydney', 17.1, -32.55, '沒走到試衣間 · Could not reach the fitting room', 0.8),
+    arrivedOrCancel('frank', 17.1, -30.9, '等 Frank 過來 · Wait for Frank', 2.0),
+    ...(hadBags ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
+      doStep(() => { if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)) {
+        setBagsDown([16.55, -31.15, WALK]); ACT.bagsAside = true; say2('Bags beside the stool · 袋子放凳子旁'); } })] : []),
+    sitDown('frank', [17.1, -31.6], PI, SIT_Y.frank + .06),   // boyfriend stool, facing the curtain (Q23 shared sit, seat top 6 cm over chair spec)
+    doStep(() => say2('去試穿 · Trying it on')),
+    fadeStep(0), fitCurtainStep(true), wait(1.2),
+    fadeStep(1),   // fades back in behind the closed curtain, never pops in view
+    fitCurtainStep(false),
+    turnTo(0, PI),   // steps out facing Frank on the stool
+    par([cradleShow(side, 'showclothes', 2.4, otherBusy),
+      ...(clerk ? [staffFace(clerk, 17.1, -32.55, .4), staffEmote(clerk, 'bow', 1.0)] : [])]),   // clerk nods once from afar, says nothing: this beat is theirs (pack P2)
+    doStep(() => say2('好看嗎？ · How does it look?')),   // Frank's answer stays unwritten for Frank (pack §6)
+    wait(.8),
+    standUp('frank', [17.1, -31.2]),
+    ...bagsAttachNowSteps(hadBags),
+  ], () => { restore(); refreshAct(); },   // back to holding state: try another, mirror, or pay (completion only at the till, top in hand)
+  { label: 'wardrobe-fitting', checkpoint: true,
+    cleanup: () => [doStep(restore),
+      ...(PEOPLE.frank && PEOPLE.frank.base === 'sit' ? [standUp('frank', [17.1, -31.2])] : []),
+      ...bagsAttachNowSteps(hadBags)],
+    onCancel: () => { restore();
+      if (PEOPLE.frank && PEOPLE.frank.base === 'sit') { PEOPLE.frank.base = 'idle'; PEOPLE.frank.busy = 0;
+        FR.y = WALK; PEOPLE.frank.emote('idle', true); } } });   // force-cancel: never left faded, curtained, seated or cam-locked
+  if (!started) restore();   // a refused sequence never leaves the NPC exclusion latched
+  return started;
 }
 const payTillExtra = { label: '💳 Pay at the till', info: true, fn: () => {   // info: a far/bags-down refusal keeps the drawer open with its remedy; a real checkout hides it via the run path   // unpaid shop goods say where they get paid: their own shop's till
     const held = heldShopItems();
@@ -14706,7 +14808,8 @@ const SHOP_META = {
     pb: [[[-16.95, -14.45]], [[-16.95, -13.85]], -PI / 2, -PI / 2] },
   wardrobeTop: { till: 'fashion', label: 'the top', off: [0, -.68, .06], suppress: 'prop_hanger', bagTakeout: true,
     price: 890,   // pickup label, price board and wardrobe till all say NT$890
-    extra: prop => [{ label: '👗 照鏡子比比看 Try it by the mirror', frankOk: true, fn: () => wardrobeShow(prop, true) },
+    extra: prop => [{ label: '👗 去試穿 Try it on', frankOk: true, info: true, fn: () => wardrobeFitting(prop) },
+      { label: '👗 照鏡子比比看 Try it by the mirror', frankOk: true, info: true, fn: () => wardrobeShow(prop, true) },
       { label: '👕 秀一下 Show it', frankOk: true, fn: () => wardrobeShow(prop, false) }],
     pb: [[[14.15, -32.85]], [[14.15, -31.95]], PI / 2, 2.2] },
   handbag: { till: 'bags', label: 'the handbag', off: [0, -.32, .03], suppress: 'prop_gift',   // fist at the twin-handle apex, bag hangs clear of her hip
@@ -17588,20 +17691,20 @@ spot(14.2, -32.4, WALK, 2.8, '👗 試試這件上衣 · NT$890', () => {
     ...(pocketFirst ? pocketSteps(pocketFirst) : []),   // keepsake away at the rail, top lands in the freed hand
     procStep(who, reachPose, .45, false, .9),   // other hand cradles cocoa/plush, never clips through it
     doStep(() => { if (!attach(item, PEOPLE[who], side, SHOP_META.wardrobeTop.off, 0, 'prop_hanger')) {
-        if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } }),
+        if (ACT.seqOpts) ACT.seqOpts.cancelSay = '手上沒空 · Hands full'; cancelSeq(); } else wardTaken(); }),   // display slot restocks another colour in 2 s (pack P2 stock)
     wait(.45), faceEachOther(),
     who === 'sydney' ? cradleShow(side, 'showclothes', 2.4, otherBusy)   // post-pocket other hand, not build-time keepsake (round38)
       : otherBusy ? procStep('frank', side === 'L' ? 'reachCentreLHoldR' : 'reachCentreRHoldL', 1.8, true, 1.8) : clipStep('frank', 'showclothes', 2.4),   // round40 centre-hold
     doStep(() => say2(who === 'sydney'
-      ? '這件好看，NT$890 · This one! Mirror by the door, pay at the till, or put it back'
-      : 'Frank 拿著，NT$890 · Frank has it — mirror by the door, pay at the till, or put it back')),
+      ? '店員：這件很適合你喔 · NT$890 — fitting room, mirror, till, or put it back'   // clerk pickup line (pack P2)
+      : 'Frank 拿著，NT$890 · Frank has it — hand it to her to try, pay at the till, or put it back')),
   ], () => { if (ACT.held.get(item)?.person === PEOPLE.sydney) setState(holdingState(item, 'the top'));
       else restoreHeldState(); }, { adoptSpawned: true });
-}, () => P.x > 11.8 && wardrobeAvail(),
+}, () => inWardrobe() && wardrobeAvail(),   // inside the Wardrobe only, never through glass or from the Maison (cross-shop rule 2)
   { hands: () => wardrobeAvail() });
 spot(14.2, -32.4, WALK, 2.8, '🙌 Hands full', () =>
   say2('四隻手都滿了 · All four hands are full — pocket, set down, or hand something over first'),
-  () => P.x > 11.8 && !wardrobeAvail(),
+  () => inWardrobe() && !wardrobeAvail(),
   { hands: 'any' });   // the rail button explains itself instead of silently vanishing
 // 精品包 · pick the handbag off its plinth, try it on, pay at the Maison till or put it back.
 // Four hands like the wardrobe; 背背看 try-on stays Sydney's (hand it back first).
@@ -17625,7 +17728,7 @@ for (const [kind, T] of [['fashion', TILLS.fashion], ['bags', TILLS.bags], ['bak
   const tillInside = () => kind !== 'bake' || inBakeShop();   // bake till buttons inside the studio only, never through the glass
   spot(T.syd[0], T.syd[1], WALK, 2.8, () => '💳 Frank pays at the till · NT$' + tillTotal(mineHeld()).toLocaleString('en-US'),
     () => checkoutSeq(mineHeld(), T),   // own shop's goods only; other shops' stay in hand; drawer amount = scan/total/refund
-    () => tillInside() && (kind !== 'bags' || inShop('bags')) && mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown,
+    () => tillInside() && (kind !== 'bags' || inShop('bags')) && (kind !== 'fashion' || inWardrobe()) && mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown,
     { hands: () => mineHeld().length && frkPayOkFor(mineHeld()) && !ACT.bagsDown });
   spot(T.syd[0], T.syd[1], WALK, 2.8, '🛍️ 先拿袋子 · Bags first',
     () => { ACT.bagsWanted = true; clearActHold(); refreshAct();   // arm the distance pick-up button; drawer stays open (info tap)

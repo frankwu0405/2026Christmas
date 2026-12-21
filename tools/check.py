@@ -1251,6 +1251,56 @@ def main():
           "street hotpot-pack: live chairs hpS/hpB and their slideChair flow deleted with the round tables")
     check(src.count("inviteDone('hotpot')") == 1,
           "street hotpot-pack: exactly one completion call (the payment tap)")
+    # Wardrobe pack (Claude, five-pack 2026-12-22): fitting flow + stool +
+    # curtain fade, fixed mirror/fitting cams, half-doors/plant, stock
+    # restock another colour, clerk lines/nod, NPC exclusion, buttons
+    # inside only, completion stays paid+owned at the till. Sign 9 and
+    # clothes models are placeholders awaiting Frank.
+    for needle, why in [("staff half-doors at both counter ends: no walking behind the till (wardrobe pack C)",
+                         "wardrobe counter half-doors + BLK"),
+                        ("potted olive tree closes the notch between the rail and the fitting rooms (wardrobe pack C)",
+                         "wardrobe olive plant closes notch"),
+                        ("the boyfriend stool facing the fitting rooms: Frank sits here (wardrobe pack A/Q23)",
+                         "wardrobe boyfriend stool + CIRC"),
+                        ("sign 9 + clothes are placeholders awaiting Frank's art/models (wardrobe pack)",
+                         "wardrobe sign/clothes placeholders kept"),
+                        ("display slot restocks another colour in 2 s (pack P2 stock)",
+                         "wardrobe stock restock 2s another colour"),
+                        ("replace, never mutate: the held clone shares the old material objects",
+                         "wardrobe restock recolour never recolours held top"),
+                        ("fitting-room curtain (left room): dynamic overlay in front of the baked",
+                         "wardrobe dynamic fitting curtain"),
+                        ("buttons inside only: threshold+0.3 m, shop z-span, no through-wall/neighbour buttons (cross-shop rule 2)",
+                         "wardrobe buttons inside only"),
+                        ("pack B fixed mirror cam: her side, the top and the mirror in frame",
+                         "wardrobe mirror fixed cam 15.1,1.85,-23.6"),
+                        ("pack A cam: over Frank's shoulder, her + curtain centred",
+                         "wardrobe fitting cam 17.1,2.05,-28.6"),
+                        ("boyfriend stool, facing the curtain (Q23 shared sit, seat top 6 cm over chair spec)",
+                         "wardrobe Frank sits stool facing curtain"),
+                        ("fades back in behind the closed curtain, never pops in view",
+                         "wardrobe fitting fade behind curtain"),
+                        ("steps out facing Frank on the stool",
+                         "wardrobe reveal faces Frank"),
+                        ("clerk nods once from afar, says nothing: this beat is theirs (pack P2)",
+                         "wardrobe clerk nod no caption"),
+                        ("Frank's answer stays unwritten for Frank (pack \u00a76)",
+                         "wardrobe Frank reply left for Frank"),
+                        ("this stop is Frank buying for her, never her dressing Frank (pack \u00a76)",
+                         "wardrobe fitting Sydney-only holder"),
+                        ("NPCs neither enter nor linger in x15.5-19, z-33..-30 (pack Q22)",
+                         "wardrobe fitting NPC exclusion box"),
+                        ("clerk pickup line (pack P2)",
+                         "wardrobe clerk pickup line"),
+                        ("wardrobe clerk: entry line + revisit line (pack P2)",
+                         "wardrobe clerk entry/revisit lines"),
+                        ("wardrobe checkout thanks (pack P2); inviteDone fires only paid+owned below, top bagged in hand",
+                         "wardrobe checkout thanks, completion in hands"),
+                        ("wardrobe till button inside only: no pay button through the orn/Maison walls",
+                         "wardrobe till button inside only"),
+                        ("force-cancel: never left faded, curtained, seated or cam-locked",
+                         "wardrobe fitting cancel restores all")]:
+        check(needle in src, f"street wardrobe-pack: {why}", needle[:60])
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
