@@ -2485,7 +2485,16 @@ const ESC_ANIMS = [];
     add('trim', box(3.2, .55, .12).translate(0, 2.7, -.5), '#1a1418'); add('sign', signPlane(2.8, .7, sg).translate(0, 2.7, -.43), [1.3, 1.3, 1.25]);
     for (const k of [-1, 1]) add('metal', cyl(.04, .04, 1.6, 6).translate(k * 1.5, 1.9, -.45), '#c9ccd2');
     for (let k = 0; k < 6; k++) add('trim', cyl(.07, .06, .16, 8).translate(-1.1 + k * .44, 1.19, .1), pick(['#f4efe6', '#c41f2e', '#e8c45a']));
-    CM.identity(); light(x + Math.sin(ry) * 1.2, 2.6, z + Math.cos(ry) * 1.2, [1, .82, .55], .8, 4, 'room'); CIRC.push([x, z, 1.6, 2.2]); }
+    CM.identity(); light(x + Math.sin(ry) * 1.2, 2.6, z + Math.cos(ry) * 1.2, [1, .82, .55], .8, 4, 'room');
+    // counter footprint, not one r1.6 disc: that disc reached 1.6 m in front
+    // of the 1.0-deep counter, so a customer at the counter face stood
+    // INSIDE the collider with no support (force-spawned behind it instead).
+    // Five r.4 discs along the 3.2 m length (extent +-1.6, depth +-0.4;
+    // support()'s .3 m clearance ring still stops a hero at the counter
+    // face). r.5 discs left no spawnable mark in the .88 m corridor
+    // between the south kiosk face and the down-escalator balustrade:
+    // extra()'s +-0.22 probes + support ring need .52 m clear both sides.
+    for (const u of [-1.2, -.6, 0, .6, 1.2]) CIRC.push([x + u * Math.cos(ry), z - u * Math.sin(ry), .4, 2.2]); }
   light(ACX, 3.2, ACZ, [1, .8, .55], 1.6, 12, 'room'); light(ACX, CF + 2.8, ACZ, [1, .82, .6], 1.4, 12, 'room'); light(ACX, F2T + 2.5, ACZ, [.8, .8, 1], 1.2, 12, 'room');
   for (const [x, z] of [[ax0 + 2, az0 + 2], [ax1 - 2, az0 + 2], [ax0 + 2, az1 - 2], [ax1 - 2, az1 - 2]]) { halo(x, CF - .3, z, [1.6, 1.2, .7], .6, x, 0); halo(x, F2 - .3, z, [1.6, 1.2, .7], .6, z, 0); }
   ZONE = null;
@@ -9018,7 +9027,8 @@ if (!NOCROWD) {
      (nearest new body 12.3 m away), lawn deck WALK+.14 x13..36 z-124.5..-105.5,
      steps tread i2 top WALK+.48 z-129.6..-128.9 feet on i1 WALK+.32,
      escalators x-43.2..-30 (up z-81.2, down z-67.8, belt .55),
-     corridor ticket machines z-77.05 facing south, atrium kiosks CIRC r1.6. */
+     corridor ticket machines z-77.05 facing south, atrium kiosk counter
+     footprint CIRC discs (customer north side z-66.33, support unforced). */
   // behind the big tree: two browsers on the north shoulders, drifting along
   // the gift ring and glancing at ornaments -- never posed/staring at the
   // couple's south photo marks (0,-56.2), never in the walker/security lanes
@@ -9095,32 +9105,152 @@ if (!NOCROWD) {
   // again. No teleport; belt legs stand (e.belt gait exemption), walk legs
   // crMove round heroes/furniture. Offset half a loop so the bottom of the
   // atrium usually has someone arriving or leaving.
+  // Belt discipline (verifier 2026-12-21): a blocker counts only ON the belt
+  // lane (x inside the run, |z-zc|<.7, y at belt height) -- a hero beside
+  // the balustrade, on the other floor, or camped on the landing past the
+  // belt end never freezes a rider mid-belt. Riders queue at .85 m spacing
+  // behind whoever is ahead (hero or rider, no overlap, no overtaking a
+  // queued rider); a hero/NPC camped on the belt or the exit flat is
+  // squeezed past on the side lane after a short wait, and a hero camped
+  // just past the exit sends the rider out the side lane immediately, so
+  // camping a landing always resolves instead of deadlocking the loop.
   { const atrium = ZONES.find(z => z.cx === -36 && z.cy === 6);
-    const ride = (e, leg) => { e.escLeg = leg;
-      e.tickFn = (e2, dt) => { e2.clipNow = null;
-        const heroAhead = dir => [[P, Y], [FR, FR.y]].some(([q, qy]) =>
-          Math.abs(qy - e2.y) < 2 && Math.abs(q.z - e2.z) < .8 && (q.x - e2.x) * dir > 0 && Math.abs(q.x - e2.x) < 1.0);
-        const beltPose = () => { const cyc = (e2.t + e2.ph * 3) % 9;
-          e2.pose = cyc < 3 ? 'scan' : cyc < 6 ? 'sway' : null; };
+    const riders = [];
+    const setLeg = (e, leg) => { e.escLeg = leg; e.escLegT = 0; e.escWait = 0; e.escPhase = 0; e.escStall = 0; };
+    const beltPose = e => { const cyc = (e.t + e.ph * 3) % 9;
+      e.pose = cyc < 3 ? 'scan' : cyc < 6 ? 'sway' : null; };
+    const onBeltLane = (x, z, y, E) => x >= E.x0 && x <= E.x1 &&
+      Math.abs(z - E.zc) < .7 && Math.abs(y - E.h(x)) < .35;   // heroAhead on-belt lane only
+    const sideFor = (e, b, E) => Math.abs(e.z - E.zc) > .2 ? Math.sign(e.z - E.zc)
+      : b && Math.abs(b.z - E.zc) > .12 ? (b.z > E.zc ? -1 : 1) : (e.k % 2 ? 1 : -1);
+    // nearest body ahead in this belt lane; kind rider = queue, never pass
+    const beltBlocker = (e, E, dir) => { let best = null;
+      const consider = (x, z, kind) => { const gap = (x - e.x) * dir;
+        if (gap > -.1 && Math.abs(z - e.z) < .62 && (!best || gap < best.gap)) best = { gap, kind, x, z }; };
+      for (const [q, qy] of [[P, Y], [FR, FR.y]]) if (onBeltLane(q.x, q.z, qy, E)) consider(q.x, q.z, 'hero');
+      for (const o of CROWD) if (o !== e && !o.tourHold && onBeltLane(o.x, o.z, o.y, E))
+        consider(o.x, o.z, o.kind === 'escRide' ? 'rider' : 'npc');
+      return best; };
+    // body just past the belt end on the landing, in the exit lane
+    const landingBlocker = (e, E, dir, floor) => { let best = null;
+      const consider = (x, z, y, kind) => { const gap = (x - e.x) * dir;
+        if ((x - (dir < 0 ? E.x0 : E.x1)) * dir > -.05 && gap > -.1 && gap < 1.2 &&
+            Math.abs(z - e.z) < .62 && Math.abs(y - floor) < .6 && (!best || gap < best.gap))
+          best = { gap, kind, x, z }; };
+      for (const [q, qy] of [[P, Y], [FR, FR.y]]) consider(q.x, q.z, qy, 'hero');
+      for (const o of CROWD) if (o !== e && !o.tourHold)
+        consider(o.x, o.z, o.y, o.kind === 'escRide' ? 'rider' : 'npc');
+      return best; };
+    const entryClear = (e, E, dir, entryX) => {   // nobody in the first metre of belt ahead of the board mark
+      const blocked = (x, z, y) => onBeltLane(x, z, y, E) &&
+        (x - entryX) * dir > -.1 && (x - entryX) * dir < 1.0 && Math.abs(z - e.z) < .62;
+      return ![[P, Y], [FR, FR.y]].some(([q, qy]) => blocked(q.x, q.z, qy)) &&
+        !CROWD.some(o => o !== e && !o.tourHold && blocked(o.x, o.z, o.y)); };
+    // constrained-lane walk (pass / exit side / board-in): step toward the
+    // mark, never through a body (hero .64 / NPC .58 separation), never
+    // across the balustrade glass, legs walking (belt=false, moving set)
+    const moveLane = (e, tx, tz, E, dt, speed = .8) => {
+      const dx = tx - e.x, dz = tz - e.z, dist = Math.hypot(dx, dz);
+      if (dist < .14) { e.moving = 0; e.avx = 0; e.avz = 0; return true; }
+      const obs = [];
+      for (const [q, qy] of [[P, Y], [FR, FR.y]])
+        if (Math.abs(qy - e.y) < 2 && Math.hypot(q.x - e.x, q.z - e.z) < 1.4) obs.push([q.x, q.z, .64]);
+      for (const o of CROWD) if (o !== e && !o.tourHold && Math.abs(o.y - e.y) < 2 &&
+          Math.hypot(o.x - e.x, o.z - e.z) < 1.4) obs.push([o.x, o.z, .58]);
+      const want = Math.atan2(dx, dz), stepLen = Math.min(speed * dt, dist);
+      let best = null;
+      for (const off of [0, .35, -.35, .7, -.7, 1.05, -1.05, 1.4, -1.4]) {   // 1.4: sidestep aside first when abreast-trapped at separation
+        const sx = Math.sin(want + off) * stepLen, sz = Math.cos(want + off) * stepLen;
+        const nx = e.x + sx, nz = e.z + sz, prog = (sx * dx + sz * dz) / dist;
+        if (prog < -.15 * stepLen || (best && prog <= best.prog)) continue;
+        const inSolid = crSolid(e.x, e.z, e.y + .45, 0);   // pivot-comp/crMove can shove the root into the glass box: escape toward the mark, never statue inside it
+        if (!inSolid && crSolid(nx, nz, e.y + .45, 0)) continue;   // balustrade / kiosk / wall
+        let bad = false;
+        if (!inSolid) for (const s of [-1, 1]) { const rz = E.zc + s * .84;   // never cross the glass line inside its run
+          if ((e.z - rz) * (nz - rz) < 0) { const cx = e.x + (nx - e.x) * (rz - e.z) / (nz - e.z);
+            if (cx > E.x0 - 1.25 && cx < E.x1 + 1.25) bad = true; } }
+        if (bad) continue;
+        for (const [ox, oz, r] of obs) { const curD = Math.hypot(e.x - ox, e.z - oz), nextD = Math.hypot(nx - ox, nz - oz);
+          if (nextD < r && (curD >= r || nextD < curD - .001)) { bad = true; break; } }   // never enter separation; inside already: slide out, never deeper (a .01/step tolerance crept through the hero)
+        if (!bad) best = { sx, sz, prog };
+      }
+      if (!best) { e.moving = 0; e.avx = 0; e.avz = 0; e.pose = 'scan'; return false; }
+      e.x += best.sx; e.z += best.sz; e.pose = null;
+      e.moving = Math.hypot(best.sx, best.sz) / Math.max(dt, 1e-4);
+      e.avx = best.sx / Math.max(dt, 1e-4); e.avz = best.sz / Math.max(dt, 1e-4);
+      crTurn(e, Math.atan2(best.sx, best.sz), dt, 2.0); e.homeRy = e.ry;   // smooth facing: instant ry snaps fed pivot-comp root shifts into the hero
+      return Math.hypot(tx - e.x, tz - e.z) < .14; };
+    const ride = (e, leg) => { riders.push(e); setLeg(e, leg); e.escSide = 1;
+      e.tickFn = (e2, dt) => { e2.clipNow = null; e2.escLegT = (e2.escLegT || 0) + dt;
+        const beltTick = (E, dir, exitX, floor, nextLeg, passLeg, exitLeg) => {
+          e2.belt = true; e2.moving = 0; e2.avx = 0; e2.avz = 0;
+          e2.ry = e2.homeRy = dir < 0 ? -PI / 2 : PI / 2; beltPose(e2);
+          const lb = landingBlocker(e2, E, dir, floor);
+          if (lb && lb.kind !== 'rider' && Math.abs(e2.x - exitX) < 1.7 && lb.gap < 1.05) {
+            e2.escSide = sideFor(e2, lb, E); setLeg(e2, exitLeg); return; }   // hero camping landing: out the side, now
+          let b = beltBlocker(e2, E, dir);
+          if (lb && lb.kind === 'rider' && (!b || lb.gap < b.gap)) b = lb;   // queue behind the exiting rider
+          const gap = b ? b.gap : 99;
+          e2.escWait = gap < .95 ? (e2.escWait || 0) + dt : 0;
+          if (b && b.kind !== 'rider') {
+            if (Math.abs(e2.x - exitX) < 1.7 && e2.escWait > 1.0) {
+              e2.escSide = sideFor(e2, b, E); setLeg(e2, exitLeg); return; }
+            if (e2.escWait > 3.5) { e2.escSide = sideFor(e2, b, E); setLeg(e2, passLeg); return; } }
+          const move = Math.min(E.belt * dt, Math.max(0, gap - .85));   // NPC-NPC belt spacing: queue at .85, never overlap
+          e2.x += dir * move; e2.y = E.h(e2.x);
+          if (dir < 0 ? e2.x <= exitX : e2.x >= exitX) setLeg(e2, nextLeg); };
+        const laneTick = (E, floor, tx, tz, nextLeg, stallAdvance) => {   // pass / exit / board-in / exit-lane walk
+          e2.belt = false;
+          const px = e2.x, pz = e2.z, done = moveLane(e2, tx, tz, E, dt, .82);
+          e2.y = e2.x >= E.x0 && e2.x <= E.x1 ? E.h(e2.x) : floor;
+          e2.escStall = Math.hypot(e2.x - px, e2.z - pz) < .2 * dt ? (e2.escStall || 0) + dt : 0;
+          if (e2.escStall > 6) { if (stallAdvance && heroNearPt(tx, tz, floor, .95)) { setLeg(e2, nextLeg); return; }   // hero camping the exit-lane mark: skip it
+            e2.escSide = -(e2.escSide || 1); e2.escStall = 0; }   // both sides tried in turn
+          if (done) setLeg(e2, nextLeg); };
+        const walkTick = (tx, tz, y, nextLeg, timeoutLeg) => {
+          e2.belt = false; e2.y = y; e2.pose = null;
+          if (crMove(e2, tx, tz, dt, .92, .14)) setLeg(e2, nextLeg);
+          else if (timeoutLeg && ((e2.escLegT > 9 && heroNearPt(tx, tz, y, .95)) || e2.escLegT > 18)) {
+            const h = [[P, Y], [FR, FR.y]].find(([q, qy]) => Math.abs(qy - y) < 2.5 && Math.hypot(q.x - tx, q.z - tz) < .95);
+            e2.escSide = h && Math.abs(h[0].z - tz) > .12 ? (h[0].z > tz ? -1 : 1) : (e2.k % 2 ? 1 : -1);
+            setLeg(e2, timeoutLeg); } };   // hero camping the mark: side lane / skip waypoint, never orbit forever
+        const boardWait = (E, dir, entryX, floor, beltLeg, sideLeg) => {
+          e2.belt = false; e2.y = floor; e2.moving = 0; e2.avx = 0; e2.avz = 0;
+          e2.ry = e2.homeRy = dir < 0 ? -PI / 2 : PI / 2; beltPose(e2);
+          if (entryClear(e2, E, dir, entryX)) setLeg(e2, beltLeg);
+          else if (e2.escLegT > 6 && Math.abs(e2.z - E.zc) < .2 && heroNearPt(entryX, E.zc, floor, 1.0))
+            setLeg(e2, sideLeg); };
         switch (e2.escLeg) {
-          case 'up': e2.belt = true; e2.moving = 0; e2.avx = 0; e2.avz = 0; e2.ry = e2.homeRy = -PI / 2; beltPose();
-            if (!heroAhead(-1)) e2.x -= ESC.belt * dt;
-            e2.y = ESC.h(e2.x); if (e2.x <= -42.9) e2.escLeg = 'topW'; break;
-          case 'down': e2.belt = true; e2.moving = 0; e2.avx = 0; e2.avz = 0; e2.ry = e2.homeRy = PI / 2; beltPose();
-            if (!heroAhead(1)) e2.x += ESC_DN.belt * dt;
-            e2.y = ESC_DN.h(e2.x); if (e2.x >= -29.6) e2.escLeg = 'botE'; break;
-          case 'topW': e2.belt = false; e2.y = CF; e2.pose = null;
-            if (crMove(e2, -45.3, -81.2, dt, .92, .14)) e2.escLeg = 'topS'; break;
-          case 'topS': e2.belt = false; e2.y = CF; e2.pose = null;
-            if (crMove(e2, -45.3, -67.8, dt, .92, .14)) e2.escLeg = 'boardD'; break;
-          case 'boardD': e2.belt = false; e2.y = CF; e2.pose = null;
-            if (crMove(e2, -42.9, -67.8, dt, .85, .12)) e2.escLeg = 'down'; break;
-          case 'botE': e2.belt = false; e2.y = WALK; e2.pose = null;
-            if (crMove(e2, -27.9, -67.8, dt, .92, .14)) e2.escLeg = 'botN'; break;
-          case 'botN': e2.belt = false; e2.y = WALK; e2.pose = null;
-            if (crMove(e2, -27.9, -81.2, dt, .92, .14)) e2.escLeg = 'boardU'; break;
-          default: e2.belt = false; e2.y = WALK; e2.pose = null;
-            if (crMove(e2, -29.6, -81.2, dt, .85, .12)) e2.escLeg = 'up'; break;
+          case 'up': beltTick(ESC, -1, -42.9, CF, 'topW', 'passU', 'exitU'); break;
+          case 'down': beltTick(ESC_DN, 1, -29.6, WALK, 'botE', 'passD', 'exitD'); break;
+          case 'passU': laneTick(ESC, CF, -42.9, ESC.zc + e2.escSide * .58, 'topW'); break;
+          case 'passD': laneTick(ESC_DN, WALK, -29.6, ESC_DN.zc + e2.escSide * .58, 'botE'); break;
+          case 'exitU':
+            if (!e2.escPhase) { laneTick(ESC, CF, -44.75, ESC.zc + e2.escSide * .58, 'exitU');
+              if (e2.escLeg === 'exitU' && Math.hypot(e2.x + 44.75, e2.z - (ESC.zc + e2.escSide * .58)) < .2) e2.escPhase = 1; }
+            else laneTick(ESC, CF, -45.05, ESC.zc + e2.escSide * 1.02, 'topW'); break;
+          case 'exitD':
+            if (!e2.escPhase) { laneTick(ESC_DN, WALK, -28.35, ESC_DN.zc + e2.escSide * .58, 'exitD');
+              if (e2.escLeg === 'exitD' && Math.hypot(e2.x + 28.35, e2.z - (ESC_DN.zc + e2.escSide * .58)) < .2) e2.escPhase = 1; }
+            else laneTick(ESC_DN, WALK, -27.95, ESC_DN.zc + e2.escSide * 1.02, 'botE'); break;
+          case 'topW': laneTick(ESC, CF, -45.3, -81.2, 'topS', true); break;   // constrained lane: crMove detoured metres round a landing camper
+          case 'topS': walkTick(-45.3, -67.8, CF, 'boardD', 'boardD'); break;
+          case 'boardD': walkTick(-42.9, -67.8, CF, 'boardWaitD', 'boardSideD'); break;
+          case 'boardSideD': walkTick(-45.3, ESC_DN.zc + e2.escSide * 1.05, CF, 'boardInD', 'boardInD'); break;
+          case 'boardInD':   // two-phase: enter the lane east/west of the balustrade end, then along it (diagonal crossed the glass box)
+            if (!e2.escPhase) { laneTick(ESC_DN, CF, -44.1, ESC_DN.zc + e2.escSide * .65, 'boardInD');
+              if (e2.escLeg === 'boardInD' && Math.hypot(e2.x + 44.1, e2.z - (ESC_DN.zc + e2.escSide * .65)) < .2) e2.escPhase = 1; }
+            else laneTick(ESC_DN, CF, -42.9, ESC_DN.zc + e2.escSide * .65, 'boardWaitD'); break;
+          case 'boardWaitD': boardWait(ESC_DN, 1, -42.9, CF, 'down', 'boardSideD'); break;
+          case 'botE': laneTick(ESC_DN, WALK, -27.9, -67.8, 'botN', true); break;
+          case 'botN': walkTick(-27.9, -81.2, WALK, 'boardU', 'boardU'); break;
+          case 'boardU': walkTick(-29.6, -81.2, WALK, 'boardWaitU', 'boardSideU'); break;
+          case 'boardSideU': walkTick(-27.9, ESC.zc + e2.escSide * 1.05, WALK, 'boardInU', 'boardInU'); break;
+          case 'boardInU':
+            if (!e2.escPhase) { laneTick(ESC, WALK, -28.4, ESC.zc + e2.escSide * .65, 'boardInU');
+              if (e2.escLeg === 'boardInU' && Math.hypot(e2.x + 28.4, e2.z - (ESC.zc + e2.escSide * .65)) < .2) e2.escPhase = 1; }
+            else laneTick(ESC, WALK, -29.6, ESC.zc + e2.escSide * .65, 'boardWaitU'); break;
+          default: boardWait(ESC, -1, -29.6, WALK, 'up', 'boardSideU'); break;
         } }; };
     const up0 = extra(G(), -29.6, -81.2, { ry: -PI / 2, kind: 'escRide', clip: '', zone: atrium });
     if (up0) ride(up0, 'up');
@@ -9132,9 +9262,13 @@ if (!NOCROWD) {
       const e = extra(G(), mx, -76.02, { ry: PI, kind: 'ticketMachine', clip: '' });
       if (e) crSeq(e, [['wait', 2.6, null, 'reach'], ['wait', 2.2, null, 'scanArm'],
         ['wait', 2.8, null, 'lookdown'], ['wait', 2.0, null, 'order'], ['wait', 3.0, null, 'sway']]); }
-    // one customer at the south atrium kiosk counter, hands on it / tapping
-    // the till side / checking a phone -- the kiosk itself stays unstaffed
-    const ke = extra(G(), -40, -64.55, { ry: 0, kind: 'atriumKiosk', clip: '', zone: atrium, force: 1 });
+    // one customer at the south atrium kiosk, on its NORTH side facing the
+    // counter (kiosk centre (-40,-65.4), front face z=-65.9): z=-66.33 is
+    // clear of the footprint CIRC discs and passes support() unforced --
+    // the old mark (-40,-64.55, force:1) was behind the counter, inside
+    // the old r1.6 disc, facing the wall. Hands on it / tapping the till
+    // side / checking a phone; the kiosk itself stays unstaffed.
+    const ke = extra(G(), -40, -66.33, { ry: 0, kind: 'atriumKiosk', clip: '', zone: atrium });
     if (ke) crSeq(ke, [['wait', 3.4, null, 'counter'], ['wait', 2.4, null, 'reach'],
       ['wait', 2.8, null, 'lookdown'], ['wait', 2.2, null, 'scan']]); }
 }

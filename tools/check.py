@@ -427,6 +427,12 @@ def main():
                         ("kind: 'escRide'", "escalator loop riders, no teleport"),
                         ("kind: 'ticketMachine'", "fake-interacting at corridor ticket machines"),
                         ("kind: 'atriumKiosk'", "customer at ground-floor atrium kiosk"),
+                        ("extra(G(), -40, -66.33, { ry: 0, kind: 'atriumKiosk'", "kiosk customer north side z-66.33 facing counter, no force inside CIRC"),
+                        ("counter footprint, not one r1.6 disc", "kiosk CIRC matches 3.2x1.0 counter, customer support passes unforced"),
+                        ("heroAhead on-belt lane only", "escalator blocker only on belt lane (beside/other-floor/landing hero never freezes rider)"),
+                        ("NPC-NPC belt spacing: queue at .85, never overlap", "rider queues behind rider/hero on belt, no pass-through"),
+                        ("hero camping landing: out the side, now", "landing/exit-flat camp resolves via side lane, no deadlock"),
+                        ("entryClear", "boarding waits for first metre of belt to clear (queue at board mark)"),
                         ("!e.belt", "belt displacement excluded from stride trigger (legs stand on the step)")]:
         check(needle in src, f"street npc-life: {why}", needle[:60])
     # Round22 invariants: ears paid-window latch, restore overflow goes to
