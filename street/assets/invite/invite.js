@@ -227,7 +227,7 @@
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
     sayHint('第一站喔，'); // spoken guidance first, tutorial after
-    if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (!state.tutorialDone) setTimeout(startTutorial, 1600);
+    if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); setTimeout(startTutorial, 1600); }
   }
 
   var tutEl=document.createElement('div'); tutEl.id='invite-tut';
@@ -499,7 +499,7 @@
     if (returning || state.handed) {
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
-      if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (returning && !state.tutorialDone && state.mode && state.tutorialStep > 0) setTimeout(function(){ openCard(); flipOpen(); setTimeout(startTutorial,900); },2500);
+      if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (returning && !state.tutorialDone && state.mode) setTimeout(function(){ if((state.tutorialStep||0)>=5){ mini.classList.add('on'); syncMini(); startTutorial(); } else { openCard(); flipOpen(); setTimeout(startTutorial,900); } },2500);
       if (returning) { frankSay('歡迎再次回到聖誕小鎮');
         setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
       return;

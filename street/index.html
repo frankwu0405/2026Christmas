@@ -200,7 +200,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261221v';  // Claude card experience: full 180 leaf flip, put-away, mini image, tutorial signaling, midnight stamp; memories v34
+const BUILD = '20261221w';  // Claude card experience: full 180 leaf flip, put-away, mini image, tutorial signaling, midnight stamp; memories v34
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -4391,7 +4391,7 @@ const hintPoll = setInterval(() => {
   if (hinted) { clearInterval(hintPoll); return; }
   const blocked = !$('load').classList.contains('off') || document.querySelector('.mem-veil')
     || window.__inviteOpening || document.body.classList.contains('cine')
-    || document.querySelector('#invite.open, #invite-tut.on, #grade.on, #cred.on');
+    || document.querySelector('#invite.on, #invite-tut.on, #grade.on, #cred.on, #tour.on');
   if (!blocked && (hintSeenMs += 500) >= 14000) { clearInterval(hintPoll); hideHint(); }
 }, 500);
 // pinch / wheel zoom: changes how far the camera follows behind her (walls still pull it in)
@@ -11631,7 +11631,7 @@ const staffPose = (c, pose, dur, procDur = dur) => step(dur, () => {},
    have to meet across a counter, and nothing jumps hand-to-hand. */
 const staffFetch = (c, prop, side = 'R', off = [0, -.05, .05]) => [
   staffPose(c, 'reach', .45, .9),
-  doStep(() => { if (!c.p || !attach(prop, c.p, side, off, 0, '*')) { say2('稍等一下，我手上滿了 · One moment, my hands are full'); if (ACT.run) cancelSeq(); } }), wait(.45)];
+  doStep(() => { if (!c.p || !attach(prop, c.p, side, off, 0, '*')) { if (ACT.seqOpts) ACT.seqOpts.cancelSay = '稍等一下，我手上滿了 · One moment, my hands are full'; say2('稍等一下，我手上滿了 · One moment, my hands are full'); if (ACT.run && !ACT.cleaning) cancelSeq(); } }), wait(.45)];
 const staffPlace = (c, prop, at, ry = 0) => [
   staffPose(c, 'reach', .45, .9),
   doStep(() => detach(prop, at, ry)), wait(.45)];
@@ -14159,7 +14159,7 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
       if (ACT.base.frank === 'carrybag') { ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }
       applyCarry(); })] : []),
     staffWalk(c, [[-18.85, -5.7]]), staffFace(c, -17.12, -5.85, .4), staffRelease(c),   // back on her post: slim copy never hops .18 m
-  ], () => { finishHolding(DYN.cafeCup, 'the cocoa')(); say2('坐下來看菜單，點個開心果的~ · Sit and check the menu for pistachio'); },
+  ], cancelled => { finishHolding(DYN.cafeCup, 'the cocoa')(); if (!cancelled) say2('坐下來看菜單，點個開心果的~ · Sit and check the menu for pistachio'); },
   { label: 'cafe-cocoa', checkpoint: true, cleanup: () => [], homeStaff: false,
     onCancel: () => { servePaidClear(DYN.cafeCup, DYN.cafeCupF); staffHome(c, [DYN.cafeCup, DYN.cafeCupF]);   // Frank's cup too: it stranded at the machine/counter
       const gotS = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney,
@@ -14677,7 +14677,7 @@ const wTransfer = (c, fn, pose) => { let t = 0, done = false; return { dur: .8,
   update(k, dt) { t += dt; if (!done && t >= .4) { done = true; fn(); } },
   end(cancelled) { if (!done && !cancelled) fn(); } }; };   // ✕ mid-transfer must not attach/detach, then cleanup return a different prop
 const wGrab = (c, prop, side, off = [0, -.05, .05], suppress = null) =>
-  wTransfer(c, () => { if (!c.p || !attach(prop, c.p, side, off, 0, suppress)) { say2('稍等一下，我手上滿了 · One moment, my hands are full'); if (ACT.run) cancelSeq(); } }, side === 'L' ? 'reachL' : 'reach');
+  wTransfer(c, () => { if (!c.p || !attach(prop, c.p, side, off, 0, suppress)) { if (ACT.seqOpts) ACT.seqOpts.cancelSay = '稍等一下，我手上滿了 · One moment, my hands are full'; say2('稍等一下，我手上滿了 · One moment, my hands are full'); if (ACT.run && !ACT.cleaning) cancelSeq(); } }, side === 'L' ? 'reachL' : 'reach');
 const wPut = (c, prop, at, ry = 0) => wTransfer(c, () => { if (ACT.held.get(prop)?.person === c.p) detach(prop, at, ry); }, 'pullchair'); // no phantom serve: only place what waiter actually holds   // both hands forward to set it down
 const WAIT_ARC = [[-23.7, -47.4], [-23.85, -48.3]];   // east + south of the door post, clear of the easel and door leaf
 const wWaitLane = c => {
@@ -14819,7 +14819,7 @@ function rsvCleanup(c, entries = []) {
       staffFace(c, e.put[0], e.put[2], .45));
     if (e.react) steps.push(e.react);
     steps.push(wPut(c, e.prop, e.put, e.putRy || 0));
-    if (e.after) steps.push(doStep(e.after));
+    if (e.after) steps.push(doStep(() => { if (atPut(e)) e.after(); })); // attach-fail in cleanup: no phantom flag
   }
   steps.push(...wWait(c));   // cleanup ends at the door post too, never parked beside the couple, no pivot twirl on arrival
   return steps;
