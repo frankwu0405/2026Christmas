@@ -1482,7 +1482,14 @@ def main():
                         ("wind + (.03 + .124", "corridor wind matched at portal, no door-plane step (round33 z-edge blend)"),
                         ("filmRelease(C.k)", "decrypted film blob revoked on stop/exit"),
                         ("FILM_PICK === film", "spent pick cannot replay on re-sit"),
-                        ("window.__MP_PEER) { cineStop()", "partner join stops film: no double audio"),
+                        ("window.__MP_PEER) { cineStop(true)", "partner join stops film: no double audio"),
+                        ("thigh[LR]?|shin[LR]?|foot[LR]?", "layered clips strip L/R leg tracks (seated clap legs, stage B)"),
+                        ("cineCamReturn(2.4)", "camera returns to couple framing as credits begin (stage B)"),
+                        ("cineCamReturn(2.0)", "camera returns as stand-up begins, film keeps playing (stage B)"),
+                        ("CINE_PLAY.cam = null", "look/pinch/wheel takes camera from cinema ease (stage B)"),
+                        ("P.x < 20.5", "film/credits end past foyer fade zone, not at door plane (stage B)"),
+                        ("clamp((P.x - 21.8) / 3, 0, 1)", "film/credits exit volume door gradient (stage B)"),
+                        ("C.stopping", "audible stop fades out, no hard audio cut (stage B)"),
                         ("the ambient show is always on sale", "locked vault never soft-locks ticket window")]:
         check(needle in src, f"music zone: {why}", needle)
 

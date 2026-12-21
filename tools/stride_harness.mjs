@@ -156,7 +156,7 @@ const REQUIRED = [
   [/c\.p\.turnSp = \(_ryFresh && dt > 0\)/, 'STRICT23 crew turn shuffle gated on fresh ry (swap-in)'],
   [/const amp0 = Math\.max\(\(npc \? sm\(Math\.abs\(phaseSp\) \/ \.01\)/, 'STRICT23 loco-entry amp0 seed = steady wMove incl .07 floor'],
   [/const LAYER_CLIP = \/\^\(wave\|bow\|clap/, 'action-clip layering whitelist (Frank wave/carry/serve upper-body, loco legs)'],
-  [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\|shin\|foot\)/, 'layered clips strip hips/leg tracks at load (constant leg tracks replaced loco)'],
+  [/c\.tracks\.filter\(t => !\/\^\(hips\|thigh\[LR\]\?\|shin\[LR\]\?\|foot\[LR\]\?\)/, 'layered clips strip hips/L-R leg tracks at load (sanitised thighL names; stage B seated-clap fix)'],
   [/const layered = LAYER_CLIP\.test\(this\.cur \|\| ''\)/, 'loco layered gate: busy/held action no longer early-returns legs'],
   [/lw = Math\.abs\(phaseSp\) > \.14 \? 3 : 6/, 'layered action weight 3 cruise / 6 standing vs loco upper sum 1'],
   [/e\._dispSp = Math\.min\(dsp, 1\.6\)/, 'measured-displacement walk trigger (concurrent 339762c kept)'],
