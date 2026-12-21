@@ -1017,8 +1017,8 @@ def main():
                          "cafe warm-hands cup reach take/put"),
                         ("two (take-out + his table cup, or two take-outs) leave no pull hand",
                          "cafe stand chair-pull-hand refusal"),
-                        ("two take-outs leave Frank no pull hand and rode the two-arm pullchair (round32, cafe parity)",
-                         "hotpot stand chair-pull-hand refusal"),
+                        ("booth stand needs no chair-pull hand: bags watcher fetches when a hand frees (hotpot booth pack)",
+                         "hotpot booth stand: no live chairs, no chair-pull refusal"),
                         ("a mid-sit take-out cradle-watches instead of riding both lap arms (round32)",
                          "Etoile check-in listen cradle"),
                         ("mid-sit take-out cradle-watches the farewell instead of waving/bowing through it",
@@ -1223,6 +1223,34 @@ def main():
                         ("treat/chopsticks in the R eating fist never had a fork to shrink",
                          "forkState R hand-off gated on empty R")]:
         check(needle in src, f"street round42-venues: {why}", needle[:60])
+    # Hotpot pack v1 (Claude, 海底撈感): four booths + sauce bar replace the
+    # round tables/live chairs; hero booth faces NOODLE_STAGE; original sign,
+    # midnight gating, inside-only buttons, Frank-pays completion, labels and
+    # four-hands gates preserved; no 累了, no tomato-broth dialogue (Frank's line).
+    for needle, why in [("booth(X(XS + 4.1), zN, 1, true)", "hero booth centre x 15.6 on the north wall"),
+                        ("自己調 · 沾醬台", "sauce-bar banner text from the pack"),
+                        ("staff(sh, 6.9, 3.0, 'waiter')", "waiter post at the service station (18.4,-71.9)"),
+                        ("north lane z-71.9: south of the service station and booths, never across NOODLE_STAGE",
+                         "waiter lane never crosses the noodle stage"),
+                        ("clipStep('frank', 'wave', .8)", "booth entry: Frank 你先 wave, no chair pull"),
+                        ("sitDown('sydney', HP_SEAT.syd, PI / 2", "Sydney slides into the west bench facing east"),
+                        ("sitDown('frank', HP_SEAT.frk, -PI / 2", "Frank slides into the east bench facing west"),
+                        ("cam: [PI, .26, 3.4]", "dining camera south of the booth, both profiles + pot"),
+                        ("label: '🥣 去調沾醬'", "optional sauce button after serving"),
+                        ("HP.served && !HP.sauce", "sauce trip once per serving, 開動 works without it"),
+                        ("bowls back on the table, both back in their seats, state kept",
+                         "sauce-trip cancel returns bowls + bodies, never strands a bowl in hand"),
+                        ("completion is the payment tap, and Frank is the one who pays",
+                         "inviteDone('hotpot') only at Frank's NT$880 payment"),
+                        ("0.3 m inside the glass (x 11.5): no button through the window",
+                         "hotpot buttons inside-only (cross-shop rule)"),
+                        ("mala, west half = her side", "split pot: mala her (west) half, tomato Frank's (east)"),
+                        ("const NOODLE_STAGE = [15.6, -74.9, 0]", "noodle stage kept clear, facing the hero booth")]:
+        check(needle in src, f"street hotpot-pack: {why}", needle[:60])
+    check("hpS" not in src and "hpB" not in src,
+          "street hotpot-pack: live chairs hpS/hpB and their slideChair flow deleted with the round tables")
+    check(src.count("inviteDone('hotpot')") == 1,
+          "street hotpot-pack: exactly one completion call (the payment tap)")
     # Round26 world invariants: camera corner-graze sampling, tour user-close
     # guards, wave av, MP shared beat vs local standalone cine, alloc pools.
     for needle, why in [("for (let d = .18; d <= dist; d += .09)",
