@@ -228,15 +228,14 @@
     state.mode = mode; save();
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
+    sayHint('第一站喔，'); // spoken guidance first, tutorial after
     if (!state.tutorial) { state.tutorial = 1; save();
       // Frank tutorial right after he shows the card: light, his voice
-      frankSay('這張卡收好喔，上面不會直接寫去哪，線索都在裡面');
-      frankSay('左邊的點可以點，也可以上下滑，看我們去過的地方');
-      frankSay('點左邊紅紅那條就收起來，再點封面就打開');
-      frankSay('跟著線索和金色光點走就好，不用急，整條街都可以逛');
+      frankSay('這張卡收好喔，線索都在裡面，左邊的點可以點、也可以上下滑');
+      frankSay('點左邊紅紅那條合起來，點卡片外面就收小，隨時點它再打開');
+      frankSay('跟著金色光點走就好，不用急，整條街都可以逛');
       frankSay('一站玩完卡片會冒金色驚嘆號，點它看看下一站');
     }
-    setTimeout(function(){ sayHint('第一站喔，'); }, 2600);
   }
   var goAt = 0;
   function go(s){ goAt = Date.now(); viewStop = null;
@@ -442,6 +441,7 @@
   function presentCard(){
     state.handed = true; save();
     root.classList.add('on','rise'); document.body.classList.add('invite-open'); render();
+    setTimeout(function(){ root.classList.remove('rise'); }, 1250); // else flip shadow anim overrides rise, then rise replays
   }
   function handoverThenCard(){
     if (state.handed) { mini.classList.add('on'); syncMini(); return; }
