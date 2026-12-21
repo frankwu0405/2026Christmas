@@ -1,0 +1,273 @@
+/* Festive invitation card (Frank direction 2026-12-21): ever-updating schedule
+   clues only, light/easy; dialogue spoken by Frank via subtitle bar.
+   Assets/spec: Claude invite-pack README v2. Shop notes untouched.
+   GRADE_QUESTIONS: Claude changed grade to 4 questions then score+link.
+   Set false to revert to single-score grade instantly. */
+(function () {
+  'use strict';
+  var GRADE_QUESTIONS = true;
+  if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
+  var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
+  var LONG = [
+    { id:'cafe', place:'開心果咖啡', task:'先去喝杯開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
+    { id:'booth', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
+    { id:'sushi', place:'迴轉壽司', task:'轉幾盤壽司，順便扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
+    { id:'plush', place:'小狗玩偶屋', task:'去找那隻小狗', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'fashion', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'tea', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
+    { id:'bake', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
+    { id:'flowers', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
+    { id:'dine', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
+    { id:'tree', place:'大樹＋我們的角落', task:'去看那棵樹', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
+    { id:'film', place:'午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'hotpot', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
+  ];
+  var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
+  var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null };
+  try { var saved = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null'); if (saved) state = Object.assign(state, saved); } catch (e) {}
+  var returning = !!state.mode;
+  function save(){ try { localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
+  function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
+    if (state.mode === 'short' && state.extended) list = LONG.slice();
+    return list.filter(function(s){ return !s.mid || state.midnight; }); }
+  function current(){ return stops().filter(function(s){ return !state.done[s.id]; })[0] || null; }
+  function allDone(){ return state.mode && state.midnight && !current(); }
+
+  /* ---- Frank subtitle bar ---- */
+  var sayEl = document.createElement('div'); sayEl.id = 'frank-say';
+  sayEl.innerHTML = '<img alt="" src="' + BASE + 'frank-front-circle.png"><div class="who">Frank</div><div class="line"></div>';
+  document.body.appendChild(sayEl);
+  var sayQueue = [], sayTimer = null;
+  function blocked(){
+    if (document.body.classList.contains('cine')) return true;
+    if (window.__inviteBlock) return true;
+    var els = document.querySelectorAll('#cred.on, .mem-veil, [data-mem-overlay]');
+    for (var i=0;i<els.length;i++) if (els[i].offsetParent !== null || getComputedStyle(els[i]).display !== 'none') {
+      if (els[i].classList.contains('on') || els[i].offsetParent !== null) return true; }
+    return false;
+  }
+  function frankSay(text){
+    sayQueue.push(text); pumpSay();
+  }
+  function pumpSay(){
+    if (sayTimer || !sayQueue.length) return;
+    if (blocked()) { sayTimer = setTimeout(function(){ sayTimer=null; pumpSay(); }, 800); return; }
+    var text = sayQueue.shift();
+    sayEl.querySelector('.line').textContent = text;
+    sayEl.classList.add('on');
+    var ms = Math.min(6000, 2500 + text.length * 120);
+    sayTimer = setTimeout(hideSay, ms);
+  }
+  function hideSay(){ clearTimeout(sayTimer); sayTimer = null; sayEl.classList.remove('on'); setTimeout(pumpSay, 260); }
+  sayEl.onclick = hideSay;
+
+  /* ---- card DOM ---- */
+  var root = document.createElement('div'); root.id = 'invite';
+  root.innerHTML =
+    '<div class="card"><div class="spine"></div>' +
+    '<div class="face cover">' +
+      '<div class="frame"></div><div class="frame2"></div>' +
+      '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-tr" src="'+BASE+'gold-corner-scroll.svg">' +
+      '<img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
+      '<img class="snow" src="'+BASE+'gold-snowflake.svg">' +
+      '<div class="youre">You\'re<br>invited</div>' +
+      '<div class="todate">to a Christmas Eve date</div>' +
+      '<img class="flourish" src="'+BASE+'gold-flourish.svg">' +
+      '<div class="names">Frank &amp; Sydney</div><div class="dec">DECEMBER 24</div>' +
+      '<img class="holly" src="'+BASE+'holly-colour.svg">' +
+      '<div class="tap">點一下打開</div>' +
+    '</div>' +
+    '<div class="face inside">' +
+      '<div class="frame"></div>' +
+      '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
+      '<div class="in-head">今天的約會</div><div class="in-line"></div><img class="in-flake" src="'+BASE+'gold-snowflake.svg">' +
+      '<img class="holly-red" src="'+BASE+'holly-red-line.svg">' +
+      '<div class="timeline"></div><div class="dots"></div>' +
+      '<div class="main"></div><div class="opts"></div>' +
+      '<button class="close" type="button">收起來</button>' +
+    '</div></div>';
+  document.body.appendChild(root);
+  var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button';
+  mini.innerHTML = "You're<br>invited"; document.body.appendChild(mini);
+  var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
+
+  var viewStop = null; // done stop being revisited on card
+  function render(){
+    var list = stops(), cur = current();
+    var tl = root.querySelector('.timeline');
+    tl.className = 'timeline' + (state.mode ? ' solid' : '');
+    var dots = root.querySelector('.dots'); dots.innerHTML = '';
+    if (state.mode) list.forEach(function(s, i){
+      var d = document.createElement('button'); d.type = 'button';
+      d.className = 'dot' + (state.done[s.id] ? ' done' : '') + (cur && s.id === cur.id ? ' current' : '');
+      d.style.top = (96 + (list.length === 1 ? 0 : i * (360 / Math.max(1, list.length - 1)))) + 'px';
+      d.style.animationDelay = (i * 0.08) + 's';
+      d.setAttribute('aria-label', s.place);
+      if (state.done[s.id]) d.onclick = function(){ viewStop = s; render(); };
+      dots.appendChild(d);
+    });
+    var main = root.querySelector('.main'), opts = root.querySelector('.opts');
+    main.innerHTML = ''; opts.innerHTML = ''; opts.className = 'opts';
+    function opt(label, cls, fn, small){
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'opt ' + (cls||'');
+      b.innerHTML = label + (small ? '<small>' + small + '</small>' : ''); b.onclick = fn; opts.appendChild(b); return b;
+    }
+    if (!state.mode) {
+      main.innerHTML = '<div class="task">今天體力如何，想走長的還是短的行程呢?</div>';
+      opts.className = 'opts choice-opts';
+      opt('長的', 'primary', function(){ choose('long'); }, '（大概一個多小時喔）');
+      opt('短的', '', function(){ choose('short'); }, '（半小時左右，十二點一樣有喔）');
+    } else if (allDone()) {
+      main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
+      if (!state.graded) opt('打分數', 'primary', showGrade);
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null }; save(); viewStop = null; render(); });
+    } else {
+      var s = viewStop || cur;
+      if (!s) { main.innerHTML = '<div class="task">去看那棵樹吧</div>'; return; }
+      main.innerHTML = '<div class="kicker">' + (viewStop ? '去過了' : '下一站') + '</div>' +
+        '<div class="place">' + s.place + '</div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
+        (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
+      if (viewStop) {
+        opt('再去一次', 'primary', function(){ go(s); });
+        opt('回下一站', '', function(){ viewStop = null; render(); });
+      } else {
+        opt('帶我去', 'primary', function(){ go(s); });
+        if (state.mode === 'long' || state.extended) {
+          if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
+            stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
+            frankSay('累了吧~我們進入重頭戲吧');
+            var tree = LONG.filter(function(x){return x.id==='tree';})[0]; go(tree);
+          });
+        } else if (s.id !== 'tree' && !state.midnight) {
+          opt('還想逛', '', function(){
+            var ci = LONG.findIndex(function(x){return x.id===s.id;}); LONG.slice(0,ci).forEach(function(x){state.done[x.id]=1;}); state.extended = true; save(); frankSay('都聽你的~'); render();
+          });
+        }
+      }
+    }
+  }
+  function choose(mode){
+    state.mode = mode; save();
+    frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
+    render();
+  }
+  var goAt = 0;
+  function go(s){ goAt = Date.now();
+    closeCard();
+    var fade = document.getElementById('fade');
+    if (fade) fade.style.opacity = 1;
+    setTimeout(function(){
+      try { if (window.__town && __town.place) __town.place(s.at[0], s.at[1], s.at[2], s.at[3], null, s.frank, 5.2, s.lift || 0); }
+      finally { if (fade) fade.style.opacity = 0; }
+    }, 190);
+  }
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on','glow'); render(); }
+  function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open'); mini.classList.add('on'); }
+  root.querySelector('.cover').onclick = function(){
+    root.classList.add('open'); render();
+    if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
+  };
+  root.querySelector('.close').onclick = closeCard;
+  mini.onclick = function(){ openCard(); root.classList.add('open'); };
+
+  /* ---- completion: dwell near stop then leave (proxy; __invite.done hook for climax wiring) ---- */
+  var dwell = {};
+  function markDone(id){
+    if (state.done[id]) return;
+    state.done[id] = 1; save(); viewStop = null;
+    mini.classList.add('glow'); setTimeout(function(){ mini.classList.remove('glow'); }, 600);
+    var cur = current();
+    if (allDone()) {
+      frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
+      setTimeout(function(){ openCard(); root.classList.add('open'); setTimeout(showGrade, 900); }, 1200);
+    } else if (cur) {
+      var prompts = ['都買到了嗎? 我們要前往下一站喽','猜猜我們下一站要去哪阿~','欸?我們等等要去哪，幫我看一下'];
+      frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
+    }
+    render();
+  }
+  setInterval(function(){
+    if (!state.mode || !window.__town || !__town.pos) return;
+    var p = __town.pos(), cur = current(); if (!cur || blocked() || Date.now() - goAt < 3000) return;
+    var d = Math.hypot(p[0]-cur.at[0], p[2]-cur.at[1]);
+    if (d < 7) dwell[cur.id] = (dwell[cur.id] || 0) + 1;
+    else if (dwell[cur.id] > 20 && d > 11) { dwell[cur.id] = 0;
+      if (cur.id === 'tree' && !state.midnight) triggerMidnight(); else markDone(cur.id); }
+    else if (d > 11) dwell[cur.id] = 0;
+  }, 1000);
+  function triggerMidnight(){
+    var boom = function(){};
+    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.midnight(boom, function(){}); }); else MEM.midnight(boom, function(){}); }
+    else document.dispatchEvent(new CustomEvent('xt-midnight'));
+  }
+  document.addEventListener('xt-midnight', function(){
+    if (state.midnight) return;
+    state.midnight = true; state.done.tree = 1; save();
+    frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
+    mini.classList.add('glow'); render();
+  });
+
+  /* ---- grade card ---- */
+  var QUESTIONS = [
+    ['今天有幫你提東西嗎?', '有', '都我自己提'],
+    ['想買的都有幫你買嗎?', '都買了', '還差一點'],
+    ['有讓你吃飽嗎?', '撐死了', '還能吃'],
+    ['錢都是他付的嗎?', '當然', '我也有付']
+  ];
+  var SCORES = [
+    ['100 分', '哈哈哈我就知道~', 1],
+    ['90 分', '蛤~那 10 分扣在哪，說來聽聽', 1],
+    ['及格就好', '及格而已喔…好吧，也沒關係啦', 0],
+    ['不及格', '欸?? 好啦好啦，那你去找本人算帳', 0]
+  ];
+  function showGrade(){
+    grade.classList.add('on');
+    var qi = 0;
+    function shell(inner){
+      grade.innerHTML = '<img class="head" src="'+BASE+'frank-front-circle.png"><div class="scallop"></div>' +
+        '<div class="know">Frank 想知道</div>' + inner +
+        '<img class="flake" style="left:16px" src="'+BASE+'gold-snowflake.svg"><img class="flake" style="right:16px" src="'+BASE+'gold-snowflake.svg">';
+    }
+    function askQ(){
+      if (!GRADE_QUESTIONS || qi >= QUESTIONS.length) return askScore();
+      var q = QUESTIONS[qi];
+      shell('<div class="q">' + q[0] + '</div><img class="flourish" src="'+BASE+'gold-flourish.svg">' +
+        '<div class="gopts"><button class="gopt" data-a="1">' + q[1] + '</button><button class="gopt" data-a="0">' + q[2] + '</button></div>');
+      grade.querySelectorAll('.gopt').forEach(function(b){ b.onclick = function(){ grade.querySelectorAll('.gopt').forEach(function(x){x.disabled=true;}); b.classList.add('picked'); qi++; setTimeout(askQ, 300); }; });
+    }
+    function askScore(){
+      shell('<div class="q">今天會給我打幾分呢?</div><img class="flourish" src="'+BASE+'gold-flourish.svg"><div class="gopts">' +
+        SCORES.map(function(s,i){ return '<button class="gopt" data-i="'+i+'">' + s[0] + '</button>'; }).join('') + '</div>');
+      grade.querySelectorAll('.gopt').forEach(function(b){ b.onclick = function(){ react(SCORES[+b.dataset.i]); }; });
+    }
+    function react(s){
+      var linkLine = s[2] ? '這麼滿意的話，要不要叫本人也進來陪你逛一圈?👀'
+                          : '不滿意這個男朋友? 把這個連結傳給他，叫他自己來陪你逛哈哈哈';
+      shell('<div class="gline">' + s[1] + '</div><div class="gline">' + linkLine + '</div>' +
+        '<div class="gopts"><button class="gopt picked" id="g-share">傳給他</button><button class="gopt" id="g-skip">先不要</button></div>');
+      grade.querySelector('#g-skip').onclick = function(){ state.graded = true; save(); grade.classList.remove('on'); render(); };
+      grade.querySelector('#g-share').onclick = function(){
+        var room = Math.random().toString(36).slice(2,8);
+        var base = location.origin + location.pathname.replace(/(street|multiplayer)\/?(index\.html)?$/, '');
+        var url = base + 'multiplayer/?room=' + room + '&role=frank';
+        var join = function(){ state.graded = true; save(); location.href = base + 'multiplayer/?room=' + room + '&role=sydney'; };
+        if (navigator.share) navigator.share({ url: url }).then(join).catch(function(){});
+        else if (navigator.clipboard) navigator.clipboard.writeText(url).then(join).catch(join);
+        else join();
+      };
+    }
+    askQ();
+  }
+
+  /* ---- opening / return ---- */
+  function boot(){
+    var load = document.getElementById('load');
+    if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
+    openCard();
+    if (returning) frankSay('歡迎再次回到聖誕小鎮');
+    if (returning) setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500);
+  }
+  setTimeout(boot, 800);
+  window.__invite = { state: state, done: markDone, say: frankSay, open: openCard, grade: showGrade,
+    setState: function(patch){ Object.assign(state, patch); save(); render(); } };
+})();
