@@ -202,6 +202,7 @@
         {
           if (state.mode === 'long' || state.extended) {
             if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
+              if (window.__teleportBlocked && __teleportBlocked()) return;
               stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
               frankSay('累了吧~我們進入重頭戲吧');
               var tree = LONG.filter(function(x){return x.id==='tree';})[0]; go(tree);
@@ -268,7 +269,7 @@
     tutStep++; showTut();
   };
   var goAt = 0;
-  function go(s){ goAt = Date.now(); viewStop = null;
+  function go(s){ if (window.__teleportBlocked && __teleportBlocked()) return false; goAt = Date.now(); viewStop = null;
     var delay = root.classList.contains('open') ? 1900 : 650;
     closeCard();
     var fade = document.getElementById('fade');
