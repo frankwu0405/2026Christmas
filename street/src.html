@@ -371,8 +371,26 @@ function surf(x, z, y, tol = .55) {
 }
 function support(x, z, y) {
   const h = surf(x, z, y); if (h === null) return null;
-  const r = .3; if (surf(x + r, z, h, .3) === null || surf(x - r, z, h, .3) === null || surf(x, z + r, h, .3) === null || surf(x, z - r, h, .3) === null) return null;
+  // body-clearance ring sampled at .15 AND .3: the .3-only cross jumped
+  // clean over thin colliders (queue rope .14, shop glass .28, booth
+  // walls), so a support-valid strip hugged their face inside body
+  // radius, cut off from open floor by a support-null band -- enterable
+  // by walkTo/body-push, exitable by nothing, watchdog-blind (support
+  // non-null). The .15 sample lands inside the thin collider and the
+  // strip becomes honest ring, which the walk-out below can leave.
+  for (const r of [.15, .3])
+    if (surf(x + r, z, h, .3) === null || surf(x - r, z, h, .3) === null ||
+        surf(x, z + r, h, .3) === null || surf(x, z - r, h, .3) === null) return null;
   return h;
+}
+// centre-clear segment: no collider/void between the endpoints (samples
+// at quarters). Body-ring pushes and the stuck watchdog use it so a
+// support-valid point across a wall/counter/glass -- a staff lane or a
+// behind-wall void strip -- is never a legal landing spot.
+function segSurf(x0, z0, x1, z1, y) {
+  for (const t of [.25, .5, .75])
+    if (surf(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y, .7) === null) return false;
+  return true;
 }
 // how close the nearest edge is (for the soft slow-down near the edges of the world)
 function edgeNear(x, z, y, mx, mz) { for (const d of [.9, .55]) if (surf(x + mx * d, z + mz * d, y, .3) === null) return d; return 0; }
@@ -5304,20 +5322,30 @@ function frame() {
     if ((h = support(nx, nz, Y)) !== null) { P.x = nx; P.z = nz; Y = h; }
     else if ((h = support(nx, P.z, Y)) !== null) { P.x = nx; Y = h; PV.z *= .4; }
     else if ((h = support(P.x, nz, Y)) !== null) { P.z = nz; Y = h; PV.x *= .4; }
-    else if ((dvx || dvz) && support(P.x, P.z, Y) === null && blockedAt(P.x, P.z, Y, true)) {
+    else if ((dvx || dvz) && support(P.x, P.z, Y) === null &&
+        (blockedAt(P.x, P.z, Y, true) || (surf(P.x, P.z, Y, .7) !== null &&
+          surf(nx, nz, Y, .7) !== null && surf((P.x + nx) / 2, (P.z + nz) / 2, Y, .7) !== null))) {
       // Authored spot marks often sit inside a counter/table collider's
-      // .3 m body-clearance ring. support() then rejects EVERY destination
-      // still in the ring, so toggling the stick did literally nothing.
-      // Already inside furniture: let her walk out at her current height
-      // until normal support takes over again. Void/edge traps (not
-      // blockedAt) keep the strict rules, so this cannot walk on air.
+      // .3 m body-clearance ring (sushi till, cafe/hotpot stand marks,
+      // queue-lane entry, gacha window channel). support() then rejects
+      // EVERY destination still in the ring, so toggling the stick did
+      // literally nothing until the watchdog shuffle -- the old escape
+      // only fired with her centre already inside the collider
+      // (blockedAt), which authored marks carefully avoid. Already in
+      // the ring: let her walk out along surf (centre-clear) ground at
+      // her current height until normal support takes over again, the
+      // same rule walkTo and Frank's follow already use. The midpoint
+      // sample stops a run step jumping a thin rope/glass collider;
+      // void/edge traps (surf null) keep the strict rules, so this
+      // cannot walk on air, and honest ground still cannot enter the
+      // ring in the first place (destinations there are support-null).
       P.x = nx; P.z = nz; if ((h = surf(nx, nz, Y, .7)) !== null) Y = h;
     }
     else { PV.x *= .5; PV.z *= .5; }
     if (typeof CROWD !== 'undefined') crNeighbors({ x: P.x, z: P.z, y: Y }, e => { if (e.hero || e.tourHold) return;   // Sydney is solid too: slide round bodies via the spatial hash (queue/staff/crowd + Santa/caroler, who crHashBuild puts in the hash), never phase; hidden tour-held actors are not in the hash, so never invisible walls
       const dx = P.x - e.x, dz = P.z - e.z, d = Math.hypot(dx, dz), R = .58;
       if (d > .001 && d < R) { const px = e.x + dx / d * R, pz = e.z + dz / d * R;
-        if (support(px, pz, Y) === null) {   // ring point inside a counter/wall clearance: radial push was skipped and she phased through the pinned body; keep only this frame's tangential travel (slide round them, never deeper)
+        if (support(px, pz, Y) === null || !segSurf(P.x, P.z, px, pz, Y)) {   // ring point inside a counter/wall clearance, or across a wall in a void strip: radial push was skipped and she phased through the pinned body; keep only this frame's tangential travel (slide round them, never deeper)
           const mvx = P.x - ox, mvz = P.z - oz, inw = mvx * dx / d + mvz * dz / d;
           if (inw < 0) { const tx2 = ox + mvx - inw * dx / d, tz2 = oz + mvz - inw * dz / d;
             if (support(tx2, tz2, Y) !== null) { P.x = tx2; P.z = tz2; } else { P.x = ox; P.z = oz; } } }
@@ -5329,22 +5357,37 @@ function frame() {
     // actual ground speed (after collision) drives the stride, never the stick
     const inst = dt > 0 ? Math.hypot(P.x - ox, P.z - oz) / dt : 0;
     PV.sp += (inst - PV.sp) * Math.min(1, dt * 14);
-    { // stuck watchdog: pushing hard, going nowhere, and already inside a
-      // collider/support ring (seat row, counter ring, body pin) -- shuffle
-      // to the nearest real support within 1 m, stick direction preferred.
-      // Never fires from honest ground (support non-null), so it cannot
-      // tunnel a wall she is merely leaning on; seated/seq states zero dv.
-      if (mag > .5 && (dvx || dvz) && inst < .04 && support(P.x, P.z, Y) === null) {
+    { // stuck watchdog: pushing hard and going nowhere for 1.2 s, and
+      // either inside a collider/support ring or in an enclosed pocket
+      // (support-valid dead space / body pin: almost no free support on
+      // the .6 m ring round her) -- shuffle to the nearest real support,
+      // stick direction preferred. Leaning on a counter/wall from honest
+      // ground has a wide free arc behind her, so it never fires there;
+      // the segment samples stop the shuffle tunnelling through a wall,
+      // counter or glass into a staff lane / behind-wall void (the old
+      // ring-only watchdog could land her there, then went blind because
+      // the void strip was support-valid). Seated/seq states zero dv.
+      if (mag > .5 && (dvx || dvz) && inst < .04) {
         if ((PV.stuckT = (PV.stuckT || 0) + dt) > 1.2) { PV.stuckT = 0;
-          const dl = Math.hypot(dvx, dvz) || 1, ux = dvx / dl, uz = dvz / dl;
-          let best = null, bs = 1e9;
-          for (const r of [.4, .7, 1.0]) for (let i = 0; i < 16; i++) { const a = i / 16 * 2 * PI,
-              nx2 = P.x + Math.sin(a) * r, nz2 = P.z + Math.cos(a) * r, h2 = support(nx2, nz2, Y);
-            if (h2 === null) continue;
-            const score = r - (Math.sin(a) * ux + Math.cos(a) * uz) * .35;
-            if (score < bs) { bs = score; best = [nx2, nz2, h2]; } }
-          if (best) { P.x = best[0]; P.z = best[1]; Y = vy = best[2]; PV.x = PV.z = PV.sp = 0;
-            if (typeof refreshAct === 'function') refreshAct(); } } }
+          const bodies = [];
+          if (typeof CROWD !== 'undefined') crNeighbors({ x: P.x, z: P.z, y: Y },
+            e => { if (!e.hero && !e.tourHold) bodies.push(e); });
+          const bodyClear = (x, z) => bodies.every(e => Math.hypot(x - e.x, z - e.z) >= .58);
+          let free = 0;
+          for (let i = 0; i < 16; i++) { const a = i / 16 * 2 * PI,
+              sx = P.x + Math.sin(a) * .6, sz = P.z + Math.cos(a) * .6;
+            if (support(sx, sz, Y) !== null && bodyClear(sx, sz)) free++; }
+          if (support(P.x, P.z, Y) === null || free <= 3) {
+            const dl = Math.hypot(dvx, dvz) || 1, ux = dvx / dl, uz = dvz / dl;
+            let best = null, bs = 1e9;
+            for (const r of [.4, .7, 1.0, 1.3]) for (let i = 0; i < 16; i++) { const a = i / 16 * 2 * PI,
+                nx2 = P.x + Math.sin(a) * r, nz2 = P.z + Math.cos(a) * r, h2 = support(nx2, nz2, Y);
+              if (h2 === null || !bodyClear(nx2, nz2)) continue;
+              if (!segSurf(P.x, P.z, nx2, nz2, Y)) continue;
+              const score = r - (Math.sin(a) * ux + Math.cos(a) * uz) * .35;
+              if (score < bs) { bs = score; best = [nx2, nz2, h2]; } }
+            if (best) { P.x = best[0]; P.z = best[1]; Y = vy = best[2]; PV.x = PV.z = PV.sp = 0;
+              if (typeof refreshAct === 'function') refreshAct(); } } } }
       else PV.stuckT = 0; }
     if (PV.sp > .5) hideHint();   // she has demonstrably learned the stick
     moving = PV.sp > .12;
@@ -6237,13 +6280,13 @@ function frankTick(dt) {
     if (typeof CROWD !== 'undefined') crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, e => { if (e.hero || e.tourHold) return;   // hard boundary too: soft repulsion alone let the pair drag Frank through Santa/caroler
       const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
       if (ed > .01 && ed < .57) { const px = e.x + ex / ed * .57, pz = e.z + ez / ed * .57;
-        if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; }
+        if (support(px, pz, FR.y) !== null && segSurf(FR.x, FR.z, px, pz, FR.y)) { FR.x = px; FR.z = pz; }
         else { const mvx = FR.x - _hox, mvz = FR.z - _hoz, inw = mvx * ex / ed + mvz * ez / ed;   // ring inside furniture: slide tangentially, never drag through the body
           if (inw < 0) { const tx2 = _hox + mvx - inw * ex / ed, tz2 = _hoz + mvz - inw * ez / ed;
             if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = _hox; FR.z = _hoz; } } } } });
     { const ex = FR.x - P.x, ez = FR.z - P.z, ed = Math.hypot(ex, ez);   // hard partner boundary, mirroring the crowd ring (mark is .62, ring .57)
       if (ed > .01 && ed < .57) { const px = P.x + ex / ed * .57, pz = P.z + ez / ed * .57;
-        if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; } } }
+        if (support(px, pz, FR.y) !== null && segSurf(FR.x, FR.z, px, pz, FR.y)) { FR.x = px; FR.z = pz; } } }
     { const cn = carPush(FR, FR.y, _hox, _hoz);   // handhold pair crossing the road: Frank is solid to a stopped taxi too (round31)
       const inw = FR.vx * cn[0] + FR.vz * cn[1]; if (inw < 0) { FR.vx -= inw * cn[0]; FR.vz -= inw * cn[1]; } }
     FR.y += (Y - FR.y) * Math.min(1, dt * 8); FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 6), -2.6 * dt, 2.6 * dt);   // capped: uncapped exp peaked 9.4 rad/s on a 90deg handhold turn (shoe sweep 1.6 m/s)
@@ -6276,7 +6319,7 @@ function frankTick(dt) {
       if (typeof CROWD !== 'undefined') crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, e => { if (e.hero || e.tourHold) return;   // tour-return walk had NO body boundary (follow/handhold both ring at .57): Frank phased through whoever stood on the lane to his mark
         const ex = FR.x - e.x, ez = FR.z - e.z, ed = Math.hypot(ex, ez);
         if (ed > .01 && ed < .57) { const px = e.x + ex / ed * .57, pz = e.z + ez / ed * .57;
-          if (support(px, pz, FR.y) !== null) { FR.x = px; FR.z = pz; }
+          if (support(px, pz, FR.y) !== null && segSurf(FR.x, FR.z, px, pz, FR.y)) { FR.x = px; FR.z = pz; }
           else { const mvx = FR.x - _tox, mvz = FR.z - _toz, inw = mvx * ex / ed + mvz * ez / ed;   // ring inside furniture: tangential slide only, never end the step inside someone
             if (inw < 0) { const tx2 = _tox + mvx - inw * ex / ed, tz2 = _toz + mvz - inw * ez / ed;
               if (support(tx2, tz2, FR.y) !== null) { FR.x = tx2; FR.z = tz2; } else { FR.x = _tox; FR.z = _toz; } } } } });
@@ -6324,12 +6367,12 @@ function frankTick(dt) {
     FR.lean += (clamp(-turn * FR.sp * .05, -.1, .1) - FR.lean) * Math.min(1, dt * 7); }
   else { FR.face += clamp(angDiff(FR.face, face) * Math.min(1, dt * 2.5), -2.6 * dt, 2.6 * dt); FR.lean += (0 - FR.lean) * Math.min(1, dt * 7); }   // capped: shop-exit 180 align peaked 7.85 rad/s uncapped, planted shoe 1.34 m/s (round22)
   // keep a little space from her
-  const hx = FR.x - P.x, hz = FR.z - P.z, hd = Math.hypot(hx, hz); if (hd < .75 && hd > 1e-3) { const nx = P.x + hx / hd * .75, nz = P.z + hz / hd * .75; if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz;
+  const hx = FR.x - P.x, hz = FR.z - P.z, hd = Math.hypot(hx, hz); if (hd < .75 && hd > 1e-3) { const nx = P.x + hx / hd * .75, nz = P.z + hz / hd * .75; if (support(nx, nz, FR.y) !== null && segSurf(FR.x, FR.z, nx, nz, FR.y)) { FR.x = nx; FR.z = nz;
     const inw = FR.vx * hx / hd + FR.vz * hz / hd; if (inw < 0) { FR.vx -= inw * hx / hd; FR.vz -= inw * hz / hd; } } }   // kill into-body velocity (mirrors Sydney): stored .56 m/s re-penetrated/lunged every frame
   crNeighbors({ x: FR.x, z: FR.z, y: FR.y }, o => { if (o.hero) return;   // and never ends a step inside someone
     const ox = FR.x - o.x, oz = FR.z - o.z, od = Math.hypot(ox, oz);
     if (od < .57 && od > .01) { const nx = o.x + ox / od * .57, nz = o.z + oz / od * .57;
-      if (support(nx, nz, FR.y) !== null) { FR.x = nx; FR.z = nz;
+      if (support(nx, nz, FR.y) !== null && segSurf(FR.x, FR.z, nx, nz, FR.y)) { FR.x = nx; FR.z = nz;
         const inw = FR.vx * ox / od + FR.vz * oz / od; if (inw < 0) { FR.vx -= inw * ox / od; FR.vz -= inw * oz / od; } }
       else { const mvx = FR.x - ox0f, mvz = FR.z - oz0f, inw = mvx * ox / od + mvz * oz / od;   // ring inside furniture: tangential slide only, never end the step inside someone
         if (inw < 0) { const tx2 = ox0f + mvx - inw * ox / od, tz2 = oz0f + mvz - inw * oz / od;
@@ -15887,7 +15930,7 @@ function leadFollow(c, pts, speed = 1.12, y = WALK, camFollow = true) {   // 1.2
           const [hx, hz] = get(), dx = hx - e.x, dz = hz - e.z, d = Math.hypot(dx, dz), R = .58;
           if (d > .001 && d < R) { const push = Math.min(R - d, .35 * dt + .004);   // rate-limited (walkTo parity): instant radial projection popped a hero .13 m in one frame (7.8 m/s) when a queue member stepped close on the lead lane
             const px = hx + dx / d * push, pz = hz + dz / d * push;
-            if (support(px, pz, y) !== null) set(px, pz); } } };
+            if (support(px, pz, y) !== null && segSurf(hx, hz, px, pz, y)) set(px, pz); } } };
       const follow = (h, set, get, getF, setF) => {
         const sd = Math.min(arc - h.gap, wArc - h.gap + .2);   // desired arc: behind the waiter HIMSELF (Sydney >=.95 m of arc, Frank >=1.95), never just behind the clock
         if (sd <= .02) { h.vel = 0; setF(turn(getF(), at(0, 0)[2], dt, 1.6)); return; }   // waiter not ahead yet: wait at the greet/staging mark, never blend into his mark (inside the podium probes)

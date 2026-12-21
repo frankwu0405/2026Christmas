@@ -1765,6 +1765,20 @@ def main():
     golden["collider_census"] = census
     for fn in ("function solidAt", "function blockedAt", "function support", "probe: (x, z, y)"):
         check(fn in src, f"colliders: {fn} present (tier-2 probe hook)")
+    # Deadlock/dead-space batch 2026-12-21 (tools/deadlock_gate.mjs is the
+    # behaviour gate; these needles only pin the mechanisms it exercises).
+    for needle, why in [
+            ("for (const r of [.15, .3])",
+             "support ring samples .15+.3: no hugging strip over thin rope/glass colliders"),
+            ("function segSurf(x0, z0, x1, z1, y)",
+             "centre-clear segment guard for body pushes + watchdog (no through-wall landing)"),
+            ("(no door gacha machine: pack A puts the slot at her seat",
+             "sushi door gacha removed by pack A (bbe212d gacha-move superseded: no window pocket)"),
+            ("support(P.x, P.z, Y) === null || free <= 3",
+             "stuck watchdog also rescues enclosed support-valid pockets/body pins, not only ring"),
+            ("segSurf(P.x, P.z, px, pz, Y)",
+             "Sydney body-ring push never lands across a wall in a void strip")]:
+        check(needle in src, f"deadlocks: {why}", needle)
 
     # ---- 8. memories API contract (photo-booth regression class) ----
     mem_api = re.search(r"window\.MEM = \{(.*?)\n  \};", mem, re.S)
