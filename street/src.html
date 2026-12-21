@@ -4894,6 +4894,9 @@ const hintPoll = setInterval(() => {
 // pinch / wheel zoom: changes how far the camera follows behind her (walls still pull it in)
 const ZOOM_MIN = 1.0, ZOOM_MAX = 15; let zoomT = 6.2, zoom = 6.2;
 let camLift = 0, camLiftT = 0;   // authored framing: raise the look target (finale/arch/corner); raising pitch alone is eaten by the ground clamp
+const camOff = { x: 0, z: 0 }, camOffT = { x: 0, z: 0 };   // authored look-target offset from Sydney (cafe two-shot centres the table, not her head); actual eases to target like camLift
+let cafeCam = null;   // Pistachiola seated framing: { snap, user } — snap = exact pre-sit framing, user = she took the camera (look/wheel/pinch), authored ease must not fight her
+const camUserTake = () => { if (cafeCam) cafeCam.user = true; };
 /* Cinematic browse-moment director (Frank, 2026-12-20): data-driven shots
    (world-space keyframes: [t, pos|'follow', look|'follow', fov, swell?])
    rendered over the follow camera, then handed back exactly. Opening runs
@@ -4922,7 +4925,7 @@ if (/[?&]fresh\b/.test(location.search)) { CINE_CAM.seen = false;
 const ptrs = new Map(); let pinch = null;   // pinch = { a, b, d0, z0 }
 const ptrDist = () => { const [p, q] = [ptrs.get(pinch.a), ptrs.get(pinch.b)]; return Math.hypot(p.x - q.x, p.y - q.y) || 1; };
 function startPinch(a, b) { if (joy.id !== null) { joy.id = null; joy.x = joy.y = 0; stick.classList.remove('on'); } look.id = null; pinch = { a, b, d0: 0, z0: zoomT }; pinch.d0 = ptrDist(); }
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active || BOOTH_CAM.active) return; CINE_PLAY.cam = null; zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });   // wheel takes the camera: a cinema framing ease never fights the user's zoom (stage B)
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (CINE_CAM.active || BOOTH_CAM.active) return; camUserTake(); CINE_PLAY.cam = null; zoomT = clamp(zoomT * Math.exp(e.deltaY * (e.deltaMode ? .05 : .0012)), ZOOM_MIN, ZOOM_MAX); hideHint(); }, { passive: false });   // wheel takes the camera: a cinema framing ease never fights the user's zoom (stage B); booth cam owns wheel while framing
 addEventListener('contextmenu', e => { if (CINE_CAM.active) e.preventDefault(); });   // right-click / long-press during a shot summoned the browser menu over the letterbox (round31 stopped it skipping, the menu stayed; Escape then closed the menu instead of cancelling); document-level, not canvas: the Skip pill and seqctl ⏭/✕ pills are the only visible controls during a shot and are not canvas descendants, so right-click/long-press exactly on a pill still summoned the menu (round39); cine only, normal-play menu unchanged (round38)
 addEventListener('wheel', e => { if (CINE_CAM.active) e.preventDefault(); }, { passive: false });   // ctrl+wheel / trackpad pinch over the Skip/seqctl pills zoomed the PAGE during a shot: the wheel guard was canvas-only and the pills are not canvas descendants (same pill gap as the round39 context menu), so the letterbox/title/pills scaled and stayed zoomed after landing; document-level, cine only, normal-play wheel zoom + drawer scroll unchanged (round40)
 addEventListener('click', e => { if (CINE_CAM.active && (e.ctrlKey || e.metaKey || e.altKey) &&
@@ -4960,7 +4963,7 @@ canvas.addEventListener('pointermove', e => {
     else ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() }); return; }   // origin tracks the held finger, so the post-shot re-anchor starts at joy 0 where the finger actually is; register on move too: a thumb held from BEFORE the shot (walking into the gate) was cleared from ptrs at cine start and never re-registered, so it stayed dead after the shot until lift + re-touch (round30)
   const pp = ptrs.get(e.pointerId); if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
   if (memLock) return;   // pointer capture retargets moves to the canvas, bypassing the veil: ignore them here
-  if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) { CINE_PLAY.cam = null; zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); } return; }   // pinch takes the camera from any cinema framing ease (stage B)
+  if (pinch) { if (e.pointerId === pinch.a || e.pointerId === pinch.b) { camUserTake(); CINE_PLAY.cam = null; zoomT = clamp(pinch.z0 * pinch.d0 / ptrDist(), ZOOM_MIN, ZOOM_MAX); } return; }   // pinch takes the camera from any cinema framing ease (stage B)
   if (ptrs.size >= 2) { const [_ia, _a] = [...ptrs][0], [_ib, _b] = [...ptrs][1];
     if ((_a.x0 < innerWidth * .5) === (_b.x0 < innerWidth * .5)) { startPinch(_ia, _ib); return; } }   // two same-half fingers held through a shot (registered during cine, round30/32) re-form the pinch on the first move after landing: before, the second finger stayed dead until lift and pinch never re-formed; origins (x0), not current x, so a walk thumb + look finger dragged across the midline never collapses into a pinch; opposite halves still re-anchor as walk + look below, same rule as pointerdown (round33); >=2: three same-half fingers held through a shot left two dead under the size===2 gate (round34)
   if (joy.id === null && e.pointerId !== look.id && pp && pp.x0 < innerWidth * .5 && !pinch) {
@@ -4974,7 +4977,7 @@ canvas.addEventListener('pointermove', e => {
     // skipped the opening, held and dragged) stayed dead until lift + re-touch
     look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; }
   if (e.pointerId === joy.id) { let dx = e.clientX - joy.x0, dy = e.clientY - joy.y0; const l = Math.hypot(dx, dy), m = 50; if (l > m) { dx *= m / l; dy *= m / l; } joy.x = dx / m; joy.y = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`; }
-  else if (e.pointerId === look.id) { const _cg = window.__comfort ? .003 : .0042; CINE_PLAY.cam = null; yaw -= (e.clientX - look.x) * _cg; pitch = clamp(pitch + (e.clientY - look.y) * _cg * .67, -.38, .9);   /* authored finale pitch -.30/-.34 must not snap on first look-drag; look-drag takes the camera from any cinema framing ease (stage B) */ look.x = e.clientX; look.y = e.clientY; lastLook = performance.now(); }
+  else if (e.pointerId === look.id) { const _cg = window.__comfort ? .003 : .0042; camUserTake(); CINE_PLAY.cam = null; yaw -= (e.clientX - look.x) * _cg; pitch = clamp(pitch + (e.clientY - look.y) * _cg * .67, -.38, .9);   /* authored finale pitch -.30/-.34 must not snap on first look-drag; look-drag takes the camera from any cinema framing ease (stage B) */ look.x = e.clientX; look.y = e.clientY; lastLook = performance.now(); }
 });
 const up = e => { ptrs.delete(e.pointerId);
   if (pinch && (e.pointerId === pinch.a || e.pointerId === pinch.b)) { pinch = null;
@@ -5306,7 +5309,7 @@ function frame() {
   { // desired velocity from stick (analog, remapped past deadzone), accel-limited so starts/stops take real steps
     let dvx = 0, dvz = 0;
     if (mag > .08 && !memLock && !CINE_CAM.lockMove && !(window.__act && (__act.run || (__act.state && __act.state.lockMove)))) {   // derived, not cached ACT.lock: a cleanup throw must not strand her
-      camLiftT = 0;   // free-roam walk restores head-height follow
+      camLiftT = 0; camOffT.x = camOffT.z = 0;   // free-roam walk restores head-height follow
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       let mx = fx * -jy + rx * jx, mz = fz * -jy + rz * jx; const ml = Math.hypot(mx, mz); mx /= ml; mz /= ml;
       const e = edgeNear(P.x, P.z, Y, mx, mz);
@@ -5407,7 +5410,8 @@ function frame() {
   player.userData.boots.forEach((b, i) => b.position.z = .04 + (moving ? Math.sin(player.userData.bootPh + i * PI) * .12 : 0));
   // camera: pulled in by walls, kept under walkways and bridge roofs
   camLift += (camLiftT - camLift) * Math.min(1, dt * 3);
-  tgt.set(P.x, vy + 1.5 + camLift, P.z);
+  camOff.x += (camOffT.x - camOff.x) * Math.min(1, dt * 3); camOff.z += (camOffT.z - camOff.z) * Math.min(1, dt * 3);
+  tgt.set(P.x + camOff.x, vy + 1.5 + camLift, P.z + camOff.z);
   // march out from her head towards the camera and stop short of walls, glass, ceilings and slabs
   zoom += (zoomT - zoom) * Math.min(1, dt * 10);
   let dist = zoom; const camIn = CAR.circ && Math.hypot(P.x - CAR.circ[0], P.z - CAR.circ[1]) < CAR.circ[2];
@@ -5574,7 +5578,7 @@ canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; clock.g
 window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, verts: VERTS, lights: LIGHTS.length, halos: HALOS.length / 9, decks: DECKS.length, zonesOn: ZONES.filter(z => z.on).length, zones: ZONES.length, tier: GOV.tier, dpr: DPR, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }),
   place: (x, z, y0, p = .3, h = null, frankMark = null, zoomStop = null, lift = 0) => { PV.x = PV.z = PV.sp = 0; P.set(x, 0, z); Y = vy = h ?? groundY(x, z); yaw = y0; pitch = p; face = yaw + PI;
     if (zoomStop) zoom = zoomT = zoomStop;   // authored framing is deterministic, never inherited pinch zoom
-    camLift = camLiftT = lift;
+    camLift = camLiftT = lift; camOff.x = camOff.z = camOffT.x = camOffT.z = 0; cafeCam = null;   // teleport framing is authored whole: no cafe offset/snapshot survives it
     camSnap = true;   // parked next frame at the marched follow spot: a restored wall-facing pose never renders inside the wall
     if (PEOPLE.resetLoco) PEOPLE.resetLoco(PEOPLE.sydney);   // fade teleport: no split-feet weight decay drag at the stop
     PEOPLE.snap(frankMark); },
@@ -9836,8 +9840,11 @@ if (CROWD.length) crHashBuild(1 / 60);   // hash ready before the first frame's 
    A four-track Christmas playlist seems to play from speakers along Main
    Street, consecutively and looping: Waltz of the Flowers (anticipation) ->
    Deck the Halls (festive) -> Carol of the Bells -> Miniature Overture.
-   Silent south of the arch (the playlist only starts once she reaches it),
-   full on the street, muffled/faded by depth inside shops and the
+   Silent south of the arch — sole exception: the opening sequence
+   (zoom pan after the pavement, through the invitation-card tutorial)
+   holds a music floor outside the arch; once the tutorial ends the
+   spatial gradient owns the level again and exiting the arch fades as
+   before. Full on the street, muffled/faded by depth inside shops and the
    restaurant. Around the cinema it eases down slowly through the first
    floor, ticket lobby and sky bridge to a quiet muffled bed in the foyer
    and idle auditorium, and back up just as slowly on the way out; while a
@@ -9911,7 +9918,7 @@ const SFX = (() => {
     escOsc.connect(escOscG).connect(escGain); escOsc.start();
     const carou = loopNoise('bandpass', 760, 1.1); carouGain = carou.g; carouGain.connect(ambBus);
     decks = [makeDeck(), makeDeck()];
-    if (!muted) preloadTrack(decks[0], 0); // Waltz buffers from first touch; start stays arch-gated
+    if (!muted) preloadTrack(decks[0], 0); // Waltz buffers from first touch; start stays arch/opening-gated
     updateButton();
   }
   function tone(freq, t, dur, vol, type = 'sine', dest = sfxBus, slide = 0) {
@@ -10182,7 +10189,7 @@ const SFX = (() => {
     deck.gain.gain.setValueCurveAtTime(fadeCurve(Math.min(deck.gain.gain.value, target), target, true), t, fadeIn);
     tryPlay(deck);
   }
-  function ensureMusic() { // first arch crossing starts track 1; never before
+  function ensureMusic() { // first arch crossing (or the opening floor) starts track 1; never before, never twice (musicStarted latch)
     if (!ac || muted || musicStarted || pianoStreetPaused) return;
     const cued = pendingCue >= 0 && !isBad(pendingCue) ? pendingCue : -1; pendingCue = -1;
     const resume = cued < 0 && pendingResume && !isBad(pendingResume.idx) ? pendingResume : null;
@@ -10204,6 +10211,24 @@ const SFX = (() => {
   let duckCur = 1, duckTgt = 1, duckUntil = 0, duckRestore = null, nightBed = 1, pendingCue = -1;
   let cineSwell = 0;   // cinematic floor under the spatial music factor: a swell cannot lift zm.music=0 south of the arch, the floor can (released over the return leg, never a cut)
   function setCineSwell(v) { cineSwell = clamp01(v || 0); }
+  /* Opening-sequence floor (Frank 2026-12-21): music starts during the
+     opening zoom pan (after the far pavement) and CONTINUES through the
+     card handover + invitation tutorial even outside the arch — the sole
+     exception to silent-south-of-arch. Phase 'pre' (cine/handover/card
+     pending) releases if she walks in through the arch before the
+     tutorial (staging abandoned; tutorial re-engages as 'tut' wherever
+     she chooses); phase 'tut' holds across the arch both ways. Release
+     (tutorial done) eases the floor to 0 and the spatial gradient owns
+     the level again: exiting the arch afterwards fades as before. The
+     floor is south-weighted so deep-town gradients (shops/cinema/piano)
+     are never flattened by it, and it only ever raises max(zm, floor):
+     entering town hands over to zm.music with no dip or double-start. */
+  let openingHoldPhase = '', openingFloor = 0, openingFloorAt = 0;
+  function openingHold(on, phase) {
+    if (!on) { openingHoldPhase = ''; return; }
+    if (phase === 'tut' || !openingHoldPhase) openingHoldPhase = phase === 'tut' ? 'tut' : 'pre';
+  }
+  const openingFloorEff = () => openingFloor * smooth(-6, 2.2, P.z);   // full south of the arch, gone deep in town
   function duck(level, hold = 0) {   // a timed hush restores the duck it interrupted (corner hug .3), not always the night bed
     if (hold) { if (!(duckUntil > performance.now())) duckRestore = duckUntil ? (duckRestore ?? duckTgt) : duckTgt;   // expired hush not yet tick-restored (muted/hidden): keep its restore, never restore to the hush itself
       duckRestore = Math.min(duckRestore, nightBed);   // midnight lowers the bed under a running hush: restore to .72, not the pre-midnight 1 (reload-after-midnight too)
@@ -10349,13 +10374,20 @@ const SFX = (() => {
   function setParam(param, value, tc = .22) { if (param) param.setTargetAtTime(value, ac.currentTime, tc); }
   function tick(dt) {
     pianoTick();   // hall entry/button/fallback must work even before WebAudio unlocks
+    /* opening floor eases even muted/hidden (and before ac exists): a
+       tutorial finished while muted must not leave a stale floor that
+       sounds outside the arch on unmute; mute itself is master+decks */
+    if (openingHoldPhase === 'pre' && P.z < -1.6) openingHoldPhase = '';   // walked in before the tutorial: staging abandoned, spatial gradient owns it (tutorial re-engages)
+    { const nowMs = performance.now(), wdt = openingFloorAt ? Math.min(1, (nowMs - openingFloorAt) / 1000) : .016;   // wall-clock ease: frame dt clamp/low fps/hidden tab must not stretch or stale the fade
+      openingFloorAt = nowMs;
+      openingFloor += ((openingHoldPhase ? .85 : 0) - openingFloor) * Math.min(1, wdt * 1.4); }
     if (!ac) return;
     if (muted || document.hidden) { lastPos = [P.x, P.z]; stepAcc = 0; return; }
     const wall = performance.now() / 1000; // zone logic must not freeze with a suspended audio clock
     if (wall - lastZoneAt > .09) {
       lastZoneAt = wall;
-      const zm = zoneMix();
-      if ((zm.music > .03 || cineSwell > .03) && !pianoStreetPaused) ensureMusic();
+      const zm = zoneMix(), floorEff = openingFloorEff();
+      if ((zm.music > .03 || cineSwell > .03 || floorEff > .03) && !pianoStreetPaused) ensureMusic();   // opening floor starts the playlist during the zoom pan; latch prevents double-start at the arch
       playlistTick();
       if (duckUntil && performance.now() > duckUntil) { duckUntil = 0; duckTgt = duckRestore ?? nightBed; duckRestore = null; }
       duckCur += (duckTgt - duckCur) * .25;
@@ -10367,9 +10399,9 @@ const SFX = (() => {
          piano pause keeps its own fast tc — neither fights the slow fade. */
       if (zm.cine) musicSlowUntil = wall + 7;
       const slow = wall < musicSlowUntil;
-      setParam(musicBus.gain, pianoStreetPaused ? 0 : Math.max(zm.music, cineSwell) * .92 * duckCur,
+      setParam(musicBus.gain, pianoStreetPaused ? 0 : Math.max(zm.music, cineSwell, floorEff) * .92 * duckCur,
         pianoStreetPaused ? .12 : zm.film ? .45 : slow ? 1.6 : .28);
-      setParam(musicFilter.frequency, Math.max(zm.cutoff, cineSwell * 9000), zm.film ? .6 : slow ? 1.9 : .28);   // swell opens the muffle too: tower exterior camera is outside the bridge glass, gain floor alone left it loud-but-muffled at the 3800 Hz bridge cutoff (round27)
+      setParam(musicFilter.frequency, Math.max(zm.cutoff, cineSwell * 9000, floorEff * 9000), zm.film ? .6 : slow ? 1.9 : .28);   // swell/floor opens the muffle too: tower exterior camera is outside the bridge glass, gain floor alone left it loud-but-muffled at the 3800 Hz bridge cutoff (round27)
       // camera-relative pan: right vector is (cos yaw, -sin yaw); street speakers sit at x=0
       const rx = Math.cos(yaw), rz = -Math.sin(yaw);
       if (musicPan.pan) setParam(musicPan.pan,
@@ -10561,7 +10593,7 @@ const SFX = (() => {
   };
   updateButton();
   function leader() { if (!ac || muted) return; const t = ac.currentTime; tone(1000, t, .11, .06, 'sine'); }   // film-leader countdown pip, one per number
-  return { leader, tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, setCineSwell, restoreMusic, pianoSeated: pianoSeatedNow, bed: () => nightBed,
+  return { leader, tick, label, queueLabel, firePending, clearPending, firework, ui, zoneMix, toggle, cue, duck, setCineSwell, openingHold, restoreMusic, pianoSeated: pianoSeatedNow, bed: () => nightBed,
     state: () => ({ ready: !!ac, acState: ac ? ac.state : null, muted, track: PLAYLIST[trackIdx].title, trackIdx,
       musicStarted, musicDead, crossfading, badTracks: [...badAt.keys()].filter(isBad),
       playing: decks.length ? !decks[activeDeck].audio.paused : false,
@@ -10570,6 +10602,7 @@ const SFX = (() => {
       deckGain: decks.length ? decks[activeDeck].gain.gain.value : 0,
       master: master ? master.gain.value : 0,
       music: musicBus ? musicBus.gain.value : 0,
+      opening: { phase: openingHoldPhase, floor: openingFloor, floorEff: openingFloorEff() },
       piano: { zone: pianoZone, approach: pianoApproach, seated: pianoSeated, unlocked: pianoUnlocked,
         ready: pianoReady, playing: pianoPlaying, volume: Math.round(pianoVol),
         streetPaused: pianoStreetPaused, failed: pianoFailed() },
@@ -11957,12 +11990,13 @@ const _cineA = new V3(), _cineB = new V3(), _cineC = new V3(), _cineD = new V3()
 function cineCamHomeFov() {   // exact-return FOV for the CURRENT aspect (.68-.72 hysteresis band keeps the snapshot FOV, round27)
   return camera.aspect < .68 ? 68 : camera.aspect > .72 ? 62 : (CINE_CAM.snap ? CINE_CAM.snap.fov : camera.fov); }
 function cineCamSnap() {
-  return { yaw, pitch, zoomT, zoom, camLift, camLiftT, fov: camera.fov,
+  return { yaw, pitch, zoomT, zoom, camLift, camLiftT, offX: camOffT.x, offZ: camOffT.z, fov: camera.fov,
     cam: camera.position.clone(), tgt: tgt.clone() };
 }
 function cineCamRestore(snap) {
   if (!snap) return;
   yaw = snap.yaw; pitch = snap.pitch; zoomT = snap.zoomT; camLiftT = snap.camLiftT;
+  camOffT.x = snap.offX || 0; camOffT.z = snap.offZ || 0;   // cafe table offset is part of the exact return
   /* zoom/camLift ACTUALS are not rewound: they settle toward their targets
      during the shot (arch lift 2.0 still rising at cine start), so restoring
      the snapshot actuals dropped the look target / dollied the follow spot
@@ -12042,6 +12076,12 @@ function cineCamStart(id, opts = {}) {
      skybridge); follow endpoints are unshifted, exact return untouched.
      West crossings already frame (heads in 88-100%), no shift. */
   CINE_CAM.xOff = id === 'opening' ? clamp(P.x, 0, 4.3) : 0;
+  /* music starts during the opening zoom pan (couple already on the far
+     pavement, south of the arch) and holds through handover + tutorial:
+     engage the opening floor at shot start so even an instant skip keeps
+     it; a replay after the tutorial is done does not re-engage */
+  if (id === 'opening' && typeof SFX !== 'undefined' && SFX.openingHold &&
+      !(window.__invite && __invite.state && __invite.state.tutorialDone)) SFX.openingHold(true, 'pre');
   CINE_CAM.standalone = !!opts.standalone;
   CINE_CAM.lockMove = !!opts.standalone;   // seq shots are already movement-locked by ACT
   CINE_CAM.snap = cineCamSnap(); CINE_CAM.returning = 0; CINE_CAM.retFrom = null; CINE_CAM.rendered = false;
@@ -12095,7 +12135,7 @@ function cineCamEnd(reason) {
   if (CINE_CAM.rendered && (reason === 'cancel' || reason === 'interrupted' || !reason ||
         (reason === 'skip' && CINE_CAM.returning > 0)) &&   // second tap/key during the ease-home: park home this frame, same as cancel; the natural return completion reaches here with returning<=0, already home, never parks (round30)
       camera.position.distanceTo(camPos) > 1.5) {
-    camera.position.copy(camPos); tgt.set(P.x, vy + 1.5 + camLift, P.z); camSnap = true; }
+    camera.position.copy(camPos); tgt.set(P.x + camOff.x, vy + 1.5 + camLift, P.z + camOff.z); camSnap = true; }
   cineCamRestore(CINE_CAM.snap);
   CINE_CAM.active = false; CINE_CAM.standalone = false; CINE_CAM.lockMove = false; CINE_CAM.xOff = 0;
   for (const k in keys) keys[k] = false;   // a key held through the shot must not walk her off the mark on landing (round27)
@@ -12105,6 +12145,11 @@ function cineCamEnd(reason) {
   document.body.classList.remove('cine', 'cine-standalone', 'cine-returning');
   $('cinetitle').classList.remove('on');
   CINE_CAM.swell = 0; if (typeof SFX !== 'undefined' && SFX.setCineSwell) SFX.setCineSwell(0);   // field and music floor agree at exit, not only after the next shot's first render (round32)
+  /* opening floor survives the shot end (handover + tutorial still to
+     come); only a shot with no tutorial pending (Frank role / dev replay
+     after tutorialDone) releases it here, back to the arch gradient */
+  if (id === 'opening' && typeof SFX !== 'undefined' && SFX.openingHold &&
+      (!window.__invite || (__invite.state && __invite.state.tutorialDone))) SFX.openingHold(false);
   CINE_CAM.log.push([id, reason || 'end', Math.round(T * 10) / 10]);
   if (done) { try { done(reason); } catch (e) { CINE_CAM.log.push([id, 'done-throw', String(e)]); } }
   refreshAct();
@@ -12362,11 +12407,12 @@ function walkTo(o) {
         if (F && PEOPLE.frank) PEOPLE.frank.loco(heroStride(PEOPLE.frank, FR.x - pv[2], FR.z - pv[3], dt, FR.face, angDiff(pf[1], FR.face)), dt, { walkL: .55, runL: 1.24 }, ACT.base.frank || 'idle');
         else if (PEOPLE.frank && PEOPLE.frank.cur === 'loco') PEOPLE.frank.loco(0, dt, { walkL: .55, runL: 1.24 }, 'idle');
         this._prev = [P.x, P.z, FR.x, FR.z]; this._prevFace = [face, FR.face]; }
-      if (o.cam && k < .999) { const e = ease(clamp(k * 1.6, 0, 1));   // cam = [yaw, pitch, zoom, lift?]
-        if (!this._cam0) this._cam0 = { yaw, pitch, zoomT, lift: camLiftT };
+      if (o.cam && k < .999 && !(o.camId === 'cafe' && cafeCam && cafeCam.user)) { const e = ease(clamp(k * 1.6, 0, 1));   // cam = [yaw, pitch, zoom, lift?, offX?, offZ?]; cafe input-cancel: her look/wheel/pinch stops the authored ease, walk continues
+        if (!this._cam0) this._cam0 = { yaw, pitch, zoomT, lift: camLiftT, offX: camOffT.x, offZ: camOffT.z };
         yaw = this._cam0.yaw + angDiff(this._cam0.yaw, o.cam[0]) * e;
         pitch = lerp(this._cam0.pitch, o.cam[1], e); zoomT = lerp(this._cam0.zoomT, o.cam[2], e);
-        camLiftT = lerp(this._cam0.lift, o.cam[3] || 0, e); }
+        camLiftT = lerp(this._cam0.lift, o.cam[3] || 0, e);
+        camOffT.x = lerp(this._cam0.offX, o.cam[4] || 0, e); camOffT.z = lerp(this._cam0.offZ, o.cam[5] || 0, e); }
     },
     end(cancelled) {
       if (!cancelled && o.sydFace !== undefined && Math.abs(angDiff(face, o.sydFace)) < .03) face = o.sydFace;   // no 73deg face snap at till (shoe sweep .22m one frame)
@@ -15080,6 +15126,38 @@ const par = steps => { let started = false;
    Hero table (-14.1,-0.9) top y0.91, real chairs east/west. */
 const CAFE = { table: [-14.1, -0.9], cupSpot: [-13.74, WALK + .76, -0.68], cupSpotF: [-14.46, WALK + .76, -1.12],
   treatSpot: [-13.95, WALK + .76, -1.12] };   // .48 top: cup spots on her/his half, clear of the rim
+/* Pistachiola seated camera (Frank 2026-12-21): the hero table is in the
+   south-east corner and the old authored angle (yaw .75) parked the lens
+   in that corner behind Sydney, march-clamped by the shopfront glass —
+   locked-feeling, her back to camera, actions occluded. Move to the
+   other side: north profile two-shot (a NW diagonal was tried first —
+   the occupied NPC table at (-16,-2.2) filled the foreground and hid
+   the table, phone screenshot evidence), look target centred on the
+   table (offX -.66 = table - Sydney seat), so both profiles, hands,
+   cups and treat read side-on with counter/window depth beyond.
+   Snapshot the exact pre-sit framing; stand-up / sit-cancel eases back
+   to it exactly. Look/wheel/pinch input cancels the authored ease
+   (cafeCam.user): her framing stands, only the table offset/lift
+   recentre on stand. */
+const CAFE_CAM = [Math.PI, .14, 4.1, -.16, -.66, 0];   // yaw, pitch, zoom, lift, offX, offZ
+const cafeCamBegin = () => { cafeCam = { user: false,
+  snap: { yaw, pitch, zoomT, lift: camLiftT, offX: camOffT.x, offZ: camOffT.z } }; };
+const cafeCamRestoreStep = (dur = .95) => { let from = null, to = null, userMode = false;
+  return step(dur, k => { if (!from || (!userMode && cafeCam && cafeCam.user)) return;   // input during the exact return: stop writing, her drag owns yaw/pitch/zoom now
+      const e = ease(k);
+      yaw = from.yaw + angDiff(from.yaw, to.yaw) * e; pitch = lerp(from.pitch, to.pitch, e);
+      zoomT = lerp(from.zoomT, to.zoomT, e); camLiftT = lerp(from.lift, to.lift, e);
+      camOffT.x = lerp(from.offX, to.offX, e); camOffT.z = lerp(from.offZ, to.offZ, e); },
+    () => { from = { yaw, pitch, zoomT, lift: camLiftT, offX: camOffT.x, offZ: camOffT.z };
+      userMode = !(cafeCam && !cafeCam.user);
+      to = userMode ? { ...from, lift: 0, offX: 0, offZ: 0 } : cafeCam.snap; },   // user-took: keep her angle/zoom, recentre table offset/lift only
+    cancelled => { if (!userMode && cafeCam && cafeCam.user) { camLiftT = 0; camOffT.x = camOffT.z = 0; }   // input-cancelled return: her angle stands, offset/lift recentre, never stuck
+      else if (to) { yaw = to.yaw; pitch = to.pitch; zoomT = to.zoomT; camLiftT = to.lift; camOffT.x = to.offX; camOffT.z = to.offZ; }   // exact return targets even if ✕/FF cut the ease short
+      cafeCam = null; }); };
+const cafeCamRestoreInstant = () => { if (!cafeCam) return;   // force-cancel bypassed the ease: exact targets now, lens parks next frame
+  if (!cafeCam.user) { const s = cafeCam.snap; yaw = s.yaw; pitch = s.pitch; zoomT = s.zoomT; camLiftT = s.lift; camOffT.x = s.offX; camOffT.z = s.offZ; }
+  else { camLiftT = 0; camOffT.x = camOffT.z = 0; }
+  cafeCam = null; camSnap = true; };
 const baristaRejoin = c => c.x > -17.4   // stranded east of the counter (force-cancelled delivery, tapped again before her homeWalk lands)
   ? [staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3)] : [];   // north-end lane back behind the counter, never straight through it
 const cafeOrderOk = () =>   // four hands: her free hand (or a keepsake to pocket), Frank payphones (bags aside / keepsake pocketed); her cup not already out
@@ -15173,6 +15251,7 @@ spot(-16.6, -5.4, WALK, 3.2, () => '☕ Order hot cocoa · NT$' + (cafeFrankCup(
       else restoreHeldState(); } });   // shops: other hand's holding state survives (superset of setState(null))
 }, () => P.x < -11.8 && cafeOrderOk(), { hands: () => cafeOrderOk() });   // Frank payphones: bags set down at the counter inside the seq, anything else in his hands gates it
 spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
+  cafeCamBegin();   // exact pre-sit framing snapshot for the stand-up return
   const cupFromFrank = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.frank;   // handed over: her cup still lands on her half of the table, not seated in his fist
   const cup = ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney || cupFromFrank,
     cupFFromSyd = ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.sydney,   // handed over: his cup still lands on his half, not seated in her fist
@@ -15209,10 +15288,11 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
           standUp('sydney', [-12.95, -0.9])]),
         walkTo({ syd: [[-12.6, -1.9]], sydFace: -PI / 2 }));
       steps.push(par([slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8), slideChair('cafeW', [-14.83, -0.9, PI / 2], .8)]));
+      steps.push(cafeCamRestoreStep());   // cancelled sit: camera returns exactly to pre-sit (or her input-cancelled angle)
       return steps; };
   runSeq([
     walkTo({ syd: [[-12.6, -1.9]], frk: [[-12.6, -2.6], [-12.35, -0.9]],
-      sydFace: -PI / 2, frkFace: -PI / 2, cam: [.75, .26, 3.4] }),
+      sydFace: -PI / 2, frkFace: -PI / 2, cam: CAFE_CAM, camId: 'cafe' }),   // other-side (north profile) two-shot, not the SE corner behind Sydney
     arrivedOrCancel('sydney', -12.6, -1.9), arrivedOrCancel('frank', -12.35, -0.9, '等 Frank 過來 · Wait for Frank', 2.0),
     ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // MP skips wrapper auto-pocket: keepsakes tuck away before the chair pull / cup set-down reach
     ...bagsAsideSteps(),   // beside Frank's legs BEFORE the chair pull: pullchair is a two-arm pose
@@ -15259,7 +15339,9 @@ spot(-14.1, -0.9, WALK, 2.6, '🪑 Sit at the café table', () => {
           else setState(null); },
           { label: 'cafe-sit-recover', checkpoint: true, homeStaff: false, cleanup: () => [] });
         return; }
-      refreshAct(); },
+      if (cafeCam) runSeq([cafeCamRestoreStep()], () => refreshAct(),   // refused/early-cancelled sit never stranded the authored framing
+        { label: 'cafe-cam-return', checkpoint: true, homeStaff: false, cleanup: () => [] });
+      else refreshAct(); },
   { label: 'cafe-sit', checkpoint: true, homeStaff: false,
     cleanup: sitCleanup,
     onCancel: () => { const [sydPhys, frkPhys] = physSat();
@@ -15460,6 +15542,7 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           par([procStep('frank', pullPose, .8), slideChair('cafeE', [-13.37, -0.9, -PI / 2], .8)]),   // pushed home
           ...bagsAttachNowSteps(hadBagsStand),   // bags back in hand east, beside where he set them down
           doStep(() => phase.sydUp = true)] : []),
+        cafeCamRestoreStep(),   // exact return to pre-sit framing (input-cancelled: her angle stands, offset recentres)
         doStep(() => stood = true),
       ], () => { if (!stood) refreshAct();   // cancel mid-stand: stay seated, Stand up can be retried
         else if (cup && ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney)
@@ -15498,7 +15581,7 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
             staffHome(c, [], c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]]);
           if (!sydUp && PEOPLE.sydney) { PEOPLE.sydney.busy = Infinity; PEOPLE.sydney.base = 'sit'; }
           if (!frkUp && PEOPLE.frank) { PEOPLE.frank.busy = Infinity; PEOPLE.frank.base = 'sit'; }   // both heroes, not only Sydney
-          if (sydUp && frkUp) { heroesIdle();   // stand physically finished: exit the seated state instead of re-seating her
+          if (sydUp && frkUp) { heroesIdle(); cafeCamRestoreInstant();   // stand physically finished: exit the seated state instead of re-seating her; camera exact-return even on force-cancel
             if (cup && ACT.held.get(DYN.cafeCup)?.person === PEOPLE.sydney) setState(holdingState(DYN.cafeCup, 'the cocoa'));
             else if (ACT.held.get(DYN.cafeCupF)?.person === PEOPLE.frank)
               setState(holdingState(DYN.cafeCupF, "Frank's cocoa"));

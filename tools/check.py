@@ -677,7 +677,7 @@ def main():
                          "held key during browse/returning cannot rescue-cancel or walk off"),
                         ("[2.3, [4.2, 3.4, -95.3], [-0.2, 3.2, -87], 67, .7]",
                          "carousel comfortKeys keep both heads in frame"),
-                        ("Math.max(zm.cutoff, cineSwell * 9000)",
+                        ("Math.max(zm.cutoff, cineSwell * 9000, floorEff * 9000)",
                          "tower exterior swell opens bridge muffle"),
                         ("Math.abs(angDiff(yaw, 0)) > 1.2",
                          "opening pending while camera is east/west/north of her")]:
@@ -1757,6 +1757,24 @@ def main():
     check("cam: [0, .22, 3.8] })" not in src.split("spot(-13.85, -39.85")[1].split("spot(")[0]
           if "spot(-13.85, -39.85" in src else False,
           "bake pack: return-aprons walk no longer uses the in-wall camera")
+    # Opening music floor + Pistachiola seated camera (2026-12-21):
+    # music starts in the opening zoom pan, holds through handover +
+    # tutorial outside the arch (sole exception), then the arch gradient
+    # owns it again; cafe two-shot from the NW side, exact return,
+    # look/wheel/pinch input cancels the authored ease.
+    invite_js = (street / "assets/invite/invite.js").read_text(encoding="utf-8")
+    for needle, why in [("SFX.openingHold(true, 'pre')", "opening shot engages music floor at zoom-pan start"),
+                        ("openingFloorEff", "opening floor south-weighted, deep-town gradients unflattened"),
+                        ("floorEff > .03", "opening floor starts playlist, musicStarted latch prevents double-start"),
+                        ("openingHoldPhase === 'pre' && P.z < -1.6", "pre-tutorial arch entry releases floor to spatial gradient"),
+                        ("const CAFE_CAM = [Math.PI, .14, 4.1, -.16, -.66, 0]", "cafe seated cam north-profile two-shot centred on table, not SE corner/NW NPC table"),
+                        ("cam: CAFE_CAM, camId: 'cafe'", "cafe sit walk uses other-side framing"),
+                        ("cafeCamRestoreStep()", "cafe stand/cancel exact camera return"),
+                        ("camUserTake", "look/wheel/pinch input cancels cafe authored camera")]:
+        check(needle in src, f"opening/cafe-cam: {why}", needle)
+    for needle, why in [("openingMusic(true, 'tut')", "tutorial holds opening music floor outside arch"),
+                        ("openingMusic(false)", "tutorial end releases floor, arch exit fades as before")]:
+        check(needle in invite_js, f"opening/cafe-cam: {why}", needle)
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))

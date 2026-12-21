@@ -28,6 +28,12 @@
   var returning = !!state.mode;
   if (!returning && !state.handed) window.__inviteOpening = true; // password veil waits until rotation done (Frank 2026-12-21)
   function save(){ if (window.__xtStaleTab) return; try { if ((localStorage.getItem('xt-fresh-epoch')||'') !== (window.__xtFreshEpoch||'')) { window.__xtStaleTab = true; return; } localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
+  // Opening music floor (src SFX.openingHold): starts in the opening zoom
+  // pan, continues through handover + this tutorial even outside the arch
+  // (sole exception); released when the tutorial ends, after which exiting
+  // the arch fades on the spatial gradient as before. Wiring only.
+  function openingMusic(on, phase, tries){ try { if (window.__sfx && __sfx.openingHold) __sfx.openingHold(on, phase);
+    else if (on && (tries || 0) < 10) setTimeout(function(){ openingMusic(on, phase, (tries || 0) + 1); }, 600); } catch(e){} } // module/SFX may lag boot; engage retries ~6 s, release is a no-op without it
   function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
     if (state.mode === 'short' && state.extended) list = LONG.slice();
     return list.filter(function(s){ return !s.mid || state.midnight; }); }
@@ -227,7 +233,9 @@
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
     sayHint('第一站喔，'); // spoken guidance first, tutorial after
-    if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); setTimeout(startTutorial, 1600); }
+    if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1;
+    if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); openingMusic(true, 'tut'); setTimeout(startTutorial, 1600); }
+    else openingMusic(false); // tutorial already done in a past session: opening sequence ends at the choice
   }
 
   var tutEl=document.createElement('div'); tutEl.id='invite-tut';
@@ -243,10 +251,10 @@
   ];
   var tutStep=-1, tutBusy=false, tutStarting=false;
   function tutClear(){document.querySelectorAll('.tut-ring').forEach(function(e){e.classList.remove('tut-ring');});}
-  function startTutorial(){ if(tutStep>=0) return; if(sayTimer||sayQueue.length){ if(!tutStarting){tutStarting=true; setTimeout(function(){tutStarting=false; startTutorial();},700);} return; } tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save();return;} showTut(); }
+  function startTutorial(){ if(tutStep>=0) return; openingMusic(true, 'tut'); if(sayTimer||sayQueue.length){ if(!tutStarting){tutStarting=true; setTimeout(function(){tutStarting=false; startTutorial();},700);} return; } tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save();openingMusic(false);return;} showTut(); }
   function showTut(){
     tutClear();
-    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save();return;}
+    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save();openingMusic(false);return;} // tutorial over: spatial arch gradient owns music again
     var target=TUT[tutStep][1]();
     tutEl.querySelector('.line').textContent=TUT[tutStep][0];
     tutEl.querySelector('.next').textContent='點一下繼續 >  '+(tutStep+1)+' / 6';
@@ -489,6 +497,7 @@
     setTimeout(function(){ root.classList.remove('rise'); }, 1100); });
   }
   function handoverThenCard(){
+    if (!state.tutorialDone) openingMusic(true, 'pre'); // cine-seen/restored path: floor still covers handover + card + tutorial
     if (state.handed) { mini.classList.add('on'); syncMini(); return; }
     var done = function(){ setTimeout(presentCard, 250); };
     if (window.__town && __town.handover) __town.handover(done); else done();
@@ -497,6 +506,7 @@
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
     if (returning || state.handed) {
+      if (!state.tutorialDone) openingMusic(true, state.mode ? 'tut' : 'pre'); // refresh mid-opening/tutorial outside the arch: music continuity resumes with it
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
       if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (returning && !state.tutorialDone && state.mode) setTimeout(function(){ if((state.tutorialStep||0)>=5){ mini.classList.add('on'); syncMini(); startTutorial(); } else { openCard(); flipOpen(); setTimeout(startTutorial,900); } },2500);
