@@ -1099,7 +1099,7 @@ def main():
                          "booth poses pack order heart/wave/photopose"),
                         ("boothWaitStep('select')",
                          "booth props-shelf picker wait (skip-proof, cancelable)"),
-                        ("boothReturnAllProps();   // loan props back on the shelf",
+                        ("boothReturnAllProps()),   // loan props back on the shelf",
                          "booth props returned after shooting"),
                         ("renderer.render(scene, camera);   // same-task render",
                          "booth canvas capture without preserveDrawingBuffer"),
@@ -1249,6 +1249,7 @@ def main():
         check(needle in src, f"street hotpot-pack: {why}", needle[:60])
     check("hpS" not in src and "hpB" not in src,
           "street hotpot-pack: live chairs hpS/hpB and their slideChair flow deleted with the round tables")
+    check("strip image saved only at print" in src, "photo pack: cancelled photo never resurrects on refresh (save at printed step)")
     check(src.count("inviteDone('hotpot')") == 1,
           "street hotpot-pack: exactly one completion call (the payment tap)")
     # Wardrobe pack (Claude, five-pack 2026-12-22): fitting flow + stool +
