@@ -2,6 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+/* ?fresh must clear BEFORE memories/invite/module read storage (Frank 2026-12-21:
+   old code removed only xt-state-v1 late in the module; xt-invite-v1 handed/mode/done
+   survived, so device never started fresh). Epoch makes stale tabs stop saving. */
+(function(){var boot='';try{boot=localStorage.getItem('xt-fresh-epoch')||'';}catch(e){}
+ if(new URLSearchParams(location.search).has('fresh')){boot=String(Date.now());
+  try{localStorage.setItem('xt-fresh-epoch',boot);}catch(e){}
+  ['xt-state-v1','xt-invite-v1','xt-hint-v1','xt-unlock-v1'].forEach(function(k){try{localStorage.removeItem(k);}catch(e){}});
+  try{sessionStorage.removeItem('xt-opening-v1');}catch(e){}
+  try{indexedDB.deleteDatabase('xt-memories-v1');}catch(e){}
+  try{var u=new URL(location.href);u.searchParams.delete('fresh');history.replaceState(null,'',u.toString());}catch(e){}}
+ window.__xtFreshEpoch=boot;
+ addEventListener('storage',function(e){if(e.key==='xt-fresh-epoch'&&e.newValue&&e.newValue!==window.__xtFreshEpoch)window.__xtStaleTab=true;});
+ addEventListener('pageshow',function(e){if(!e.persisted)return;var cur='';try{cur=localStorage.getItem('xt-fresh-epoch')||'';}catch(_){}
+  if(cur&&cur!==window.__xtFreshEpoch)location.reload();});})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Christmas Town</title>
 <meta name="claude:search" content="A walkable 3D Christmas Town on a snowy night: a pedestrian street of red arcade buildings dressed for Christmas, entered through a bulb-lit arch across the road. A café, a candlelit restaurant, gift and ornament shops, a puppy plush store, vendor carts and game booths, a carousel, and a giant tree in front of a red truss bridge; a corridor under the bridge leads to a cinema atrium, ticket lobby and screening room. Walk as Sydney with Frank beside her, or take the guided tour. Touch joystick to walk, drag to look.">
@@ -119,7 +135,7 @@ body.touring .actb{min-height:36px}body.touring .actb.primary{min-height:40px}} 
 .actb.trayrow.primary{min-height:54px;font-size:14.5px}
 .actb.trayrow .ic{width:28px;height:28px;font-size:15px}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261221l">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261221m">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -158,7 +174,7 @@ setInterval(function(){ var l=document.getElementById('load');
 },5000);
 </script>
 <script src="memories/memories.js?v=33"></script>
-<script src="assets/invite/invite.js?v=20261221l"></script>
+<script src="assets/invite/invite.js?v=20261221m"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -183,7 +199,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261221l';  // opening/card flow + timeline v3 merged onto waiter two-plates f82e1e6; memories v33
+const BUILD = '20261221m';  // reliable ?fresh: early clear invite/state/hint/unlock + stale-tab save latch; memories v33
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -18843,7 +18859,8 @@ const restingEdible = prop => {   // paid edible resting on the café table / ci
       prop.userData.restSide || 'R', nm === 'popcorn' ? [0, -.24, .14] : [0, -.06, .05],
       /cola|Cocoa|Cup/.test(nm) ? 'prop_cup' : 'prop_plate'];
   return null; };
-const saveState = () => { if (!XT_PERSIST) return; try {
+const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { // stale tab after ?fresh elsewhere must not resurrect cleared state (sync epoch check closes storage-event race)
+  if ((localStorage.getItem('xt-fresh-epoch') || '') !== (window.__xtFreshEpoch || '')) { window.__xtStaleTab = true; return; }
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}   // one corrupt blob must not kill saving forever
   if (!(Number.isFinite(prev.t) && prev.t <= Date.now() + 300e3 && Date.now() - prev.t < 12 * 3600e3)) prev = {};   // expired blob must not resurrect pos/music/mem into a fresh save (12 h expiry was restore-only: music/mem/pos carried forever, round28)
   const free = !ACT.run && !(ACT.state && ACT.state.lockMove) && !memLock && !CINE_CAM.active;

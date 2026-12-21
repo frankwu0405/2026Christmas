@@ -460,6 +460,9 @@ def main():
     # allocation hysteresis).
     for needle, why in [("const CINE_SHOTS = {", "data-driven cine shot registry"),
                         ("xt-opening-v1", "opening once-per-session latch"),
+                        ("'xt-state-v1','xt-invite-v1','xt-hint-v1','xt-unlock-v1'", "?fresh clears state+invite+hint+unlock early"),
+                        ("xt-fresh-epoch", "?fresh epoch stale-tab latch"),
+                        ("window.__xtStaleTab", "stale tab cannot resurrect cleared state"),
                         ("cineCamRestore(CINE_CAM.snap)", "cine exit restores exact follow snapshot"),
                         ("cineCamStep('tree-photo')", "tree photo cinematic browse wired"),
                         ("cineCamStep('tower')", "101 bridge cinematic browse wired"),

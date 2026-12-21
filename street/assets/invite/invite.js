@@ -26,7 +26,7 @@
   var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false };
   try { var saved = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null'); if (saved) state = Object.assign(state, saved); } catch (e) {}
   var returning = !!state.mode;
-  function save(){ try { localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
+  function save(){ if (window.__xtStaleTab) return; try { if ((localStorage.getItem('xt-fresh-epoch')||'') !== (window.__xtFreshEpoch||'')) { window.__xtStaleTab = true; return; } localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
   function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
     if (state.mode === 'short' && state.extended) list = LONG.slice();
     return list.filter(function(s){ return !s.mid || state.midnight; }); }
