@@ -621,7 +621,7 @@ def main():
     # (ba missing comma soft-locked the wave), follow march uses the
     # snapshot yaw (lens-heading feedback spiralled the return target),
     # exit does not rewind settled zoom/lift actuals.
-    for needle, why in [("[2.9, [-6.2, 4.4, -36.8], [0.3, 3.4, -45], 68, .7],",
+    for needle, why in [("[2.9, [6.2, 4.4, -94.7], [-0.3, 3.4, -86.5], 68, .7],",
                          "carousel-wave wide key is a key, not member access (ba soft-lock)"),
                         ("bad-keys", "malformed cine key table refuses the shot, never throws in frame"),
                         ("const marchYaw = CINE_CAM.active && CINE_CAM.snap ? CINE_CAM.snap.yaw : yaw",
@@ -657,7 +657,7 @@ def main():
                          "round28 cinematic: comfort skip return peaks ~7.5 m/s, reduced motion never whips home"),
                         ("no cine keypress is a walk command",
                          "held key during browse/returning cannot rescue-cancel or walk off"),
-                        ("[2.3, [-4.2, 3.4, -36.2], [0.2, 3.2, -44.5], 67, .7]",
+                        ("[2.3, [4.2, 3.4, -95.3], [-0.2, 3.2, -87], 67, .7]",
                          "carousel comfortKeys keep both heads in frame"),
                         ("Math.max(zm.cutoff, cineSwell * 9000)",
                          "tower exterior swell opens bridge muffle"),
