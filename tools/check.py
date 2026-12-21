@@ -1848,6 +1848,37 @@ def main():
                         ("function autoGrade(tries)",
                          "auto-grade defers until no run/lockMove, bounded poll")]:
         check(needle in invite_js, f"overnight1222: {why}", needle[:70])
+    # Overnight what-if fixes 2026-12-22 (batch 2): orn interior gates,
+    # roamer refusal + arrival guards, paid put-back refunds, show floor.
+    for needle, why in [("when: () => inShop('orn'),   // interior gate",
+                         "ornament pickup gated to orn interior, refusal inherits o.when()"),
+                        ("when: () => inShop('orn'),   // ornament parity",
+                         "snow globe pickup gated to orn interior"),
+                        ("(kind !== 'orn' || inShop('orn')) && mineHeld().length && frkPayOkFor",
+                         "orn till pay spot inside orn only"),
+                        ("(kind !== 'orn' || inShop('orn')) && heldShopItems()",
+                         "orn till bags-first inside orn only"),
+                        ("(kind !== 'orn' || inShop('orn')) && mineHeld().length && !frkPayOkFor",
+                         "orn till hands-full inside orn only"),
+                        ("listen ? '🎵 Hands full' : '🎅 Hands full'",
+                         "roamer hands-full refusal spot exists"),
+                        ("() => nearRoamer() && !(sydFreeOrPocket() && frkObserverOrPocket())",
+                         "roamer refusal same gate, hides when hands free"),
+                        ("arrivedOrCancel('sydney', m[0][0], m[0][1])",
+                         "roamer Sydney arrival guard"),
+                        ("arrivedOrCancel('frank', m[1][0], m[1][1], '等 Frank 過來 · Wait for Frank', 2.0)",
+                         "roamer Frank arrival guard, 2.0 tolerance"),
+                        ("() => refundCaption(80))",
+                         "chestnuts paid put-back refunds NT$80 on placed"),
+                        ("() => refundCaption()));   // through the rope-lane east entry",
+                         "vendor cocoa paid put-back refund, no invented price"),
+                        ("const frankOtherFloor = () => Math.abs((FR.y ?? Y) - Y) > 2.2",
+                         "show other-floor check matches approachFrankSteps"),
+                        ("if (frankOtherFloor()) { say2('等 Frank 過來 · Wait for Frank'); return false; }",
+                         "showSeq refuses other-floor Frank, no seq"),
+                        ("if (frankOtherFloor()) { say2('等 Frank 過來 · Wait for Frank'); return; }",
+                         "globe shake refuses other-floor Frank")]:
+        check(needle in src, f"overnight1222b: {why}", needle[:70])
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
