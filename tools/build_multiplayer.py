@@ -271,7 +271,7 @@ GLUE = r'''
      yields during ACT.lock, and both end on authored marks so remote drive
      resumes without a snap. Everything else stays gated together. */
   var ACT_ALLOW = [
-    ['tower', '🌃 Look at the tower', 0, -74.5], ['carousel-wave', '🎠 Carousel wave', 0, -42.3],
+    ['tower', '🌃 Look at the tower', 0, -74.5], ['carousel-wave', '🎠 Carousel wave', 0, -89.2],
     ['tree-hug', '🎄 Tree hug', 0, null], ['tree-photo', '📸 Photo & heart', 0, null],
     ['fireworks-hug', '🎆 Fireworks hug', 0, null], ['arch-photo', '📸 Photo under the arch', 0, 4.2],
     ['twirl', '💃 Twirl under the arch', 0, 1.2], ['highfive', '🙌 High five', 0, -44.8],
@@ -1069,8 +1069,8 @@ def main():
          "      walkTo({ syd: [via[0], m[0]], frk: [via[1], m[1]],   // separate lanes, never walk into each other",
          "      walkTo({ ...(window.__MP_ROLE === 'frank' ? { syd: [via[1], m[1]], frk: [via[0], m[0]] } : { syd: [via[0], m[0]], frk: [via[1], m[1]] }),   // MP: each identity on its authored side, lanes still separate"),
         ("carousel wave marks by identity",
-         "    walkTo({ syd: [[-1.1, -42.3]], frk: [[1.0, -42.3]], sydFace: PI, frkFace: PI,",
-         "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? 1.0 : -1.1, -42.3]], frk: [[window.__MP_ROLE === 'frank' ? -1.1 : 1.0, -42.3]], sydFace: PI, frkFace: PI,"),
+         "    walkTo({ syd: [[1.1, -89.2]], frk: [[-1.0, -89.2]], sydFace: 0, frkFace: 0,",
+         "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -1.0 : 1.1, -89.2]], frk: [[window.__MP_ROLE === 'frank' ? 1.1 : -1.0, -89.2]], sydFace: 0, frkFace: 0,"),
         ("booth heart marks by identity",
          "  walkTo({ syd: [[16.9, -7.9], [18.35, -7.85]], frk: [[16.9, -7.65], [17.9, -7.65], [18.35, -7.15]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the entry camera",
          "  walkTo(window.__MP_ROLE === 'frank'   // MP: Sydney companion on her authored bench side, Frank player on his\n"
