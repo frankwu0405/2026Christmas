@@ -9,18 +9,18 @@
   if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
   var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
   var LONG = [
-    { id:'cafe', place:'開心果咖啡', task:'先去喝杯開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
-    { id:'booth', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
-    { id:'sushi', place:'迴轉壽司', task:'轉幾盤壽司，順便扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
-    { id:'plush', place:'小狗玩偶屋', task:'去找那隻小狗', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
-    { id:'tea', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
-    { id:'bake', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
-    { id:'flowers', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
-    { id:'dine', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
-    { id:'tree', place:'大樹＋我們的角落', task:'去看那棵樹', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
-    { id:'film', place:'午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
-    { id:'hotpot', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
+    { id:'cafe', hint:'進門往左邊走，綠綠的招牌、聞得到開心果香那間', place:'開心果咖啡', task:'先去喝杯開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
+    { id:'booth', hint:'往右邊走，閃光燈會啪的一聲那裡', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
+    { id:'sushi', hint:'往左邊走，盤子轉呀轉那間', place:'迴轉壽司', task:'轉幾盤壽司，順便扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
+    { id:'plush', hint:'往左邊一直走，小狗在那邊等你', place:'小狗玩偶屋', task:'去找那隻小狗', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'fashion', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'tea', hint:'往右邊走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
+    { id:'bake', hint:'往左邊走，烤箱暖暖的味道那間', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
+    { id:'flowers', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
+    { id:'dine', hint:'往左邊走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
+    { id:'tree', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去看那棵樹', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
+    { id:'film', hint:'往午夜場走，聞得到爆米花香', place:'午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'hotpot', hint:'往右邊走，火鍋熱氣冒出來那間', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
   var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false };
@@ -32,6 +32,15 @@
     return list.filter(function(s){ return !s.mid || state.midnight; }); }
   function current(){ return stops().filter(function(s){ return !state.done[s.id]; })[0] || null; }
   function allDone(){ return state.mode && state.midnight && !current(); }
+  var nearSaid = {};
+  function syncGuide(){
+    var cur = current();
+    if (window.__town && __town.guide) __town.guide(cur && !state.pendingCheck ? cur.at : null);
+  }
+  function sayHint(prefix){
+    var cur = current(); if (!cur || !cur.hint) return;
+    frankSay((prefix || '') + cur.hint + '，跟著金色光點走就好');
+  }
 
   /* ---- Frank subtitle bar ---- */
   var sayEl = document.createElement('div'); sayEl.id = 'frank-say';
@@ -174,7 +183,7 @@
       if (!s) { main.innerHTML = '<div class="task">去看那棵樹吧</div>'; }
       else if (state.pendingCheck && !viewStop) {
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
-        opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); });
+        opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
       } else if (viewStop) {
         main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(s)+1) + ' 站</div>' +
           '<div class="place">' + s.place + '</div><div class="gold-line"></div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
@@ -184,6 +193,7 @@
         // default right column: ? only, next stop never revealed ahead
         main.innerHTML = '<div class="big-q">?</div><div class="kicker">下一站</div>' +
           '<div class="task guess">猜猜我們下一站<br>要去哪阿～</div>' +
+          (s.hint ? '<div class="clue-hint">✦ ' + s.hint + '<br><span>跟著門口的金色光點走</span></div>' : '') +
           (list.some(function(x){ return state.done[x.id]; }) ? '<div class="swipe-hint">↓ 滑動可以看去過的地方</div>' : '');
         {
           if (state.mode === 'long' || state.extended) {
@@ -217,7 +227,16 @@
   function choose(mode){
     state.mode = mode; save();
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
-    reveal();
+    reveal(); syncGuide();
+    if (!state.tutorial) { state.tutorial = 1; save();
+      // Frank tutorial right after he shows the card: light, his voice
+      frankSay('這張卡收好喔，上面不會直接寫去哪，線索都在裡面');
+      frankSay('左邊的點可以點，也可以上下滑，看我們去過的地方');
+      frankSay('點左邊紅紅那條就收起來，再點封面就打開');
+      frankSay('跟著線索和金色光點走就好，不用急，整條街都可以逛');
+      frankSay('一站玩完卡片會冒金色驚嘆號，點它看看下一站');
+    }
+    setTimeout(function(){ sayHint('第一站喔，'); }, 2600);
   }
   var goAt = 0;
   function go(s){ goAt = Date.now(); viewStop = null;
@@ -323,7 +342,7 @@
   var dwell = {};
   function markDone(id){
     if (state.done[id]) return;
-    state.done[id] = 1; state.pendingCheck = true; save(); viewStop = null; syncMini();
+    state.done[id] = 1; state.pendingCheck = true; save(); viewStop = null; syncMini(); syncGuide();
     var cur = current();
     if (allDone()) { state.pendingCheck = false; save(); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
@@ -338,6 +357,8 @@
     if (!state.mode || state.pendingCheck || !window.__town || !__town.pos) return;
     var p = __town.pos(), cur = current(); if (!cur || blocked() || Date.now() - goAt < 3000) return;
     var d = Math.hypot(p[0]-cur.at[0], p[2]-cur.at[1]);
+    syncGuide();
+    if (d < 15 && d > 7 && !nearSaid[cur.id]) { nearSaid[cur.id] = 1; frankSay('快到了，就是前面金色光點那間'); }
     if (d < 7) dwell[cur.id] = (dwell[cur.id] || 0) + 1;
     else if (dwell[cur.id] > 20 && d > 11) { dwell[cur.id] = 0;
       if (cur.id === 'tree' && !state.midnight) triggerMidnight(); else markDone(cur.id); }
@@ -350,7 +371,7 @@
   }
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
-    state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini();
+    state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini(); syncGuide();
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
@@ -424,7 +445,7 @@
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
     if (returning || state.handed) {
-      mini.classList.add('on'); syncMini();
+      mini.classList.add('on'); syncMini(); syncGuide();
       if (returning) { frankSay('歡迎再次回到聖誕小鎮');
         setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
       return;
@@ -433,10 +454,12 @@
     var p0 = __town.pos();
     if (p0[2] < 8) { waitCineThenHandover(); return; } // restored inside town: no replay of street intro
     // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
-    var t0 = performance.now(), DUR = 2300;
+    var t0 = performance.now(), DUR = 6800; // Frank: beginning pan way too fast — hold on couple, slow rotate, hold town
     if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
     (function camTick(now){
-      var k = Math.min(1, (now - t0) / DUR), e = k*k*(3-2*k);
+      var k = Math.min(1, (now - t0) / DUR);
+      var rk = Math.min(1, Math.max(0, (k * DUR - 1200) / 4600)); // 1.2s face couple, 4.6s rotate, 1s hold town
+      var e = rk*rk*(3-2*rk);
       var p = __town.pos(), cx = p[0], cz = p[2];
       var ang = Math.PI * e; // north of couple (facing them) -> south behind them (town ahead)
       var r = 4.6 + 2.2 * e;

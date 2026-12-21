@@ -135,7 +135,7 @@ body.touring .actb{min-height:36px}body.touring .actb.primary{min-height:40px}} 
 .actb.trayrow.primary{min-height:54px;font-size:14.5px}
 .actb.trayrow .ic{width:28px;height:28px;font-size:15px}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261221m">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261221n">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -174,7 +174,7 @@ setInterval(function(){ var l=document.getElementById('load');
 },5000);
 </script>
 <script src="memories/memories.js?v=33"></script>
-<script src="assets/invite/invite.js?v=20261221m"></script>
+<script src="assets/invite/invite.js?v=20261221n"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -199,7 +199,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261221m';  // reliable ?fresh: early clear invite/state/hint/unlock + stale-tab save latch; memories v33
+const BUILD = '20261221n';  // first-stop guidance + slower pan + hero veil + tutorial + card physics, on fresh-fix m; memories v33
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -246,6 +246,15 @@ async function _pumpDQ() { if (_DQ.busy) return; const job = _DQ.q.shift(); if (
     else job.res(await r);
   } catch (e) { job.rej(e); }
   _DQ.busy = false; await new Promise(r => requestAnimationFrame(r)); _pumpDQ(); }   // yield a frame between decodes
+/* Hero models first (Frank 2026-12-21: Sydney took too long, base placeholder
+   showed forever): start Sydney+Frank downloads + decoder NOW, before the
+   town build and prop fetches compete for bandwidth. The load veil stays up
+   until both heroes are actually applied (cap below so a dead network still
+   enters, with retry continuing behind the placeholder). */
+const HERO_LOAD = { sydney: false, frank: false, t0: performance.now() };
+fetchBuf('chars/sydney.glb').catch(() => {});
+fetchBuf('chars/frank.glb').catch(() => {});
+glbLoader().catch(() => {});
 /* Fetch + decoder first, enqueue ONLY the parse: network hangs happen outside
    the serial queue, so one stalled GLB cannot block Sydney/Frank/crew/props.
    Decode order is ready order, priority among ready jobs. Fresh loader per
@@ -257,7 +266,7 @@ async function loadGLB(url, prio = 5) {
     _DQ.q.push({ prio, res, rej, fn: () => {
       const l = new GLTFLoader(); l.setMeshoptDecoder(dec);
       const raw = l.parseAsync(buf.slice(0), url.split('?')[0].replace(/[^/]*$/, ''));
-      const cap = prio <= 1 ? 20000 : 10000;
+      const cap = prio <= 1 ? 45000 : 10000; // heroes: slow phone parse must not time out into placeholder-forever
       return { result: withTimeout(raw, cap, url),
         settle: Promise.race([raw.then(() => {}, () => {}),
           new Promise(r => setTimeout(r, cap + 30000))]) }; } });   // hard cap: a truly hung parse frees the serial slot at timeout+30 s instead of wedging every later GLB
@@ -4937,7 +4946,10 @@ function frame() {
     renderer.toneMappingExposure = 1.0 - .04 * t; scene.environmentIntensity = .55 - .13 * t;
     const d = CINE_PLAY.dim; if (d > 0) { renderer.toneMappingExposure *= 1 - .72 * d; scene.environmentIntensity *= 1 - .8 * d; hemi.intensity *= 1 - .75 * d; } }   // film on the auditorium screen: house lights down (the screen itself is not tone-mapped while it plays)
   renderer.render(scene, camera); _workMs = performance.now() - _now;   // CPU frame cost for the panel estimator's miss discriminator (skip callbacks return before here, keeping the last render's cost)
-  if (!frame.shown) { frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
+  if (!frame.shown && ((HERO_LOAD.sydney && HERO_LOAD.frank) || performance.now() - HERO_LOAD.t0 > 45000)) {
+    frame.shown = true; window.__townReady = 1; window.__beat('ready'); setTimeout(() => $('load').classList.add('off'), 150); }
+  else if (!frame.shown && performance.now() - (frame._beatAt || 0) > 2000) { frame._beatAt = performance.now();
+    window.__beat(HERO_LOAD.sydney ? 'Frank is on his way…' : 'Sydney is getting ready…'); }
   frames++; acc += Math.min(raw, .05);   // round29: decode hitch capped at the dt clamp (comment above always said >100ms hitches ignored, code counted them: one 200ms hitch/s demoted tier1->3 at perfect 72fps cadence, pop/DPR churn; sustained bound still reads ema50 and demotes)
   if (raw > .5) { frames = 0; acc = 0; GOV.slow = GOV.fast = 0; }   // tab return / long stall: the window is not a frame-time sample, never demote for it
   if (acc > 1) { const fps = frames / acc; if (SHOWFPS) $('fps').textContent = Math.round(fps) + ' fps';
@@ -5020,6 +5032,32 @@ window.__town = { scene, renderer, camera, MAT, info: () => ({ calls: renderer.i
   setMemLock: (v, src = 'mem') => { if (v) memLockSrc.add(src); else memLockSrc.delete(src); memLock = memLockSrc.size > 0;
     if (memLock) { joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; stick.classList.remove('on'); for (const k in keys) keys[k] = false; } } };
 
+/* Golden guide glow (Frank 2026-12-21): card clue alone left her lost.
+   Soft pulsing gold orb + ground ring at the CURRENT stop's door only;
+   invite.js sets/clears it (hidden while pendingCheck). No arrow, no
+   teleport: she still walks there herself. */
+{ const gc = document.createElement('canvas'); gc.width = gc.height = 128;
+  const gx = gc.getContext('2d'), grd = gx.createRadialGradient(64,64,2,64,64,62);
+  grd.addColorStop(0,'rgba(255,240,190,1)'); grd.addColorStop(.35,'rgba(240,200,110,.75)'); grd.addColorStop(1,'rgba(240,200,110,0)');
+  gx.fillStyle = grd; gx.fillRect(0,0,128,128);
+  const gtex = new THREE.CanvasTexture(gc);
+  const orb = new THREE.Sprite(new THREE.SpriteMaterial({ map: gtex, transparent: true, depthWrite: false, opacity: .9 }));
+  orb.scale.set(2.6, 2.6, 1); orb.visible = false; orb.renderOrder = 8; scene.add(orb);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.55, .78, 40),
+    new THREE.MeshBasicMaterial({ color: 0xf0c86e, transparent: true, opacity: .85, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -PI / 2; ring.visible = false; ring.renderOrder = 8; scene.add(ring);
+  let guideAt = null;
+  window.__town.guide = at => { guideAt = at;
+    orb.visible = ring.visible = !!at;
+    if (at) { const gx2 = at[0] > 20 ? at[0] : Math.sign(at[0] || 1) * 10.6; // door line, not inside the shop
+      orb.position.set(gx2, 2.5, at[1]); ring.position.set(gx2, .22, at[1]); } };
+  ANIM.push(T => { if (!guideAt) return;
+    const pu = .5 + .5 * Math.sin(T * 2.6);
+    orb.material.opacity = .55 + .4 * pu; const sc = 2.3 + .7 * pu; orb.scale.set(sc, sc, 1);
+    orb.position.y = 2.5 + .18 * Math.sin(T * 1.7);
+    ring.material.opacity = .45 + .45 * pu; const rs = 1 + .35 * pu; ring.scale.set(rs, rs, 1); });
+  window.__town.guideState = () => guideAt ? [orb.position.x, orb.position.z, orb.visible] : null;
+}
 /* ---------- people: Sydney (the player), Frank beside her, Frank's working replicas, Santa and the caroler ----------
    Models are in street/chars/ (meshopt copies of outfits/modeled, not simplified). They load after the town is up;
    until Sydney arrives the little placeholder walks for her. */
@@ -5568,7 +5606,7 @@ function loadHero(role, h, apply, fails = 0) { person(role, h).then(apply).catch
 /* Sydney */
 loadHero('sydney', 1.62, p => {
   for (const c of player.children) if (!(c.geometry && c.geometry.type === 'PlaneGeometry')) c.visible = false;
-  player.add(p.wrap); PEOPLE.sydney = p; });
+  player.add(p.wrap); PEOPLE.sydney = p; HERO_LOAD.sydney = true; });
 
 /* Frank walks a step behind her, on her left */
 const FR = { x: -1, z: 28, y: WALK, face: PI, stuck: 0, stuckTotal: 0, bestD: 1e9, p: null, vx: 0, vz: 0, sp: 0, lean: 0, spotI: 0, spotT: 0 };
@@ -5639,7 +5677,7 @@ function steerPoint(tx, tz, dt) {
 PEOPLE.resetLoco = p => { if (p) { p.phase = .25; p.hhPhase = .25; p.hhAmt = 0; p.locoW = { idle: 1, walk: 0, run: 0 }; p.latSp = 0; p.turnSp = 0; p._locoSettle = false; p._mpPrev = null; p._strideOn = false; p._netX = p._netZ = p._netF = 0; p._creepX = p._creepZ = p._creepF = 0; p._stillT = 0; p._strictX = undefined; p._strictZ = undefined; p._strictRy = undefined; } };
 PEOPLE.snap = mark => { const [x, z] = mark || frankSpot(), h = support(x, z, Y); FR.x = x; FR.z = z; FR.y = h ?? Y; FR.face = face; FR.stuck = 0; FR.stuckTotal = 0; FR.bestD = 1e9; FR.vx = FR.vz = FR.sp = 0; FR.hhSp = 0;
   FR.spotI = 0; FR.spotT = 0; FR.path = null; FR.detour = 0; PEOPLE.resetLoco(FR.p); };   // no stale follow-offset/path/stride from free roam
-loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);
+loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; HERO_LOAD.frank = true; scene.add(p.wrap);
   if (typeof tourOn === 'function' && tourOn() && tourI >= 0 && !tourWander) PEOPLE.snap(TOUR[tourI].frank);   // a late Frank lands on the tour mark, not the follow offset
   else PEOPLE.snap(); });
 function frankTick(dt) {
@@ -11010,15 +11048,15 @@ const CINE_SHOTS = {
      letterbox), west corner x -0.54, east facade x 0.70, arch sign
      centre (0.52,-0.41), couple lower-right foreground (0.65,-0.76).
      Title over the reveal, off for the hold. */
-  opening: { dur: 11.6, title: 'For Sydney and Frank', titleAt: [1.5, 5.0], keys: [
+  opening: { dur: 16.8, title: 'For Sydney and Frank', titleAt: [2.2, 7.3], keys: [ // Frank 2026-12-21: beginning pan way too fast — same path, 1.45x clock
     [0.0, 'follow', 'follow', 68, 0],
-    [1.7, [-4.6, 4.6, 16.8], [0.4, 3.0, -4], 70, .82],   // arc west off the couple: sign upper-centre, lane opening beyond, nobody clipped (signals x=+-4.75/z=7.5 are north of the lens path and below it by the next key)
-    [3.5, [-7.2, 11.5, 24.5], [1.2, 5.5, -22], 74, .95],   // pull back + rise, top-front: sign drops lower-right, lane takes the middle, red arcades frame both sides
-    [5.4, [-8.8, 16.5, 27.5], [3.0, 8.5, -40], 77, .95],   // establishing forms: carousel/tree centre-left, 101 entering upper centre-right, palms/lamps below the lens (tops y~8.7)
-    [7.0, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95],   // grand establishing: red buildings + central bright lane + town lights + Taipei 101 together (NDC in the header comment)
-    [8.2, [-9.4, 20.2, 29.0], [2.5, 12.0, -52], 79, .85],   // hold: slow arc/pan drift only, composition stays unmistakable
-    [9.8, [-4.8, 10.0, 22.0], [0, 3.0, 2.0], 72, .45],   // dolly back down toward the couple at the gate, sign re-centring; retimed round27: 8.4/10.0 keys peaked 12.5 m/s on the return leg, this peaks 10.0 (numeric)
-    [11.6, 'follow', 'follow', 68, 0] ] },
+    [2.5, [-4.6, 4.6, 16.8], [0.4, 3.0, -4], 70, .82],   // arc west off the couple: sign upper-centre, lane opening beyond, nobody clipped (signals x=+-4.75/z=7.5 are north of the lens path and below it by the next key)
+    [5.1, [-7.2, 11.5, 24.5], [1.2, 5.5, -22], 74, .95],   // pull back + rise, top-front: sign drops lower-right, lane takes the middle, red arcades frame both sides
+    [7.8, [-8.8, 16.5, 27.5], [3.0, 8.5, -40], 77, .95],   // establishing forms: carousel/tree centre-left, 101 entering upper centre-right, palms/lamps below the lens (tops y~8.7)
+    [10.2, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95],   // grand establishing: red buildings + central bright lane + town lights + Taipei 101 together (NDC in the header comment)
+    [11.9, [-9.4, 20.2, 29.0], [2.5, 12.0, -52], 79, .85],   // hold: slow arc/pan drift only, composition stays unmistakable
+    [14.2, [-4.8, 10.0, 22.0], [0, 3.0, 2.0], 72, .45],   // dolly back down toward the couple at the gate, sign re-centring; retimed round27: 8.4/10.0 keys peaked 12.5 m/s on the return leg, this peaks 10.0 (numeric)
+    [16.8, 'follow', 'follow', 68, 0] ] },
   /* Big tree photo: from the photo framing, orbit/pull back south-east
      and rise until couple + full tree + star share the portrait frame,
      hold the heart pose in the wide, settle back to the photo framing. */

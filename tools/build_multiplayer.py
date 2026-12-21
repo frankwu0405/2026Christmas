@@ -710,10 +710,10 @@ def main():
                    "loadHero('sydney', 1.62, p => {",
                    "loadHero(window.__MP_ROLE, window.__MP_ROLE === 'frank' ? 1.78 : 1.62, p => {")
     html = replace(html, "companion hero identity",
-                   "loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);",
+                   "loadHero('frank', 1.78, p => { FR.p = p; PEOPLE.frank = p; HERO_LOAD.frank = true; scene.add(p.wrap);",
                    "loadHero(window.__MP_ROLE === 'frank' ? 'sydney' : 'frank',"
                    " window.__MP_ROLE === 'frank' ? 1.62 : 1.78,"
-                   " p => { FR.p = p; PEOPLE.frank = p; scene.add(p.wrap);")
+                   " p => { FR.p = p; PEOPLE.frank = p; HERO_LOAD.frank = true; scene.add(p.wrap);")
     html = replace(
         html, "frankTick remote branch + reconnect grace",
         "function frankTick(dt) {\n  const p = FR.p; if (!p) return;",
