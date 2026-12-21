@@ -46,7 +46,7 @@
 
   /* ---- Frank subtitle bar ---- */
   var sayEl = document.createElement('div'); sayEl.id = 'frank-say';
-  sayEl.innerHTML = '<img alt="" src="' + BASE + 'frank-front-circle.png"><div class="who">Frank</div><div class="line"></div>';
+  sayEl.innerHTML = '<img alt="" src="' + BASE + 'frank-head-288.png"><div class="who">Frank</div><div class="line"></div>';
   document.body.appendChild(sayEl);
   var sayQueue = [], sayTimer = null;
   function blocked(){
@@ -76,7 +76,7 @@
   var root = document.createElement('div'); root.id = 'invite';
   root.innerHTML =
     '<div class="card"><div class="spine" role="button" tabindex="-1" aria-label="收起邀請卡" title="點左邊紅色收起"></div>' +
-    '<div class="face cover">' +
+    '<div class="leaf"><div class="face cover">' +
       '<div class="frame"></div><div class="frame2"></div>' +
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-tr" src="'+BASE+'gold-corner-scroll.svg">' +
       '<img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
@@ -87,7 +87,7 @@
       '<div class="names">Frank &amp; Sydney</div><div class="dec">DECEMBER 24</div>' +
       '<img class="holly" src="'+BASE+'holly-colour.svg">' +
       '<div class="tap">點一下打開</div>' +
-    '</div>' +
+    '</div><div class="cover-back"><div class="frame"></div><div class="frame2"></div><img class="seal" src="'+BASE+'gold-seal-FS.svg"></div></div>' +
     '<div class="face inside">' +
       '<div class="frame"></div>' +
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
@@ -100,7 +100,7 @@
     '</div></div>';
   document.body.appendChild(root);
   var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button';
-  mini.innerHTML = "You're<br>invited<span class=\"bang\">!</span><span class=\"ripple\"></span><span class=\"ripple r2\"></span>"; document.body.appendChild(mini);
+  mini.innerHTML = '<img class="mini-img" alt="" src="' + BASE + 'mini-card.png"><span class="bang">!</span><span class="ripple"></span><span class="ripple r2"></span>'; document.body.appendChild(mini);
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
   var viewStop = null; // done stop being revisited on card
@@ -133,7 +133,7 @@
         b.setAttribute('aria-pressed', selected ? 'true' : 'false');
         b.setAttribute('aria-label', done ? s.place + '，去過了，點一下看這一站' : '目前這一站');
       }
-      b.innerHTML = '<span class="tl-dot">' + (done ? '✓' : isCur ? '?' : '') + '</span>';
+      b.innerHTML = '<span class="tl-dot">' + (done ? '✓' : '') + '</span>';
       if (!future) {
         b.onpointerdown = function(){ b.classList.add('pressed'); };
         b.onclick = function(){
@@ -194,7 +194,7 @@
       } else {
         // Frank 2026-12-21: tell her the shop name, not where it is.
         // No guess-next-stop, no directions/glow: she wanders and finds it.
-        main.innerHTML = '<div class="kicker">下一站</div>' +
+        main.innerHTML = (state.midnight ? '<div class="mid-stamp">00:00</div>' : '') + '<div class="kicker">下一站</div>' +
           '<div class="place">' + s.place + '</div><div class="gold-line"></div>' +
           '<div class="task">' + s.task + '</div>' +
           (s.sub ? '<div class="sub">' + s.sub + '</div>' : '') +
@@ -233,23 +233,50 @@
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
     sayHint('第一站喔，'); // spoken guidance first, tutorial after
-    if (!state.tutorial) { state.tutorial = 1; save();
-      // Frank tutorial right after he shows the card: light, his voice
-      frankSay('這張卡收好喔，線索都在裡面，左邊的點可以點、也可以上下滑');
-      frankSay('點左邊紅紅那條合起來，點卡片外面就收小，隨時點它再打開');
-      frankSay('卡片會告訴你下一間店的名字，慢慢逛、自己找找看，不用急');
-      frankSay('一站玩完卡片會冒金色驚嘆號，點它看看下一站');
-    }
+    if (!state.tutorial) { state.tutorial = 1; save(); setTimeout(startTutorial, 1600); }
   }
+
+  var tutEl=document.createElement('div'); tutEl.id='invite-tut';
+  tutEl.innerHTML='<img alt="" src="'+BASE+'frank-head-288.png"><div class="who">Frank</div><div class="line"></div><div class="next"></div>';
+  document.body.appendChild(tutEl);
+  var TUT=[
+    ['下一站寫在這裡，在哪裡要自己找喔~',function(){return root.querySelector('.main .place')||root.querySelector('.main');}],
+    ['走過的地方會變成紅點，點一下就能回去看',function(){return root.querySelector('.timeline-wrap');}],
+    ['上下滑也可以翻頁',function(){return root.querySelector('.right');}],
+    ['點左邊這條紅邊，卡片就合起來',function(){return spine;}],
+    ['點卡片外面就收進口袋',function(){return root.querySelector('.card');}],
+    ['玩完一站這裡會亮金色驚嘆號，記得打開看~',function(){return mini;}]
+  ];
+  var tutStep=-1;
+  function tutClear(){document.querySelectorAll('.tut-ring').forEach(function(e){e.classList.remove('tut-ring');});}
+  function startTutorial(){ tutStep=0; showTut(); }
+  function showTut(){
+    tutClear();
+    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;return;}
+    var target=TUT[tutStep][1]();
+    tutEl.querySelector('.line').textContent=TUT[tutStep][0];
+    tutEl.querySelector('.next').textContent='點一下繼續 >  '+(tutStep+1)+' / 6';
+    tutEl.classList.add('on');
+    if(target){target.classList.add('tut-ring');var r=target.getBoundingClientRect();
+      var top=r.bottom+12; if(top+130>innerHeight) top=Math.max(12,r.top-142);
+      tutEl.style.left=Math.max(12,Math.min(innerWidth-352,r.left))+'px'; tutEl.style.top=top+'px';}
+  }
+  document.addEventListener('click',function(e){ if(tutStep>=0){ e.preventDefault(); e.stopPropagation(); tutEl.onclick(); } },true);
+  tutEl.onclick=function(){
+    if(tutStep===3){ flipClosed(); tutStep++; setTimeout(showTut,1350); tutEl.classList.remove('on'); tutClear(); return; }
+    if(tutStep===4){ closeCard(); tutStep++; setTimeout(showTut,2400); tutEl.classList.remove('on'); tutClear(); return; }
+    tutStep++; showTut();
+  };
   var goAt = 0;
   function go(s){ goAt = Date.now(); viewStop = null;
+    var delay = root.classList.contains('open') ? 1900 : 650;
     closeCard();
     var fade = document.getElementById('fade');
-    if (fade) fade.style.opacity = 1;
+    setTimeout(function(){ if (fade) fade.style.opacity = 1; }, delay - 190);
     setTimeout(function(){
       try { if (window.__town && __town.place) __town.place(s.at[0], s.at[1], s.at[2], s.at[3], null, s.frank, 5.2, s.lift || 0); }
       finally { if (fade) fade.style.opacity = 0; }
-    }, 190);
+    }, delay);
   }
   function syncMini(){ mini.classList.toggle('check', !!state.pendingCheck); }
   function reveal(){
@@ -267,18 +294,36 @@
   function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on','expand');
     setTimeout(function(){ root.classList.remove('expand'); }, 900);
     mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
-  function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open','rise','reveal'); mini.classList.add('on'); syncMini(); }
+  var closing=false; function closeCard(){ if(closing) return; closing=true; if(!root.classList.contains('on')){closing=false;mini.classList.add('on');syncMini();return;}
+    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');mini.classList.add('on');syncMini();};
+    if(root.classList.contains('open')){ flipClosed(); setTimeout(function(){root.classList.add('putaway');setTimeout(finish,520);},1300); }
+    else { root.classList.add('putaway'); setTimeout(finish,520); } }
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
-  function flipOpen(){
+
+  var leafEl=root.querySelector('.leaf'), flipAngle=0, flipVel=0, flipRaf=0;
+  function flipTo(target,dur){
+    cancelAnimationFrame(flipRaf);
+    var a0=flipAngle, v0=flipVel, t0=performance.now(), T=dur||1150;
+    function frame(now){
+      var k=Math.min(1,(now-t0)/T), h00=2*k*k*k-3*k*k+1, h10=k*k*k-2*k*k+k, h01=-2*k*k*k+3*k*k;
+      var d00=6*k*k-6*k, d10=3*k*k-4*k+1, d01=-6*k*k+6*k;
+      flipAngle=h00*a0+h10*T/1000*v0+h01*target;
+      flipVel=(d00*a0+d10*T/1000*v0+d01*target)/(T/1000);
+      leafEl.style.transform='rotateY('+flipAngle+'deg) translateZ('+(1+5*Math.sin(Math.abs(flipAngle)*Math.PI/180))+'px)';
+      if(k<1) flipRaf=requestAnimationFrame(frame); else {flipAngle=target;flipVel=0;leafEl.style.transform='rotateY('+target+'deg)';}
+    }
+    flipRaf=requestAnimationFrame(frame);
+  }
+  function flipOpen(){ flipTo(-180,1150);
     root.classList.remove('flipping-closed'); root.classList.add('open','flipping-open');
-    setTimeout(function(){ root.classList.remove('flipping-open'); }, 1200);
+    setTimeout(function(){ root.classList.remove('flipping-open'); }, 1300);
     spine.tabIndex = 0;
     if (!revealedOnce) { revealedOnce = true; reveal(); } else render({ scrollToCurrent:true });
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
   }
-  function flipClosed(){ root.classList.remove('open','reveal','flipping-open');
+  function flipClosed(){ flipTo(0,950); root.classList.remove('open','reveal','flipping-open');
     root.classList.add('flipping-closed');
-    setTimeout(function(){ root.classList.remove('flipping-closed'); }, 1000);
+    setTimeout(function(){ root.classList.remove('flipping-closed'); }, 1300);
     spine.tabIndex = -1; }
   root.querySelector('.cover').onclick = function(){
     if (root.classList.contains('open')) flipClosed(); else flipOpen();
@@ -345,7 +390,7 @@
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
     if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(); return; }
-    openCard(); setTimeout(function(){ if (root.classList.contains('on')) flipOpen(); }, 480); // expand closed cover first, then hinge flip
+    openCard(); setTimeout(function(){ if (root.classList.contains('on') && !closing) flipOpen(); }, 480); // expand closed cover first, then hinge flip
   };
 
   /* ---- completion: dwell near stop then leave (proxy; __invite.done hook for climax wiring) ---- */
@@ -359,7 +404,7 @@
     var cur = current();
     if (allDone()) { state.pendingCheck = false; save(); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
-      setTimeout(function(){ openCard(); root.classList.add('open'); setTimeout(showGrade, 900); }, 1200);
+      setTimeout(function(){ openCard(); flipOpen(); setTimeout(showGrade, 900); }, 1200);
     } else if (cur) {
       var prompts = ['都買到了嗎? 我們要前往下一站喽','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
@@ -400,7 +445,7 @@
     grade.classList.add('on');
     var qi = 0;
     function shell(inner){
-      grade.innerHTML = '<img class="head" src="'+BASE+'frank-front-circle.png"><div class="scallop"></div>' +
+      grade.innerHTML = '<img class="head" src="'+BASE+'frank-head-288.png"><div class="scallop"></div>' +
         '<div class="know">Frank 想知道</div>' + inner +
         '<img class="flake" style="left:16px" src="'+BASE+'gold-snowflake.svg"><img class="flake" style="right:16px" src="'+BASE+'gold-snowflake.svg">';
     }
@@ -439,10 +484,11 @@
      Camera faces couple -> auto-rotate showcase town -> code entry ->
      run zebra -> both feet far pavement -> zoom pan (opening cine) ->
      Frank hands card physically -> closed card rises from bottom edge. ---- */
+  function fontsReady(cb){ var done=false; var go=function(){if(!done){done=true;cb();}}; try{ Promise.all([document.fonts.load('62px "Great Vibes"'),document.fonts.load('16px "LXGW WenKai TC"')]).then(go); setTimeout(go,1800);}catch(e){go();} }
   function presentCard(){
-    state.handed = true; save();
+    state.handed = true; save(); fontsReady(function(){
     root.classList.add('on','rise'); document.body.classList.add('invite-open'); render();
-    setTimeout(function(){ root.classList.remove('rise'); }, 1250); // else flip shadow anim overrides rise, then rise replays
+    setTimeout(function(){ root.classList.remove('rise'); }, 1100); });
   }
   function handoverThenCard(){
     if (state.handed) { mini.classList.add('on'); syncMini(); return; }
