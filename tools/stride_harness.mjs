@@ -2848,5 +2848,34 @@ for (const [re, name] of [
   [/player\.position\.x = P\.x; player\.position\.z = P\.z; player\.rotation\.y = face/, 'STRICT2 Sydney visual lag re-set after actTick'],
 ]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
 
+// FROZEN-LEGS gate (Claude 2026-12-21, Frank "upon entry I'm spotting sliding
+// people"): a finished three.js fadeOut sets action.enabled=false and only
+// reset() re-enables it. crowdPlay skips reset() for walk/idle to keep the
+// stride phase, so every crowd person who stopped and walked again glided in
+// bind pose (cur='walk', walk disabled, idle weight 1-amp = 0). The sim gates
+// never saw it: __crowd.step() skips the mixer. Real three.js check here.
+for (const [re, name] of [
+  [/a\.time > 0\)\) a\.reset\(\);[^\n]*\n\s*else a\.enabled = true;/, 'FROZEN-LEGS crowdPlay re-enables walk/idle when keeping stride phase'],
+  [/const setWalk = \(\) => \{ if \(!e\.acts\.walk\) return; e\.acts\.walk\.enabled = true;/, 'FROZEN-LEGS setWalk keeps the walk action enabled'],
+]) { if (re.test(src)) console.log('PASS src drift guard:', name); else { failures++; console.log('FAIL src drift guard:', name); } }
+{ const THREE = await import(new URL('../street/lib/three.module.min.js', import.meta.url).href);
+  const root = new THREE.Object3D(); root.name = 'r';
+  const clip = n => new THREE.AnimationClip(n, 1, [new THREE.NumberKeyframeTrack('r.position[x]', [0, 1], [0, 1])]);
+  const mixer = new THREE.AnimationMixer(root);
+  const e = { acts: { walk: mixer.clipAction(clip('walk')), idle: mixer.clipAction(clip('idle')) }, cur: null, act: null };
+  // mirror of the crowdPlay leg-base branch as shipped (keep phase when time>0)
+  const fixed = /a\.time > 0\)\) a\.reset\(\);[^\n]*\n\s*else a\.enabled = true;/.test(src);
+  const play = (n, fade) => { if (e.cur === n) return; const a = e.acts[n];
+    if (e.cur) { const o = e.acts[e.cur]; o.weight = o.getEffectiveWeight(); o.fadeOut(fade); }
+    if (!(a.time > 0)) a.reset(); else if (fixed) a.enabled = true;
+    a.setLoop(THREE.LoopRepeat, Infinity); a.weight = 1; a.fadeIn(e.cur ? fade : 0).play(); e.cur = n; };
+  play('idle', 0); mixer.update(.1); play('walk', .03); for (let i = 0; i < 30; i++) mixer.update(1 / 60);
+  play('idle', .12); for (let i = 0; i < 60; i++) mixer.update(1 / 60);   // walk fade-out completes -> enabled=false
+  const disabledAfterStop = !e.acts.walk.enabled;
+  play('walk', .03); for (let i = 0; i < 10; i++) mixer.update(1 / 60);
+  const w = e.acts.walk.getEffectiveWeight();
+  if (disabledAfterStop && e.acts.walk.enabled && w > .9) console.log('PASS FROZEN-LEGS walk restarts after a completed fade-out (three.js mixer, weight ' + w.toFixed(2) + ')');
+  else { failures++; console.log(`FAIL FROZEN-LEGS walk after stop->walk: enabled=${e.acts.walk.enabled} weight=${w.toFixed(2)} (bind-pose glide)`); } }
+
 console.log(failures ? `\n${failures} FAIL` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
