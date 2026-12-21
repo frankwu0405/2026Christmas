@@ -64,7 +64,7 @@
   /* ---- card DOM ---- */
   var root = document.createElement('div'); root.id = 'invite';
   root.innerHTML =
-    '<div class="card"><div class="spine" role="button" tabindex="0" aria-label="收起邀請卡" title="點左邊紅色收起"></div>' +
+    '<div class="card"><div class="spine" role="button" tabindex="-1" aria-label="收起邀請卡" title="點左邊紅色收起"></div>' +
     '<div class="face cover">' +
       '<div class="frame"></div><div class="frame2"></div>' +
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-tr" src="'+BASE+'gold-corner-scroll.svg">' +
@@ -92,9 +92,10 @@
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
   var viewStop = null; // done stop being revisited on card
-  var tlScroll = 0; // preserved across presses: tapping never resets the list
+  var tlScroll = 0; var revealTimer = null; // preserved across presses: tapping never resets the list
   function render(ro){
     ro = ro || {};
+    if (!ro.animate) { root.classList.remove('reveal'); clearTimeout(revealTimer); }
     var list = stops(), cur = current();
     var wrap = root.querySelector('.timeline-wrap');
     var rows = root.querySelector('.timeline-rows');
@@ -114,7 +115,7 @@
       b.innerHTML = '<span class="tl-dot">' + (done ? '✓' : '') + '</span>' +
         '<span class="tl-text"><span class="tl-place">' + s.place + '</span>' +
         '<span class="tl-status">' + (done ? '去過了' : '下一站') + '</span></span>' +
-        (done ? '<span class="tl-action">再去一次 ›</span>' : '');
+        (done ? '<span class="tl-action">再去 ›</span>' : '');
       b.onclick = function(){
         // immediate pressed feedback, then plain re-render: no reanimation
         rows.querySelectorAll('.tl-row').forEach(function(x){ x.classList.remove('selected'); x.setAttribute('aria-pressed','false'); });
@@ -135,6 +136,10 @@
       opts.className = 'opts choice-opts';
       opt('長的', 'primary', function(){ choose('long'); }, '（大概一個多小時喔）');
       opt('短的', '', function(){ choose('short'); }, '（半小時左右，十二點一樣有喔）');
+    } else if (allDone() && viewStop) {
+      main.innerHTML = '<div class="kicker">去過了</div><div class="place">' + viewStop.place + '</div><div class="task">' + viewStop.task + '</div>';
+      opt('再去一次', 'primary', function(){ go(viewStop); });
+      opt('回來', '', function(){ viewStop = null; render(); });
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
@@ -173,7 +178,7 @@
       if (!wrap || wrap.style.display === 'none') return;
       if (ro.scrollToCurrent) {
         var el = rows.querySelector('.tl-row.current') || rows.querySelector('.tl-row.selected');
-        if (el) wrap.scrollTop = Math.max(0, el.offsetTop - wrap.clientHeight / 2 + el.offsetHeight / 2);
+        if (el) wrap.scrollTop = Math.max(0, el.offsetTop - wrap.offsetTop - wrap.clientHeight / 2 + el.offsetHeight / 2);
       } else {
         wrap.scrollTop = tlScroll;
       }
@@ -185,7 +190,7 @@
     reveal();
   }
   var goAt = 0;
-  function go(s){ goAt = Date.now();
+  function go(s){ goAt = Date.now(); viewStop = null;
     closeCard();
     var fade = document.getElementById('fade');
     if (fade) fade.style.opacity = 1;
@@ -195,22 +200,22 @@
     }, 190);
   }
   function syncMini(){ mini.classList.toggle('check', !!state.pendingCheck); }
-  var revealTimer = null;
   function reveal(){
     root.classList.remove('reveal'); void root.offsetWidth; root.classList.add('reveal');
     render({ animate:true, scrollToCurrent:true });
     clearTimeout(revealTimer);
-    revealTimer = setTimeout(function(){ root.classList.remove('reveal'); }, 1750);
+    revealTimer = setTimeout(function(){ root.classList.remove('reveal'); }, 2150);
   }
-  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render({ scrollToCurrent:true }); }
+  var cardOpenedOnce = false;
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(cardOpenedOnce ? {} : { scrollToCurrent:true }); cardOpenedOnce = true; }
   function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open','rise','reveal'); mini.classList.add('on'); syncMini(); }
-  var revealedOnce = false;
+  var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
   function flipOpen(){
-    root.classList.add('open');
+    root.classList.add('open'); spine.tabIndex = 0;
     if (!revealedOnce) { revealedOnce = true; reveal(); } else render();
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
   }
-  function flipClosed(){ root.classList.remove('open','reveal'); }
+  function flipClosed(){ root.classList.remove('open','reveal'); spine.tabIndex = -1; }
   root.querySelector('.cover').onclick = function(){
     if (root.classList.contains('open')) flipClosed(); else flipOpen();
   };
@@ -218,7 +223,10 @@
   spine.onclick = function(){ if (root.classList.contains('open')) flipClosed(); };
   spine.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spine.onclick(); } };
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
-  mini.onclick = function(){ revealedOnce = true; openCard(); root.classList.add('open'); /* ordinary reopen: no reanimation; pending clue reveals only on 看看 */ };
+  mini.onclick = function(){
+    if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(); return; }
+    openCard(); root.classList.add('open'); spine.tabIndex = 0;
+  };
 
   /* ---- completion: dwell near stop then leave (proxy; __invite.done hook for climax wiring) ---- */
   var dwell = {};
@@ -233,7 +241,7 @@
       var prompts = ['都買到了嗎? 我們要前往下一站喽','猜猜我們下一站要去哪阿~','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
     }
-    if (root.classList.contains('on')) reveal(); else render();
+    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render();
   }
   setInterval(function(){
     if (!state.mode || state.pendingCheck || !window.__town || !__town.pos) return;
@@ -253,7 +261,7 @@
     if (state.midnight) return;
     state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini();
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
-    if (root.classList.contains('on')) reveal(); else render();
+    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render();
   });
 
   /* ---- grade card ---- */
