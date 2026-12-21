@@ -261,15 +261,22 @@
     }, 400);
   }
   var cardOpenedOnce = false;
-  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on','expand');
+    setTimeout(function(){ root.classList.remove('expand'); }, 900);
+    mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
   function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open','rise','reveal'); mini.classList.add('on'); syncMini(); }
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
   function flipOpen(){
-    root.classList.add('open'); spine.tabIndex = 0;
+    root.classList.remove('flipping-closed'); root.classList.add('open','flipping-open');
+    setTimeout(function(){ root.classList.remove('flipping-open'); }, 1200);
+    spine.tabIndex = 0;
     if (!revealedOnce) { revealedOnce = true; reveal(); } else render({ scrollToCurrent:true });
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
   }
-  function flipClosed(){ root.classList.remove('open','reveal'); spine.tabIndex = -1; }
+  function flipClosed(){ root.classList.remove('open','reveal','flipping-open');
+    root.classList.add('flipping-closed');
+    setTimeout(function(){ root.classList.remove('flipping-closed'); }, 1000);
+    spine.tabIndex = -1; }
   root.querySelector('.cover').onclick = function(){
     if (root.classList.contains('open')) flipClosed(); else flipOpen();
   };
@@ -335,7 +342,7 @@
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
     if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(); return; }
-    openCard(); root.classList.add('open'); spine.tabIndex = 0;
+    openCard(); setTimeout(function(){ if (root.classList.contains('on')) flipOpen(); }, 480); // expand closed cover first, then hinge flip
   };
 
   /* ---- completion: dwell near stop then leave (proxy; __invite.done hook for climax wiring) ---- */

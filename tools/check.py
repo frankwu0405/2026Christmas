@@ -640,7 +640,7 @@ def main():
                          "approach dwell short, restored-in-band standing dwell longer, no spawn pop"),
                         ("if (P.z <= 3.6)",
                          "restore inside town never arms the opening, no mid-street ambush"),
-                        ("[7.0, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95]",
+                        ("[10.2, [-10.0, 21.0, 29.5], [2.0, 12.0, -50], 79, .95]",
                          "grand establishing key: top-front SE, lane centre, red buildings + Taipei 101 in frame")]:
         check(needle in src, f"street opener-v2: {why}", needle[:60])
     # Round27 cinematic invariants: east-crosswalk opening offset,
