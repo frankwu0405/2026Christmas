@@ -18,7 +18,7 @@
     { id:'bake', hint:'往左邊走，烤箱暖暖的味道那間', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
     { id:'flowers', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
     { id:'dine', hint:'往左邊走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
-    { id:'tree', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去看那棵樹', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
+    { id:'tree', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落坐一下', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
     { id:'film', hint:'往午夜場走，聞得到爆米花香', place:'午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
     { id:'hotpot', hint:'往右邊走，火鍋熱氣冒出來那間', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
@@ -171,8 +171,8 @@
     if (!state.mode) {
       main.innerHTML = '<div class="task">今天體力如何，想走長的還是短的行程呢?</div>';
       opts.className = 'opts choice-opts';
-      opt('長的', 'primary', function(){ choose('long'); }, '（大概一個多小時喔）');
-      opt('短的', '', function(){ choose('short'); }, '（半小時左右，十二點一樣有喔）');
+      opt('長的', 'primary', function(){ choose('long'); }, '（70-80分鐘喔）');
+      opt('短的', '', function(){ choose('short'); }, '（30分鐘，十二點一樣有喔）');
     } else if (allDone() && viewStop) {
       main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(viewStop)+1) + ' 站</div><div class="place">' + viewStop.place + '</div><div class="task">' + viewStop.task + '</div>';
       revisitOpts(viewStop);
@@ -182,7 +182,7 @@
       opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
     } else {
       var s = viewStop || cur;
-      if (!s) { main.innerHTML = '<div class="task">去看那棵樹吧</div>'; }
+      if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }
       else if (state.pendingCheck && !viewStop) {
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
         opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
@@ -199,19 +199,12 @@
           '<div class="task">' + s.task + '</div>' +
           (s.sub ? '<div class="sub">' + s.sub + '</div>' : '') +
           (list.some(function(x){ return state.done[x.id]; }) ? '<div class="swipe-hint">↓ 滑動可以看去過的地方</div>' : '');
-        {
-          if (state.mode === 'long' || state.extended) {
-            if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
-              if (window.__teleportBlocked && __teleportBlocked()) return;
-              stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
-              frankSay('累了吧~我們進入重頭戲吧');
-              var tree = LONG.filter(function(x){return x.id==='tree';})[0]; go(tree);
-            });
-          } else if (s.id !== 'tree' && !state.midnight) {
-            opt('還想逛', '', function(){
-              var ci = LONG.findIndex(function(x){return x.id===s.id;}); LONG.slice(0,ci).forEach(function(x){state.done[x.id]=1;}); state.extended = true; save(); frankSay('都聽你的~'); render({ scrollToCurrent:true });
-            });
-          }
+        // Frank 2026-12-21: no 累了 option for now (add later if needed).
+        // Extend stays her choice; it never marks unvisited stops done.
+        if (state.mode === 'short' && !state.extended && s.id !== 'tree' && !state.midnight) {
+          opt('還想逛', '', function(){
+            state.extended = true; save(); frankSay('都聽你的~'); render({ scrollToCurrent:true });
+          });
         }
       }
     }
