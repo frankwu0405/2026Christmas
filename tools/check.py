@@ -639,7 +639,7 @@ def main():
     # (ba missing comma soft-locked the wave), follow march uses the
     # snapshot yaw (lens-heading feedback spiralled the return target),
     # exit does not rewind settled zoom/lift actuals.
-    for needle, why in [("[2.9, [-6.2, 4.4, -36.8], [0.3, 3.4, -45], 68, .7],",
+    for needle, why in [("[2.9, [6.2, 4.4, -94.7], [-0.3, 3.4, -86.5], 68, .7],",
                          "carousel-wave wide key is a key, not member access (ba soft-lock)"),
                         ("bad-keys", "malformed cine key table refuses the shot, never throws in frame"),
                         ("const marchYaw = CINE_CAM.active && CINE_CAM.snap ? CINE_CAM.snap.yaw : yaw",
@@ -675,7 +675,7 @@ def main():
                          "round28 cinematic: comfort skip return peaks ~7.5 m/s, reduced motion never whips home"),
                         ("no cine keypress is a walk command",
                          "held key during browse/returning cannot rescue-cancel or walk off"),
-                        ("[2.3, [-4.2, 3.4, -36.2], [0.2, 3.2, -44.5], 67, .7]",
+                        ("[2.3, [4.2, 3.4, -95.3], [-0.2, 3.2, -87], 67, .7]",
                          "carousel comfortKeys keep both heads in frame"),
                         ("Math.max(zm.cutoff, cineSwell * 9000)",
                          "tower exterior swell opens bridge muffle"),
@@ -1380,12 +1380,24 @@ def main():
     # instanced-prop file tables: PROPS/PLUSH/MERCH entries carry bare filenames
     for f in set(re.findall(r"'([\w.-]+\.glb)'", src)):
         refs.add(f"assets/{f}")
+    # shop banners load via 'assets/' + bannerFile; tea pack planes via texPlane('*.png')
+    bm = re.search(r"bannerFile = \{([^}]*)\}", src)
+    if bm:
+        refs.update(f"assets/{f}" for f in re.findall(r"'([^']+)'", bm.group(1)))
+    refs.update(f"assets/tea/{f}" for f in re.findall(r"texPlane\('([^']+\.png)'", src))
+    refs.update(f"assets/tea/{f}" for f in re.findall(r"'(lightbox-[^']+\.png)'", src))
+    # invite card sub-assets are referenced from its own css/js, not src.html
+    for sub in ("invite.css", "invite.js"):
+        f = street / "assets/invite" / sub
+        if f.exists():
+            refs.update(f"assets/invite/{n}" for n in
+                        re.findall(r"([\w.-]+\.(?:svg|png|woff2))", f.read_text(encoding="utf-8")))
     missing = sorted(r for r in refs if not (street / r).exists())
     check(not missing, f"assets: all {len(refs)} referenced paths exist", "; ".join(missing))
     golden["refs"] = sorted(refs)
     # orphan assets (loaded by nobody) = dead weight or a dropped loader
-    on_disk = {f"assets/{p.name}" for p in (street / "assets").iterdir()}
-    orphans = sorted(on_disk - refs)
+    on_disk = {f"assets/{p.relative_to(street / 'assets')}" for p in (street / "assets").rglob("*") if p.is_file()}
+    orphans = sorted(r for r in on_disk - refs if not r.endswith((".txt", ".md")))   # licence/readme files are documentation, not dead weight
     (warn if orphans else ok)("assets: no orphan files in street/assets", "; ".join(orphans))
 
     # ---- 3. GLB inventory: every shipped GLB parses, clips/props inventoried ----
@@ -1516,6 +1528,33 @@ def main():
                         ("C.stopping", "audible stop fades out, no hard audio cut (stage B)"),
                         ("the ambient show is always on sale", "locked vault never soft-locks ticket window")]:
         check(needle in src, f"music zone: {why}", needle)
+
+    # Tea counter pack (Claude, 2026-12-21; provisional 半糖少冰): partitions seal the
+    # staff zone, counter/order marks/TEA_MENU labels unmoved, no new lights.
+    for needle, why in [("tea: 'tea/sign-fascia-1024x256.png'", "fascia replaces old banner"),
+                        ("['半糖少冰', '#155a3f'", "SIGNS fallback carries provisional name"),
+                        ("counter(sh, 6.0, -3.0, 2.6, '#c98e56', '#f4efe6', 1.05, .8, false)",
+                         "counter unmoved, pack colours, glow strip opted out"),
+                        ("[zc - len / 2 + .25, zc - 3.0], [zc + 2.6, zc + len / 2 - .25]",
+                         "partitions close both counter ends to the side walls"),
+                        ("BLK.push([...bx, zc - 3.0, zc + 2.6, WALK + 3.39, 6])",
+                         "header solid above the opening only"),
+                        ("texPlane('since-band-2048x160.png', 5.6, .44", "SINCE band over opening"),
+                        ("texPlane('counter-front-2048x384.png', 5.6, 1.05", "textured counter front"),
+                        ("{ lambert: true }", "counter front eats shop light (Lambert)"),
+                        ("texPlane('back-menu-1024x512.png', 2.8, 1.4, X(XS + DEEP - .06), WALK + 2.25",
+                         "back menu lowered clear of header"),
+                        ("'lightbox-a-pearl-512x1024.png', zc - 4.08", "south lightbox on partition"),
+                        ("'lightbox-b-pear-512x1024.png', zc + 3.87", "north lightbox on partition"),
+                        ("texPlane('standing-board-384x1024.png', .6, 1.6, X(XS + .07)",
+                         "standing board pressed to glass inside"),
+                        ("['清心福全 珍奶', '半糖少冰'", "TEA_MENU brand labels kept (Frank)"),
+                        ("walkTo({ syd: [[16.7, -52.6]], frk: [[16.7, -51.7]]",
+                         "hero order marks unmoved"),
+                        ("Frank pays NT$", "Frank still pays at the tea counter")]:
+        check(needle in src, f"tea counter: {why}", needle[:70])
+    check("qingxin-qiquan-banner" not in src,
+          "tea counter: old banner unreferenced (file kept per pack, orphan WARN expected)")
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
