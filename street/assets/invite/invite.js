@@ -23,7 +23,7 @@
     { id:'hotpot', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
-  var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null };
+  var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false };
   try { var saved = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null'); if (saved) state = Object.assign(state, saved); } catch (e) {}
   var returning = !!state.mode;
   function save(){ try { localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
@@ -88,7 +88,7 @@
     '</div></div>';
   document.body.appendChild(root);
   var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button';
-  mini.innerHTML = "You're<br>invited"; document.body.appendChild(mini);
+  mini.innerHTML = "You're<br>invited<span class=\"bang\">!</span><span class=\"ripple\"></span><span class=\"ripple r2\"></span>"; document.body.appendChild(mini);
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
   var viewStop = null; // done stop being revisited on card
@@ -97,13 +97,15 @@
     var tl = root.querySelector('.timeline');
     tl.className = 'timeline' + (state.mode ? ' solid' : '');
     var dots = root.querySelector('.dots'); dots.innerHTML = '';
-    if (state.mode) list.forEach(function(s, i){
+    var shown = state.mode ? list.filter(function(s){ return state.done[s.id] || (cur && s.id===cur.id && !state.pendingCheck); }).length : 0;
+    tl.style.bottom = 'auto'; tl.style.height = Math.max(0, (shown - 1) * 34) + 'px';
+    if (state.mode) list.filter(function(s){ return state.done[s.id] || (cur && s.id===cur.id && !state.pendingCheck); }).forEach(function(s, i){
       var d = document.createElement('button'); d.type = 'button';
       d.className = 'dot' + (state.done[s.id] ? ' done' : '') + (cur && s.id === cur.id ? ' current' : '');
-      d.style.top = (96 + (list.length === 1 ? 0 : i * (360 / Math.max(1, list.length - 1)))) + 'px';
+      d.style.top = (96 + i * 34) + 'px';
       d.style.animationDelay = (i * 0.08) + 's';
       d.setAttribute('aria-label', s.place);
-      if (state.done[s.id]) d.onclick = function(){ viewStop = s; render(); };
+      if (state.done[s.id] && !state.pendingCheck) d.onclick = function(){ viewStop = s; render(); };
       dots.appendChild(d);
     });
     var main = root.querySelector('.main'), opts = root.querySelector('.opts');
@@ -120,10 +122,15 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null }; save(); viewStop = null; render(); });
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; syncMini(); render(); });
     } else {
       var s = viewStop || cur;
       if (!s) { main.innerHTML = '<div class="task">去看那棵樹吧</div>'; return; }
+      if (state.pendingCheck && !viewStop) {
+        main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
+        opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); render(); });
+        return;
+      }
       main.innerHTML = '<div class="kicker">' + (viewStop ? '去過了' : '下一站') + '</div>' +
         '<div class="place">' + s.place + '</div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
         (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
@@ -131,7 +138,6 @@
         opt('再去一次', 'primary', function(){ go(s); });
         opt('回下一站', '', function(){ viewStop = null; render(); });
       } else {
-        opt('帶我去', 'primary', function(){ go(s); });
         if (state.mode === 'long' || state.extended) {
           if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
             stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
@@ -161,23 +167,24 @@
       finally { if (fade) fade.style.opacity = 0; }
     }, 190);
   }
-  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on','glow'); render(); }
-  function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open'); mini.classList.add('on'); }
+  function syncMini(){ mini.classList.toggle('check', !!state.pendingCheck); }
+  function reveal(){ root.classList.remove('reveal'); void root.offsetWidth; root.classList.add('reveal'); }
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(); }
+  function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open','rise','reveal'); mini.classList.add('on'); syncMini(); }
   root.querySelector('.cover').onclick = function(){
-    root.classList.add('open'); render();
+    root.classList.add('open'); reveal(); render();
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
   };
   root.querySelector('.close').onclick = closeCard;
-  mini.onclick = function(){ openCard(); root.classList.add('open'); };
+  mini.onclick = function(){ openCard(); root.classList.add('open'); if (state.pendingCheck) { /* clue revealed only on check tap inside */ } reveal(); };
 
   /* ---- completion: dwell near stop then leave (proxy; __invite.done hook for climax wiring) ---- */
   var dwell = {};
   function markDone(id){
     if (state.done[id]) return;
-    state.done[id] = 1; save(); viewStop = null;
-    mini.classList.add('glow'); setTimeout(function(){ mini.classList.remove('glow'); }, 600);
+    state.done[id] = 1; state.pendingCheck = true; save(); viewStop = null; syncMini();
     var cur = current();
-    if (allDone()) {
+    if (allDone()) { state.pendingCheck = false; save(); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
       setTimeout(function(){ openCard(); root.classList.add('open'); setTimeout(showGrade, 900); }, 1200);
     } else if (cur) {
@@ -187,7 +194,7 @@
     render();
   }
   setInterval(function(){
-    if (!state.mode || !window.__town || !__town.pos) return;
+    if (!state.mode || state.pendingCheck || !window.__town || !__town.pos) return;
     var p = __town.pos(), cur = current(); if (!cur || blocked() || Date.now() - goAt < 3000) return;
     var d = Math.hypot(p[0]-cur.at[0], p[2]-cur.at[1]);
     if (d < 7) dwell[cur.id] = (dwell[cur.id] || 0) + 1;
@@ -202,9 +209,9 @@
   }
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
-    state.midnight = true; state.done.tree = 1; save();
+    state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini();
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
-    mini.classList.add('glow'); render();
+    render();
   });
 
   /* ---- grade card ---- */
@@ -259,13 +266,75 @@
     askQ();
   }
 
-  /* ---- opening / return ---- */
+  /* ---- opening sequence (Frank 2026-12-21): card never appears at start.
+     Camera faces couple -> auto-rotate showcase town -> code entry ->
+     run zebra -> both feet far pavement -> zoom pan (opening cine) ->
+     Frank hands card physically -> closed card rises from bottom edge. ---- */
+  function presentCard(){
+    state.handed = true; save();
+    root.classList.add('on','rise'); document.body.classList.add('invite-open'); render();
+  }
+  function handoverThenCard(){
+    if (state.handed) { mini.classList.add('on'); syncMini(); return; }
+    var done = function(){ setTimeout(presentCard, 250); };
+    if (window.__town && __town.handover) __town.handover(done); else done();
+  }
   function boot(){
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
-    openCard();
-    if (returning) frankSay('歡迎再次回到聖誕小鎮');
-    if (returning) setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500);
+    if (returning || state.handed) {
+      mini.classList.add('on'); syncMini();
+      if (returning) { frankSay('歡迎再次回到聖誕小鎮');
+        setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
+      return;
+    }
+    if (!window.__town || !__town.pos) { setTimeout(boot, 600); return; }
+    var p0 = __town.pos();
+    if (p0[2] < 8) { waitCineThenHandover(); return; } // restored inside town: no replay of street intro
+    // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
+    var t0 = performance.now(), DUR = 2300;
+    if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
+    (function camTick(now){
+      var k = Math.min(1, (now - t0) / DUR), e = k*k*(3-2*k);
+      var p = __town.pos(), cx = p[0], cz = p[2];
+      var ang = Math.PI * e; // north of couple (facing them) -> south behind them (town ahead)
+      var r = 4.6 + 2.2 * e;
+      __town.cam(cx + Math.sin(ang) * r * .55, 1.7 + 1.5 * e, cz - Math.cos(ang) * r,
+                 cx, 1.15 + .8 * e, cz - 6 * e);
+      if (k < 1) requestAnimationFrame(camTick);
+      else { __town.cam(); if (__town.setMemLock) __town.setMemLock(false, 'invite-opening'); waitCodeThenZebra(); }
+    })(t0);
+  }
+  function waitCodeThenZebra(){
+    // code entry (memories veil) comes up after rotate; wait until it closes / unlocked / skipped
+    var sawVeil = false;
+    var iv = setInterval(function(){
+      var veil = document.querySelector('.mem-veil');
+      if (veil) { sawVeil = true; return; }
+      if (sawVeil || (window.MEM && MEM.unlocked) || document.querySelector('button[aria-label="打開回憶"]')) {
+        clearInterval(iv); clearTimeout(fallback); waitZebra();
+      }
+    }, 400);
+    var fallback = setTimeout(function(){ clearInterval(iv); if (!state.handed) waitZebra(); }, 90000);
+  }
+  function waitZebra(){
+    var iv = setInterval(function(){
+      if (!window.__town || !__town.pos) return;
+      var p = __town.pos();
+      if (state.handed) { clearInterval(iv); return; }
+      if (window.__act && (__act.run || __act.handhold)) return;
+      if (p[2] < 7.8 && Math.abs(p[0]) < 9) { // both feet on far pavement
+        clearInterval(iv);
+        if (window.__cine && !__cine.state().active && !__cine.state().seen) __cine.start('opening');
+        waitCineThenHandover();
+      }
+    }, 250);
+  }
+  function waitCineThenHandover(){
+    var iv = setInterval(function(){
+      if (window.__cine && __cine.state().active) return;
+      clearInterval(iv); handoverThenCard();
+    }, 400);
   }
   setTimeout(boot, 800);
   window.__invite = { state: state, done: markDone, say: frankSay, open: openCard, grade: showGrade,
