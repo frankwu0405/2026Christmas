@@ -181,7 +181,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261220bu';  // round36 integration (hands heroes/npc, cinematic, desktop-slide, venues, world) on round35 bl; memories v32
+const BUILD = '20261220bv';  // round36 integration (hands heroes/npc, cinematic, desktop-slide, venues, world) on round35 bl; memories v32
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -6667,12 +6667,12 @@ function crNeighbors(e, cb) {   // 3x3 cells cover >= 1.8 m in every direction; 
   for (const h of CR_HEROES) if (Math.abs(h.y - e.y) < 2.5) cb(h);
 }
 function crBlocked(e, mx, mz) {   // deadlock watchdog: sidestep detour; queues wait
-  if (e.qname || e.detourT > 0 || e.blockedT <= 1.15) return;
+  if (e.qname || e.detourT > 0 || e.blockedT <= (e.qRoute ? 5 : 1.15)) return;   // qRoute (dine leaver/rejoiner on its authored lane): wait like a member first -- the escalating detour (1.15-3.8 m) sent leavers wandering through the restaurant/street for minutes, the queue drained and the door area blobbed (Frank 2026-12-21); only a >5 s head-on deadlock earns one small sidestep below, never the escalation
   e.avSideT = 1.6;
   // repeated failure against the same obstacle escalates the detour radius and
   // commits to one side (a 1.15 m sidestep + side-flip oscillated along a counter
   // face forever once furniture became a wall; escalation reaches its end)
-  const rad = [1.15, 1.9, 2.8, 3.8][Math.min(e._detourN || 0, 3)];
+  const rad = e.qRoute ? 1.15 : [1.15, 1.9, 2.8, 3.8][Math.min(e._detourN || 0, 3)];   // qRoute sidestep stays lane-local
   const rx = mz, rz = -mx; let bestSide = 0, bestScore = 1e9;
   for (const fwd of [.3, 0, -.35]) {
     for (const side of [-(e.avSide || 1), e.avSide || 1]) {   // detour to the clearer side, not blindly alternating
@@ -6750,7 +6750,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   // (probeOff used to phase movers through counters/walls for ~1 m; queues just wait)
   if (d < e._pd - .05) { e._pd = d; e._ptT = 0; }
   else if ((e._ptT += dt) > 2.5) { if (!targetSolid && !e._onMark) {   // waiting for an occupied mark is not being stuck: no detour orbit
-        e.blockedT = Math.max(e.blockedT || 0, 1.16); crBlocked(e, dx / d, dz / d); } e._ptT = 0; e._pd = d; }   // no lateral detour away from a service mark inside the table collider: that was the waiter circling the table
+        e.blockedT = e.qRoute ? (e.blockedT || 0) + 2.5 : Math.max(e.blockedT || 0, 1.16); crBlocked(e, dx / d, dz / d); } e._ptT = 0; e._pd = d; }   // qRoute: brake-deadlock zeroes target so blockedT never accumulates in the brake branch -- count no-progress cycles here toward the 5 s sidestep   // no lateral detour away from a service mark inside the table collider: that was the waiter circling the table
   let mx = dx / d, mz = dz / d;
   if (e.detourT > 0) { e.detourT -= dt; const ddx = e.detourX - e.x, ddz = e.detourZ - e.z, dl = Math.hypot(ddx, ddz);
     if (dl < .25) e.detourT = 0; else { mx = ddx / dl; mz = ddz / dl; } }
@@ -6876,7 +6876,7 @@ function crMove(e, tx, tz, dt, sp = 1.05, arr = .09) {
   if (dt > 0) { e.avx = (nx - ox0) / dt; e.avz = (nz - oz0) / dt; e._avT = T; }
   if (step > 1e-4) { e.avHx = hx; e.avHz = hz; }
   if (target > .18 && e.moving < .09 && !onMark) { e.blockedT = (e.blockedT || 0) + dt; crBlocked(e, mx, mz); }
-  else e.blockedT = Math.max(0, (e.blockedT || 0) - dt * 2);
+  else if (!e.qRoute) e.blockedT = Math.max(0, (e.blockedT || 0) - dt * 2);   // qRoute blockedT is the watchdog's deadlock counter: brake-zeroed target would decay it faster than the 2.5 s cycles add it; arrival/target-change resets it
   return arr >= .2 && d - step < arr && !blocked;   // final marks finish in the creep branch above, on the mark at ~.03 m/s
 }
 /* NPC-AWARENESS-END */
@@ -6899,7 +6899,7 @@ function crSeqTick(e, dt) {
       : (e.kind === 'student' || e.kind === 'hipster') && e.sitAmt < .5 ? 'trayArm'   // baked cup in handR between window/bench/cafe: cradle it, walk swing sloshed it fore-aft
       : e.kind === 'security' ? 'carryBoth'   // flashlight L + radio R on the patrol leg, both cradled (trayArm left the flashlight arm swinging)
       : e.kind === 'clerk' && (e.m === 'streetwearclerk' || e.m === 'fashionclerk') ? 'showArmL' : null;   // garment stack carried between marks in handL
-      e.clipNow = null; done = crMove(e, s[1], s[2], dt, Math.min(s[3] || e.sp || 1.02, 1.12) * clamp(e.h / 1.76, .82, 1.05));   // authored 1.45 hurries read as scurry on the short cycle; speed scales with height (a 1.52 m walker at 1.0 m/s stepped 2.83/s)
+      e.clipNow = null; done = crMove(e, s[1], s[2], dt, Math.min(s[3] || e.sp || 1.02, 1.12) * clamp(e.h / 1.76, .82, 1.05), s[4] ?? .09);   // s[4]: authored lane waypoints pass through at .34 (street-walker parity); exact .09 arrival at a mark .64 m from a seated diner is brake-stalled forever by the .58 hard ring + .68 brake stop   // authored 1.45 hurries read as scurry on the short cycle; speed scales with height (a 1.52 m walker at 1.0 m/s stepped 2.83/s)
       if (!done && CR_GO_SKIP.has(e.kind)) {   // hoisted Set: the array literal allocated per go-step member per frame
         e.goT = (e.goT || 0) + dt;   // hero camping the mark: skip it after 8 s instead of stalling the loop forever (never queue-join approaches)
         let guardStep = false;   // never skip into a sit glide or an item pickup from metres away: wait for the hero to move instead
@@ -6976,7 +6976,7 @@ function crQueue(name, slots, o) {
 }
 function crJoin(Q, e) { if (Q.members.includes(e)) return;   // duplicate join (leave-seq fn + capacity loop) put one body in two slots, shuffling between them
   if (Q.members.length >= Q.slots.length) { if (e.qWait !== Q) { e.qWait = Q; e.qWaitT = T; } return; }   // capacity guard: extras would pile on the tail slot; qWaitT = arrival order for the freed slot
-  e.qname = Q.name; e.qState = 'in'; e.qDelay = 0; e.qWait = null; e.qViaI = 0; Q.members.push(e); }   // qViaI reset: a stale past-the-via index from the last cycle sent rejoiners straight at the slot through the rope   // rope lanes: inside-solid rule lets slots exit, nobody enters a solid
+  e.qname = Q.name; e.qState = 'in'; e.qDelay = 0; e.qWait = null; e.qRoute = false; if (Q._away === e) Q._away = null; e.qViaI = 0; Q.members.push(e); }   // qViaI reset: a stale past-the-via index from the last cycle sent rejoiners straight at the slot through the rope   // rope lanes: inside-solid rule lets slots exit, nobody enters a solid
 /* crew server reaction: slim copy clipHold + full model serveUntil (face head + ROLE_CLIP gesture);
    matches on home hx/hz so it still finds her after she walks to the machine */
 const crewServe = (hx, hz, head, dur = 2.6, clip = null) => {
@@ -7076,15 +7076,15 @@ function crQueueTick(dt) {
       if (head && Q.phaseT <= 0) {
         Q.phase = 'wait'; Q._serving = null;
         if (Q._keeper && Q.keeperBlank !== false) Q._keeper.propBlankT = 3.5;   // item lands in the head's hand now: keeper's baked twin goes away (dine bow hands over nothing: keeperBlank false, host props stay)
-        Q.members.shift(); head.qState = 'leaving'; head.noProbe = false; head.qname = null;   // leaving: probe + separation back on
+        Q.members.shift(); head.qState = 'leaving'; head.noProbe = false; head.qname = null; head.qRoute = Q.name === 'dine'; if (Q.name === 'dine') { Q._away = head; Q._awayT = 0; }   // one guest inside at a time: the bar stool is single, and a second leaver head-on in the interior lane ring-deadlocked at the host mark   // dine leaver on the authored leave/rejoin lane until crJoin: no detour wander (see crBlocked); other queues keep their detour rescue -- only dine's interior lane marks are diner-tight   // leaving: probe + separation back on
         Q.timer = Q.serve * R(.8, 1.3);
         crSeq(head, Q.leave(head), false);
         Q.members.forEach((m, i) => m.qDelay = i * .5);
       }
     } else {
-      Q.timer -= dt;
-      if (head && Q.timer <= 0 &&
-          Math.hypot(head.x - Q.slots[0][0], head.z - Q.slots[0][1]) < (Q.timer < -14 ? .4 : .18)) {   // grace .4: item must not appear in hand .65 m short of the counter
+      Q.timer -= dt; if (Q._away) Q._awayT = (Q._awayT || 0) + dt;   // dt-based failsafe clock (T only advances in the render loop)
+      if (head && Q.timer <= 0 && (!Q.serveGate || Q.serveGate()) &&
+          Math.hypot(head.x - Q.slots[0][0], head.z - Q.slots[0][1]) < (Q.timer < -14 ? .4 : .18)) {   // serveGate: dine head is called in only once the previous guest has rejoined the tail (90 s failsafe in the gate itself)   // grace .4: item must not appear in hand .65 m short of the counter
         Q.phase = 'serving'; Q.phaseT = Q.serveDur; Q._serving = head;   // identity for the qin-cancel above: head index alone shifts the wrong body after a splice
         if (Q.onServe) Q.onServe(head);   // server reacts NOW, head still here
       }
@@ -7093,9 +7093,14 @@ function crQueueTick(dt) {
       if (e.reactT > 0) { e.moving = 0; if (!e._shuffle) { e.avx = 0; e.avz = 0; } e.pose = null; e.clipNow = null; return; }   // never glide-shuffle while waving (av too: gait reads av, not moving)
       const [sx, sz] = Q.slots[Math.min(i, Q.slots.length - 1)];
       e.pose = null; e.clipNow = null;
+      const tgt = crQueueTarget(Q, e, sx, sz, i);
+      let settled = false;
       if (e.qDelay > 0) { e.qDelay -= dt; e.moving = 0; e.avx = 0; e.avz = 0; }   // shuffle-delay standstill: stale av fed neighbour prediction / gait clamp (round29)
-      else if (!crMove(e, ...crQueueTarget(Q, e, sx, sz, i), dt, .62)) { /* shuffling forward */ }
-      else { // settled: head faces the counter, everyone else faces the person ahead; empty-hand fidgets only (no LIFE clip in line)
+      else if (tgt[0] === sx && tgt[1] === sz && Math.hypot(e.x - sx, e.z - sz) < .05) {
+        e.moving = 0; e.avx = 0; e.avz = 0; e.vel = 0; settled = true; }   // on-slot deadband: true standstill, no creep-turn fighting the face-ahead turn every frame (that wobble walked members +-0.25 m off the line at low fps); displaced past .05, crMove walks them back with matched stride
+      else if (!crMove(e, tgt[0], tgt[1], dt, .62)) { /* shuffling forward */ }
+      else settled = true;
+      if (settled) { // settled: head faces the counter, everyone else faces the person ahead; empty-hand fidgets only (no LIFE clip in line)
         const ahead = i > 0 ? Q.slots[Math.min(i - 1, Q.slots.length - 1)] : Q.face;
         if (ahead) crFacePt(e, ahead[0], ahead[1], dt, 1.5);
         e.homeRy = e.ry;
@@ -8082,8 +8087,8 @@ function crowdTick(dt) {
     if (e.propBlankT > 0) e.propBlankT -= dt;
     if (e.tableCup && !e.seatAct) e.tableCup.visible = e.sitAmt > .5 && crDrawn(e) && e.clipNow !== 'sip' && e.clipNow !== 'coffee' && (!e.zone || e.zone.on);   // seq bench/cafe cup follows the drawn body (full or proxy), not only the full-model render loop
     if (e.qState === 'inside' && (e.insideT -= dt) <= 0 && QUEUES.dine) {
-      e.qin = 0; e.qState = 'leaving';
-      crSeq(e, [['go', -11.5, -57.7, .9], ['go', -10.6, -56.9, .95], ['go', -9.4, -56.9, 1.0], ['go', -9.4, -50.9, 1.05],
+      e.qin = 0; e.qState = 'leaving'; e.qRoute = true;
+      crSeq(e, [['go', -11.5, -57.7, .9, .34], ['go', -10.6, -56.9, .95, .34], ['go', -9.4, -56.9, 1.0, .34], ['go', -9.4, -50.9, 1.05, .34],
         ['fn', () => { crJoin(QUEUES.dine, e); e.seq = null; e.mode = 'queue'; }]], false);   // out the door, south outside the east rope, in through the south entry
     }
     if (e.tickFn) { e.tickFn(e, dt); continue; }   // bespoke routines (road crossers)
@@ -8712,20 +8717,20 @@ if (!NOCROWD) {
       waitLine: [-8.55, -51.4, 0, .85, .85, 0],   // capacity waiters east of the rope, folded (round37): old column x=-9.35 stood ON the exit/rejoin lane x=-9.4 (rank2 .35 m) beside the hero entry; new column clears lane/hero marks by .92 m+
       vias: [[-10.6, -50.95]],   // joined members enter through the south gap, never across the east rope
       keeperBlank: false, onServe: head => { Q._keeper = crewServe(-13.1, -59.35, head, 1.6, 'bow'); },   // host bows them in through the glass — no tray served 4.38 m through it; keeper assigned so the round27 freeze/tourHold hold extends his bow too (was unassigned: bow expired mid-freeze)
-      freeze: () => staffHeldQ('waiter', -13.1, -59.35) || !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),   // host held in the reserved dinner / heroes queueing: line waits, never orders at an empty stand; idling at the door must not starve it
+      serveGate: () => !Q._away || (Q._awayT || 0) > 90, freeze: () => staffHeldQ('waiter', -13.1, -59.35) || !!(window.__act && window.__act.state && window.__act.state.kind === 'queue'),   // host held in the reserved dinner / heroes queueing: line waits, never orders at an empty stand; idling at the door must not starve it
       // called in: reservation checked face-to-face at the podium (.88 m to
       // the geometry host mark), then seated at the southernmost remaining
       // bar stool (z=-53.7; the -54.7 stool is gone, the waiter's customer-
       // side wine/bill marks stand there) where the bartender serves them,
       // a real sit approached from the south-east clear of the table CIRC,
       // then out and rejoin the tail
-      leave: () => [['go', -11.5, -57.7, .85], ['go', -12.35, -58.9, .85],
+      leave: () => [['go', -11.5, -57.7, .85, .34], ['go', -12.35, -58.9, .85, .22],
         ['face', -13.1, -59.35, .4, null, 'chat'],
-        ['fn', e => crewServe(-13.1, -59.35, e, 2.4, 'order')], ['wait', 2.4, null, 'chat'],
-        ['go', -14.8, -57.8, .9], ['go', -16.7, -55.5, .9], ['go', -17.1, -54.35, .85],
-        ['sit', WALK + .82, -17.60, -53.7, -PI / 2], ['wait', 7, null, 'chat'],   // root back on the disc (centre -17.75): -17.82 put toe .249h 10-18 cm through the bar face x=-18.10 at every height, sole .56-.61 with no footrest (round40, sushi back-off parity)
-        ['stand', -17.1, -54.35], ['go', -16.7, -55.5, .9], ['go', -14.8, -57.8, .9], ['go', -11.5, -57.7, .95],
-        ['go', -10.6, -56.9, .95], ['go', -9.4, -56.9, 1.0], ['go', -9.4, -50.9, 1.05],   // south outside the east rope
+        ['fn', e => crewServe(-13.1, -59.35, e, 2.4, 'order')], ['wait', 1.8, null, 'chat'],
+        ['go', -14.55, -57.95, .9, .34], ['go', -16.7, -55.5, .9, .34], ['go', -17.1, -54.35, .85, .25],   // lane mark east of the old -14.8,-57.8: .64 m from the seated diner at (-15.37,-57.5) brake-stalled every leaver short of exact arrival; .93 m clear now, waypoint arrival on top
+        ['sit', WALK + .82, -17.60, -53.7, -PI / 2], ['wait', 5, null, 'chat'],   // root back on the disc (centre -17.75): -17.82 put toe .249h 10-18 cm through the bar face x=-18.10 at every height, sole .56-.61 with no footrest (round40, sushi back-off parity)
+        ['stand', -17.1, -54.35], ['go', -16.7, -55.5, .9, .34], ['go', -14.55, -57.95, .9, .34], ['go', -11.5, -56.9, .95, .34],   // return exits north of the entry lane (-11.5,-57.7 -> host): head-on with the next leaver at the door was the deadlock ring
+        ['go', -10.6, -56.9, .95, .34], ['go', -9.4, -56.9, 1.0, .34], ['go', -9.4, -50.9, 1.05, .34],   // south outside the east rope
         ['fn', e => { crJoin(Q, e); e.seq = null; e.mode = 'queue'; }]] });
     for (const [x, z] of slots) { const e = extra(G(), x, z, { ry: PI, mode: 'queue', kind: 'dineQueue', force: 1 }); crJoin(Q, e); }   // queue tag is e.qname (crJoin); e.q is seat-pose quaternions
   }
