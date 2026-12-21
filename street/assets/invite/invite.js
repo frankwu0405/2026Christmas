@@ -82,9 +82,10 @@
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
       '<div class="in-head">今天的約會</div><div class="in-line"></div><img class="in-flake" src="'+BASE+'gold-snowflake.svg">' +
       '<img class="holly-red" src="'+BASE+'holly-red-line.svg">' +
-      '<div class="main"></div>' +
-      '<div class="timeline-wrap" aria-label="去過的地方"><div class="timeline-rows"></div></div>' +
-      '<div class="opts"></div>' +
+      '<div class="page">' +
+        '<div class="timeline-wrap" aria-label="去過的地方"><div class="timeline-rows"></div></div>' +
+        '<div class="right"><div class="main"></div><div class="opts"></div></div>' +
+      '</div>' +
     '</div></div>';
   document.body.appendChild(root);
   var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button';
@@ -92,6 +93,7 @@
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
   var viewStop = null; // done stop being revisited on card
+  var confirmGo = false; // 再去一次 in-place confirm, fixed position
   var tlScroll = 0; var revealTimer = null; // preserved across presses: tapping never resets the list
   function render(ro){
     ro = ro || {};
@@ -110,18 +112,18 @@
       b.className = 'tl-row' + (done ? ' done' : '') + (isCur ? ' current' : '') +
         (selected ? ' selected' : '') + (i === 0 ? ' first' : '') + (i === shown.length - 1 ? ' last' : '');
       b.setAttribute('aria-pressed', selected ? 'true' : 'false');
-      b.setAttribute('aria-label', s.place + (done ? '，去過了，點一下可以再去一次' : '，下一站'));
+      b.setAttribute('aria-label', done ? s.place + '，去過了，點一下可以再去一次' : '下一站');
       if (ro.animate) b.style.animationDelay = (i * 0.07) + 's';
-      b.innerHTML = '<span class="tl-dot">' + (done ? '✓' : '') + '</span>' +
-        '<span class="tl-text"><span class="tl-place">' + s.place + '</span>' +
-        '<span class="tl-status">' + (done ? '去過了' : '下一站') + '</span></span>' +
-        (done ? '<span class="tl-action">再去 ›</span>' : '');
+      b.innerHTML = '<span class="tl-dot">' + (done ? '' : '?') + '</span>' +
+        '<span class="tl-text"><span class="tl-place">' + (done ? s.place.replace('／', '／<br>') : '?') + '</span></span>';
+      b.onpointerdown = function(){ b.classList.add('pressed'); };
       b.onclick = function(){
-        // immediate pressed feedback, then plain re-render: no reanimation
+        // pale-gold press feedback, right column fade only: no replay
         rows.querySelectorAll('.tl-row').forEach(function(x){ x.classList.remove('selected'); x.setAttribute('aria-pressed','false'); });
         b.classList.add('selected','pressed'); b.setAttribute('aria-pressed','true');
-        viewStop = done ? s : null;
-        render();
+        viewStop = (done && !(viewStop && viewStop.id === s.id)) ? s : null;
+        confirmGo = false;
+        render({ fadeRight:true });
       };
       rows.appendChild(b);
     });
@@ -131,15 +133,28 @@
       var b = document.createElement('button'); b.type = 'button'; b.className = 'opt ' + (cls||'');
       b.innerHTML = label + (small ? '<small>' + small + '</small>' : ''); b.onclick = fn; opts.appendChild(b); return b;
     }
+    function revisitOpts(s){
+      // fixed-position button area: confirm swaps in place, no layout push
+      if (confirmGo) {
+        var q = document.createElement('div'); q.className = 'confirm-q';
+        q.textContent = '要回去' + s.place + '嗎?'; opts.appendChild(q);
+        opt('好', 'primary', function(){ confirmGo = false; go(s); });
+        opt('先不要', '', function(){ confirmGo = false; render({ fadeRight:true }); });
+      } else {
+        opt('再去一次', 'primary', function(){ confirmGo = true; render({ fadeRight:true }); });
+        var hint = document.createElement('div'); hint.className = 'revisit-hint';
+        hint.textContent = '← 點左邊回到目前這一站'; opts.appendChild(hint);
+      }
+    }
+    if (ro.fadeRight) { [main,opts].forEach(function(el){ el.classList.remove('fade-swap'); void el.offsetWidth; el.classList.add('fade-swap'); }); }
     if (!state.mode) {
       main.innerHTML = '<div class="task">今天體力如何，想走長的還是短的行程呢?</div>';
       opts.className = 'opts choice-opts';
       opt('長的', 'primary', function(){ choose('long'); }, '（大概一個多小時喔）');
       opt('短的', '', function(){ choose('short'); }, '（半小時左右，十二點一樣有喔）');
     } else if (allDone() && viewStop) {
-      main.innerHTML = '<div class="kicker">去過了</div><div class="place">' + viewStop.place + '</div><div class="task">' + viewStop.task + '</div>';
-      opt('再去一次', 'primary', function(){ go(viewStop); });
-      opt('回來', '', function(){ viewStop = null; render(); });
+      main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(viewStop)+1) + ' 站</div><div class="place">' + viewStop.place + '</div><div class="task">' + viewStop.task + '</div>';
+      revisitOpts(viewStop);
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
@@ -150,14 +165,16 @@
       else if (state.pendingCheck && !viewStop) {
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
         opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); });
-      } else {
-        main.innerHTML = '<div class="kicker">' + (viewStop ? '去過了' : '下一站') + '</div>' +
+      } else if (viewStop) {
+        main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(s)+1) + ' 站</div>' +
           '<div class="place">' + s.place + '</div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
           (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
-        if (viewStop) {
-          opt('再去一次', 'primary', function(){ go(s); });
-          opt('回下一站', '', function(){ viewStop = null; render({ scrollToCurrent:true }); });
-        } else {
+        revisitOpts(s);
+      } else {
+        // default right column: ? only, next stop never revealed ahead
+        main.innerHTML = '<div class="big-q">?</div><div class="kicker">下一站</div>' +
+          '<div class="task guess">猜猜我們下一站要去哪阿～</div>';
+        {
           if (state.mode === 'long' || state.extended) {
             if (s.id !== 'tree' && !state.midnight) opt('累了', '', function(){
               stops().forEach(function(x){ if (x.id !== 'tree' && !x.mid) state.done[x.id] = 1; }); save();
@@ -177,8 +194,10 @@
     requestAnimationFrame(function(){
       if (!wrap || wrap.style.display === 'none') return;
       if (ro.scrollToCurrent) {
-        var el = rows.querySelector('.tl-row.current') || rows.querySelector('.tl-row.selected');
-        if (el) wrap.scrollTop = Math.max(0, el.offsetTop - wrap.offsetTop - wrap.clientHeight / 2 + el.offsetHeight / 2);
+        // opens at bottom: ? row sits in lower third of the column
+        var el = rows.querySelector('.tl-row.current') || rows.querySelector('.tl-row.selected') || rows.querySelector('.tl-row:last-child');
+        if (el) wrap.scrollTo({ top: Math.max(0, el.offsetTop - wrap.offsetTop - wrap.clientHeight * 2 / 3 + el.offsetHeight / 2),
+          behavior: ro.smooth ? 'smooth' : 'auto' });
       } else {
         wrap.scrollTop = tlScroll;
       }
@@ -201,18 +220,23 @@
   }
   function syncMini(){ mini.classList.toggle('check', !!state.pendingCheck); }
   function reveal(){
-    root.classList.remove('reveal'); void root.offsetWidth; root.classList.add('reveal');
-    render({ animate:true, scrollToCurrent:true });
+    // new completion: smooth-scroll timeline to bottom first (0.4s),
+    // then gold light writes the new row + right column emerges
+    root.classList.remove('reveal');
+    render({ animate:true, scrollToCurrent:true, smooth:true });
     clearTimeout(revealTimer);
-    revealTimer = setTimeout(function(){ root.classList.remove('reveal'); }, 2150);
+    revealTimer = setTimeout(function(){
+      void root.offsetWidth; root.classList.add('reveal');
+      revealTimer = setTimeout(function(){ root.classList.remove('reveal'); }, 2150);
+    }, 400);
   }
   var cardOpenedOnce = false;
-  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render(cardOpenedOnce ? {} : { scrollToCurrent:true }); cardOpenedOnce = true; }
+  function openCard(){ document.body.classList.add('invite-open'); root.classList.add('on'); mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
   function closeCard(){ document.body.classList.remove('invite-open'); root.classList.remove('on','open','rise','reveal'); mini.classList.add('on'); syncMini(); }
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
   function flipOpen(){
     root.classList.add('open'); spine.tabIndex = 0;
-    if (!revealedOnce) { revealedOnce = true; reveal(); } else render();
+    if (!revealedOnce) { revealedOnce = true; reveal(); } else render({ scrollToCurrent:true });
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
   }
   function flipClosed(){ root.classList.remove('open','reveal'); spine.tabIndex = -1; }
@@ -241,7 +265,7 @@
       var prompts = ['都買到了嗎? 我們要前往下一站喽','猜猜我們下一站要去哪阿~','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
     }
-    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render();
+    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   }
   setInterval(function(){
     if (!state.mode || state.pendingCheck || !window.__town || !__town.pos) return;
@@ -261,7 +285,7 @@
     if (state.midnight) return;
     state.midnight = true; state.done.tree = 1; state.pendingCheck = true; save(); syncMini();
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
-    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render();
+    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
 
   /* ---- grade card ---- */
