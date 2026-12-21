@@ -179,7 +179,7 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
     } else {
       var s = viewStop || cur;
       if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }
@@ -227,7 +227,7 @@
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
     sayHint('第一站喔，'); // spoken guidance first, tutorial after
-    if (!state.tutorialDone) setTimeout(startTutorial, 1600);
+    if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (!state.tutorialDone) setTimeout(startTutorial, 1600);
   }
 
   var tutEl=document.createElement('div'); tutEl.id='invite-tut';
@@ -241,9 +241,9 @@
     ['點卡片外面就收進口袋',function(){return root.querySelector('.card');}],
     ['玩完一站這裡會亮金色驚嘆號，記得打開看~',function(){return mini;}]
   ];
-  var tutStep=-1;
+  var tutStep=-1, tutBusy=false, tutStarting=false;
   function tutClear(){document.querySelectorAll('.tut-ring').forEach(function(e){e.classList.remove('tut-ring');});}
-  function startTutorial(){ if(sayTimer||sayQueue.length){setTimeout(startTutorial,700);return;} tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save();return;} showTut(); }
+  function startTutorial(){ if(tutStep>=0) return; if(sayTimer||sayQueue.length){ if(!tutStarting){tutStarting=true; setTimeout(function(){tutStarting=false; startTutorial();},700);} return; } tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save();return;} showTut(); }
   function showTut(){
     tutClear();
     if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save();return;}
@@ -255,14 +255,14 @@
       var top=r.bottom+12; if(top+130>innerHeight) top=Math.max(12,r.top-142);
       tutEl.style.left=Math.max(12,Math.min(innerWidth-352,r.left))+'px'; tutEl.style.top=top+'px';}
   }
-  document.addEventListener('click',function(e){ if(tutStep>=0){ e.preventDefault(); e.stopPropagation();
+  document.addEventListener('click',function(e){ if(tutStep>=0){ e.preventDefault(); e.stopPropagation(); if(tutBusy) return;
     var target=TUT[tutStep][1](); var hit=tutEl.contains(e.target)||(target&&target.contains(e.target));
     if(tutStep===4) hit=tutEl.contains(e.target)||e.target===root; // outside card teaches put-away
     if(!hit){ tutEl.classList.remove('tut-shake'); void tutEl.offsetWidth; tutEl.classList.add('tut-shake'); return; }
     tutEl.onclick(); } },true);
   tutEl.onclick=function(){
-    if(tutStep===3){ flipClosed(); tutStep++; state.tutorialStep=tutStep; save(); setTimeout(showTut,1350); tutEl.classList.remove('on'); tutClear(); return; }
-    if(tutStep===4){ closeCard(); tutStep++; state.tutorialStep=tutStep; save(); setTimeout(showTut,2400); tutEl.classList.remove('on'); tutClear(); return; }
+    if(tutStep===3){ flipClosed(); tutStep++; state.tutorialStep=tutStep; save(); tutBusy=true; setTimeout(function(){tutBusy=false; showTut();},1350); tutEl.classList.remove('on'); tutClear(); return; }
+    if(tutStep===4){ closeCard(); tutStep++; state.tutorialStep=tutStep; save(); tutBusy=true; setTimeout(function(){tutBusy=false; showTut();},2400); tutEl.classList.remove('on'); tutClear(); return; }
     tutStep++; state.tutorialStep=tutStep; save(); showTut();
   };
   var goAt = 0;
@@ -499,7 +499,7 @@
     if (returning || state.handed) {
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
-      if (returning && !state.tutorialDone && state.mode) setTimeout(startTutorial,2500);
+      if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (returning && !state.tutorialDone && state.mode && state.tutorialStep > 0) setTimeout(function(){ openCard(); flipOpen(); setTimeout(startTutorial,900); },2500);
       if (returning) { frankSay('歡迎再次回到聖誕小鎮');
         setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
       return;
