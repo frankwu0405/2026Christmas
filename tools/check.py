@@ -1947,6 +1947,18 @@ def main():
         check(hook in src, f"hooks: window.{hook} present")
 
     # ---- optional tiers ----
+    for needle, why in [("inspect-takeout", "bag take-out inside bag inspection only"),
+                        ("bagsDist < 3.2 && !bagsFloor", "pick bags up only next to the bags"),
+                        ("ticketPlace()", "ticket rows at box office/usher only"),
+                        ("putBackPlace(prop)", "put-back at its own shelf/counter/shop"),
+                        ("extraPlace(prop, b)", "holding extras shop/Frank-local"),
+                        ("LOCKERS.forEach(lockerBank)", "two paid locker banks"),
+                        ("locker: ACT.locker || null", "locker contents persist"),
+                        ("Store bags & things — Frank pays NT$50", "locker deposit Frank pays")]:
+        check(needle in src, f"street localize: {why}", needle[:60])
+    check("outbag:" not in src, "street localize: no drawer out-of-bag rows")
+    check(src.count("id: 'atrium'") == 1 and src.count("id: 'arch'") == 1,
+          "street localize: exactly two lockers")
     if a.exec_:
         import subprocess, tempfile
         mod = re.search(r'<script type="module">(.*?)</script>\s*</body>', src, re.S).group(1)

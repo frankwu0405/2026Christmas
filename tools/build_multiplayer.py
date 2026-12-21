@@ -821,9 +821,9 @@ def main():
                    "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;")
     html = replace(html, "hand-over buttons gated together",
                    "for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
-                   "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label) continue;",
+                   "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label || prop.userData.twoHands || !frankBeside(3.2)) continue;",
                    "for (const prop of locked || window.__MP_PEER ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) {\n"
-                   "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label) continue;")
+                   "    if (BAG_PROPS().includes(prop) || prop === DYN.ticket || prop === DYN.cafeCupF || !prop.userData.label || prop.userData.twoHands || !frankBeside(3.2)) continue;")
     # Holding extras together: only the local hero's own edible/trash exits
     # (Drink/Eat/Throw away, second hand included) — Show/Pay/share stay gated.
     html = replace(html, "holding-extra local exits together",
@@ -1130,8 +1130,8 @@ def main():
         "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }")
     html = replace(
         html, "set bags down together is instant",
-        "  if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>",
-        "  if (!locked && frkBagSide()) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () => window.__MP_PEER\n"
+        "  if (!locked && frkBagSide() && !inAuditorium() && !(P.x > -44 && P.x < -29 && ((P.z > -82.5 && P.z < -79.9) || (P.z > -69.1 && P.z < -66.5)))) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>",
+        "  if (!locked && frkBagSide() && !inAuditorium() && !(P.x > -44 && P.x < -29 && ((P.z > -82.5 && P.z < -79.9) || (P.z > -69.1 && P.z < -66.5)))) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () => window.__MP_PEER\n"
         "    ? (setBagsDown(), ACT.bagsAside = false, say2('Bags down here · 先放這裡'), refreshAct())   // together: down beside the partner, no puppet proc\n"
         "    :")
     html = replace(
@@ -1170,8 +1170,8 @@ window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSk
         "seqSkipEl.onclick = () => { SFX.ui(); const on = !ACT.skip; setSkip(on);"
         " if (window.__mpSeqControl && !!ACT.skip === on) window.__mpSeqControl('skip', on); }; }")   # skip AND unskip broadcast, only when the toggle took
     html = replace(html, "ticket put-back hidden together (dead button)",
-                   "  if (!locked && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&",
-                   "  if (!locked && !window.__MP_PEER && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&")
+                   "  if (!locked && ticketPlace() && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&",
+                   "  if (!locked && ticketPlace() && !window.__MP_PEER && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&")
     html = replace(html, "throw-away own walk together",
                    "      ...(support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));",
                    "      ...(!window.__MP_PEER && support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));"
