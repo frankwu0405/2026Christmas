@@ -9,17 +9,17 @@
   if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
   var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
   var LONG = [
-    { id:'cafe', hint:'進門往左邊走，綠綠的招牌、聞得到開心果香那間', place:'開心果咖啡', task:'先去喝杯開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
+    { id:'cafe', hint:'進門往左邊走，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'坐下來點開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
     { id:'booth', hint:'往右邊走，閃光燈會啪的一聲那裡', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
-    { id:'sushi', hint:'往左邊走，盤子轉呀轉那間', place:'迴轉壽司', task:'轉幾盤壽司，順便扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
-    { id:'plush', hint:'往左邊一直走，小狗在那邊等你', place:'小狗玩偶屋', task:'去找那隻小狗', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'sushi', hint:'往左邊走，盤子轉呀轉那間', place:'迴轉壽司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
+    { id:'plush', hint:'往左邊一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
     { id:'fashion', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
     { id:'tea', hint:'往右邊走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
     { id:'bake', hint:'往左邊走，烤箱暖暖的味道那間', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
     { id:'flowers', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
     { id:'dine', hint:'往左邊走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
     { id:'tree', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落坐一下', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
-    { id:'film', hint:'往午夜場走，聞得到爆米花香', place:'午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'film', hint:'往午夜場走，聞得到爆米花香', place:'星光影城 · 午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
     { id:'hotpot', hint:'往右邊走，火鍋熱氣冒出來那間', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
@@ -31,7 +31,7 @@
   function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
     if (state.mode === 'short' && state.extended) list = LONG.slice();
     return list.filter(function(s){ return !s.mid || state.midnight; }); }
-  function current(){ return stops().filter(function(s){ return !state.done[s.id]; })[0] || null; }
+  function current(){ var c = stops().filter(function(s){ return !state.done[s.id]; })[0] || null; window.__inviteCurrentId = c && c.id; return c; }
   function allDone(){ return state.mode && state.midnight && !current(); }
   var nearSaid = {};
   function syncGuide(){
@@ -179,7 +179,7 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false }; save(); viewStop = null; tlScroll = 0; syncMini(); render(); });
     } else {
       var s = viewStop || cur;
       if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }
@@ -227,7 +227,7 @@
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
     sayHint('第一站喔，'); // spoken guidance first, tutorial after
-    if (!state.tutorial) { state.tutorial = 1; save(); setTimeout(startTutorial, 1600); }
+    if (!state.tutorialDone) setTimeout(startTutorial, 1600);
   }
 
   var tutEl=document.createElement('div'); tutEl.id='invite-tut';
@@ -243,10 +243,10 @@
   ];
   var tutStep=-1;
   function tutClear(){document.querySelectorAll('.tut-ring').forEach(function(e){e.classList.remove('tut-ring');});}
-  function startTutorial(){ tutStep=0; showTut(); }
+  function startTutorial(){ if(sayTimer||sayQueue.length){setTimeout(startTutorial,700);return;} tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save();return;} showTut(); }
   function showTut(){
     tutClear();
-    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;return;}
+    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save();return;}
     var target=TUT[tutStep][1]();
     tutEl.querySelector('.line').textContent=TUT[tutStep][0];
     tutEl.querySelector('.next').textContent='點一下繼續 >  '+(tutStep+1)+' / 6';
@@ -255,11 +255,15 @@
       var top=r.bottom+12; if(top+130>innerHeight) top=Math.max(12,r.top-142);
       tutEl.style.left=Math.max(12,Math.min(innerWidth-352,r.left))+'px'; tutEl.style.top=top+'px';}
   }
-  document.addEventListener('click',function(e){ if(tutStep>=0){ e.preventDefault(); e.stopPropagation(); tutEl.onclick(); } },true);
+  document.addEventListener('click',function(e){ if(tutStep>=0){ e.preventDefault(); e.stopPropagation();
+    var target=TUT[tutStep][1](); var hit=tutEl.contains(e.target)||(target&&target.contains(e.target));
+    if(tutStep===4) hit=tutEl.contains(e.target)||e.target===root; // outside card teaches put-away
+    if(!hit){ tutEl.classList.remove('tut-shake'); void tutEl.offsetWidth; tutEl.classList.add('tut-shake'); return; }
+    tutEl.onclick(); } },true);
   tutEl.onclick=function(){
-    if(tutStep===3){ flipClosed(); tutStep++; setTimeout(showTut,1350); tutEl.classList.remove('on'); tutClear(); return; }
-    if(tutStep===4){ closeCard(); tutStep++; setTimeout(showTut,2400); tutEl.classList.remove('on'); tutClear(); return; }
-    tutStep++; showTut();
+    if(tutStep===3){ flipClosed(); tutStep++; state.tutorialStep=tutStep; save(); setTimeout(showTut,1350); tutEl.classList.remove('on'); tutClear(); return; }
+    if(tutStep===4){ closeCard(); tutStep++; state.tutorialStep=tutStep; save(); setTimeout(showTut,2400); tutEl.classList.remove('on'); tutClear(); return; }
+    tutStep++; state.tutorialStep=tutStep; save(); showTut();
   };
   var goAt = 0;
   function go(s){ if (window.__teleportBlocked && __teleportBlocked()) return false; goAt = Date.now(); viewStop = null;
@@ -495,6 +499,7 @@
     if (returning || state.handed) {
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
+      if (returning && !state.tutorialDone && state.mode) setTimeout(startTutorial,2500);
       if (returning) { frankSay('歡迎再次回到聖誕小鎮');
         setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
       return;
@@ -503,10 +508,10 @@
     var p0 = __town.pos();
     if (p0[2] < 8) { window.__inviteOpening = false; waitCineThenHandover(); return; } // restored inside town: no replay of street intro
     // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
-    var t0 = performance.now(), DUR = 10400; // Frank: stay longer on Sydney+Frank, slow rotate, hold town; password only after rotation done
+    var t0 = performance.now(), DUR = 10400, rotSkip=false; var skipRot=function(){rotSkip=true;}; addEventListener('pointerdown',skipRot,{once:true}); // Frank: stay longer on Sydney+Frank, slow rotate, hold town; password only after rotation done
     if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
     (function camTick(now){
-      var k = Math.min(1, (now - t0) / DUR);
+      var k = rotSkip ? 1 : Math.min(1, (now - t0) / DUR);
       var rk = Math.min(1, Math.max(0, (k * DUR - 3200) / 5600)); // 3.2s face couple, 5.6s rotate, 1.6s hold town
       var e = rk*rk*(3-2*rk);
       var p = __town.pos(), cx = p[0], cz = p[2];
