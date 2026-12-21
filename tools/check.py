@@ -1556,6 +1556,35 @@ def main():
     check("qingxin-qiquan-banner" not in src,
           "tea counter: old banner unreferenced (file kept per pack, orphan WARN expected)")
 
+    # Cross-shop shared rules (Claude pack 2026-12-21, shared layer):
+    # inShop interior gate, bouquet refund take-back, warm refusal,
+    # idempotent completion handover. Applied to flowers/tea/bags/plush
+    # + Santa first; other shops migrate in their own packs.
+    for needle, why in [("const inShop = key =>", "shared inShop(key) interior gate helper"),
+                        ("XS + (_inShopLatch[key] ? .15 : .3)", "threshold+0.3 m enter, 0.15 m hysteresis leave"),
+                        ("P.z >= sh.z0 && P.z <= sh.z1", "own shop z-range: no neighbour-shop buttons"),
+                        ("inShop('flowers')", "flower spots gated by inShop"),
+                        ("inShop('tea')", "tea spots gated by inShop"),
+                        ("inShop('bags')", "bag spots gated by inShop"),
+                        ("inShop('plush')", "plush spots gated by inShop"),
+                        ("好啦先不買，錢退回來了 · NT$880 refunded", "bouquet refund caption, human wording"),
+                        ("staffPose(c, 'holdReach', .6, 1.2)", "florist reaches out to take the bouquet back"),
+                        ("staffPlace(c, item, [17.55, WALK + 1.08, -60.55], .3)", "bouquet returned to the counter vase, never vanishes"),
+                        ("if (!paid || ACT.held.get(item)?.person === PEOPLE.sydney) return [];",
+                         "unpaid cancel free, hers already = no take-back/no refund"),
+                        ("const warmRefusal = (c, line) =>", "shared warm-refusal helper"),
+                        ("Ho ho～人好多，我們往樹那邊站 · Let’s step over by the tree", "Santa crowded: warm line + next step"),
+                        ("欸你手都滿了啦，先放一個", "hands-full refusal in Frank's tone"),
+                        ("const handoverDone = (id, ready = true) =>", "idempotent completion handover helper"),
+                        ("_handoverDone.has(id)", "no double inviteDone on revisit/double done"),
+                        ("handoverDone('flowers', ACT.held.get(item)?.person === PEOPLE.sydney)",
+                         "flowers tick only when bouquet in her hand"),
+                        ("handoverDone('tea', paid && ACT.held.get(DYN.teaCup)?.person === PEOPLE.sydney)",
+                         "tea tick only when paid cup in her hand")]:
+        check(needle in src, f"cross-shop: {why}", needle[:70])
+    check("refundCaption(880)" not in src,
+          "cross-shop: bouquet refund no longer uses the generic refund caption")
+
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
               for k in ("BLK", "CIRC", "GBLK", "CAMBLK", "DECKS", "GROUND", "BLD", "SPOTS2")}
