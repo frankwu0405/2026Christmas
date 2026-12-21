@@ -1732,7 +1732,7 @@ def main():
     # corner, staff half-door (player-only BLK, teacher passes), class-time
     # NPC exclusion, teacher two-hand box + leave line, and completion only
     # when Frank has paid NT$880 AND the box is back in Sydney's hands.
-    for needle, why in [("const BAKE_CAM = [0.43, 0.32, 3.2]", "island camera inside, NE of the trays"),
+    for needle, why in [("const BAKE_CAM = [0.3, 0.32, 3.4]", "island camera inside, NE, Frank in portrait frame"),
                         ("const APRON_CAM = [PI, .22, 3.4]", "apron camera from the south, aprons in frame"),
                         ("cam: APRON_CAM", "apron walks share APRON_CAM"),
                         ("spot(-13.0, -40.9, WALK, 2.4, '🍓 看看蛋糕'", "cake spot at the window corner"),
@@ -1826,8 +1826,8 @@ def main():
                          "paid bouquet handover clears put-back (no silent NT$880 loss)"),
                         ("boxed = her baked cookies, not shelf stock",
                          "boxed cookie box clears put-back"),
-                        ("() => refundCaption(65)",
-                         "paid tea put-back refunds per cup NT$65"),
+                        ("() => refundCaption(65, DYN.teaCup)",
+                         "paid tea put-back refunds per cup NT$65, partial-aware"),
                         ("then join the queue",
                          "Etoile queue-tail hands-full refusal names blocker"),
                         ("then go in the booth",
@@ -1862,16 +1862,16 @@ def main():
                          "orn till hands-full inside orn only"),
                         ("listen ? '🎵 Hands full' : '🎅 Hands full'",
                          "roamer hands-full refusal spot exists"),
-                        ("() => nearRoamer() && !(sydFreeOrPocket() && frkObserverOrPocket())",
-                         "roamer refusal same gate, hides when hands free"),
+                        ("() => nearRoamer() && nearestRoamer() && !(sydFreeOrPocket() && frkObserverOrPocket())",
+                         "roamer refusal same gate + nearest-only, hides when hands free"),
                         ("arrivedOrCancel('sydney', m[0][0], m[0][1])",
                          "roamer Sydney arrival guard"),
                         ("arrivedOrCancel('frank', m[1][0], m[1][1], '等 Frank 過來 · Wait for Frank', 2.0)",
                          "roamer Frank arrival guard, 2.0 tolerance"),
-                        ("() => refundCaption(80))",
-                         "chestnuts paid put-back refunds NT$80 on placed"),
-                        ("() => refundCaption()));   // through the rope-lane east entry",
-                         "vendor cocoa paid put-back refund, no invented price"),
+                        ("() => refundCaption(80, DYN.chestnuts))",
+                         "chestnuts paid put-back refunds NT$80 on placed, partial-aware"),
+                        ("() => refundCaption(null, DYN.vendorCup)));   // through the rope-lane east entry",
+                         "vendor cocoa paid put-back refund, no invented price, partial-aware"),
                         ("const frankOtherFloor = () => Math.abs((FR.y ?? Y) - Y) > 2.2",
                          "show other-floor check matches approachFrankSteps"),
                         ("if (frankOtherFloor()) { say2('等 Frank 過來 · Wait for Frank'); return false; }",
@@ -1879,6 +1879,21 @@ def main():
                         ("if (frankOtherFloor()) { say2('等 Frank 過來 · Wait for Frank'); return; }",
                          "globe shake refuses other-floor Frank")]:
         check(needle in src, f"overnight1222b: {why}", needle[:70])
+    # Overnight camera/cosmetics batch 2026-12-22 (batch 3): authored cams
+    # inside the glass, show-refusal drawer, nearest roamer refusal,
+    # partial-aware refund captions (amounts unchanged).
+    for needle, why in [("cam: [-.45, .22, 3.6]", "wardrobe pickup cam north inside glass"),
+                        ("cam: [-.55, .24, 3.6]", "snow globe cam north inside glass"),
+                        ("const nearestRoamer = () =>", "nearest-roamer refusal dedupe"),
+                        ("d === od && role === 'santa'", "roamer tie-break exactly one refusal"),
+                        ("沒吃完也全額退", "partially-eaten put-back caption honest, amount unchanged"),
+                        ("label: '🎟️ Show Frank', info: true", "ticket show refusal keeps drawer"),
+                        ("label: '🔮 Shake the snow globe', info: true", "globe shake refusal keeps drawer"),
+                        ("label: '👕 秀一下 Show it', frankOk: true, info: true", "wardrobe show refusal keeps drawer")]:
+        check(needle in src, f"overnight1222c: {why}", needle[:70])
+    check(src.count("info: true, fn: () => showSeq(") >= 18,
+          "overnight1222c: every show/try/hug extra keeps drawer on refusal",
+          str(src.count("info: true, fn: () => showSeq(")))
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
