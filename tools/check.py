@@ -857,6 +857,16 @@ def main():
                         ("dropping a file/URL dragged from another window/tab onto the letterbox",
                          "round42 cinematic: drop-navigation root recorded")]:
         check(needle in src, f"street round42-cinematic: {why}", needle[:60])
+    # Frank 2026-12-21 tree-NPC removal: the tree photo spot's two subjects
+    # (+-0.58, -54.7) and photographer (0, -51.6) stood centre-frame in
+    # front of the couple's Photo & heart marks and blocked the session;
+    # the arch photo spot stays so the town keeps its photo life.
+    check("[0, -54.7," not in src and "[0, -51.6]" not in src,
+          "street tree-npcs: no stationed photo pair/photographer in front of the big tree")
+    check("[0, 1.7, [[0, 5.3], [-1.7, 4.7], [1.7, 4.7]]]" in src,
+          "street tree-npcs: arch photo spot kept (town not depopulated)")
+    check("'tree-photo': { dur: 5.6, flashAt: 3.4, flashPos: [2.3, 1.75, -52.4], keys:" in src,
+          "street tree-npcs: tree-photo cine keys/flash unchanged, kind-hold dropped with the pair")
     # Round26 venues invariants: BASALT PARK on the showtimes board (no
     # invented time), shop-row music muffle eases at the row ends, half-
     # refund captions not swallowed by a dangling else, re-sit mid-film
