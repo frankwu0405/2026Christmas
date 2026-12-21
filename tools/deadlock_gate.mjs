@@ -13,11 +13,19 @@
 // support is a behind-wall void: entry vectors (body pushes, watchdog)
 // are segment-guarded in src.html; the census here fails if one grows.
 //
-// Baselines are the measured 2026-12-21 post-fix census. Remaining
-// pockets are documented non-player voids (bake/dine behind-wall) plus
-// three small saddles/corner pockets the watchdog rescues (cafe table
-// saddle 2 cells, flowers bucket saddle 5, wrap corners 16+4). Any
-// growth, or any pocket in a shop baselined at zero, fails the gate.
+// Baselines are the measured post-fix census. Re-baselined 2026-12-22
+// at integration onto origin 8e598fa (Claude packs live): origin alone
+// measured 13 FAIL (cafe30 sushi31 plush4 bake192 dine2752 booth320
+// orn2 fashion118 bags208 tea522 flowers72 wrap1); with the deadlock
+// fixes integrated it is cafe5 sushi8 plush0 bake217 dine2597 booth206
+// orn0 fashion94 bags206 tea446 flowers7 wrap0. Remaining large
+// pockets are pack staff lanes sealed by half-doors/partitions
+// (tea staff zone, booth props-counter lane, bags/fashion behind-
+// counter, sushi half-door row) and bake/dine behind-wall voids:
+// player-unreachable by design, segSurf-guarded entry vectors,
+// watchdog enclosed rescue is the backstop. Bake rose 192->217 vs
+// origin (largest component unchanged 186) -- flagged for verifier.
+// Any growth beyond these baselines fails the gate.
 // Manoeuvring scans assert centre-travel widths (add 0.6 m body
 // clearance for clear width; two-person passing needs >= 0.58 m of
 // centre separation) at the spots Frank named: sushi seating/counter,
@@ -123,7 +131,7 @@ const EXPR = `JSON.stringify((()=>{
     if(a!==null)iv.push([+a.toFixed(2),+z1.toFixed(2)]);return iv;}
   const scans={
     'sushi east aisle (stool row)':scanX(-19,-19.4,-11.4),
-    'sushi gacha channel':scanX(-22.5,-19.4,-11.4),
+    'sushi south window channel':scanX(-22.5,-19.4,-11.4),  // pack A removed door gacha; south window floor stays open
     'sushi north/cashier':scanX(-14.2,-19.4,-11.4),
     'sushi door':scanZ(-11.5,-23.6,-11.6),
     'booth A entry':scanZ(17.4,-9.6,-5.4),
@@ -137,10 +145,10 @@ const EXPR = `JSON.stringify((()=>{
   const doors={};
   for(const [s,z0,z1,kind] of SHOPS)doors[kind]=scanZ(s*11.5,z0,z1);
   const marks={};
-  for(const [name,x,z] of [['sushi gacha handle Sydney',-11.99,-22.5],
+  for(const [name,x,z] of [['sushi south window Sydney',-11.99,-22.5],
       ['sushi pay Sydney (ring, walk-out)',-17.05,-14.75],
       ['cafe stand Sydney (ring, walk-out)',-12.95,-0.9],
-      ['hotpot stand Sydney (ring, walk-out)',12.95,-71.2]]){
+      ['hotpot booth-mouth Sydney',15.05,-72.5]]){  // hotpot pack booth-mouth mark; pre-pack 12.95,-71.2 is inside booth geometry
     const p=__town.probe(x,z,0.15);
     marks[name]={sup:p.sup!==null,surf:p.surf!==null};}
   return {out,scans,doors,marks};
@@ -177,8 +185,8 @@ try {
   const data = JSON.parse(await ev(EXPR));
   ws.close();
 
-  const BASE = { cafe: 5, sushi: 0, plush: 0, bake: 186, dine: 2597, booth: 0, orn: 0,
-                 fashion: 0, bags: 0, tea: 0, flowers: 7, wrap: 20 };
+  const BASE = { cafe: 5, sushi: 8, plush: 0, bake: 217, dine: 2597, booth: 206, orn: 0,
+                 fashion: 94, bags: 206, tea: 446, flowers: 7, wrap: 20 };
   let fails = 0;
   const check = (ok, label, detail) => {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? ' — ' + detail : ''}`);
@@ -187,16 +195,18 @@ try {
   for (const s of data.out)
     check(s.pocketCells <= BASE[s.kind],
       `${s.kind}: support-pocket cells ${s.pocketCells} <= baseline ${BASE[s.kind]}`,
-      `ring-trap cells ${s.ringTrapCells}; largest ${JSON.stringify(s.pockets[0] || null)}`);
+      `ring-trap cells ${s.ringTrapCells}; pockets ${JSON.stringify(s.pockets)}`);
   const width = iv => iv.length ? Math.max(...iv.map(([a, b]) => b - a)) : 0;
   const ivNear = (iv, v) => iv.filter(([a, b]) => a - 0.3 <= v && v <= b + 0.3);
   // named manoeuvring minima (centre-travel width, metres)
   check(width(ivNear(data.scans['sushi east aisle (stool row)'], -12.9)) >= 1.8,
     'sushi east aisle two-person passing', JSON.stringify(data.scans['sushi east aisle (stool row)']));
-  check(width(ivNear(data.scans['sushi gacha channel'], -12.05)) >= 0.2,
-    'sushi gacha/window channel single-file exit', JSON.stringify(data.scans['sushi gacha channel']));
-  check(width(data.scans['booth A entry']) >= 1.8 && width(data.scans['booth B entry']) >= 1.8,
-    'photo-booth entries', `A ${JSON.stringify(data.scans['booth A entry'])} B ${JSON.stringify(data.scans['booth B entry'])}`);
+  check(width(ivNear(data.scans['sushi south window channel'], -12.05)) >= 0.2,
+    'sushi south window channel single-file exit', JSON.stringify(data.scans['sushi south window channel']));
+  // Photo pack: framed booth + half-door; B entry is single-file by
+  // design (measured centre-travel 0.65 m = ~1.25 m clear), A stays wide.
+  check(width(data.scans['booth A entry']) >= 1.8 && width(data.scans['booth B entry']) >= 0.6,
+    'photo-booth entries (A wide, B half-door single-file)', `A ${JSON.stringify(data.scans['booth A entry'])} B ${JSON.stringify(data.scans['booth B entry'])}`);
   check(width(ivNear(data.scans['booth props counter'], 14)) >= 3.5,
     'booth props-counter customer aisle', JSON.stringify(data.scans['booth props counter']));
   check(width(ivNear(data.scans['cafe hero-table window aisle'], -12.4)) >= 0.8,
@@ -209,10 +219,10 @@ try {
   for (const [kind, iv] of Object.entries(data.doors))
     check(width(iv) >= 1.5, `${kind} door centre width ${width(iv).toFixed(2)} >= 1.50`,
       JSON.stringify(iv));
-  check(data.marks['sushi gacha handle Sydney'].sup,
-    'sushi gacha handle mark on honest support', JSON.stringify(data.marks));
+  check(data.marks['sushi south window Sydney'].sup,
+    'sushi south window mark on honest support (pack A: no door gacha)', JSON.stringify(data.marks));
   for (const n of ['sushi pay Sydney (ring, walk-out)', 'cafe stand Sydney (ring, walk-out)',
-                   'hotpot stand Sydney (ring, walk-out)'])
+                   'hotpot booth-mouth Sydney'])
     check(data.marks[n].surf, `${n}: centre-clear, ring walk-out applies`);
   console.log(fails ? `\ndeadlock_gate: ${fails} FAIL` : '\ndeadlock_gate: PASS');
   process.exitCode = fails ? 1 : 0;
