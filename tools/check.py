@@ -1296,7 +1296,7 @@ def main():
                          "wardrobe clerk entry/revisit lines"),
                         ("wardrobe checkout thanks (pack P2); inviteDone fires only paid+owned below, top bagged in hand",
                          "wardrobe checkout thanks, completion in hands"),
-                        ("wardrobe till button inside only: no pay button through the orn/Maison walls",
+                        ("(kind !== 'fashion' || inWardrobe())",
                          "wardrobe till button inside only"),
                         ("force-cancel: never left faded, curtained, seated or cam-locked",
                          "wardrobe fitting cancel restores all")]:
@@ -1743,7 +1743,7 @@ def main():
                         ("e.bakeBrowser = true", "bake browsers tagged for class exclusion"),
                         ("browsers leave the studio and wait on the sidewalk", "NPC exclusion while BAKE.stage set"),
                         ("const inBakeShop = () => P.x < -11.8", "bake buttons inside only (cross-shop)"),
-                        ("tillInside() && mineHeld().length", "bake till button inside only"),
+                        ("tillInside() && (kind !== 'bags' || inShop('bags'))", "bake till button inside only"),
                         ("teacher two hands lift/present the box", "teacher two-hand box handover"),
                         ("say2('下次再來 · Come again next time')", "mid-class leave: teacher only says come again"),
                         ("const bakeHandBack = T === TILLS.bake", "cookie box hand-back, not bagged to Frank"),
