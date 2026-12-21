@@ -17682,13 +17682,14 @@ const CINE_COUPLE_CAM = { yaw: -PI / 2 + .5, pitch: .26, zoomT: 4.6, lift: 0 };
 function cineCamReturn(dur = 2.4, force = false) { const C = CINE_PLAY;
   if (C.cam && C.cam.to.zoomT > 4) return false;   // return already easing: never restart it (stand during credits)
   const settling = C.cam && C.cam.to.zoomT < 3;   // film-settle ease still running (short film / stand during countdown): framing is authored, not the user's, even though zoom/lift have not arrived yet
-  if (!force && !settling && (Math.abs(angDiff(yaw, CINE_FILM_CAM.yaw)) > .4 || zoomT > 3.6 || camLiftT < .45)) return false;   // user reframed during the film: their framing stands
+  if (!force && !settling && (Math.abs(angDiff(yaw, CINE_FILM_CAM.yaw)) > .4 || Math.abs(pitch - CINE_FILM_CAM.pitch) > .25 || zoomT > 3.6 || camLiftT < .45)) return false;   // user reframed during the film: their framing stands
   C.cam = { t: 0, dur, from: { yaw, pitch, zoomT, lift: camLiftT }, to: { ...CINE_COUPLE_CAM } }; return true; }
 /* the film picked at the ticket window plays on the auditorium screen itself: decrypted blob -> hidden <video> ->
    drawn letterboxed into the screen canvas. House lights dim, the seated audience steps out (tour hold), camera
    settles behind the two seats facing the screen; everything returns when it ends or they stop / stand up. */
 function cineStart(k) {
-  const C = CINE_PLAY; if (C.state !== 'off' || !window.MEM || !MEM.film) return;
+  const C = CINE_PLAY; if (C.stopping) cineStopNow();   // verifier: re-pick inside the .45 s stop fade was swallowed by the state guard and the film just stopped
+  if (C.state !== 'off' || !window.MEM || !MEM.film) return;
   if (window.__MP_PEER) { say2('Together mode: the film is solo for now · 一起模式先不播電影'); return; }   // no synced playback in the client protocol: never two unsynced films / double audio
   C.watched = true;   // this pick is being spent: standing up after it ends the replay (see stand-up / stub expiry)
   const v = document.createElement('video'); v.muted = !!(window.__sfx && __sfx.state().muted);   // start under the town mute: SFX toggle/hide keep it in sync after
@@ -17720,7 +17721,7 @@ function cineStart(k) {
 function cineStop(forceCam = false) {   // no hard audio cut (Frank 2026-12-21): an audible film/credits fades out over ~0.45 s first (ANIM tick ramps C.vol, then cineStopNow); already-silent stops (walked out through the fade zone) are immediate
   const C = CINE_PLAY; if (C.state === 'off' || C.stopping) return;
   if (C.state !== 'credits') cineCamReturn(1.6, forceCam);   // explicit stop / MP join forces the return now, not after the fade; walked-out stop only if framing is still film-like (a foyer reframe is theirs); credits already returned at credits start, and they may be walking: leave the camera alone
-  if (!C.vid || (C.vol ?? 1) <= .02) { cineStopNow(); return; }
+  if (!C.vid || (C.vol ?? 1) <= .02 || C.state === 'countdown' || C.state === 'ready' || C.state === 'error') { cineStopNow(); return; }   // verifier: silent states stop now -- fading them kept the countdown leader beeping and delayed teardown
   C.stopping = true; refreshAct(); }
 function cineStopNow() {
   const C = CINE_PLAY; if (C.state === 'off') return;
