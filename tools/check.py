@@ -2108,6 +2108,25 @@ def main():
         check(needle in src, f"opening-title-v2: {why}", needle[:70])
     check("titleAt: [2.2, 7.3]" not in src,
           "opening-title-v2: old bottom-title window gone")
+    # Frank opening fixes 2026-12-22: camera never behind wall, Frank
+    # staged/held, title actually written with golden glow edge.
+    for needle, why in [("function openingCamGuard(followPos)",
+                         "opening camera clearance guard present"),
+                        ("base.z = Math.min(base.z, 30.65)",
+                         "opening lens clamped south of department facade"),
+                        ("base.x = Math.max(base.x, -12.55)",
+                         "opening lens clamped east of skybridge"),
+                        ("CINE_CAM.frankStage = mark",
+                         "Frank staged to one beside mark in gate band"),
+                        ("opening hold: exact mark",
+                         "Frank frozen exact during opening, no wandering"),
+                        ("linear-gradient(100deg,#000 0 49.65%,transparent 50.35% 100%)",
+                         "title narrow writing edge, not broad fade"),
+                        ("ot-write-glow",
+                         "title golden glow writing trail"),
+                        ("weak tier: same narrow writing edge",
+                         "low tier title still written, no plain fade")]:
+        check(needle in src, f"opening-fixes-20261222: {why}", needle[:70])
     for _f in ("opening-title-mobile-letters.png", "opening-title-mobile-ornament.png",
                "opening-title-mobile-stars.png", "opening-title-mobile-subtitle.png",
                "opening-title-desktop-letters.png", "opening-title-desktop-ornament.png",
