@@ -89,6 +89,7 @@ def main():
     # MP regen must never drop the universal-cancel / empty-steps guards again
     # (round5: the runSeq anchor replacement silently removed both, so solo/
     # waiting multiplayer sequences had no ✕ and empty steps soft-locked).
+    check("toast without clinking is fine" in src and "_clinked" not in src, "etoile toast: raise/hold/sip, no fake clink")
     check("universal ✕" in mp, "multiplayer: universal cancel survives regen")
     check("if (!steps.length)" in mp, "multiplayer: empty-steps guard survives regen")
     # Relay whitelist must forward every client protocol type: midnight was
@@ -1223,7 +1224,7 @@ def main():
     # Round40 venues invariants: Étoile sip glass tilts in the HoldL
     # cradle variant too (toast stays upright); film wind eases over the
     # auditorium door shut interval instead of stepping at x=23.
-    for needle, why in [("sipGlassHoldL missed the exact-name tilt check (round40)",
+    for needle, why in [("toast glass upright through the raise/hold, tilts only once it reaches the lips",
                          "Étoile sip tilt covers sipGlassHoldL cradle variant"),
                         ("film wind stepped .0285->0 at the x=23 door plane (round40)",
                          "music film wind door-plane continuity")]:
