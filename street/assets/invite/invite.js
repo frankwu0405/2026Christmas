@@ -8,18 +8,18 @@
   if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
   var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
   var LONG = [
-    { id:'cafe', hint:'進門往左邊走，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'坐下來點開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
-    { id:'booth', hint:'往右邊走，閃光燈會啪的一聲那裡', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
-    { id:'sushi', hint:'往左邊走，盤子轉呀轉那間', place:'迴轉壽司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
-    { id:'plush', hint:'往左邊一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
-    { id:'tea', hint:'往右邊走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
-    { id:'bake', hint:'往左邊走，烤箱暖暖的味道那間', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
-    { id:'flowers', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
-    { id:'dine', hint:'往左邊走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
-    { id:'tree', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落坐一下', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
-    { id:'film', hint:'往午夜場走，聞得到爆米花香', place:'星光影城 · 午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
-    { id:'hotpot', hint:'往右邊走，火鍋熱氣冒出來那間', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
+    { id:'cafe', tease:'小鎮最早醒來的地方。門一開，整條街都是開心果的香味，綠色招牌底下，有一杯在等你。', hint:'進門往左邊走，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'坐下來點開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
+    { id:'booth', tease:'一道簾子、一盞閃光燈、幾秒鐘。走出來的時候，口袋裡會多一張只屬於今天的我們。', hint:'往右邊走，閃光燈會啪的一聲那裡', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
+    { id:'sushi', tease:'這間店的盤子從來不停下來，一圈一圈轉到你面前。只要伸手，下一盤就是你的。', hint:'往左邊走，盤子轉呀轉那間', place:'迴轉壽司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
+    { id:'plush', tease:'架子從地板堆到天花板，每一層都是軟綿綿的小狗。仔細看，有一隻一直盯著門口。', hint:'往左邊一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'fashion', tease:'兩扇櫥窗，一扇掛滿當季的衣服，一扇只放了幾個包包，燈光打得像在展覽。進去的人都會多待一下。', teaseShort:'櫥窗裡掛滿當季的衣服，燈一亮，路過的人都會停下來。挑一件今天穿回家的吧。', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'tea', tease:'菜單長到要抬頭看很久，櫃檯後面的杯子一直在搖。走累了，這裡剛好補充體力。', hint:'往右邊走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
+    { id:'bake', tease:'門還沒推開，奶油和烤箱的香味就先跑出來了。裡面有一張桌子，等兩個人一起動手。', hint:'往左邊走，烤箱暖暖的味道那間', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
+    { id:'flowers', tease:'一間小小的花店，香氣飄到走廊上，路過的人都會放慢腳步。裡面有一束，剛好適合你。', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
+    { id:'dine', tease:'燈光調得剛剛好，角落有人在彈鋼琴，門口總是排著隊。今晚有一張桌子，寫著我們的名字。', hint:'往左邊走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
+    { id:'tree', tease:'沿著街一直走到盡頭，是整座小鎮最亮的那棵樹。旁邊有個角落，藏著一段只有我們知道的冬天。', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落坐一下', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
+    { id:'film', tease:'午夜十二點，影城會亮起一場只放一次的電影。票已經在手上了，爆米花還沒決定口味。', hint:'往午夜場走，聞得到爆米花香', place:'星光影城 · 午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'hotpot', tease:'整條街都睡了，只有這裡還在冒熱氣。一鍋滾燙的湯，是今晚最後一站。', hint:'往右邊走，火鍋熱氣冒出來那間', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
   var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false };
@@ -109,6 +109,29 @@
   new MutationObserver(function(){ document.body.classList.toggle('card-mini', mini.classList.contains('on')); }).observe(mini,{attributes:true,attributeFilter:['class']});   // :has fallback: top bar shifts for the corner card on older browsers too
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
+  /* Stop page v4 (Frank 2026-12-22): every stop reads like a little rumour
+     in Frank's voice (tease) + a snapshot of the shop's own doorway so she
+     can find it herself. Still no directions/glow: the photo is the clue. */
+  /* sf/<id>.jpg doorway shots (Frank 2026-12-22): cafe, plush and tea show
+     Frank's custom signs and are final; every other shot is provisional and
+     gets re-shot from the street once that shop's custom sign lands. */
+  function shortFashion(s){ return state.mode==='short' && s.id==='fashion' && !state.extended; }
+  function placeHTML(s){ var m = /^(.*?)（(.*)）$/.exec(s.place); return m ? m[1] + '<small>' + m[2] + '</small>' : s.place; }
+  function stopPage(s, kind){ // kind: 'next' | 'done'
+    var tease = shortFashion(s) && s.teaseShort ? s.teaseShort : s.tease;
+    var task = shortFashion(s) ? '幫你挑件衣服，我付' : s.task;
+    var no = stops().indexOf(s) + 1;
+    return '<div class="kicker">' + (kind === 'done' ? '第 ' + no + ' 站' : '下一站') + '</div>' +
+      '<div class="place">' + placeHTML(s) + '</div>' +
+      '<figure class="snap' + (kind === 'done' ? ' been' : '') + '"><span class="tape"></span>' +
+        '<img alt="' + s.place + '的門口" src="' + BASE + 'sf/' + s.id + '.jpg?v=4" draggable="false">' +
+        (kind === 'done' ? '<span class="been-stamp">去過了</span>' : '') +
+        (kind !== 'done' && state.midnight && s.mid ? '<span class="mid-stamp">00:00</span>' : '') +
+        '<figcaption>' + (kind === 'done' ? '就是這個門口' : '門口長這樣，找找看~') + '</figcaption></figure>' +
+      (tease ? '<div class="tease">' + tease + '</div>' : '') +
+      '<div class="task">' + task + (s.sub && kind !== 'done' ? '<span class="sub">' + s.sub + '</span>' : '') + '</div>';
+  }
+  var optFiredAt = 0; // last card-button activation (pointerup or click), shared by every .opt
   var viewStop = null; // done stop being revisited on card
   var confirmGo = false; // 再去一次 in-place confirm, fixed position
   var tlScroll = 0; var revealTimer = null; // preserved across presses: tapping never resets the list
@@ -156,10 +179,27 @@
       rows.appendChild(b);
     });
     var main = root.querySelector('.main'), opts = root.querySelector('.opts');
-    main.innerHTML = ''; opts.innerHTML = ''; opts.className = 'opts';
+    main.innerHTML = ''; main.className = 'main'; opts.innerHTML = ''; opts.className = 'opts';
     function opt(label, cls, fn, small){
       var b = document.createElement('button'); b.type = 'button'; b.className = 'opt ' + (cls||'');
-      b.innerHTML = label + (small ? '<small>' + small + '</small>' : ''); b.onclick = fn; opts.appendChild(b); return b;
+      b.innerHTML = label + (small ? '<small>' + small + '</small>' : '');
+      // Frank 2026-12-22 (再去一次 did nothing): in the live town a finger tap
+      // on a card button got its synthesized click delivered to the .opts
+      // row instead of the button, so the handler never ran. Fire on the
+      // button's own pointerup (same pointer, no drag) and let click serve
+      // keyboard/AT only; one shared stamp stops the trailing click from
+      // also pressing whatever new button the re-render put under the finger.
+      var down = null;
+      b.onpointerdown = function(e){ down = { id:e.pointerId, x:e.clientX, y:e.clientY }; };
+      b.onpointercancel = function(){ down = null; };
+      b.onpointerup = function(e){
+        var d = down; down = null;
+        if (!d || d.id !== e.pointerId || Math.abs(e.clientX - d.x) > 14 || Math.abs(e.clientY - d.y) > 14) return;
+        if (Date.now() < suppressClickUntil || Date.now() - optFiredAt < 500) return;
+        optFiredAt = Date.now(); fn();
+      };
+      b.onclick = function(){ if (Date.now() - optFiredAt < 700) return; optFiredAt = Date.now(); fn(); };
+      opts.appendChild(b); return b;
     }
     function revisitOpts(s){
       // fixed-position button area: confirm swaps in place, no layout push
@@ -180,7 +220,7 @@
       opt('長的', 'primary', function(){ choose('long'); }, '（70-80分鐘喔）');
       opt('短的', '', function(){ choose('short'); }, '（30分鐘，十二點一樣有喔）');
     } else if (allDone() && viewStop) {
-      main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(viewStop)+1) + ' 站</div><div class="place">' + viewStop.place + '</div><div class="task">' + viewStop.task + '</div>';
+      main.innerHTML = stopPage(viewStop, 'done'); main.classList.add('stop');
       revisitOpts(viewStop);
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
@@ -193,18 +233,12 @@
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
         opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
       } else if (viewStop) {
-        main.innerHTML = '<div class="kicker">第 ' + (list.indexOf(s)+1) + ' 站</div>' +
-          '<div class="place">' + s.place + '</div><div class="gold-line"></div><div class="task">' + (state.mode==='short' && s.id==='fashion' && !state.extended ? '幫你挑件衣服，我付' : s.task) + '</div>' +
-          (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
+        main.innerHTML = stopPage(s, 'done'); main.classList.add('stop');
         revisitOpts(s);
       } else {
         // Frank 2026-12-21: tell her the shop name, not where it is.
         // No guess-next-stop, no directions/glow: she wanders and finds it.
-        main.innerHTML = (state.midnight ? '<div class="mid-stamp">00:00</div>' : '') + '<div class="kicker">下一站</div>' +
-          '<div class="place">' + s.place + '</div><div class="gold-line"></div>' +
-          '<div class="task">' + s.task + '</div>' +
-          (s.sub ? '<div class="sub">' + s.sub + '</div>' : '') +
-          (list.some(function(x){ return state.done[x.id]; }) ? '<div class="swipe-hint">↓ 滑動可以看去過的地方</div>' : '');
+        main.innerHTML = stopPage(s, 'next'); main.classList.add('stop');
         // Frank 2026-12-21: no 累了 option for now (add later if needed).
         // Extend stays her choice; it never marks unvisited stops done.
         if (state.mode === 'short' && !state.extended && s.id !== 'tree' && !state.midnight) {
@@ -267,14 +301,29 @@
     var target=TUT[tutStep][1](); var hit=tutEl.contains(e.target)||(target&&target.contains(e.target));
     if(tutStep===4) hit=tutEl.contains(e.target)||e.target===root; // outside card teaches put-away
     if(!hit){ tutEl.classList.remove('tut-shake'); void tutEl.offsetWidth; tutEl.classList.add('tut-shake'); return; }
-    tutEl.onclick(); } },true);
+    var onMini = tutStep===TUT.length-1 && mini.contains(e.target);
+    tutEl.onclick();
+    // last step points AT the corner card: her tap there both ends the
+    // tutorial and opens the card (was: tap swallowed, card never opened)
+    if(onMini && tutStep<0) setTimeout(function(){ mini.onclick(); },60); } },true);
   tutEl.onclick=function(){
     if(tutStep===3){ flipClosed(); tutStep++; state.tutorialStep=tutStep; save(); tutBusy=true; setTimeout(function(){tutBusy=false; showTut();},1350); tutEl.classList.remove('on'); tutClear(); return; }
     if(tutStep===4){ closeCard(); tutStep++; state.tutorialStep=tutStep; save(); tutBusy=true; setTimeout(function(){tutBusy=false; showTut();},2400); tutEl.classList.remove('on'); tutClear(); return; }
     tutStep++; state.tutorialStep=tutStep; save(); showTut();
   };
   var goAt = 0;
-  function go(s){ if (window.__teleportBlocked && __teleportBlocked()) return false; goAt = Date.now(); viewStop = null;
+  function go(s){
+    // The open card holds its own 'invite-card' movement lock, and the
+    // teleport guard refuses while ANY memLock is held, so 再去一次 → 好 was
+    // always refused (Frank 2026-12-22: tap did nothing). Ask the guard
+    // without the card's own lock; other locks (inspect, opening, seated,
+    // unpaid goods...) still refuse, and then the card closes so the
+    // guard's caption (why not now) is visible instead of a dead button.
+    overlayLock(false, 'invite-card');
+    var blk = !!(window.__teleportBlocked && __teleportBlocked());
+    overlayLock(true, 'invite-card');
+    if (blk) { confirmGo = false; viewStop = null; closeCard(); return false; }
+    goAt = Date.now(); viewStop = null;
     var delay = root.classList.contains('open') ? 1900 : 650;
     closeCard();
     var fade = document.getElementById('fade');
