@@ -1857,6 +1857,30 @@ def main():
         check(needle in src, f"cross-shop: {why}", needle[:70])
     check("refundCaption(880)" not in src,
           "cross-shop: bouquet refund no longer uses the generic refund caption")
+    # Pochacco House redesign (Frank 2026-12-22): nearest-only localized
+    # shelf rows, one representative per kind, no phantom hand after bagging.
+    for needle, why in [("localGroup: 'pochacco-pickup'", "Pochacco pickups share nearest-only local group"),
+                        ("arr.findIndex(q => q.localGroup === s.localGroup) === i", "refreshAct keeps only nearest local-group spot"),
+                        ("function spawnCatalogItem(kind, collection = false)", "catalog collection flag defaults false"),
+                        ("remaining.map(k => spawnCatalogItem(k, true))", "only clerk-gathered buy-all pieces are collection"),
+                        ("if (ACT.held.has(it)) detach(it); it.visible = false; it.userData.owned = true", "bagging detaches held item: no phantom hand"),
+                        ("const pochaRemaining = (held = [])", "buy-all completes remaining set, no duplicate re-offer"),
+                        ("item.userData.noPay = true; item.userData.bagTakeout = false", "giant Santa is display-only, never till item"),
+                        ("if (prop.userData.twoHands) return true;", "giant put-back exit exists anywhere"),
+                        ("nearPlace(-17.3, -36.6, 2.8, WALK)", "Pochacco checkout extra is counter-local"),
+                        ("a.id === actSpotOrder[0] && !a.localGroup", "nearest-only shelf rows exempt from hysteresis lock"),
+                        ("...(ACT.setDownList || [])", "owned set-down kinds count: buy-all never re-charges after refresh"),
+                        ("ACT.held.get(it)?.putting", "checkout cancel recovers mid-arc item, no counter orphan"),
+                        ("全部各一件|補齊|已經在試了", "blocked 補齊 refusal keeps drawer open"),
+                        ("register only now, synchronously adopted by runSeq", "catalog pickup registers pending after GLB load, flush cannot race it"),
+                        ("if (!prop.parent) scene.add(prop)", "attach re-adds prop to scene: no invisible phantom hand"),
+                        ("restored set-down piece is not a refused pickup", "legacy set-down catalog restore exempt from pending flush"),
+                        ("pochaRemaining(held).length === items.length", "buy-all load window rechecks remaining kinds")]:
+        check(needle in src, f"pochacco-redesign: {why}", needle[:70])
+    check("catalogPickup('hoodieS3'" not in src and "catalogPickup('capS3'" not in src,
+          "pochacco-redesign: legacy hoodie/cap are the single S3 representatives")
+    check(src.count("catalogPickup('") == 12,
+          "pochacco-redesign: 12 catalog + 3 legacy = 15 kinds", f"count={src.count(chr(99)+'atalogPickup(')}")
     # Bake pack (Claude, 2026-12-22) + cross-shop completion/buttons:
     # island/apron/cake cameras inside the studio, cake in the window
     # corner, staff half-door (player-only BLK, teacher passes), class-time
