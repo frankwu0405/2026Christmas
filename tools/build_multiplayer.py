@@ -271,12 +271,12 @@ GLUE = r'''
      yields during ACT.lock, and both end on authored marks so remote drive
      resumes without a snap. Everything else stays gated together. */
   var ACT_ALLOW = [
-    ['tower', '🌃 Look at the tower', 0, -74.5], ['carousel-wave', '🎠 Carousel wave', 0, -89.2],
-    ['tree-hug', '🎄 Tree hug', 0, null], ['tree-photo', '📸 Photo & heart', 0, null],
-    ['fireworks-hug', '🎆 Fireworks hug', 0, null], ['arch-photo', '📸 Photo under the arch', 0, 4.2],
-    ['twirl', '💃 Twirl under the arch', 0, 1.2], ['highfive', '🙌 High five', 0, -44.8],
-    ['forehead', '💗 Forehead boop', 22, -125.6], ['feed', '🍰 Feed each other', -13.5, -5.2],
-    ['selfie', '🤳 Selfie by the tree', 0, -53.8], ['wish', '✨ Make a wish at the tree', 0, null],
+    ['tower', '🌃 看台北101', 0, -74.5], ['carousel-wave', '🎠 旋轉木馬揮手', 0, -89.2],
+    ['tree-hug', '🎄 抱大樹', 0, null], ['tree-photo', '📸 拍照比愛心', 0, null],
+    ['fireworks-hug', '🎆 抱著看煙火', 0, null], ['arch-photo', '📸 在拱門下拍照', 0, 4.2],
+    ['twirl', '💃 在拱門下轉圈', 0, 1.2], ['highfive', '🙌 擊掌', 0, -44.8],
+    ['forehead', '💗 碰額頭', 22, -125.6], ['feed', '🍰 互相餵', -13.5, -5.2],
+    ['selfie', '🤳 在大樹旁自拍', 0, -53.8], ['wish', '✨ 在大樹下許願', 0, null],
   ];
   var actByKey = {}, actPending = null, actArmed = null, actActive = null, actSuppress = null;
   // actSuppress = {key, nonce} of a beat we just finished/cancelled/cleared:
@@ -436,7 +436,7 @@ GLUE = r'''
       try { b.fn(); } finally { window.__mpLocalAllow = false; } } };
   };
   window.__mpLocalExit = function (b) {   // own edible/trash only, never Ask-Frank/share
-    return b.edible && !/Ask Frank|Frank throws/.test(b.label) ? window.__mpLocalBtn(b) : null;
+    return b.edible && !/請 Frank|Frank 丟掉/.test(b.label) ? window.__mpLocalBtn(b) : null;
   };
   // LockMove state buttons together: exits only. Seated/queue/baking/etc.
   // actions (Take a plate, Ask Frank to eat, Shuffle, orders) pose the
@@ -446,7 +446,7 @@ GLUE = r'''
   // finish (restaurant bill -> farewell, hotpot pay -> stand) completes;
   // every other together entry point is already filtered/gated.
   window.__mpExitBtn = function (b) {
-    if (!/Stand up|Get off|Let go|Leave the queue|Leave the class|✔ Done|📸 Done|Look around first|More fireworks/.test(b.label)) return null;
+    if (!/站起來|🎠 下來|放手|離開隊伍|先離開|✔ 好了|📸 好了|先看看|再放煙火/.test(b.label)) return null;
     return { ...b, fn: function () { window.__mpExitAllow = true; b.fn(); } };
   };
   function actWrapSpots() {
@@ -849,9 +849,9 @@ def main():
                    "   // pick-up together only into the LOCAL hero's free hand (own walk): never the partner slot's hands")
     html = replace(
         html, "proximity spots gated together (handhold stays)",
-        "  const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 Hold hands') &&",
-        "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 Hold hands' || s._mpKey) &&"
-        " !(ACT.handhold && s.label === '🤝 Hold hands') &&")
+        "  const near = locked ? [] : SPOTS2.filter(s => !(ACT.handhold && s.label === '🤝 牽手') &&",
+        "  const near = locked ? [] : SPOTS2.filter(s => (!window.__MP_PEER || s.label === '🤝 牽手' || s._mpKey) &&"
+        " !(ACT.handhold && s.label === '🤝 牽手') &&")
     html = replace(html, "walkTo stride by identity (local slot)",
                    "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, { walkL: .525, runL: 1.16 }, ACT.base.sydney || 'idle');",
                    "PEOPLE.sydney.loco(heroStride(PEOPLE.sydney, P.x - pv[0], P.z - pv[1], dt, face, angDiff(pf[0], face)), dt, window.__MP_ROLE === 'frank' ? { walkL: .55, runL: 1.24 } : { walkL: .525, runL: 1.16 }, 'idle');")
@@ -1107,8 +1107,8 @@ def main():
     # together): glue drops companion bags instantly via bagsAsideNow.
     html = replace(
         html, "hold hands bag-exempt in MP",
-        "Ride down|Stand up|Get off|Let go|Shuffle|",
-        "Ride down|Stand up|Get off|Hold hands|Let go|Shuffle|Leave the class|Look around first|Done|Tree hug|Photo & heart|Fireworks hug|Make a wish|Photo under|Selfie|Twirl|High five|Forehead|Feed each|Carousel wave|Look at the tower|")
+        "搭下去|站起來|🎠 下來|放手|往前挪|",
+        "搭下去|站起來|🎠 下來|牽手|放手|往前挪|先離開|先看看|好了|抱大樹|拍照比愛心|抱著看煙火|許願|在拱門下拍照|自拍|轉圈|擊掌|碰額頭|互相餵|旋轉木馬揮手|看台北101|")
     # Bags together: pickup is the partner walking back to them, then an
     # instant attach within reach — never a puppet walk, never stranded by
     # the gated runSeq (watch interval used to clear itself on the refusal).
@@ -1130,8 +1130,8 @@ def main():
         "      clearInterval(ACT.bagsWatch); ACT.bagsWatch = null; pickBagsUp(); }")
     html = replace(
         html, "set bags down together is instant",
-        "  if (!locked && frkBagSide() && !inAuditorium() && !(P.x > -44 && P.x < -29 && ((P.z > -82.5 && P.z < -79.9) || (P.z > -69.1 && P.z < -66.5)))) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () =>",
-        "  if (!locked && frkBagSide() && !inAuditorium() && !(P.x > -44 && P.x < -29 && ((P.z > -82.5 && P.z < -79.9) || (P.z > -69.1 && P.z < -66.5)))) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ Set the bags down', fn: () => window.__MP_PEER\n"
+        "  if (!locked && frkBagSide() && !inAuditorium() && !(P.x > -44 && P.x < -29 && ((P.z > -82.5 && P.z < -79.9) || (P.z > -69.1 && P.z < -66.5)))) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ 把袋子放下', fn: () =>",
+        "  if (!locked && frkBagSide() && !inAuditorium() && !(P.x > -44 && P.x < -29 && ((P.z > -82.5 && P.z < -79.9) || (P.z > -69.1 && P.z < -66.5)))) btns.push({ id: 'bagsdown', prio: 4, tray: true, label: '🛍️ 把袋子放下', fn: () => window.__MP_PEER\n"
         "    ? (setBagsDown(), ACT.bagsAside = false, say2('Bags down here · 先放這裡'), refreshAct())   // together: down beside the partner, no puppet proc\n"
         "    :")
     html = replace(
@@ -1182,8 +1182,8 @@ window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSk
                    "  if (!window.__MP_PEER && Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }\n"
                    "  const steps = [], bagsFirst =")
     html = replace(html, "local drink/eat bag-exempt together",
-                   "const bagExempt = /Throw away|",
-                   "const bagExempt = /Drink|Eat|Frank sips|Throw away|")   # own Drink/Eat needs no Frank hands: never route it through the gated bags-aside sequence together
+                   "const bagExempt = /丟掉|",
+                   "const bagExempt = /🍿 吃|🌭 吃|🥖 吃|🍰 吃|🍽️ 吃|🍣 吃|🌰 吃|🥤 喝|☕ 喝|🧋 喝|Frank sips|丟掉|")   # own Drink/Eat needs no Frank hands: never route it through the gated bags-aside sequence together
     html = replace(html, "glue before </body>", "</script>\n</body>\n</html>",
                    "</script>\n" + GLUE.strip() + "\n</body>\n</html>")
 

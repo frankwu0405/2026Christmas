@@ -642,7 +642,7 @@ def main():
                         ("smooth(XS, XS + 2.5, Math.abs(P.x))", "carousel wash/bell door muffle eased over 2.5 m"),
                         ("FILM_PICK = null; if (window.__xtSave) __xtSave(); refundCaption(640)",
                          "round25 integrator: ticket refund clears latched film pick (venues residue, post-upload)"),
-                        ("info: true, label: '🥂 Toast'", "restaurant toast stand-first refusal keeps drawer + Stand up"),
+                        ("info: true, label: '🥂 敬酒'", "restaurant toast stand-first refusal keeps drawer + Stand up"),
                         ("info: true, label: eatLabel(RSV.course)", "restaurant eat stand-first refusal keeps drawer"),
                         ("started = cineCamStart(id); dur = CINE_CAM.dur", "cine step comfort read at start, refused start collapses")]:
         check(needle in src, f"street round25-venues: {why}", needle[:60])
@@ -1126,9 +1126,9 @@ def main():
                         ("boothStarFrame(g, k * .064)", "star glasses are real star frames"),
                         ("boothBranch(g, base, mid", "antlers are symmetrical joined branches"),
                         ("slot.className = 'booththumb'", "capture slots are labelled placeholders, no broken icons"),
-                        ("Paste photo strip' + tag + ' on the wall", "held strip can paste on wall"),
-                        ("Inspect photo strip' + tag + ' closely", "held strip can inspect closely"),
-                        ("Put photo strip' + tag + ' in the bag", "held strip can go in bag"),
+                        ("把拍貼' + tag + '貼上牆", "held strip can paste on wall"),
+                        ("仔細看拍貼' + tag", "held strip can inspect closely"),
+                        ("把拍貼' + tag + '放進袋子", "held strip can go in bag"),
                         ("const imgs = [...vault, ...pasted]", "pasted strips append to back of wall gallery"),
                         ("boothStripWallSpot(BOOTH_STRIPS.filter", "each pasted strip gets its own wall spot")]:
         check(needle in src, f"street photo-pack: {why}", needle[:60])
@@ -1156,9 +1156,9 @@ def main():
                         ("assets/sushi-slot-sheet.png", "sushi slot screen sheet wired"),
                         ("SUSHI_BELT.take(SUSHI_SPOT[grabber][2])", "belt plate hides into the hand"),
                         ("beltHidden.has(i) && x < cx - .3", "belt gap refills on west straight"),
-                        ("拿兩盤 Take two plates · 一人一盤 NT$80", "pair take counts two"),
-                        ("這盤給 Frank Give mine to Frank", "Sydney gives Frank hers, then takes her own"),
-                        ("再拿一盤給 Frank Take one for Frank", "take a plate for Frank"),
+                        ("拿兩盤 · 一人一盤 NT$80", "pair take counts two"),
+                        ("這盤給 Frank", "Sydney gives Frank hers, then takes her own"),
+                        ("再拿一盤給 Frank", "take a plate for Frank"),
                         ("place.inserted++; SUSHI.slot++", "per-person slot counting"),
                         ("won = SUSHI.slot === 5", "five inserted plates spin the slot"),
                         ("if (SUSHI.pups % 5 === 0) return 'pochacco'", "Pochacco guaranteed every fifth win"),
@@ -1181,7 +1181,7 @@ def main():
                         ("!retrieved.has(q)", "locker retrieve distinct duplicate instances"),
                         ("pochacco-sanrio-3d-4739a4130ed742bfa9884f35db553d2f", "in-page credits carry model source URLs"),
                         ("SUSHI.pendingPup = true; SUSHI_SLOT.set(6)", "prize waits in outlet, turn never eaten"),
-                        ("spot(-16.9, -13.7, WALK, 3.0, () => '💳 結帳 Pay for sushi", "checkout spot north, completion at till"),
+                        ("spot(-16.9, -13.7, WALK, 3.0, () => '💳 結帳 NT$", "checkout spot north, completion at till"),
                         ("欸你手都滿了啦，先放一個", "warm hands-full refusal"),
                         ("欸～還沒結帳喔", "warm unpaid-exit chef line"),
                         ("VPOSTERS.push(['v:sushi', px + .045, py, pz, PI / 2", "sushi selfie on west wall facing belt")]:
@@ -2003,7 +2003,7 @@ def main():
                          "orn till bags-first inside orn only"),
                         ("(kind !== 'orn' || inShop('orn')) && mineHeld().length && !frkPayOkFor",
                          "orn till hands-full inside orn only"),
-                        ("listen ? '🎵 Hands full' : '🎅 Hands full'",
+                        ("listen ? '🎵 手滿了' : '🎅 手滿了'",
                          "roamer hands-full refusal spot exists"),
                         ("() => nearRoamer() && nearestRoamer() && !(sydFreeOrPocket() && frkObserverOrPocket())",
                          "roamer refusal same gate + nearest-only, hides when hands free"),
@@ -2030,9 +2030,9 @@ def main():
                         ("const nearestRoamer = () =>", "nearest-roamer refusal dedupe"),
                         ("d === od && role === 'santa'", "roamer tie-break exactly one refusal"),
                         ("吃過了就不能放回去囉", "first bite/sip teaches no-put-back (food rule)"),
-                        ("label: '🎟️ Show Frank', info: true", "ticket show refusal keeps drawer"),
-                        ("label: '🔮 Shake the snow globe', info: true", "globe shake refusal keeps drawer"),
-                        ("label: '👕 秀一下 Show it', frankOk: true, info: true", "wardrobe show refusal keeps drawer")]:
+                        ("label: '🎟️ 給 Frank 看', info: true", "ticket show refusal keeps drawer"),
+                        ("label: '🔮 搖一搖雪球', info: true", "globe shake refusal keeps drawer"),
+                        ("label: '👕 秀一下', frankOk: true, info: true", "wardrobe show refusal keeps drawer")]:
         check(needle in src, f"overnight1222c: {why}", needle[:70])
     check(src.count("info: true, fn: () => showSeq(") >= 18,
           "overnight1222c: every show/try/hug extra keeps drawer on refusal",
@@ -2089,12 +2089,12 @@ def main():
             ("() => refundCaption(110, DYN.cafeCupF)", "Frank café cocoa untouched put-back refunds NT$110"),
             ("Sample back on the stand — free, nothing to refund",
              "free sample untouched put-back caption"),
-            ("Put back untouched · refund NT$'", "café treat untouched seated return + refund"),
-            ("Throw away ' + treat.name + ' · no refund", "café treat tasted seated trash, no refund"),
+            ("放回（沒碰過）· 退 NT$'", "café treat untouched seated return + refund"),
+            ("丟掉' + treat.name + ' · 不退款", "café treat tasted seated trash, no refund"),
             ("refundTreatIfUntouched(); resetEdible(treat.prop)",
              "café stand-up clear refunds untouched treat too"),
-            ("Return mine untouched · 不算 NT$40", "sushi untouched plate returns un-charged"),
-            ("Return Frank’s untouched · 不算 NT$40", "Frank sushi untouched plate returns un-charged"),
+            ("放回迴轉台（沒碰過）· 不算 NT$40", "sushi untouched plate returns un-charged"),
+            ("放回 Frank 的（沒碰過）· 不算 NT$40", "Frank sushi untouched plate returns un-charged"),
             ("already tasted: finish it, hand it back, or throw it away",
              "hand-over caption never promises put-back for tasted food"),
             ("p.userData.paidPrice ?? null]),   // paidPrice: combo cola refunds NT$50 after a refresh too",
@@ -2260,11 +2260,29 @@ def main():
                         ("extraPlace(prop, b)", "holding extras shop/Frank-local"),
                         ("LOCKERS.forEach(lockerBank)", "two paid locker banks"),
                         ("locker: ACT.locker || null", "locker contents persist"),
-                        ("Store bags & things — Frank pays NT$50", "locker deposit Frank pays")]:
+                        ("寄放行李 · Frank 付 NT$50", "locker deposit Frank pays")]:
         check(needle in src, f"street localize: {why}", needle[:60])
     check("outbag:" not in src, "street localize: no drawer out-of-bag rows")
     check(src.count("id: 'atrium'") == 1 and src.count("id: 'arch'") == 1,
           "street localize: exactly two lockers")
+    # Frank 2026-12-22: all action buttons Chinese, concise.
+    for needle, why in [("label: '💳 去櫃檯結帳'", "till extra Chinese"),
+                        ("'🧍 站起來'", "stand-up exit Chinese"),
+                        ("'🙌 手滿了'", "hands-full refusal Chinese"),
+                        ("'🤝 牽手'", "hold-hands spot Chinese"),
+                        ("/仔細看拍貼/.test(b.label)", "strip inspect locality regex follows label"),
+                        ("/請 Frank/.test(b.label)", "ask-Frank locality regex follows label"),
+                        ("const info = /先拿袋子|手滿了|先驗票", "info-refusal regex follows Chinese labels"),
+                        ("'🎬 坐下來看電影'", "cinema sit Chinese"),
+                        ("const pocketExempt = /口袋|播放《", "pocketExempt regex follows Chinese labels"),
+                        ("/站起來|🎠 下來|離開|好了|放手/.test(l)", "stuck-push rescue recognises Chinese exits"),
+                        ("registerHolding(DYN.popcorn, '爆米花'", "held-prop names Chinese in drawer rows"),
+                        (r"it.label.replace(/^\S+ (吃|喝)/, '')", "cinema ask-Frank stripper follows Chinese verbs"),
+                        ("'🍿 爆米花 NT$90'", "concessions menu Chinese, price kept")]:
+        check(needle in src, f"chinese-actions: {why}", needle[:60])
+    for gone in ("'🧍 Stand up'", "'🙌 Hands full'", "'💳 Pay at the till'",
+                 "'🎟️ Show Frank'", "'🗑️ Throw away'"):
+        check(gone not in src, f"chinese-actions: English label gone {gone}")
     if a.exec_:
         import subprocess, tempfile
         mod = re.search(r'<script type="module">(.*?)</script>\s*</body>', src, re.S).group(1)
