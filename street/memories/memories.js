@@ -172,13 +172,23 @@
   // persist the derived non-extractable CryptoKey in IndexedDB, never the digits themselves
   // 3 s race + onblocked: a blocked IDB open must not hang the boot IIFE
   // forever (no unlock prompt, no relock, memories silently dead)
+  // Resolve on TRANSACTION commit, not request success (Frank 2026-12-22
+  // persistence audit): tryCode awaits this put so an immediate reload
+  // must not re-ask the code -- request success alone is not durable, a
+  // crash/refresh in between could still lose the key. Connections close
+  // after each op: the old never-closed handles blocked ?fresh's
+  // deleteDatabase, so a "fresh" device could keep the unlock.
   const idb = (mode, fn) => Promise.race([new Promise(res => { try {
     const rq = indexedDB.open('xt-memories-v1', 1);
     rq.onupgradeneeded = () => rq.result.createObjectStore('k');
     rq.onerror = () => res(null);
     rq.onblocked = () => res(null);
-    rq.onsuccess = () => { try { const tx = rq.result.transaction('k', mode), st = tx.objectStore('k'), r = fn(st);
-      r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } };
+    rq.onsuccess = () => { const db = rq.result; try {
+      const tx = db.transaction('k', mode), st = tx.objectStore('k'), r = fn(st);
+      let val = null; r.onsuccess = () => { val = r.result; };
+      tx.oncomplete = () => { try { db.close(); } catch (e) {} res(val); };
+      tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} res(null); };
+    } catch (e) { try { db.close(); } catch (_) {} res(null); } };
   } catch (e) { res(null); } }), new Promise(res => setTimeout(() => res(null), 3000))]);
   async function decryptWith(key, shouldCommit) {
     const v = await getVault(); if (!v) return 'missing';
@@ -199,8 +209,8 @@
       const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
       const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
       const r = await decryptWith(key, shouldCommit);
-      if (r === 'ok') { await idb('readwrite', st => st.put(key, 'unlock'));   // awaited (3 s race cap): an immediate reload must not re-ask
-        try { localStorage.removeItem(KEEP); } catch (e) {} }
+      if (r === 'ok') { const stored = await idb('readwrite', st => st.put(key, 'unlock'));   // awaited tx commit (3 s race cap): an immediate reload must not re-ask
+        if (stored) { try { localStorage.removeItem(KEEP); } catch (e) {} } }   // IDB write failed: keep the legacy record rather than re-asking every refresh
       return r;
     } catch (e) { return 'wrong'; }
   }

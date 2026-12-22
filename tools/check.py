@@ -2031,6 +2031,28 @@ def main():
           and "想必上次的約會應該很開心" not in invite_js
           and "if (returning || state.handed)" in invite_js,
           "revisit1222: welcome lines removed (crash reload also returning), returning flow kept")
+    # Invite persistence 2026-12-22 (Frank: schedule lost on refresh, only
+    # position survived): rev-versioned card state in xt-invite-v1 + mirror
+    # inside xt-state-v1 + IndexedDB record, newest rev wins; pagehide /
+    # visibility / heartbeat re-saves; grade answers + graded-at-score-entry;
+    # unlock key resolves on IDB tx commit and closes connections so ?fresh
+    # deleteDatabase is not blocked. Behaviour: tools/invite_persist_gate.mjs.
+    for needle, why in [("revOf(blob.invite) > revOf(state)", "xt-state mirror adopted when newer rev"),
+                        ("indexedDB.open('xt-invite-v1', 1)", "card schedule IndexedDB record"),
+                        ("rec.epoch === (window.__xtFreshEpoch || '')", "IDB record epoch-tagged (?fresh invalidates)"),
+                        ("addEventListener('pagehide', function(){ save(true); })", "card saves on pagehide"),
+                        ("setInterval(function(){ save(); }, 5000)", "card heartbeat re-save flushes lost first write"),
+                        ("state.gradeAnswers[qi]", "grade answers persist per tap"),
+                        ("state.gradeScore = score; state.graded = true; save(true);", "graded at score entry, forced save"),
+                        ("rev:revOf(state)", "再約一次 carries rev (mirrors cannot resurrect finished date)"),
+                        ("!state.welcomed", "welcome line once ever, returning never re-greeted")]:
+        check(needle in invite_js, f"invite-persist1222: {why}", needle[:70])
+    check("invite: (() => { const cur = window.__invite && __invite.state" in src
+          and "deleteDatabase('xt-invite-v1')" in src,
+          "invite-persist1222: xt-state mirror written by saveState; ?fresh deletes invite IDB")
+    _mem = (street / "memories/memories.js").read_text(encoding="utf-8")
+    check("tx.oncomplete" in _mem and "db.close()" in _mem,
+          "invite-persist1222: unlock IDB resolves on tx commit, connections close")
     _bld = re.search(r"const BUILD = '([0-9]{8}[a-z]+)'", src)
     check(bool(_bld) and f"invite.js?v={_bld.group(1)}" in src
           and f"invite.css?v={_bld.group(1)}" in src,

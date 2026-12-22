@@ -22,11 +22,93 @@
     { id:'hotpot', tease:'整條街都睡了，只有這裡還在冒熱氣。一鍋滾燙的湯，是今晚最後一站。', hint:'往右邊走，火鍋熱氣冒出來那間', place:'開心撈 宵夜火鍋', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
-  var state = { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false };
-  try { var saved = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null'); if (saved) state = Object.assign(state, saved); } catch (e) {}
+  /* Persistence (Frank 2026-12-22: schedule progress lost on refresh while
+     player position survived). Position rides xt-state-v1, rewritten every
+     2 s + pagehide, so its last write is almost always flushed to disk;
+     the card saved ONLY at the completion instant, one localStorage write
+     a crash / tab eviction / instant refresh could still lose, with no
+     pagehide or periodic re-save behind it. Now the card state is
+     rev-versioned and kept in THREE places, newest rev wins on load:
+     xt-invite-v1 (primary), a mirror inside xt-state-v1 (src saveState,
+     the blob that demonstrably survives), and an IndexedDB record
+     (tx-commit durable, epoch-tagged so ?fresh invalidates it even if
+     deleteDatabase is blocked). Every save also re-writes on pagehide /
+     visibility-hidden / a 5 s heartbeat, and important transitions force
+     an immediate xt-state mirror via __xtSave. A stale tab (lower rev,
+     or pre-?fresh epoch) can never clobber a newer record in any store. */
+  function blankState(){ return { mode:null, done:{}, midnight:false, graded:false, seenDay:null, handed:false, pendingCheck:false }; }
+  function revOf(s){ return s && Number.isFinite(s.rev) ? s.rev : 0; }
+  function bodyOf(s){ var o = Object.assign({}, s); delete o.rev; delete o.t; return JSON.stringify(o); }
+  var state = blankState();
+  try { var saved = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null'); if (saved) state = Object.assign(blankState(), saved); } catch (e) {}
+  try { var blob = JSON.parse(localStorage.getItem('xt-state-v1') || 'null');
+    if (blob && blob.v === 1 && blob.invite && Number.isFinite(blob.t) &&
+        blob.t <= Date.now() + 300e3 && Date.now() - blob.t < 12 * 3600e3 &&
+        revOf(blob.invite) > revOf(state)) state = Object.assign(blankState(), blob.invite);
+  } catch (e) {} // mirror only inside the blob's own 12 h life; xt-invite-v1 itself never expires
+  if (!state.done || typeof state.done !== 'object') state.done = {};
   var returning = !!state.mode;
   if (!returning && !state.handed) window.__inviteOpening = true; // password veil waits until rotation done (Frank 2026-12-21)
-  function save(){ if (window.__xtStaleTab) return; try { if ((localStorage.getItem('xt-fresh-epoch')||'') !== (window.__xtFreshEpoch||'')) { window.__xtStaleTab = true; return; } localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(e){} }
+  var lastBody = bodyOf(state), lastMirror = 0;
+  function idbOp(mode, fn){
+    return Promise.race([new Promise(function(res){ try {
+      var rq = indexedDB.open('xt-invite-v1', 1);
+      rq.onupgradeneeded = function(){ rq.result.createObjectStore('k'); };
+      rq.onerror = function(){ res(null); };
+      rq.onblocked = function(){ res(null); };
+      rq.onsuccess = function(){ var db = rq.result; try {
+        var tx = db.transaction('k', mode), out = fn(tx.objectStore('k'));
+        tx.oncomplete = function(){ try { db.close(); } catch(e){} res(out && out._v !== undefined ? out._v : null); };
+        tx.onerror = tx.onabort = function(){ try { db.close(); } catch(e){} res(null); };
+      } catch(e){ try { db.close(); } catch(_){} res(null); } };
+    } catch(e){ res(null); } }), new Promise(function(res){ setTimeout(function(){ res(null); }, 1500); })]);
+  }
+  function idbPut(){
+    var rec = { epoch: window.__xtFreshEpoch || '', state: JSON.parse(JSON.stringify(state)) };
+    idbOp('readwrite', function(st){ var box = {}; var g = st.get('state');
+      g.onsuccess = function(){ var cur = g.result;
+        if (!cur || cur.epoch !== rec.epoch || revOf(cur.state) <= revOf(rec.state)) st.put(rec, 'state'); };
+      return box; }); // conditional in one tx: a stale tab never overwrites a newer rev
+  }
+  var idbSettled = false, idbWait0 = Date.now();
+  idbOp('readonly', function(st){ var box = {}; var g = st.get('state');
+    g.onsuccess = function(){ box._v = g.result || null; }; return box; }).then(function(rec){
+    idbSettled = true;
+    if (rec && rec.epoch === (window.__xtFreshEpoch || '') && rec.state && revOf(rec.state) > revOf(state)) {
+      state = Object.assign(blankState(), rec.state);
+      if (!state.done || typeof state.done !== 'object') state.done = {};
+      returning = !!state.mode; revealedOnce = !!state.mode;
+      if (returning || state.handed) window.__inviteOpening = false;
+      if (window.__invite) __invite.state = state;
+      lastBody = bodyOf(state); save(); // heal the localStorage copies from the surviving record
+      try { syncMini(); render({ scrollToCurrent:true }); } catch(e){}
+    }
+  });
+  function save(force){
+    if (window.__xtStaleTab) return;
+    try { if ((localStorage.getItem('xt-fresh-epoch')||'') !== (window.__xtFreshEpoch||'')) { window.__xtStaleTab = true; return; } } catch(e){}
+    var body = bodyOf(state), changed = body !== lastBody;
+    if (changed) { state.rev = revOf(state) + 1; state.t = Date.now(); lastBody = body; }
+    try { var cur = JSON.parse(localStorage.getItem('xt-invite-v1') || 'null');
+      if (!cur || revOf(cur) <= revOf(state)) localStorage.setItem('xt-invite-v1', JSON.stringify(state));
+    } catch(e){ try { localStorage.setItem('xt-invite-v1', JSON.stringify(state)); } catch(_){} }
+    if (changed) idbPut();
+    if (window.__xtSave && (force || Date.now() - lastMirror > 1500)) {
+      lastMirror = Date.now(); try { __xtSave(); } catch(e){} }
+  }
+  setInterval(function(){ save(); }, 5000); // heartbeat re-write: a lost first write gets flushed by a later one
+  addEventListener('pagehide', function(){ save(true); });
+  document.addEventListener('visibilitychange', function(){ if (document.hidden) save(true); });
+  addEventListener('storage', function(e){ // another tab progressed: adopt, never fight it
+    if (e.key !== 'xt-invite-v1' || !e.newValue) return;
+    try { var s = JSON.parse(e.newValue);
+      if (s && revOf(s) > revOf(state)) { state = Object.assign(blankState(), s);
+        if (!state.done || typeof state.done !== 'object') state.done = {};
+        returning = !!state.mode; revealedOnce = !!state.mode;
+        if (window.__invite) __invite.state = state;
+        lastBody = bodyOf(state); try { syncMini(); render({ scrollToCurrent:true }); } catch(_){} }
+    } catch(_){}
+  });
   // Opening music floor (src SFX.openingHold): starts in the opening zoom
   // pan, continues through handover + this tutorial even outside the arch
   // (sole exception); released when the tutorial ends, after which exiting
@@ -270,13 +352,14 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep, moveTaught:state.moveTaught, moveHinted:state.moveHinted }; if (window.__invite) __invite.state = state; if (!window.__MP_ROLE) { try { localStorage.removeItem('xt-fw-main'); } catch(e){} } if (window.__fwResetSeen) __fwResetSeen(); save(); viewStop = null; tlScroll = 0; syncMini(); render(); }); // new date: tree stop AND fireworks-seen reset together, and __invite.state must follow the replaced object or the town reads the old done.tree forever
+      else if (state.gradeScore != null && !state.gradeShared && !state.gradeDismissed) opt('傳給他', 'primary', shareGrade); // score entered, then crash/refresh before sharing: the link offer is still here
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep, moveTaught:state.moveTaught, moveHinted:state.moveHinted, welcomed:state.welcomed, rev:revOf(state) }; if (window.__invite) __invite.state = state; if (!window.__MP_ROLE) { try { localStorage.removeItem('xt-fw-main'); } catch(e){} } if (window.__fwResetSeen) __fwResetSeen(); save(true); viewStop = null; tlScroll = 0; syncMini(); render(); }); // new date: tree stop AND fireworks-seen reset together, and __invite.state must follow the replaced object or the town reads the old done.tree forever
     } else {
       var s = viewStop || cur;
       if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }
       else if (state.pendingCheck && !viewStop) {
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
-        opt('看看', 'primary', function(){ state.pendingCheck = false; save(); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
+        opt('看看', 'primary', function(){ state.pendingCheck = false; save(true); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
       } else if (viewStop) {
         main.innerHTML = stopPage(s, 'done'); main.classList.add('stop');
         revisitOpts(s);
@@ -288,7 +371,7 @@
         // Extend stays her choice; it never marks unvisited stops done.
         if (state.mode === 'short' && !state.extended && s.id !== 'tree' && !state.midnight) {
           opt('還想逛', '', function(){
-            state.extended = true; save(); frankSay('都聽你的~'); render({ scrollToCurrent:true });
+            state.extended = true; save(true); frankSay('都聽你的~'); render({ scrollToCurrent:true });
           });
         }
       }
@@ -308,11 +391,11 @@
     });
   }
   function choose(mode){
-    state.mode = mode; save();
+    state.mode = mode; save(true);
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
     sayHint('第一站喔，'); // spoken guidance first, tutorial after
-    if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1;
+    if (state.tutorial && !state.tutorialStep) { state.tutorialDone = 1; save(true); }
     if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); openingMusic(true, 'tut'); setTimeout(startTutorial, 1600); }
     else openingMusic(false); // tutorial already done in a past session: opening sequence ends at the choice
   }
@@ -330,10 +413,10 @@
   ];
   var tutStep=-1, tutBusy=false, tutStarting=false;
   function tutClear(){document.querySelectorAll('.tut-ring').forEach(function(e){e.classList.remove('tut-ring');});}
-  function startTutorial(){ if(tutStep>=0) return; openingMusic(true, 'tut'); if(sayTimer||sayQueue.length){ if(!tutStarting){tutStarting=true; setTimeout(function(){tutStarting=false; startTutorial();},700);} return; } tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save();openingMusic(false);return;} showTut(); }
+  function startTutorial(){ if(tutStep>=0) return; openingMusic(true, 'tut'); if(sayTimer||sayQueue.length){ if(!tutStarting){tutStarting=true; setTimeout(function(){tutStarting=false; startTutorial();},700);} return; } tutStep=state.tutorialStep||0; if(tutStep>=TUT.length){state.tutorialDone=1;save(true);openingMusic(false);return;} showTut(); }
   function showTut(){
     tutClear();
-    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save();openingMusic(false);return;} // tutorial over: spatial arch gradient owns music again
+    if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save(true);openingMusic(false);return;} // tutorial over: spatial arch gradient owns music again
     /* Hidden-card gate (inspector P1): steps 0-3 ring card parts, step 5
        rings the corner mini. If that surface is hidden (refresh / card put
        away mid-tutorial) the ring + click gate soft-locked her on an
@@ -445,7 +528,7 @@
     setTimeout(function(){ root.classList.remove('flipping-open'); }, 1300);
     coverBack.tabIndex = 0;
     if (!revealedOnce) { revealedOnce = true; reveal(); } else render({ scrollToCurrent:true });
-    if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
+    if (!state.mode && !state.welcomed) { state.welcomed = 1; save(true); frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔'); }
   }
   function flipClosed(){ flipTo(0,950); root.classList.remove('open','reveal','flipping-open');
     root.classList.add('flipping-closed');
@@ -529,10 +612,10 @@
     if (state.done[id]) return;
     var wasCurrent = !!(state.mode && current() && current().id === id); // pre-mode activity records silently, no false golden !
     state.done[id] = 1;
-    if (!wasCurrent) { save(); render({ scrollToCurrent:true }); return; } // real activity done out of order: recorded, no golden ! ambush
-    state.pendingCheck = true; save(); viewStop = null; syncMini(); syncGuide();
+    if (!wasCurrent) { save(true); render({ scrollToCurrent:true }); return; } // real activity done out of order: recorded, no golden ! ambush
+    state.pendingCheck = true; save(true); viewStop = null; syncMini(); syncGuide();
     var cur = current();
-    if (allDone()) { state.pendingCheck = false; save(); syncMini();
+    if (allDone()) { state.pendingCheck = false; save(true); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
       setTimeout(function(){ autoGrade(0); }, 1200); // deferred below: never ambush mid-sequence/seated
     } else if (cur) {
@@ -554,7 +637,7 @@
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
     var treeCurrent = !!(state.mode && current() && current().id === 'tree');
-    state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent; save(); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
+    state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent; save(true); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
     frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
@@ -590,9 +673,22 @@
     if (score >= 60) return ['及格而已喔…好吧，也沒關係啦', false];
     return ['欸?? 好啦好啦，那你去找本人算帳', false];
   }
+  function shareGrade(){
+    var room = Math.random().toString(36).slice(2,8);
+    var base = location.origin + location.pathname.replace(/(street|multiplayer)\/?(index\.html)?$/, '');
+    var url = base + 'multiplayer/?room=' + room + '&role=frank';
+    var join = function(){ state.graded = true; state.gradeShared = true; save(true);
+      location.href = base + 'multiplayer/?room=' + room + '&role=sydney'; };
+    if (navigator.share) navigator.share({ url: url }).then(join).catch(function(){});
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(join).catch(join);
+    else join();
+  }
   function showGrade(){
     grade.classList.add('on'); overlayLock(true, 'invite-grade');
-    var qi = 0;
+    // answers persist per tap: refresh/crash mid-grade resumes at the
+    // question she left, never re-asks the ones she answered
+    if (!Array.isArray(state.gradeAnswers)) state.gradeAnswers = [];
+    var qi = Math.min(state.gradeAnswers.length, QUESTIONS.length);
     function shell(inner){
       grade.innerHTML = '<img class="head" src="'+BASE+'frank-head-288.png"><div class="scallop"></div>' +
         '<div class="know">Frank 想知道</div>' + inner +
@@ -604,7 +700,7 @@
       shell('<div class="q">' + q[0] + '</div><img class="flourish" src="'+BASE+'gold-flourish.svg">' +
         '<div class="gopts"><button class="gopt" data-a="1">' + q[1] + '</button><button class="gopt" data-a="0">' + q[2] + '</button>' +
         '<button class="gopt" id="g-later">等等再打</button></div>');
-      grade.querySelectorAll('.gopt[data-a]').forEach(function(b){ b.onclick = function(){ grade.querySelectorAll('.gopt').forEach(function(x){x.disabled=true;}); b.classList.add('picked'); qi++; setTimeout(askQ, 300); }; });
+      grade.querySelectorAll('.gopt[data-a]').forEach(function(b){ b.onclick = function(){ grade.querySelectorAll('.gopt').forEach(function(x){x.disabled=true;}); b.classList.add('picked'); state.gradeAnswers[qi] = b.getAttribute('data-a') === '1' ? 1 : 0; save(true); qi++; setTimeout(askQ, 300); }; });
       grade.querySelector('#g-later').onclick = laterExit;
     }
     function laterExit(){ // 等等再打: leave ungraded, 打分數 on the card reopens it
@@ -629,22 +725,17 @@
       // no autofocus: phone keyboard would cover the grade card; she taps the field
     }
     function react(score){
-      state.gradeScore = score; save();
+      // graded the moment the score is entered: a refresh on this screen
+      // must not send her back through the questions (was: graded only on
+      // the share/skip tap after it)
+      state.gradeScore = score; state.graded = true; save(true);
       var reply = scoreReply(score);
       var linkLine = reply[1] ? '這麼滿意的話，要不要叫本人也進來陪你逛一圈?👀'
                               : '不滿意這個男朋友? 把這個連結傳給他，叫他自己來陪你逛哈哈哈';
       shell('<div class="gscore-show">' + score + ' 分</div><div class="gline">' + reply[0] + '</div><div class="gline">' + linkLine + '</div>' +
         '<div class="gopts"><button class="gopt picked" id="g-share">傳給他</button><button class="gopt" id="g-skip">先不要</button></div>');
-      grade.querySelector('#g-skip').onclick = function(){ state.graded = true; save(); grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); }; // card lock (if open) still holds until the card itself closes
-      grade.querySelector('#g-share').onclick = function(){
-        var room = Math.random().toString(36).slice(2,8);
-        var base = location.origin + location.pathname.replace(/(street|multiplayer)\/?(index\.html)?$/, '');
-        var url = base + 'multiplayer/?room=' + room + '&role=frank';
-        var join = function(){ state.graded = true; save(); location.href = base + 'multiplayer/?room=' + room + '&role=sydney'; };
-        if (navigator.share) navigator.share({ url: url }).then(join).catch(function(){});
-        else if (navigator.clipboard) navigator.clipboard.writeText(url).then(join).catch(join);
-        else join();
-      };
+      grade.querySelector('#g-skip').onclick = function(){ state.graded = true; state.gradeDismissed = true; save(true); grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); }; // card lock (if open) still holds until the card itself closes
+      grade.querySelector('#g-share').onclick = shareGrade;
     }
     askQ();
   }
@@ -655,7 +746,7 @@
      Frank hands card physically -> closed card rises from bottom edge. ---- */
   function fontsReady(cb){ var done=false; var go=function(){if(!done){done=true;cb();}}; try{ Promise.all([document.fonts.load('62px "Great Vibes"'),document.fonts.load('16px "LXGW WenKai TC"')]).then(go); setTimeout(go,1800);}catch(e){go();} }
   function presentCard(){
-    state.handed = true; save(); if (window.__town && __town.holdCrowd) __town.holdCrowd(null); fontsReady(function(){
+    state.handed = true; save(true); if (window.__town && __town.holdCrowd) __town.holdCrowd(null); fontsReady(function(){
     root.classList.add('on','rise'); document.body.classList.add('invite-open'); overlayLock(true, 'invite-card'); render();
     setTimeout(function(){ root.classList.remove('rise'); }, 1100); });
   }
@@ -680,6 +771,7 @@
     return true;
   };
   function boot(){
+    if (!idbSettled && Date.now() - idbWait0 < 2000) { setTimeout(boot, 200); return; } // IDB may hold the only surviving schedule: never start the opening over it
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
     if (returning || state.handed) {
@@ -687,7 +779,7 @@
       if (!state.tutorialDone) openingMusic(true, state.mode ? 'tut' : 'pre'); // refresh mid-opening/tutorial outside the arch: music continuity resumes with it
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
-      if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (returning && !state.tutorialDone && state.mode) setTimeout(function(){ if((state.tutorialStep||0)>=5){ mini.classList.add('on'); syncMini(); startTutorial(); } else { openCard(); flipOpen(); setTimeout(startTutorial,900); } },2500);
+      if (state.tutorial && !state.tutorialStep) { state.tutorialDone = 1; save(true); } if (returning && !state.tutorialDone && state.mode) setTimeout(function(){ if((state.tutorialStep||0)>=5){ mini.classList.add('on'); syncMini(); startTutorial(); } else { openCard(); flipOpen(); setTimeout(startTutorial,900); } },2500);
       // Frank 2026-12-22: revisit welcome lines removed for now — a crash
       // reload also lands here as `returning`, so the greeting fired after
       // crashes too. Re-add when a true revisit can be told apart.
@@ -763,6 +855,6 @@
   }
   setTimeout(boot, 800);
   window.__invite = { state: state, done: markDone, say: frankSay, open: openCard, grade: showGrade, triggerMidnight: triggerMidnight,
-    setState: function(patch){ Object.assign(state, patch); save(); render(); },
+    setState: function(patch){ Object.assign(state, patch); save(true); render(); },
     view: function(){ return viewStop ? viewStop.id : null; }, swipe: swipeNav };
 })();
