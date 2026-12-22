@@ -14728,7 +14728,7 @@ function lockerDeposit(L) {
       for (const it of items) { if (ACT.twoHandProp === it) ACT.twoHandProp = null; it.userData.inBag = true; it.userData.inLocker = true; it.userData.pocketedIn = null;
         (ACT.purchases ??= []); if (!ACT.purchases.includes(it)) ACT.purchases.push(it);
         detachHide(it, [L.x + fx * .3, L.y + .8, L.z + fz * .3], L.ry); }
-      ACT.locker = { id: L.id, bags: bags.map(b => b.userData.name), items: items.map(it => it.userData.name) };
+      ACT.locker = { id: L.id, paid: false, bags: bags.map(b => b.userData.name), items: items.map(it => it.userData.name) };   // deep-fix: paid latches only after the payphone beat; ✕ during it no longer stores free
       const leftDown = (ACT.bagsDownList || []).filter(b => !bags.includes(b));
       ACT.bagsDownList = leftDown.length ? leftDown : null;
       ACT.bagsDown = leftDown.length ? [leftDown[0].position.x, leftDown[0].position.z, leftDown[0].position.y] : null;
@@ -14739,6 +14739,7 @@ function lockerDeposit(L) {
       if (ACT.state && (bags.includes(ACT.state.prop) || items.includes(ACT.state.prop))) restoreHeldState();
       say2('寄放好了 · Stored — Frank pays NT$50'); if (window.__xtSave) __xtSave(); }),
     clipStep('frank', 'payphone', 1.6),   // Frank pays the locker (coin panel); deep-fix: payphone is a GLB clip, not a POSES key -- procStep froze the frame
+    doStep(() => { if (ACT.locker && ACT.locker.id === L.id) { ACT.locker.paid = true; if (window.__xtSave) __xtSave(); } }),
     wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 function lockerRetrieve(L) {
   if (!ACT.locker || ACT.locker.id !== L.id) { say2('東西不在這個置物櫃 · Your things are in the other locker'); return false; }
@@ -14770,7 +14771,7 @@ function lockerRetrieve(L) {
         const at = [M.syd[0] + fx * .55, L.y, M.syd[1] + fz * .55];   // hands full: set down beside the locker, pick-up row appears there
         detach(it, at, M.face); it.visible = true; it.userData.setDownAt = at;
         if (!ACT.setDownList.includes(it)) ACT.setDownList.push(it); }
-      say2('拿回來了 · Retrieved — hands full again, sorry Frank');
+      say2(rec.paid === false ? '拿回來了，Frank 補付 NT$50 · Retrieved — Frank settles the NT$50' : '拿回來了 · Retrieved — hands full again, sorry Frank');   // deep-fix: unpaid deposit settles at retrieve
       if (window.__xtSave) __xtSave(); }),
     wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 
@@ -21097,7 +21098,7 @@ function cineStart(k) {
   const go = url => unlocked.then(() => { if (C.vid !== v) return; try { v.pause(); } catch (e) {} v.src = url; v.load(); v.onended = onEnd; C.url = url; C.urlAt = performance.now(); C.pct = 1; });
   const now = MEM.filmCached && MEM.filmCached(k);
   if (now) go(now);   // already fetched (prefetched at the ticket window): the countdown still runs once, the film loads under it
-  else MEM.film(k, x => { C.pct = x; }).then(go).catch(() => { if (C.vid === v) { C.state = 'error'; C.watched = false; refreshAct(); } });   // load error never spends the pick
+  else MEM.film(k, x => { C.pct = x; }).then(go).catch(() => { if (C.vid === v) { C.state = 'error'; C.watched = false; if (FILM_SHOW === 'midnight' || MIDNIGHT) { inviteDone('film'); say2('電影載入失敗，先記下這一站 · The film failed to load — this stop still counts'); } refreshAct(); } });   // load error never spends the pick; deep-fix: midnight stop still completable (ambient ticket is hidden when films unlock)
   refreshAct();
 }
 function cineStop(forceCam = false) {   // no hard audio cut (Frank 2026-12-21): an audible film/credits fades out over ~0.45 s first (ANIM tick ramps C.vol, then cineStopNow); already-silent stops (walked out through the fade zone) are immediate
@@ -21108,6 +21109,7 @@ function cineStop(forceCam = false) {   // no hard audio cut (Frank 2026-12-21):
 function cineStopNow() {
   const C = CINE_PLAY; if (C.state === 'off') return;
   if (C.state !== 'credits' && (C.played || 0) < 45) C.watched = false;   // early stop: pick survives, replay from the seat
+  if (C.watched && (FILM_SHOW === 'midnight' || MIDNIGHT)) inviteDone('film');   // deep-fix: really watched (>=45 s/80%) completes the stop at stop/stand, not only onended -- no ambient re-sit farm, no trap
   if (C.vid) { try { C.vid.pause(); } catch (e) {} C.vid.removeAttribute('src'); C.vid.remove(); }
   if (window.MEM && MEM.filmRelease) { if (C.k) MEM.filmRelease(C.k); MEM.filmRelease('credits'); }   // decrypted blobs revoked on stop/exit: replay re-fetches with a live % instead of holding 16-26 MB all night
   C.vid = null; C.k = null; C.url = null; C.state = 'off'; C.stopping = false; tourHoldCrowd(null, 'film');   // MP peer-join tour-close likewise releases only the tour hold, never the film audience (round29)
