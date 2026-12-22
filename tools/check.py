@@ -1958,7 +1958,7 @@ def main():
     # inside the glass, show-refusal drawer, nearest roamer refusal.
     # (Its partial-refund caption was superseded by the food rule below.)
     for needle, why in [("cam: [-.45, .22, 3.6]", "wardrobe pickup cam north inside glass"),
-                        ("cam: [-.55, .24, 3.6]", "snow globe cam north inside glass"),
+                        ("cam: [.35, .24, 3.4]", "snow globe cam east inside shop, fir-clear both holders"),
                         ("const nearestRoamer = () =>", "nearest-roamer refusal dedupe"),
                         ("d === od && role === 'santa'", "roamer tie-break exactly one refusal"),
                         ("吃過了就不能放回去囉", "first bite/sip teaches no-put-back (food rule)"),
@@ -1969,6 +1969,21 @@ def main():
     check(src.count("info: true, fn: () => showSeq(") >= 18,
           "overnight1222c: every show/try/hug extra keeps drawer on refusal",
           str(src.count("info: true, fn: () => showSeq(")))
+    # Snow-globe Frank-holder camera 2026-12-22: one shared cam for both
+    # holder variants (shopPickup swaps marks, camera targets Sydney);
+    # east angle must stay fir/glass-clear with no march clamp, and the
+    # holder/partner marks + faces (exact put-back return) must not move.
+    for needle, why in [("holder: [13.85, -15.7], partner: [13.85, -14.85]",
+                         "snow globe holder/partner marks unchanged"),
+                        ("hFace: PI / 2, pFace: 2.2, cam: [.35, .24, 3.4]",
+                         "snow globe faces unchanged, east cam"),
+                        ("Frank-holder cam (14.98,-11.75)",
+                         "snow globe Frank-holder cam geometry recorded"),
+                        ("no march clamp either holder; marks/faces/put-back unchanged (exact return)",
+                         "snow globe no-clamp + exact-return rationale recorded")]:
+        check(needle in src, f"snowglobe-cam1222: {why}", needle[:70])
+    check("cam: [-.55, .24, 3.6]" not in src,
+          "snowglobe-cam1222: old fir-clipping west cam gone")
     # Overnight verifier P2s 2026-12-22 (batch 4): handbag cam inside the
     # glass (south axis; north hits the boutique north wall). Its café
     # no-refund captions were superseded by the food rule below.
