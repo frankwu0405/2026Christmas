@@ -1812,6 +1812,8 @@ def main():
     _invite = (street / "assets/invite/invite.js").read_text(encoding="utf-8")
     check("place:'清心齊全'" in _invite and "半糖少冰" not in _invite,
           "frank-decisions: invite-card tea stop is 清心齊全")
+    check("__inviteRevealCam" in _invite and "Camera face-couple BEFORE loader reveal" in _invite,
+          "loader-crash: invite parks face-couple camera at reveal start")
 
     # Cross-shop shared rules (Claude pack 2026-12-21, shared layer):
     # inShop interior gate, bouquet refund take-back, warm refusal,
@@ -2183,7 +2185,7 @@ def main():
                         ("prefers-reduced-motion: reduce", "reduced-motion static loader"),
                         ("setTimeout(() => window.__tinyLoadFinish(), 150)", "ready signal still rides existing moment, loader guard holds sequence"),
                         ('rel="preload" as="image" href="assets/loading/couple-walk.png', "loader sprite preloaded high priority, no initial walk pause"),
-                        ('decoding="sync" fetchpriority="high"', "loader art sync-decoded at first paint"),
+                        ('decoding="async" fetchpriority="high"', "loader couple async decode, clock gated on decode (no sync-decode competition)"),
                         ("line 3 at 9 s + ~1 s slight delay = trigger 10 s when ready", "last line and ending trigger near-simultaneous, slight delay"),
                         ("hold line 3 + walk + glow, no cycle restart", "not ready: hold line 3 until ready, trigger 0.8 s after"),
                         ("assets/loading/couple-ending.png", "point/pull/run ending strip wired"),
@@ -2200,7 +2202,17 @@ def main():
                         ("__townFirstFrame", "loader guard releases after first frame + 30 s"),
                         ("visibility:hidden;transition:opacity .9s,visibility 0s .95s", "finished veil can never trap taps"),
                         ("!PEOPLE.sydney || !FR.p", "opening dwell never frames placeholder heroes"),
-                        ("heroesReady", "invite rotate/opening gate on real heroes")]:
+                        ("heroesReady", "invite rotate/opening gate on real heroes"),
+                        ("town must not render full-rate behind the opaque veil", "loader-crash: town render throttled under opaque loader"),
+                        ("frame._veilRenders > 45", "loader-crash: shader-compile frames full-rate, then 4 fps under veil"),
+                        ("veil-throttled renders never demote the governor", "loader-crash: throttled renders not a governor sample"),
+                        ("transform wipe, never full-screen clip-path over WebGL", "loader-crash: no full-screen clip-path wipe"),
+                        ("one warm strip, no clipped halves", "loader-crash: fewer promoted loader layers"),
+                        ("pause clock until sprite decode/first paint", "loader-crash: no stuck first seconds, clock starts with walk"),
+                        ("camera face-couple before reveal", "loader-crash: opening camera set before town shows"),
+                        ("opening dwell/clock never advance hidden under the loader", "loader-crash: opening gated while veil opaque"),
+                        ("never persist spawn/hidden state over the saved night", "loader-crash: save gated while veil opaque"),
+                        ("context-loss restore with ready town reveals immediately", "loader-crash: restore never replays 10 s loader")]:
         check(needle in src, f"loading-v3: {why}", needle[:70])
     _ltot = 0
     for _f in ("couple-walk.png", "couple-walk-warm.png", "couple-ending.png", "streetlamp.png",

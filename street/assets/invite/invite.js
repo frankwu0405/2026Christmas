@@ -546,6 +546,18 @@
     var done = function(){ setTimeout(presentCard, 250); };
     if (window.__town && __town.handover) __town.handover(done); else done();
   }
+  /* Camera face-couple BEFORE loader reveal (Frank 2026-12-22 crash/camera
+     report): loader calls __revealTown at ending start, town forwards here;
+     park the lens north of the couple facing them so the wipe reveals the
+     authored opening framing, never a stale/restored follow pose. */
+  window.__inviteRevealCam = function(){
+    if (window.__MP_ROLE || returning || state.handed || !window.__town || !__town.pos || !__town.cam) return false;
+    var p = __town.pos(); if (p[2] < 8) return false;   /* park even if heroes still landing: same spawn spots, no south->north camera jump after reveal */
+    if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
+    __town.cam(p[0], 1.7, p[2] - 4.6, p[0], 1.15, p[2]);
+    window.__inviteCamAt = performance.now();
+    return true;
+  };
   function boot(){
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
@@ -564,7 +576,7 @@
     var p0 = __town.pos();
     if (p0[2] < 8) { window.__inviteOpening = false; waitCineThenHandover(); return; } // restored inside town: no replay of street intro
     // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
-    var t0 = performance.now(), DUR = 10400, rotSkip=false; var skipRot=function(){rotSkip=true;}; addEventListener('pointerdown',skipRot,{once:true}); // Frank: stay longer on Sydney+Frank, slow rotate, hold town; password only after rotation done
+    var t0 = window.__inviteCamAt ? Math.min(performance.now(), Math.max(performance.now() - 1600, window.__inviteCamAt + 1800)) : performance.now(), DUR = 10400,   /* face-couple hold started at reveal, not at veil-off poll */ rotSkip=false; var skipRot=function(){rotSkip=true;}; addEventListener('pointerdown',skipRot,{once:true}); // Frank: stay longer on Sydney+Frank, slow rotate, hold town; password only after rotation done
     if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
     (function camTick(now){
       var k = rotSkip ? 1 : Math.min(1, (now - t0) / DUR);
