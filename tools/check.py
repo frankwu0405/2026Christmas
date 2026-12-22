@@ -1983,6 +1983,14 @@ def main():
     check("spine" not in invite_js and "spine" not in invite_css,
           "card1222: red left bar (spine) removed from js+css")
     check("#grade #g-score" in invite_css, "card1222: score input styled")
+    check("歡迎再次回到聖誕小鎮" not in invite_js
+          and "想必上次的約會應該很開心" not in invite_js
+          and "if (returning || state.handed)" in invite_js,
+          "revisit1222: welcome lines removed (crash reload also returning), returning flow kept")
+    _bld = re.search(r"const BUILD = '([0-9]{8}[a-z]+)'", src)
+    check(bool(_bld) and f"invite.js?v={_bld.group(1)}" in src
+          and f"invite.css?v={_bld.group(1)}" in src,
+          "revisit1222: invite js/css ?v= rides BUILD (hardcoded bust, BUILD alone won't refetch)")
     # Overnight what-if fixes 2026-12-22 (batch 2): orn interior gates,
     # roamer refusal + arrival guards, paid put-back refunds, show floor.
     for needle, why in [("when: () => inShop('orn'),   // interior gate",

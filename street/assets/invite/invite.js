@@ -554,8 +554,9 @@
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
       if (state.tutorial && !state.tutorialStep) state.tutorialDone = 1; if (returning && !state.tutorialDone && state.mode) setTimeout(function(){ if((state.tutorialStep||0)>=5){ mini.classList.add('on'); syncMini(); startTutorial(); } else { openCard(); flipOpen(); setTimeout(startTutorial,900); } },2500);
-      if (returning) { frankSay('歡迎再次回到聖誕小鎮');
-        setTimeout(function(){ frankSay('想必上次的約會應該很開心，今天想再跟我出去玩一天嗎～'); }, 3500); }
+      // Frank 2026-12-22: revisit welcome lines removed for now — a crash
+      // reload also lands here as `returning`, so the greeting fired after
+      // crashes too. Re-add when a true revisit can be told apart.
       return;
     }
     if (!window.__town || !__town.pos) { setTimeout(boot, 600); return; }
