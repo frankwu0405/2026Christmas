@@ -196,12 +196,14 @@ body.cine #mp-bar *{pointer-events:none!important}
    width and only the tab sticks out. Neutral glass only, no tinted
    colours; contrast from dark translucent fill, white text, light border.
    Tap the tab to slide in; tap again, or commit any action, to close. */
-#act{position:fixed;right:env(safe-area-inset-right,0px);bottom:max(104px,calc(env(safe-area-inset-bottom) + 92px));z-index:4;display:flex;align-items:flex-end;pointer-events:none;transform:translateX(calc(100% - 74px));transition:transform .3s cubic-bezier(.2,.9,.3,1)}
+#act{position:fixed;right:env(safe-area-inset-right,0px);bottom:max(104px,calc(env(safe-area-inset-bottom) + 92px));z-index:4;display:flex;align-items:flex-end;pointer-events:none;transform:translateX(calc(100% - var(--actTabW,74px)));transition:transform .3s cubic-bezier(.2,.9,.3,1)}
 #act.open{transform:none}
-#actTab{pointer-events:auto;flex:none;width:74px;min-height:52px;padding:8px 10px 8px 12px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;font:inherit;color:#fff;background:rgba(16,16,18,.58);-webkit-backdrop-filter:blur(14px) saturate(1.1);backdrop-filter:blur(14px) saturate(1.1);border:1px solid rgba(255,255,255,.38);border-right:none;border-radius:999px 0 0 999px;box-shadow:-6px 6px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s}
+#actTab{pointer-events:auto;flex:none;width:auto;min-width:74px;max-width:56vw;min-height:52px;padding:8px 10px 8px 12px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;font:inherit;color:#fff;background:rgba(16,16,18,.58);-webkit-backdrop-filter:blur(14px) saturate(1.1);backdrop-filter:blur(14px) saturate(1.1);border:1px solid rgba(255,255,255,.38);border-right:none;border-radius:999px 0 0 999px;box-shadow:-6px 6px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s}
 #actTab:active{transform:scale(.96)}
 #actTab .chev{flex:none;width:9px;height:9px;margin-left:3px;border-left:3px solid #fff;border-bottom:3px solid #fff;border-radius:1px;transform:rotate(45deg);transition:transform .3s cubic-bezier(.2,.9,.3,1)}   /* drawn chevron: compact and square, not a flat wide glyph */
 #act.open #actTab .chev{transform:rotate(-135deg)}
+#actTab .prim{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:800;text-align:left} /* primary action named on the closed tab (midnight D): Frank's drawer kept, no count-only mystery */
+#act.open #actTab{width:74px}#act.open #actTab .prim{display:none} /* open: drawer owns the width, tab back to handle */
 #actTab .cnt{flex:none;min-width:32px;width:auto;height:32px;padding:0 5px;display:grid;place-items:center;border-radius:999px;background:rgba(255,255,255,.92);color:#141416;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 #actTab.pulse .cnt{animation:cntPulse .55s cubic-bezier(.2,1.6,.4,1)}
 @keyframes cntPulse{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
@@ -233,6 +235,8 @@ body.touring #actDrawer{max-height:min(420px,calc(100dvh - 304px))}
 .actb.primary{background:rgba(16,16,18,.72);border-color:rgba(255,255,255,.55);font-size:16px;min-height:60px}
 .actb.primary .ic{background:rgba(255,255,255,.24)}
 .actb.info{opacity:.92;font-weight:700;background:rgba(16,16,18,.58)}
+.actb.refusal{opacity:.72;border-style:dashed;font-weight:700} /* say-only refusal reads as not-yet, not a broken real button (midnight D) */
+.actb.refusal .ic{opacity:.65}
 .actb:disabled{opacity:.5;pointer-events:none}
 @keyframes actIn{from{opacity:0;transform:translateY(10px) scale(.94)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.actb{animation:none;transition:none}#act,#actTab,#actTab .chev,#actDrawer{transition:none}#actTab.pulse .cnt{animation:none}}
@@ -7091,6 +7095,7 @@ const TOUR = [   // {t title, at place(x, z, yaw, pitch, y?), cap, zoom, frank [
     cap: '最後一站，陪你吃宵夜。' }];
 let tourI = -1, tourWander = false, tourBusy = false;
 function tourOn() { return $('tour').classList.contains('on'); }
+const inviteDateActive = () => !!(window.__invite && __invite.state && !__invite.state.graded); // card schedule owns navigation: dead tour must not resurrect/spoil midnight/hotpot from an old save or JS click (midnight A/D); Frank-role/no-invite and post-grade free roam keep the tour
 const clearSay = () => { sayT = 0; sayEl.classList.remove('on'); };
 const _holdOwners = { tour: null, cine: null, film: null, opening: null };   // hold ownership is a UNION (round29): tour stop, cinematic browse shot and cinema film each step different actors out; one global set let film credits / MP tour-close unhold another owner's actors mid-shot, and cine skipped its hold entirely while the tour was on
 function tourHoldCrowd(kinds, owner = 'tour') {   // ambient actors whose marks intersect the stop/shot/film step out
@@ -7166,6 +7171,7 @@ function tourTick(dt) {
   if (away !== tourWander) { tourWander = away; if (away) { tourHoldCrowd(null); camLiftT = 0; SFX.duck(SFX.bed()); } else tourFrame(st); tourRender(); }   // wander-return restores lift/duck/mark too, not just crowd-hold
 }
 $('tourb').onclick = () => {
+  if (inviteDateActive()) return;
   if (tourOn()) { if (!tourCloseBlocked()) tourClose(); return; }   // keyboard/AT close under a veil/sequence/cine shot unheld crowd mid-beat (tend already guarded; this path did not)
   if (tourBlocked()) return;
   $('cred').classList.remove('on');   // credits and tour mutually close
@@ -14013,9 +14019,14 @@ function refreshAct() {
     typeof heldShopItems === 'function' &&
     Object.entries(TILLS).some(([kind, T]) => Math.hypot(P.x - (T.spot || T.syd)[0], P.z - (T.spot || T.syd)[1]) < (kind === 'plush' ? 1.9 : 2.8) &&   // plush till spot radius is 1.9: beyond it the counter-local pay extra shows, no dead annulus   // plush till spot centre (-17.3,-36.6) is .83 m from its syd mark: suppressing round the mark duplicated Pay east of the counter and hid every pay row north of it
       heldShopItems().some(it => (it.userData.till || 'plush') === kind));   // == till spot radius, and only THAT till's goods (tillOf default plush): another shop's item beside this till keeps its Pay extra (it names its own till) instead of vanishing with no till spot to replace it; the 2.8-3.4 annulus likewise keeps the extra
-  const ranked = btns.filter(b => !(nearTill && /^💳 去櫃檯結帳/.test(b.label)))   // prefix: the two-item extra carries a （左手） suffix and survived exact-match suppression beside Frank-pays
+  const rankedAll = btns.filter(b => !(nearTill && /^💳 去櫃檯結帳/.test(b.label)))   // prefix: the two-item extra carries a （左手） suffix and survived exact-match suppression beside Frank-pays
     .map(b => handsFullRemedy(b))
     .map((b, i) => ({ ...b, _i: i })).sort((a, b) => (a.prio - b.prio) || (a._i - b._i));
+  if (!actQuickOn()) {   // Frank's drawer, flow order (midnight B/D): exits/till/let-go/remedy/eat/lead first screen, entry/commit over look, housekeeping last
+    const rk = b => ACT_LEAD.test(b.label) || b.eat || /站起來|放手|離開隊伍|🎠 下來|下車|Frank 結帳|去櫃檯結帳|💳 結帳|^🤲 先把.*交給 Frank|進拍貼機|坐咖啡桌|坐下來|兩人桌/.test(b.label) ? 0
+      : ACT_HOUSEKEEPING.test(b.label) ? 3 : ACT_SIDE.test(b.label) || /看我們的拍貼|仔細看拍貼|看烘焙照片|照鏡子/.test(b.label) ? 2 : 1;
+    rankedAll.sort((a, b) => rk(a) - rk(b)); }
+  const ranked = rankedAll.filter((b, i, arr) => b.must || arr.findIndex(o => o.label === b.label && !!o.info === !!b.info) === i); // drawer dedupe identical rows (midnight C); state keeps both, must/exit rows never deduped
   if (!ranked.length) {   // nothing available: no tab at all, drawer closed for next time
     actOpen = false; actPrevCount = 0; actPrevPrimary = null;
     if (actShown !== '#empty') { actEl.classList.remove('open'); actEl.style.display = 'none'; if (actQuickEl) actQuickEl.style.display = 'none';
@@ -14038,19 +14049,24 @@ function refreshAct() {
       actRowsEl.scrollTop + actRowsEl.clientHeight >= actRowsEl.scrollHeight - 4);
     actDrawerEl.append(hd, actRowsEl);
     actTabEl = document.createElement('button'); actTabEl.id = 'actTab'; actTabEl.setAttribute('aria-controls', 'actDrawer');
-    actTabEl.innerHTML = '<span class="chev"></span><span class="cnt">0</span>';   // chevron drawn in CSS, flips via #act.open
+    actTabEl.innerHTML = '<span class="chev"></span><span class="prim"></span><span class="cnt">0</span>';   // chevron drawn in CSS, flips via #act.open
     actTabEl.onclick = () => { if (CINE_CAM.active) return;   // hidden under the letterbox: keyboard activation must not open the drawer mid-shot (round31)
       SFX.ui(); actOpen = !actOpen; clearActHold(); actShown = ''; refreshAct(); };   // actHold=false: click lands inside the 250 ms release window
     actEl.append(actTabEl, actDrawerEl); }   // tab left, inner menu to its RIGHT (Frank): closed strip translates right, only tab sticks out
   actEl.classList.toggle('open', actOpen);
   actDrawerEl.inert = !actOpen;   // hidden drawer: no taps, no focus, until slid in
   const cntEl = actTabEl.querySelector('.cnt');
-  cntEl.textContent = ranked.length;
+  const meaningful = ranked.filter(b => !b.info && !ACT_HOUSEKEEPING.test(b.label)).length;
+  const shownCount = meaningful || ranked.length;   // badge counts things to do, not tidy-up/info rows (midnight C/D)
+  cntEl.textContent = shownCount;
+  const primLabel = ranked[0] ? ranked[0].label.replace(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|↩|🤝|⋯)\s*/u, '').split(' · ')[0] : '';
+  actTabEl.querySelector('.prim').textContent = primLabel;
   actTabEl.setAttribute('aria-expanded', String(actOpen));
-  actTabEl.setAttribute('aria-label', (actOpen ? '收起動作' : '動作') + ' (' + ranked.length + ')');
-  if (!actOpen && (ranked.length > actPrevCount || (ranked[0] && ranked[0].id !== actPrevPrimary))) {   // new actions arrived while hidden: pulse the count circle once
+  actTabEl.setAttribute('aria-label', (actOpen ? '收起動作' : '動作：' + primLabel) + ' (' + shownCount + ')');
+  if (!actOpen) requestAnimationFrame(() => { if (actTabEl.isConnected) actEl.style.setProperty('--actTabW', actTabEl.offsetWidth + 'px'); });
+  if (!actOpen && (shownCount > actPrevCount || (ranked[0] && ranked[0].id !== actPrevPrimary))) {   // new actions arrived while hidden: pulse the count circle once
     actTabEl.classList.remove('pulse'); void actTabEl.offsetWidth; actTabEl.classList.add('pulse'); }
-  actPrevCount = ranked.length; actPrevPrimary = ranked[0] && ranked[0].id;
+  actPrevCount = shownCount; actPrevPrimary = ranked[0] && ranked[0].id;
   // keyed rebuild: reuse nodes by stable id (spot id, not label: two spots can
   // share a label), append new, remove departed — no animation replay, no jump
   const keep = new Set();
@@ -14091,11 +14107,9 @@ function refreshAct() {
       if (!ACT.run) refreshAct(); };   // say-only/state actions: drawer visibly collapses, tab count re-derives
     parent.appendChild(el); };   // appendChild moves reused nodes into order without recreating them
   const rowsScroll = actRowsEl.scrollTop;
-  if (!actQuickOn()) {   // Frank's own drawer kept (no big button): same rows and look, only their order follows the flow (seat/eat first, side buys and tidy-up rows last)
-    const rk = b => ACT_LEAD.test(b.label) || b.eat ? 0 : ACT_HOUSEKEEPING.test(b.label) ? 3 : ACT_SIDE.test(b.label) ? 2 : 1;
-    ranked.sort((a, b) => rk(a) - rk(b)); }
   ranked.forEach((b, i) => renderBtn(b,
-    'actb trayrow' + (i === 0 && !b.info ? ' primary' : '') + (b.info ? ' info' : ''), actRowsEl));
+    'actb trayrow' + (i === 0 && !b.info ? ' primary' : '') + (b.info ? ' info' : '') +
+    (/手滿了|先拿袋子|先驗票|先結帳再掛|Frank 沒空手|宵夜還沒開|已經在試了|拍貼還在出口/.test(b.label) ? ' refusal' : ''), actRowsEl));
   actRowsEl.scrollTop = rowsScroll;   // scroll survives label re-renders (bags distance countdown)
   actRowsEl.classList.toggle('scrollable', actRowsEl.scrollHeight > actRowsEl.clientHeight + 4);
   actRowsEl.classList.toggle('at-end', actRowsEl.scrollTop + actRowsEl.clientHeight >= actRowsEl.scrollHeight - 4);
@@ -22552,7 +22566,7 @@ if (XT_PERSIST) {
       if (s.earsWorn) { DYN.boothEars.userData.worn = true; let tries = 0;   // claimed at once (props counter must not re-sell them while Frank loads); ears back on his head once the bone exists
         const iv = setInterval(() => { if (++tries > 300 || wearBoothEars()) clearInterval(iv); }, 100); }
       if (Number.isInteger(s.tourI) && s.tourI >= 0) { tourI = Math.min(s.tourI, TOUR.length - 1);
-        if (s.tourOn) { $('tour').classList.add('on'); document.body.classList.add('touring');
+        if (s.tourOn && !inviteDateActive()) { $('tour').classList.add('on'); document.body.classList.add('touring');
           $('tourb').setAttribute('aria-pressed', 'true');
           const st = TOUR[tourI];
           tourWander = Math.hypot(P.x - st.at[0], P.z - st.at[1]) > 2.5 || Math.abs(Y - (st.at[4] ?? WALK)) > 2.2;
