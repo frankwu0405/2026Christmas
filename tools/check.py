@@ -1453,7 +1453,7 @@ def main():
     # Round29 world invariants: hold-owner union (tour/cine/film), governor
     # tier persistence, proxy skip identity, queue av, seat allocs, snow cap,
     # MP pending-emote session ownership.
-    for needle, why in [("const _holdOwners = { tour: null, cine: null, film: null }",
+    for needle, why in [("const _holdOwners = { tour: null, cine: null, film: null, opening: null }",
                          "inspect29 world: crowd hold is a tour/cine/film owner union, one release never unholds another owner"),
                         ("tourHoldCrowd(shot.hold, 'cine')",
                          "inspect29 world: cine browse hold applies even while tour is on"),
@@ -2177,7 +2177,8 @@ def main():
                         ("image-rendering:pixelated", "hard pixel edges, pixelated CSS"),
                         ("--tw-art:min(172.8px,36vw,22dvh)", "L36% couple width"),
                         ("@keyframes tw-walk", "compositor sprite-step walk, no canvas RAF"),
-                        ("animation:tw-walk 1.2s step-end infinite", "8 frames x 150ms walk cycle"),
+                        ("animation:tw-walk 1.2s linear infinite", "8 frames x 150ms walk cycle (hold keyframes, linear: compositor-safe on WebKit)"),
+                        ("87.5%,99.99%{transform:translate3d(-75%,-50%,0)}", "walk hold keyframes: frame 8 held to the loop end"),
                         ("animation:tw-pass 12s linear infinite", "props pass on compositor transform"),
                         ("will-change:transform", "loader layers promoted off main thread"),
                         ("__bootLongTasks", "boot long-task timing evidence"),
@@ -2208,7 +2209,7 @@ def main():
                         ("veil-throttled renders never demote the governor", "loader-crash: throttled renders not a governor sample"),
                         ("transform wipe, never full-screen clip-path over WebGL", "loader-crash: no full-screen clip-path wipe"),
                         ("one warm strip, no clipped halves", "loader-crash: fewer promoted loader layers"),
-                        ("pause clock until sprite decode/first paint", "loader-crash: no stuck first seconds, clock starts with walk"),
+                        ("startGuard();   /* clock starts with the CSS art at mount", "loader: no JS gate before the walk, clock starts with the art at mount (2026-12-22 root cause)"),
                         ("camera face-couple before reveal", "loader-crash: opening camera set before town shows"),
                         ("opening dwell/clock never advance hidden under the loader", "loader-crash: opening gated while veil opaque"),
                         ("never persist spawn/hidden state over the saved night", "loader-crash: save gated while veil opaque"),

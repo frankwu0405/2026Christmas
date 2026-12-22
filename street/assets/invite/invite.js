@@ -536,7 +536,7 @@
      Frank hands card physically -> closed card rises from bottom edge. ---- */
   function fontsReady(cb){ var done=false; var go=function(){if(!done){done=true;cb();}}; try{ Promise.all([document.fonts.load('62px "Great Vibes"'),document.fonts.load('16px "LXGW WenKai TC"')]).then(go); setTimeout(go,1800);}catch(e){go();} }
   function presentCard(){
-    state.handed = true; save(); fontsReady(function(){
+    state.handed = true; save(); if (window.__town && __town.holdCrowd) __town.holdCrowd(null); fontsReady(function(){
     root.classList.add('on','rise'); document.body.classList.add('invite-open'); overlayLock(true, 'invite-card'); render();
     setTimeout(function(){ root.classList.remove('rise'); }, 1100); });
   }
@@ -554,7 +554,9 @@
     if (window.__MP_ROLE || returning || state.handed || !window.__town || !__town.pos || !__town.cam) return false;
     var p = __town.pos(); if (p[2] < 8) return false;   /* park even if heroes still landing: same spawn spots, no south->north camera jump after reveal */
     if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
-    __town.cam(p[0], 1.7, p[2] - 4.6, p[0], 1.15, p[2]);
+    var mx = p[0], mz = p[2], fp = __town.frankPos && __town.frankPos();
+    if (fp && Math.hypot(fp[0] - mx, fp[2] - mz) < 2.2) { mx = (mx + fp[0]) / 2; mz = (mz + fp[2]) / 2; }
+    __town.cam(mx, 1.7, mz - 4.6, mx, 1.15, mz);   // same pose camTick starts from: no jump at boot()
     window.__inviteCamAt = performance.now();
     return true;
   };
@@ -578,15 +580,22 @@
     // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
     var t0 = window.__inviteCamAt ? Math.min(performance.now(), Math.max(performance.now() - 1600, window.__inviteCamAt + 1800)) : performance.now(), DUR = 10400,   /* face-couple hold started at reveal, not at veil-off poll */ rotSkip=false; var skipRot=function(){rotSkip=true;}; addEventListener('pointerdown',skipRot,{once:true}); // Frank: stay longer on Sydney+Frank, slow rotate, hold town; password only after rotation done
     if (__town.setMemLock) __town.setMemLock(true, 'invite-opening');
+    if (__town.holdCrowd) __town.holdCrowd(['crosser']);   // kerb-waiters out of the spawn shot, the crossing and the handover; released when the card rises
     (function camTick(now){
       var k = rotSkip ? 1 : Math.min(1, (now - t0) / DUR);
       var rk = Math.min(1, Math.max(0, (k * DUR - 3200) / 5600)); // 3.2s face couple, 5.6s rotate, 1.6s hold town
       var e = rk*rk*(3-2*rk);
-      var p = __town.pos(), cx = p[0], cz = p[2];
+      var p = __town.pos(), cx = p[0], cz = p[2], fp = __town.frankPos && __town.frankPos();
+      if (fp && Math.hypot(fp[0] - cx, fp[2] - cz) < 2.2) { cx = (cx + fp[0]) / 2; cz = (cz + fp[2]) / 2; }   // orbit the pair, not her alone: portrait frames are narrow
       var ang = Math.PI * e; // north of couple (facing them) -> south behind them (town ahead)
-      var r = 4.6 + 2.2 * e;
-      __town.cam(cx + Math.sin(ang) * r * .55, 1.7 + 1.5 * e, cz - Math.cos(ang) * r,
-                 cx, 1.15 + .8 * e, cz - 6 * e);
+      /* behind them the south sidewalk ends at the shopfronts (~z+4.8 from
+         spawn): the old r=6.8 swing parked the lens INSIDE the arcade (black
+         frame, pillar/lamp cutting through -- Frank 2026-12-22). Swing wide
+         on the road side, tuck in to <=2.9 m on the shop side, end over her
+         shoulder looking up the crosswalk into town. */
+      var c = Math.cos(ang), r = c >= 0 ? 4.6 : 2.9, sx = 3.0 * Math.sin(ang), w = Math.max(0, (e - .45) / .55);
+      __town.cam(cx + sx, 1.7 + 1.0 * e, cz - c * r,
+                 cx, 1.15 + .65 * e, cz - 7 * w * w);   // look stays on the pair until the lens is behind them, then lifts up the crosswalk to the arch
       if (k < 1) requestAnimationFrame(camTick);
       else { __town.cam(); if (__town.setMemLock) __town.setMemLock(false, 'invite-opening'); window.__inviteOpening = false; waitCodeThenZebra(); }
     })(t0);

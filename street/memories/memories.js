@@ -505,7 +505,7 @@
     try { const k = localStorage.getItem(KEEP); if (k && (await tryCode(k)) === 'ok') return; } catch (e) {} // legacy plaintext migrates to CryptoKey + is deleted in tryCode
     const wait = setInterval(() => { const l = document.getElementById('load'); if (window.__town && window.__town.pos && (!l || l.classList.contains('off')) && !busy()) { clearInterval(wait);
       setTimeout(function retry() {   // recheck at fire time: anything started in the 2.6 s (tour tap, handhold) must not get the veil on top of it
-        if (busy() || open || (window.__inviteOpening && (retry._t = retry._t || Date.now(), Date.now() - retry._t < 30000))) { setTimeout(retry, 600); return; }   // Frank: password only once entry camera rotation is done (30s safety: stuck flag never blocks veil forever)
+        if (busy() || open || (window.__inviteOpening && (retry._t = retry._t || Date.now(), Date.now() - retry._t < 75000))) { setTimeout(retry, 600); return; }   // Frank: password only once entry camera rotation is done (30s safety: stuck flag never blocks veil forever)
         lock(); }, 2600); } }, 300); // let the spawn vista land first
   })();
 
