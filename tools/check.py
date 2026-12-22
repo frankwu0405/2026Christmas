@@ -1872,6 +1872,27 @@ def main():
                         ("function autoGrade(tries)",
                          "auto-grade defers until no run/lockMove, bounded poll")]:
         check(needle in invite_js, f"overnight1222: {why}", needle[:70])
+    # Card decisions 2026-12-22 (Frank): grade = 4 questions + ONE score
+    # Sydney enters herself (no preset choices), Frank reply by score range;
+    # red left bar removed, flipped red cover-back (left) taps closed and
+    # cover front taps open; tutorial lines otherwise unchanged.
+    invite_css = (street / "assets/invite/invite.css").read_text(encoding="utf-8")
+    for needle, why in [("function scoreReply(score)", "grade reply keyed by entered-score range"),
+                        ("score > 100", "grade range: over-100 reply"),
+                        ("score >= 90", "grade range: 90s reply names deducted points"),
+                        ("score >= 80", "grade range: 80s reply"),
+                        ("score >= 60", "grade range: pass reply"),
+                        ('id="g-score" type="number"', "Sydney enters the score (input, not choices)"),
+                        ("就這個分數", "single entered-score submit"),
+                        ("state.gradeScore = score", "entered score persisted"),
+                        ("coverBack.onclick", "flipped red cover-back taps closed"),
+                        ("點左邊翻開的紅色封面，卡片就合起來", "tutorial teaches cover-back tap, other lines kept")]:
+        check(needle in invite_js, f"card1222: {why}", needle[:70])
+    check("SCORES" not in invite_js and "GRADE_QUESTIONS" not in invite_js,
+          "card1222: preset score choices + revert flag gone")
+    check("spine" not in invite_js and "spine" not in invite_css,
+          "card1222: red left bar (spine) removed from js+css")
+    check("#grade #g-score" in invite_css, "card1222: score input styled")
     # Overnight what-if fixes 2026-12-22 (batch 2): orn interior gates,
     # roamer refusal + arrival guards, paid put-back refunds, show floor.
     for needle, why in [("when: () => inShop('orn'),   // interior gate",

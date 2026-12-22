@@ -1,11 +1,10 @@
 /* Festive invitation card (Frank direction 2026-12-21): ever-updating schedule
    clues only, light/easy; dialogue spoken by Frank via subtitle bar.
    Assets/spec: Claude invite-pack README v2. Shop notes untouched.
-   GRADE_QUESTIONS: Claude changed grade to 4 questions then score+link.
-   Set false to revert to single-score grade instantly. */
+   Grade (Frank 2026-12-22): 4 questions, then ONE score Sydney enters
+   herself (no preset choices); Frank's reply changes by score range. */
 (function () {
   'use strict';
-  var GRADE_QUESTIONS = true;
   if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
   var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
   var LONG = [
@@ -81,7 +80,7 @@
   /* ---- card DOM ---- */
   var root = document.createElement('div'); root.id = 'invite';
   root.innerHTML =
-    '<div class="card"><div class="spine" role="button" tabindex="-1" aria-label="收起邀請卡" title="點左邊紅色收起"></div>' +
+    '<div class="card">' +
     '<div class="leaf"><div class="face cover">' +
       '<div class="frame"></div><div class="frame2"></div>' +
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-tr" src="'+BASE+'gold-corner-scroll.svg">' +
@@ -93,7 +92,7 @@
       '<div class="names">Frank &amp; Sydney</div><div class="dec">DECEMBER 24</div>' +
       '<img class="holly" src="'+BASE+'holly-colour.svg">' +
       '<div class="tap">點一下打開</div>' +
-    '</div><div class="cover-back"><div class="frame"></div><div class="frame2"></div><img class="seal" src="'+BASE+'gold-seal-FS.svg"></div></div>' +
+    '</div><div class="cover-back" role="button" tabindex="-1" aria-label="收起邀請卡" title="點左邊翻開的紅色封面合起來"><div class="frame"></div><div class="frame2"></div><img class="seal" src="'+BASE+'gold-seal-FS.svg"></div></div>' +
     '<div class="face inside">' +
       '<div class="frame"></div>' +
       '<img class="corner c-tl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-bl" src="'+BASE+'gold-corner-scroll.svg"><img class="corner c-br" src="'+BASE+'gold-corner-scroll.svg">' +
@@ -245,7 +244,7 @@
     ['下一站寫在這裡，在哪裡要自己找喔~',function(){return root.querySelector('.main .place')||root.querySelector('.main');}],
     ['走過的地方會變成紅點，點一下就能回去看',function(){return root.querySelector('.timeline-wrap');}],
     ['上下滑也可以翻頁',function(){return root.querySelector('.right');}],
-    ['點左邊這條紅邊，卡片就合起來',function(){return spine;}],
+    ['點左邊翻開的紅色封面，卡片就合起來',function(){return coverBack;}],
     ['點卡片外面就收進口袋',function(){return root.querySelector('.card');}],
     ['玩完一站這裡會亮金色驚嘆號，記得打開看~',function(){return mini;}]
   ];
@@ -332,14 +331,14 @@
   function flipOpen(){ flipTo(-180,1150);
     root.classList.remove('flipping-closed'); root.classList.add('open','flipping-open');
     setTimeout(function(){ root.classList.remove('flipping-open'); }, 1300);
-    spine.tabIndex = 0;
+    coverBack.tabIndex = 0;
     if (!revealedOnce) { revealedOnce = true; reveal(); } else render({ scrollToCurrent:true });
     if (!state.mode) frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔');
   }
   function flipClosed(){ flipTo(0,950); root.classList.remove('open','reveal','flipping-open');
     root.classList.add('flipping-closed');
     setTimeout(function(){ root.classList.remove('flipping-closed'); }, 1300);
-    spine.tabIndex = -1; }
+    coverBack.tabIndex = -1; }
   root.querySelector('.cover').onclick = function(){
     if (root.classList.contains('open')) flipClosed(); else flipOpen();
   };
@@ -399,9 +398,12 @@
     if (Math.abs(e.deltaY) < 24 || Date.now() - wheelAt < 450) return;
     if (swipeNav(e.deltaY > 0 ? 1 : -1)) { wheelAt = Date.now(); e.preventDefault(); }
   }, { passive:false });
-  var spine = root.querySelector('.spine');
-  spine.onclick = function(){ if (root.classList.contains('open')) flipClosed(); };
-  spine.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spine.onclick(); } };
+  // Frank 2026-12-22: no red left bar. The flipped red cover itself (the
+  // cover-back showing on the left once open) is the tap target to close;
+  // the closed cover front taps open (above). One cover, both directions.
+  var coverBack = root.querySelector('.cover-back');
+  coverBack.onclick = function(){ if (root.classList.contains('open')) flipClosed(); };
+  coverBack.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coverBack.onclick(); } };
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
     if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); overlayLock(true, 'invite-card'); mini.classList.remove('on'); render(); return; }
@@ -463,12 +465,17 @@
     ['有讓你吃飽嗎?', '撐死了', '還能吃'],
     ['錢都是他付的嗎?', '當然', '我也有付']
   ];
-  var SCORES = [
-    ['100 分', '哈哈哈我就知道~', 1],
-    ['90 分', '蛤~那 10 分扣在哪，說來聽聽', 1],
-    ['及格就好', '及格而已喔…好吧，也沒關係啦', 0],
-    ['不及格', '欸?? 好啦好啦，那你去找本人算帳', 0]
-  ];
+  // Frank's reply by entered-score range (Frank 2026-12-22: Sydney enters
+  // the score herself, no preset choices). happy = link line invites the
+  // real Frank in; otherwise the link line sends her to settle with him.
+  function scoreReply(score){
+    if (score > 100) return ['超過 100 分喔?? 鼻太愛我了吧哈哈哈', true];
+    if (score === 100) return ['哈哈哈我就知道~', true];
+    if (score >= 90) return ['蛤~那 ' + Math.round((100 - score) * 10) / 10 + ' 分扣在哪，說來聽聽', true];
+    if (score >= 80) return ['還不錯嘛~剩下的分數，我下次補回來', true];
+    if (score >= 60) return ['及格而已喔…好吧，也沒關係啦', false];
+    return ['欸?? 好啦好啦，那你去找本人算帳', false];
+  }
   function showGrade(){
     grade.classList.add('on'); overlayLock(true, 'invite-grade');
     var qi = 0;
@@ -478,21 +485,35 @@
         '<img class="flake" style="left:16px" src="'+BASE+'gold-snowflake.svg"><img class="flake" style="right:16px" src="'+BASE+'gold-snowflake.svg">';
     }
     function askQ(){
-      if (!GRADE_QUESTIONS || qi >= QUESTIONS.length) return askScore();
+      if (qi >= QUESTIONS.length) return askScore();
       var q = QUESTIONS[qi];
       shell('<div class="q">' + q[0] + '</div><img class="flourish" src="'+BASE+'gold-flourish.svg">' +
         '<div class="gopts"><button class="gopt" data-a="1">' + q[1] + '</button><button class="gopt" data-a="0">' + q[2] + '</button></div>');
       grade.querySelectorAll('.gopt').forEach(function(b){ b.onclick = function(){ grade.querySelectorAll('.gopt').forEach(function(x){x.disabled=true;}); b.classList.add('picked'); qi++; setTimeout(askQ, 300); }; });
     }
     function askScore(){
-      shell('<div class="q">今天會給我打幾分呢?</div><img class="flourish" src="'+BASE+'gold-flourish.svg"><div class="gopts">' +
-        SCORES.map(function(s,i){ return '<button class="gopt" data-i="'+i+'">' + s[0] + '</button>'; }).join('') + '</div>');
-      grade.querySelectorAll('.gopt').forEach(function(b){ b.onclick = function(){ react(SCORES[+b.dataset.i]); }; });
+      // One score, entered by Sydney herself -- no preset choices to pick.
+      shell('<div class="q">今天會給我打幾分呢?</div><img class="flourish" src="'+BASE+'gold-flourish.svg">' +
+        '<div class="gscore"><input id="g-score" type="number" inputmode="decimal" step="any" ' +
+        'aria-label="分數" placeholder="幾分呢"><span class="gunit">分</span></div>' +
+        '<div class="gopts"><button class="gopt picked" id="g-submit">就這個分數</button></div>');
+      var input = grade.querySelector('#g-score');
+      var submit = function(){
+        var score = parseFloat(input.value);
+        if (!isFinite(score)) { input.classList.remove('gshake'); void input.offsetWidth;
+          input.classList.add('gshake'); input.focus(); return; }
+        react(score);
+      };
+      grade.querySelector('#g-submit').onclick = submit;
+      input.onkeydown = function(e){ if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+      // no autofocus: phone keyboard would cover the grade card; she taps the field
     }
-    function react(s){
-      var linkLine = s[2] ? '這麼滿意的話，要不要叫本人也進來陪你逛一圈?👀'
-                          : '不滿意這個男朋友? 把這個連結傳給他，叫他自己來陪你逛哈哈哈';
-      shell('<div class="gline">' + s[1] + '</div><div class="gline">' + linkLine + '</div>' +
+    function react(score){
+      state.gradeScore = score; save();
+      var reply = scoreReply(score);
+      var linkLine = reply[1] ? '這麼滿意的話，要不要叫本人也進來陪你逛一圈?👀'
+                              : '不滿意這個男朋友? 把這個連結傳給他，叫他自己來陪你逛哈哈哈';
+      shell('<div class="gscore-show">' + score + ' 分</div><div class="gline">' + reply[0] + '</div><div class="gline">' + linkLine + '</div>' +
         '<div class="gopts"><button class="gopt picked" id="g-share">傳給他</button><button class="gopt" id="g-skip">先不要</button></div>');
       grade.querySelector('#g-skip').onclick = function(){ state.graded = true; save(); grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); }; // card lock (if open) still holds until the card itself closes
       grade.querySelector('#g-share').onclick = function(){
