@@ -2184,8 +2184,13 @@ def main():
                         ("setTimeout(() => window.__tinyLoadFinish(), 150)", "ready signal still rides existing moment, loader guard holds sequence"),
                         ('rel="preload" as="image" href="assets/loading/couple-walk.png', "loader sprite preloaded high priority, no initial walk pause"),
                         ('decoding="sync" fetchpriority="high"', "loader art sync-decoded at first paint"),
-                        ("full 12 s sequence minimum, then cycle-boundary fade", "all three sentences complete before fade if ready"),
-                        ("cur.readyVisMs<=12000?12000:Math.ceil(cur.readyVisMs/12000)*12000", "not ready: loop to next 12 s boundary"),
+                        ("line 3 at 9 s + ~1 s slight delay = trigger 10 s when ready", "last line and ending trigger near-simultaneous, slight delay"),
+                        ("hold line 3 + walk + glow, no cycle restart", "not ready: hold line 3 until ready, trigger 0.8 s after"),
+                        ("assets/loading/couple-ending.png", "point/pull/run ending strip wired"),
+                        ("@keyframes tw-ending-frames", "ending poses compositor step frames"),
+                        ("@keyframes tw-run-out", "couple runs out right edge"),
+                        ("@keyframes tw-wipe", "leftover scene warm edge wipe, no plain fade"),
+                        ("tw-stage-exit", "leftover scene pans left as couple runs right"),
                         ("pause art with clock: hidden time never counts", "hidden tab pauses loader art + clock together"),
                         ("credit it to before the block, never add a cycle", "ready during long task does not add extra cycle"),
                         ("ffVisMs>30000", "never-trap force release 30 s visible after first frame"),
@@ -2198,12 +2203,12 @@ def main():
                         ("heroesReady", "invite rotate/opening gate on real heroes")]:
         check(needle in src, f"loading-v3: {why}", needle[:70])
     _ltot = 0
-    for _f in ("couple-walk.png", "couple-walk-warm.png", "streetlamp.png",
+    for _f in ("couple-walk.png", "couple-walk-warm.png", "couple-ending.png", "streetlamp.png",
                "bench.png", "snow-pile-a.png", "snow-pile-b.png"):
         _p = street / "assets" / "loading" / _f
         _ltot += _p.stat().st_size if _p.exists() else 0
         check(_p.exists(), f"loading-v3: {_f} present")
-    check(_ltot < 160_000, "loading-v3: total assets under 160 KB (palette PNGs)", str(_ltot))
+    check(_ltot < 190_000, "loading-v3: total assets under 190 KB incl ending strip (palette PNGs)", str(_ltot))
 
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
