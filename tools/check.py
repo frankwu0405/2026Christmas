@@ -2278,6 +2278,7 @@ def main():
                         ("/站起來|🎠 下來|離開|好了|放手/.test(l)", "stuck-push rescue recognises Chinese exits"),
                         ("registerHolding(DYN.popcorn, '爆米花'", "held-prop names Chinese in drawer rows"),
                         (r"it.label.replace(/^\S+ (吃|喝)/, '')", "cinema ask-Frank stripper follows Chinese verbs"),
+                        ("const drink = /喝/.test(e.verb), steps = []", "shareEdible drink test follows Chinese verb"),
                         ("'🍿 爆米花 NT$90'", "concessions menu Chinese, price kept")]:
         check(needle in src, f"chinese-actions: {why}", needle[:60])
     for gone in ("'🧍 Stand up'", "'🙌 Hands full'", "'💳 Pay at the till'",
