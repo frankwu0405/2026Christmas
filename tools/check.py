@@ -476,7 +476,9 @@ def main():
           "street: top-right info button removed entirely (Frank)")
     check("body.card-mini #top{right:calc(max(12px,env(safe-area-inset-right)) + 76px)}" in src and "body:has(#invite-mini.on) #top{right:calc(max(12px,env(safe-area-inset-right)) + 76px)}" in src and "body.booth #invite-mini{" in invcss and "calc(100dvh - 196px)" in src
           and "#invite-mini{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));" in invcss,
-          "street: sound top-right beside card thumbnail in top-right corner, safe-area aware (Frank)")
+          "street: card thumbnail top-right corner, top bar clears it, safe-area aware (Frank)")
+    check('<div id="top"><button class="pill" id="soundb"' in src and 'id="townpill"' in src and "#townpill{display:none}" in src and "#top .pill:first-child" not in src,
+          "street: sound button extreme top-left, town pill hide rules cannot hide it (Frank correction)")
     check("cap the extrapolated offset at 100 ms of max speed" in mpjs,
           "mp.js round24: burst-delivered states cannot extrapolate partner metres away")
     check("armed for another beat: a stale/duplicate start" in bmp,
