@@ -9,7 +9,7 @@
 (function(){var boot='';try{boot=localStorage.getItem('xt-fresh-epoch')||'';}catch(e){}
  if(new URLSearchParams(location.search).has('fresh')){boot=String(Date.now());
   try{localStorage.setItem('xt-fresh-epoch',boot);}catch(e){}
-  ['xt-state-v1','xt-invite-v1','xt-unlock-v1','xt-fw-main'].forEach(function(k){try{localStorage.removeItem(k);}catch(e){}});
+  ['xt-state-v1','xt-invite-v1','xt-unlock-v1','xt-fw-main','xt-booth-strips-v2','xt-booth-strip-v1'].forEach(function(k){try{localStorage.removeItem(k);}catch(e){}});
   try{sessionStorage.removeItem('xt-opening-v1');}catch(e){}
   try{indexedDB.deleteDatabase('xt-memories-v1');}catch(e){}
   try{var u=new URL(location.href);u.searchParams.delete('fresh');history.replaceState(null,'',u.toString());}catch(e){}}
@@ -233,8 +233,9 @@ body.booth #top,body.booth #act,body.booth #seqctl,body.booth #tour,body.booth #
 .boothprop.sel-sydney{outline:3px solid #f2a7bb;background:rgba(194,64,90,.45)}
 .boothprop.sel-frank{outline:3px solid #8ec9e8;background:rgba(63,95,154,.5)}
 #booththumbs{display:flex;gap:8px;justify-content:center;margin:8px 0 2px}
-#booththumbs img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:2px dashed rgba(255,255,255,.4);background:rgba(255,255,255,.08)}
-#booththumbs img.done{border-style:solid;border-color:#ffd79a}
+.booththumb{width:64px;height:64px;border-radius:10px;border:2px dashed rgba(255,255,255,.45);background:linear-gradient(160deg,rgba(255,244,246,.18),rgba(255,255,255,.06));display:grid;place-items:center;color:#ffe9c7;font:800 12px Nunito,system-ui,sans-serif;text-align:center;line-height:1.25;box-sizing:border-box}
+.booththumb .n{display:block;font-size:20px;line-height:1}
+#booththumbs img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:2px solid #ffd79a;background:#fff;box-sizing:border-box}
 #boothpreview{display:none;text-align:center;margin:6px 0}
 #boothpreview img{height:min(30dvh,230px);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.5);background:#fff}
 @media (max-height:500px){#boothframe{width:min(58vw,62dvh)}#boothpanel{padding:8px 12px}.boothprop{min-height:42px}#boothpreview img{height:24dvh}}
@@ -367,7 +368,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261222t';  // Frank: initial bottom-left hint block removed entirely; Hotpot pack v2 (Frank approved) on snow-globe/food-rule/Frank-decisions/card/title/fog/gacha: room deepened 8->11.2 m, reception/cashier counter + north-facing host + waiting bench 1224, six booths (hero unchanged), sauce bar 2x13 back wall, waiter post (21.2,-72.2), host entry greeting, counter checkout (inviteDone only at tap, cancel reseats), midnight south-booth NPC couple; milk/spicy 完美的搭配~ preserved, sign/midnight/stage/cameras unchanged; verifier fixes: host authored entry-box greet (street silent, once/visit, 60 s cd), waiter ambient line, checkout lanes clear stage disc, photo check needle restored
+const BUILD = '20261222u';  // Photobooth Frank fixes: symmetrical antlers + real star glasses, both can wear same prop, labelled capture slots, persistent multiple strips (inspect/bag/paste wall spots/gallery append)
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -13262,6 +13263,10 @@ const putBackPlace = prop => { const pb = prop.userData.putBack;   // put-back b
   return true; };
 const inAuditorium = () => Math.abs(Y - CF) < 2.2 && P.x > 23.2 && P.x < 33.2 && P.z > -74.4 && P.z < -64.75;
 const extraPlace = (prop, b) => {   // holding extras belong to their shop / to Frank beside her / to the held thing itself
+  if (/Inspect photo strip/.test(b.label)) return true;   // held strip: inspect anywhere
+  if (/Put photo strip .* in the bag/.test(b.label)) return bagNear();   // bag row only beside the bag (Frank localization)
+  if (/Paste photo strip .* on the wall/.test(b.label))
+    return P.x > 11.8 && P.z > -9.3 && P.z < 1.9 && Math.abs(Y - WALK) < .6;   // paste only inside the booth shop, at its photo wall
   if (b.label === '💳 Pay at the till') return inShop(prop.userData.till || 'plush') || (prop.userData.till === 'fashion' && P.x > 11.8 && P.z < -22.1 && P.z > -34.3);
   if (/Ask Frank/.test(b.label)) return frankBeside(3.2);
   if (/Throw away/.test(b.label)) return !inAuditorium();   // stand up and throw in the foyer, never from the seats
@@ -13526,7 +13531,7 @@ function pocketButtons(locked) { if (locked) return []; const btns = [];
     if (isPocketable(prop)) btns.push({ id: 'pocket:' + nm, prio: 2, must: true, who,
       label: '👖 Put ' + pocketLabel(prop) + ' in ' + (who === 'frank' ? 'Frank’s' : 'Sydney’s') + ' pocket',
       fn: () => pocketProp(prop) });
-    if ((((isPocketable(prop) || (prop.userData.bagTakeout && prop.userData.owned)) && prop !== DYN.ticket) ||
+    if (!prop.userData.boothStripId && (((isPocketable(prop) || (prop.userData.bagTakeout && prop.userData.owned)) && prop !== DYN.ticket) ||
         (prop.userData.shopItem === 'handbag' && prop.userData.owned)) && bagNear()) btns.push({ id: 'inbag:' + nm, prio: 3,
       label: '🛍️ Put ' + pocketLabel(prop) + ' in the bag', info: true, fn: () => putInBag(prop) });   // owned top / her own handbag: carry as-is, or back in Frank's bag
     if (setDownAble(prop)) btns.push({ id: 'setdown:' + nm, prio: 3, who,
@@ -13649,7 +13654,7 @@ function refreshAct() {
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
   for (const s of near) { const lab = typeof s.label === 'function' ? s.label() : s.label;   // dynamic labels: buy-all total incl. held pieces, sushi plates due — the drawer price is the charged price
-    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|還圍裙 Return the aprons|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the bag|轉扭蛋|結帳 Pay for sushi/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
+    const info = /Bags first|Hands full|Tickets first|先結帳再掛|宵夜還沒開|還圍裙 Return the aprons|全部各一件 · One of everything — NT\$|已經在試了|Frank needs a free hand|Photo strip in the slot|轉扭蛋|結帳 Pay for sushi/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
     btns.push({ id: s.id, label: lab, fn: s.fn, info,
       prio: s.prio ?? (/pays at the till|結帳 Pay for sushi/.test(lab) ? 1 : info ? 4 : 2),
       must: /pays at the till|結帳 Pay for sushi/.test(lab) }); }
@@ -13756,7 +13761,7 @@ function refreshAct() {
       /* Frank with bags in hand: set them beside his legs before any action
          that needs his hands, pick them up when it (and any hold state) ends.
          Seated/queue/till spots handle bags inside their own sequences. */
-      const bagExempt = /Throw away|播放《|開始播放|繼續播放|暫停|停止播放|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Sit together|Table for two|拿拍貼|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|Frank needs a free hand|宵夜還沒開|全部各一件 · One of everything — NT\$|壽司|清心齊全|半糖少冰|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|扭蛋|蛋糕|烘焙課|比比看|背背看|Show the hoodie|Try the cap|Hug Pochacco|Pick an ornament|Pick a snow globe|試試這件上衣|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney|Show it|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥤 Drink( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|進拍貼機|挑拍照道具|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|去調沾醬|Eat one warm/;   // Sydney-only extras + vendor orders whose seq owns the bags aside/reattach + hands-any photo-wall looks: no aside+fetch cycle (concessions + share lean-in included; 背背看 already above): Frank keeps his bags in hand, no aside+fetch cycle for her bite/sip/hug
+      const bagExempt = /Throw away|播放《|開始播放|繼續播放|暫停|停止播放|Ask Frank to throw|Put back|Put the bags|Set the bags|Pick the bags|Inspect from bag|pays at the till|Pay at the till|Sit at|Sit for|Sit together|Table for two|拿拍貼|Check in|Follow the waiter|Ride the carousel|Ride the escalator|Ride down|Stand up|Get off|Let go|Shuffle|Head inside|Leave the queue|菜單|More fireworks|Frank carries|Give |Hand back|Escalator|Two tickets|Scan the tickets|Popcorn|Hot dog|Cola|Churros|Cocoa|Combo|Take out|小賣部|Snacks|Frank holds the door|坐下來吃宵夜|Join the queue|Order hot cocoa|Hands full|Bags first|Tickets first|Frank needs a free hand|宵夜還沒開|全部各一件 · One of everything — NT\$|壽司|清心齊全|半糖少冰|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|扭蛋|蛋糕|烘焙課|比比看|背背看|Show the hoodie|Try the cap|Hug Pochacco|Pick an ornament|Pick a snow globe|試試這件上衣|pocket|down here|Pick up|in the bag|out of the bag|Show Frank|Show Sydney|Show it|Inspect photo strip|Paste photo strip|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥤 Drink( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|進拍貼機|挑拍照道具|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|去調沾醬|Eat one warm/;   // Sydney-only extras + vendor orders whose seq owns the bags aside/reattach + hands-any photo-wall looks: no aside+fetch cycle (concessions + share lean-in included; 背背看 already above): Frank keeps his bags in hand, no aside+fetch cycle for her bite/sip/hug
       const runAction = () => {
         if (typeof frkBagsOnly === 'function' && frkBagsOnly() && !bagExempt.test(b.label)) {
           ACT.bagsCarry = true;   // runSeq splices the aside in after the walk to the mark: bags beside his legs THERE, not stranded at the tap spot
@@ -13766,7 +13771,7 @@ function refreshAct() {
       /* keepsake in hand + an action that needs hands: pocket it first
          (reach + caption, never a silent vanish), then run the action.
          Actions about the held thing itself are exempt. */
-      const pocketExempt = /pocket|播放《|開始播放|繼續播放|暫停|停止播放|Take out|Show Frank|Show Sydney|Give |Hand back|Put back|Throw away|Ask Frank to throw|Frank throws|Scan the tickets|Let go|in the bag|out of the bag|down here|Pick up|Inspect from bag|Pick the bags|Set the bags|Put the bags|Hands full|Bags first|Tickets first|宵夜還沒開|全部各一件 · One of everything — NT\$|清心齊全|半糖少冰|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🥤 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|背背看|比比看|秀一下|Hang the ornament|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|Look around first|The menu|看菜單|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|去調沾醬|Eat one warm|Frank needs a free hand|已經在試了|先結帳再掛|Photo strip in the bag/;   // her own bite/sip/hug/try/shake/share: the keepsake in the other hand stays there, nobody pockets it for her; Hang-the-ornament subject is itself pocketable (wrapper pocketed it, hang never ran); say-only refusals/menus/photo-wall looks never pocket anything
+      const pocketExempt = /pocket|播放《|開始播放|繼續播放|暫停|停止播放|Take out|Show Frank|Show Sydney|Give |Hand back|Put back|Throw away|Ask Frank to throw|Frank throws|Scan the tickets|Let go|in the bag|out of the bag|down here|Pick up|Inspect from bag|Pick the bags|Set the bags|Put the bags|Hands full|Bags first|Tickets first|宵夜還沒開|全部各一件 · One of everything — NT\$|清心齊全|半糖少冰|珍奶|太妃紅茶|波霸奶茶|梔子花青茶|梨仔青|普洱珍珠奶茶|紅豆粉粿|🍿 Eat popcorn|☕ Drink( \(|$)|🧋 Drink( \(|$)|🥤 Drink( \(|$)|🌰 Eat( \(|$)|🍰 Eat( \(|$)|🍽️ Eat( \(|$)|🍣 Eat( \(|$)|🌭 Eat( \(|$)|🥖 Eat( \(|$)|Ask Frank to (eat|drink)|🧸 Hug( \(|$)|🧢 Try it on|Shake the snow globe|背背看|比比看|秀一下|Hang the ornament|Taste a sample|Vendor cocoa|Roasted chestnuts|看我們的拍貼|Baking-day photos|Look around first|The menu|看菜單|Sip cocoa|🍣 Eat（|🥂 Sip|🍽️ Enjoy|開動|去調沾醬|Eat one warm|Frank needs a free hand|已經在試了|先結帳再掛|Photo strip in the slot|Inspect photo strip|Paste photo strip/;   // her own bite/sip/hug/try/shake/share: the keepsake in the other hand stays there, nobody pockets it for her; Hang-the-ornament subject is itself pocketable (wrapper pocketed it, hang never ran); say-only refusals/menus/photo-wall looks never pocket anything
       const autoSteps = pocketExempt.test(b.label) || window.__MP_PEER ? [] : autoPocketSteps();   // MP together: runSeq gated, handhold must not wait on a pocket sequence that cannot run
       if (autoSteps.length) runSeq(autoSteps,
         cancelled => { if (!cancelled) runAction(); refreshAct(); },
@@ -18902,38 +18907,143 @@ function removeBoothEars() {
   DYN.boothEars.scale.setScalar(.55);
   DYN.boothEars.position.set(17.0, WALK + 1.03, -0.3); DYN.boothEars.rotation.set(0, PI / 2, 0);
   DYN.boothEars.visible = true; }
-dynProp('boothStrip', g => {   // the printed strip: white card; the captured-image canvas texture rides both faces (boothStripTex below)
-  g.add(dynBox(.17, .5, .012, '#fffdf8', 0, 0, 0));
-}, [17.3, WALK + 1.08, -8.9], 0);
-DYN.boothStrip.visible = false;   // inside the machine until it prints
-const boothStripPutBack = () => {   // put-back = hang it by the strip wall, not back into the machine
-  const holder = ACT.held.get(DYN.boothStrip)?.person;
-  if (holder !== PEOPLE.sydney && holder !== PEOPLE.frank) {
-    say2('已經放好了 · Already put back');
-    if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); else refreshAct(); return false; }
+/* Printed strips are a persistent collection, not one replaceable prop.
+   DYN.boothStrip is only the current print target (blank, or the strip
+   waiting in the slot); every printed strip keeps its own prop/canvas/
+   image and can stay held, pocketed, bagged, locker-stored or pasted on
+   the wall while the next one prints. Records live in their own storage
+   key so image data is not duplicated into the 2 s state save. */
+const BOOTH_STRIPS = [];
+let boothStripSeq = 0, boothStripLegacy = null, boothStripSyncSig = '';
+const boothStripWallSpot = i => {
+  const spots = [];
+  for (let c = 0; c < 10; c++) spots.push([12.95 + c * .42, .58]);          // below the framed strips
+  for (const x of [13.82, 15.07, 16.32]) for (const y of [1.3, 2.38]) spots.push([x, y]);   // gaps between frames
+  for (const x of [12.05, 12.47]) for (const y of [.58, 1.3, 2.38]) spots.push([x, y]);     // left of the frames
+  const layer = Math.floor(i / spots.length), [x, y] = spots[i % spots.length];
+  return { i, x, y: WALK + y, z: -9.2 + layer * .035, tilt: ((i % 5) - 2) * .025 };
+};
+function boothStripOverlay(title, imgs, hint) {
+  let el = document.getElementById('booth-strip-view');
+  if (!el) { el = document.createElement('div'); el.id = 'booth-strip-view';
+    el.style.cssText = 'position:fixed;inset:0;z-index:62;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(20,12,28,.55);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))';
+    el.innerHTML = '<div id="booth-strip-title" style="color:#fff;font:800 21px Nunito,system-ui,sans-serif;text-shadow:0 2px 12px #000;margin-bottom:10px;text-align:center"></div>' +
+      '<div id="booth-strip-imgs" style="display:flex;gap:14px;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:6px 2px 12px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch"></div>' +
+      '<div id="booth-strip-hint" style="color:#ffe9c9;font:14px system-ui,sans-serif;text-shadow:0 1px 8px #000;margin-bottom:12px;text-align:center"></div>' +
+      '<button id="booth-strip-close" style="padding:12px 28px;border-radius:999px;border:0;background:#c41f2e;color:#fff;font:700 16px system-ui,sans-serif">收起來 · Close</button>';
+    document.body.appendChild(el);
+    el.querySelector('#booth-strip-close').onclick = () => { el.style.display = 'none';
+      if (window.__town.setMemLock) __town.setMemLock(false, 'booth-strip'); refreshAct(); };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && el.style.display !== 'none')
+      el.querySelector('#booth-strip-close').click(); }); }
+  el.querySelector('#booth-strip-title').textContent = title;
+  const box = el.querySelector('#booth-strip-imgs'); box.innerHTML = '';
+  imgs.forEach((src, i) => { const im = document.createElement('img'); im.src = src;
+    im.alt = 'Photo strip ' + (i + 1);
+    im.style.cssText = 'height:min(62dvh,560px);width:auto;max-width:82vw;object-fit:contain;border-radius:10px;background:#fff;box-shadow:0 16px 42px rgba(0,0,0,.55);scroll-snap-align:center;flex:none';
+    box.appendChild(im); });
+  el.querySelector('#booth-strip-hint').textContent = hint || '';
+  el.style.display = 'flex';
+  if (window.__town.setMemLock) __town.setMemLock(true, 'booth-strip');
+  requestAnimationFrame(() => { box.scrollLeft = box.scrollWidth; });   // newest pasted strip is at the back: land on it
+}
+const boothStripInspect = prop => { if (prop.userData.img)
+  boothStripOverlay('📸 仔細看拍貼 · Our photo strip', [prop.userData.img], ''); };
+function boothStripPaste(prop) {
+  const holder = ACT.held.get(prop)?.person;
+  if (holder !== PEOPLE.sydney && holder !== PEOPLE.frank) { refreshAct(); return false; }
   const who = holder === PEOPLE.frank ? 'frank' : 'sydney';
-  const side = ACT.held.get(DYN.boothStrip)?.side;
-  const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === holder && q !== DYN.boothStrip);
+  const side = ACT.held.get(prop)?.side;
+  const otherBusy = [...ACT.held.entries()].some(([q, h]) => h.person === holder && q !== prop);
+  boothStripSync();   // legacy wall strip claims its spot before the next paste picks one
+  const spot = boothStripWallSpot(BOOTH_STRIPS.filter(q => q.userData.wallSpot).length);
+  const markX = clamp(spot.x, 13.2, 16.9);
   return runSeq([
-    walkTo(who === 'frank' ? { frk: [[14.9, -8.15]], syd: [[15.8, -8.15]], frkFace: PI, sydFace: PI }
-                           : { syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI }),
-    arrivedOrCancel(who, 14.9, -8.15, 'Could not reach · 沒走到，先拿著', 0.8),
-    arrivedOrCancel(who === 'frank' ? 'sydney' : 'frank', 15.8, -8.15,
+    walkTo(who === 'frank' ? { frk: [[markX, -8.15]], syd: [[clamp(markX + .9, 13.2, 17.2), -8.15]], frkFace: PI, sydFace: PI }
+                           : { syd: [[markX, -8.15]], frk: [[clamp(markX + .9, 13.2, 17.2), -8.15]], sydFace: PI, frkFace: PI }),
+    arrivedOrCancel(who, markX, -8.15, 'Could not reach · 沒走到，先拿著', 0.8),
+    arrivedOrCancel(who === 'frank' ? 'sydney' : 'frank', clamp(markX + .9, 13.2, 17.2), -8.15,
       who === 'frank' ? '等 Sydney 過來 · Wait for Sydney' : '等 Frank 過來 · Wait for Frank', 2.0),
     procStep(who, otherBusy ? (side === 'L' ? 'reachLHoldR' : 'reachHoldL')
       : (side === 'L' ? 'reachL' : 'reach'), .7, false, 1.0),
     doStep(() => { const [hx, hz] = who === 'frank' ? [FR.x, FR.z] : [P.x, P.z];
-      if (Math.hypot(hx - 14.9, hz + 8.15) > 0.8 ||
-        ACT.held.get(DYN.boothStrip)?.person !== holder) {
-        say2('Could not reach · 沒走到，先拿著'); return; }   // walk gave up: strip stays in hand, never detach-teleports to the wall
-      detach(DYN.boothStrip, [14.9, WALK + .68, -9.2], 0);   // below the framed strips, in front of her reach
-      if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }),
-    wait(.4)], () => refreshAct()); };
-boothStripPutBack.mark = [14.9, -8.15];
-DYN.boothStrip.userData.pocketable = true; DYN.boothStrip.userData.keepsake = true;   // the strip: pocket / bag / show / give / hang on the wall — never throwable, never on the ground
-registerHolding(DYN.boothStrip, 'the photo strip',
-  [{ label: '📸 Show Frank', info: true, fn: () => showSeq(DYN.boothStrip, 'showitem', 2.0) }],
-  boothStripPutBack);
+      if (Math.hypot(hx - markX, hz + 8.15) > 0.8 || ACT.held.get(prop)?.person !== holder) {
+        say2('Could not reach · 沒走到，先拿著'); return; }
+      prop.userData.wallSpot = spot; prop.userData.loc = 'wall';
+      detach(prop, [spot.x, spot.y, spot.z], 0); prop.rotation.z = spot.tilt; prop.visible = true;
+      if (prop === DYN.boothStrip) boothStripNewTarget();
+      boothStripSync(); say2('貼上牆了 · Pasted on the wall with our photos');
+      if (ACT.state && ACT.state.prop === prop) restoreHeldState(); }),
+    wait(.4)], () => refreshAct()); }
+function boothStripExtras(prop) {
+  const holder = ACT.held.get(prop)?.person;
+  const no = BOOTH_STRIPS.indexOf(prop) + 1, tag = no > 0 ? ' #' + no : '';
+  return [
+    ...(holder === PEOPLE.frank
+      ? [{ label: '📸 Show Sydney', info: true, frankOk: true, fn: () => showSeq(prop, 'showitem', 2.0) }]
+      : [{ label: '📸 Show Frank', info: true, fn: () => showSeq(prop, 'showitem', 2.0) }]),
+    { label: '🔍 Inspect photo strip' + tag + ' closely', info: true, frankOk: true,
+      fn: () => boothStripInspect(prop) },
+    { label: '🛍️ Put photo strip' + tag + ' in the bag', info: true, frankOk: true,
+      fn: () => putInBag(prop) },
+    { label: '📌 Paste photo strip' + tag + ' on the wall', info: true, frankOk: true,
+      fn: () => boothStripPaste(prop) }]; }
+function makeBoothStrip(record = {}) {
+  const g = new THREE.Group();
+  g.add(dynBox(.17, .5, .012, '#fffdf8', 0, 0, 0));
+  const canvas = document.createElement('canvas'); canvas.width = 340; canvas.height = 1000;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = ANISO; _anisoTex.add(tex);
+  for (const side of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(.17, .5),
+      new THREE.MeshBasicMaterial({ map: tex }));
+    m.position.z = side * .0075; if (side < 0) m.rotation.y = PI; g.add(m); }
+  g.position.set(17.3, WALK + 1.08, -8.9); g.visible = false; scene.add(g);
+  g.userData = { name: 'boothStrip', home: new V3(17.3, WALK + 1.08, -8.9), homeRy: 0,
+    label: 'the photo strip', pocketable: true, keepsake: true,
+    boothStripId: record.id || null, img: record.img || null,
+    loc: record.loc || 'blank', holder: record.holder || null,
+    wallSpot: record.spot || null, canvas, tex };
+  registerHolding(g, 'the photo strip', () => boothStripExtras(g), null);   // paste-on-wall is its exit, never a generic put-back
+  if (record.img) { const img = new Image(); img.onload = () => {
+      canvas.getContext('2d').drawImage(img, 0, 0, 340, 1000); tex.needsUpdate = true; };
+    img.src = record.img; }
+  if (record.id) BOOTH_STRIPS.push(g);
+  return g; }
+function boothStripBlankTarget() {
+  if (DYN.boothStrip.userData.boothStripId && !boothStripInSlot()) boothStripNewTarget();
+  return DYN.boothStrip; }
+function boothStripNewTarget() {
+  DYN.boothStrip = makeBoothStrip();
+  boothStripCanvas = DYN.boothStrip.userData.canvas;
+  boothStripTex = DYN.boothStrip.userData.tex;
+  boothStripDraw(); return DYN.boothStrip; }
+function boothStripRecord(prop) {
+  const held = ACT.held.get(prop);
+  let loc = prop.userData.loc || 'pocket', holder = prop.userData.holder || 'sydney';
+  if (held && (held.person === PEOPLE.sydney || held.person === PEOPLE.frank)) {
+    loc = 'held'; holder = held.person === PEOPLE.frank ? 'frank' : 'sydney'; }
+  else if (prop.userData.pocketedIn) { loc = 'pocket'; holder = prop.userData.pocketedIn; }
+  else if (prop.userData.inLocker) loc = 'locker';
+  else if (prop.userData.inBag) loc = 'bag';
+  else if (prop.userData.wallSpot) loc = 'wall';
+  else if (prop === DYN.boothStrip && typeof boothStripInSlot === 'function' && boothStripInSlot()) loc = 'slot';
+  else if (loc === 'legacy' && prop.visible && Math.abs(prop.position.x - 14.9) < .3 &&
+      Math.abs(prop.position.z + 9.2) < .3) { loc = 'wall';
+    prop.userData.wallSpot = boothStripWallSpot(BOOTH_STRIPS.filter(q => q !== prop && q.userData.wallSpot).length); }
+  prop.userData.loc = loc; prop.userData.holder = holder;
+  return { id: prop.userData.boothStripId, img: prop.userData.img, loc, holder,
+    spot: prop.userData.wallSpot || null }; }
+function boothStripSync() {
+  if (!BOOTH_STRIPS.length) return;
+  try { if ((localStorage.getItem('xt-fresh-epoch') || '') !== (window.__xtFreshEpoch || '')) return; } catch (e) {}   // stale tab must not resurrect a cleared collection
+  const records = BOOTH_STRIPS.filter(q => q.userData.boothStripId && q.userData.img)
+    .map(boothStripRecord);
+  const sig = records.map(r => [r.id, r.loc, r.holder, r.spot && r.spot.i, r.img.length].join(':')).join('|');
+  if (sig === boothStripSyncSig) return;
+  try { localStorage.setItem('xt-booth-strips-v2', JSON.stringify(records)); boothStripSyncSig = sig; }
+  catch (e) {} }   // quota failure: sig unset, next save retries instead of silently losing newest strips
+window.__boothStripSync = boothStripSync;
+DYN.boothStrip = makeBoothStrip();
 /* ---- photo-booth separate experience (Frank 2026-12-21) ----
    Inside the booth the follow camera cannot toggle angle, so entry is a
    separate framed experience: curtain closes, fade to the booth-screen
@@ -18964,20 +19074,15 @@ const boothReset = () => { boothCurtain.scale.z = .03; boothCurtain.position.z =
   if (!ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag) { DYN.boothStrip.visible = false;
     DYN.boothStrip.position.set(...BOOTH_SLOT_IN); DYN.boothStrip.rotation.set(0, 0, 0); } };
 const boothShopIn = () => P.x > 11.8 && P.z > -9.3 && P.z < 1.9 && Math.abs(Y - WALK) < .6;   // buttons only inside the booth shop (pack P2 + cross-shop §2: no through-wall/glass spots, no neighbour-shop bleed)
-const boothEntryOk = () => frkObserverOrPocket() && !DYN.boothStrip.userData.inBag &&   // keepsakes pocket on tap; strip in the bag must come out first (one strip, never two records)
+const boothEntryOk = () => frkObserverOrPocket() && !boothStripInSlot() &&   // old strips stay held/pocketed/bagged/wall-pasted; only a strip still in the slot must be taken before the next print
   [...ACT.held.entries()].every(([p, h]) => h.person !== PEOPLE.sydney || isPocketable(p));
 /* strip texture: one canvas (header + 3 square frames + footer) on both
    faces of the strip prop; captures draw into it, preview reads it, and a
    printed strip's image persists across refresh in its own storage key */
 const BOOTH = { phase: 'off', who: 'sydney', sel: { sydney: null, frank: null },
   caps: [null, null, null], frame: 0, oldStrip: null, note: '' };
-const boothStripCanvas = document.createElement('canvas');
-boothStripCanvas.width = 340; boothStripCanvas.height = 1000;
-const boothStripTex = new THREE.CanvasTexture(boothStripCanvas);
-boothStripTex.colorSpace = THREE.SRGBColorSpace; boothStripTex.anisotropy = ANISO; _anisoTex.add(boothStripTex);
-for (const side of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(.17, .5),
-    new THREE.MeshBasicMaterial({ map: boothStripTex }));
-  m.position.z = side * .0075; if (side < 0) m.rotation.y = PI; DYN.boothStrip.add(m); }
+let boothStripCanvas = DYN.boothStrip.userData.canvas;
+let boothStripTex = DYN.boothStrip.userData.tex;
 const BOOTH_FRAME_RECT = i => [35, 150 + i * 285, 270, 270];
 function boothStripDraw() {
   const g = boothStripCanvas.getContext('2d'), W = 340, H = 1000;
@@ -18996,45 +19101,91 @@ function boothStripDraw() {
   g.fillText('Merry Christmas 🎄', W / 2, 972);
   boothStripTex.needsUpdate = true; }
 boothStripDraw();
-try { const saved = localStorage.getItem('xt-booth-strip-v1');
-  if (saved) { const img = new Image(); img.onload = () => {
-    boothStripCanvas.getContext('2d').drawImage(img, 0, 0, 340, 1000); boothStripTex.needsUpdate = true; };
-    img.src = saved; } } catch (e) {}
 const boothStripImage = () => { try { return boothStripCanvas.toDataURL('image/jpeg', .85); } catch (e) { return null; } };
 const boothStripRestoreImage = url => { if (!url) return;
   const img = new Image(); img.onload = () => {
     boothStripCanvas.getContext('2d').drawImage(img, 0, 0, 340, 1000); boothStripTex.needsUpdate = true; };
   img.src = url; };
+/* restore the collection (or migrate the one legacy strip): wall strips
+   reappear at their own spots, bag/pocket/locker strips return to those
+   places, a slot strip becomes the print target again. */
+{ let records = null;
+  try { records = JSON.parse(localStorage.getItem('xt-booth-strips-v2') || 'null'); } catch (e) {}
+  if (!Array.isArray(records) || !records.length) {
+    let legacy = null; try { legacy = localStorage.getItem('xt-booth-strip-v1'); } catch (e) {}
+    let legacyLoc = 'pocket';   // expired/absent state: preserve it in her pocket, never reuse it as a blank print target
+    try { const st = JSON.parse(localStorage.getItem('xt-state-v1') || 'null');
+      if (st && st.v === 1 && Number.isFinite(st.t) && Date.now() - st.t < 12 * 3600e3) legacyLoc = 'legacy';
+    } catch (e) {}
+    records = legacy ? [{ id: 'legacy-1', img: legacy, loc: legacyLoc, holder: 'sydney' }] : [];
+    if (records.length) boothStripLegacy = records[0].id; }
+  let slotStrip = null;
+  for (const r of records.slice(0, 200)) {
+    if (!r || typeof r.img !== 'string' || !r.img.startsWith('data:image/')) continue;
+    const prop = makeBoothStrip({ id: String(r.id || ('strip-' + (++boothStripSeq))),
+      img: r.img, loc: r.loc || 'pocket', holder: r.holder === 'frank' ? 'frank' : 'sydney',
+      spot: r.spot && Number.isFinite(r.spot.x) ? r.spot : null });
+    if (r.loc === 'wall' && prop.userData.wallSpot) { const sp = prop.userData.wallSpot;
+      prop.position.set(sp.x, sp.y, sp.z); prop.rotation.set(0, 0, sp.tilt || 0); prop.visible = true; }
+    else if (r.loc === 'slot' && !slotStrip) { slotStrip = prop;
+      prop.position.set(...BOOTH_SLOT); prop.rotation.set(0, 0, 0); prop.visible = true; }
+    else if (r.loc === 'bag' || r.loc === 'locker') { prop.visible = false;
+      prop.userData.inBag = true; prop.userData.inLocker = r.loc === 'locker';
+      (ACT.purchases ??= []); if (!ACT.purchases.includes(prop)) ACT.purchases.push(prop); }
+    else if (r.loc === 'legacy') { slotStrip = prop; prop.visible = false; }
+    else { prop.visible = false; prop.userData.pocketedIn = prop.userData.holder;
+      if (!ACT.pocketList.includes(prop)) ACT.pocketList.push(prop); } }
+  if (slotStrip) { DYN.boothStrip = slotStrip;
+    boothStripCanvas = slotStrip.userData.canvas; boothStripTex = slotStrip.userData.tex; }
+  boothStripSyncSig = ''; }
 /* props shelf: 8 loan props on the north-wall shelf (DRESS.booth boards).
    Built in hero-model units (origin at the base, front +Z); worn scale 1
    on the head bone like the paid bunny ears, shelf scale 1.55 so the
    shelf copies are the same world size as worn. dy = anchor height. */
 const boothBand = (g, c) => { const b = new THREE.Mesh(new THREE.TorusGeometry(.105, .014, 6, 20, PI), dynMat(c));
   b.position.y = .02; g.add(b); };
+const boothBranch = (g, a, b, r, c) => {   // cylinder exactly between two points: antler branches meet, never float/crook
+  const A = new V3(...a), B = new V3(...b), d = B.clone().sub(A), len = d.length();
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r * .72, r, len, 7), dynMat(c));
+  m.position.copy(A).add(B).multiplyScalar(.5);
+  m.quaternion.setFromUnitVectors(new V3(0, 1, 0), d.normalize()); g.add(m); return m; };
+const boothStarFrame = (g, cx) => {   // a real five-point star outline with a clear centre, readable as star glasses
+  const shape = new THREE.Shape(), hole = new THREE.Path();
+  for (let i = 0; i <= 10; i++) { const a = PI / 2 + i * PI / 5, r = i % 2 ? .034 : .062;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y); }
+  for (let i = 0; i <= 10; i++) { const a = PI / 2 + i * PI / 5, r = i % 2 ? .021 : .043;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) hole.moveTo(x, y); else hole.lineTo(x, y); }
+  shape.holes.push(hole);
+  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape,
+    { depth: .014, bevelEnabled: false }), dynMat('#e8bc5e'));
+  m.position.set(cx, .09, -.007); g.add(m);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(.027, 18),
+    new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: .28, side: THREE.DoubleSide }));
+  lens.position.set(cx, .09, .002); g.add(lens); };
 const BOOTH_PROPS = [
   { id: 'shades', icon: '🕶️', name: '墨鏡', kind: 'glasses', dy: .09, build: g => {
       for (const k of [-1, 1]) { g.add(dynBox(.095, .075, .018, '#181820', k * .062, .09, 0));
         g.add(dynBox(.014, .014, .13, '#181820', k * .112, .105, -.06)); }
       g.add(dynBox(.04, .014, .014, '#181820', 0, .108, 0)); } },
   { id: 'stars', icon: '⭐', name: '星星眼鏡', kind: 'glasses', dy: .09, build: g => {
-      for (const k of [-1, 1]) { const t = new THREE.Mesh(new THREE.TorusGeometry(.046, .013, 6, 18), dynMat('#e8bc5e'));
-        t.position.set(k * .062, .09, 0); g.add(t);
-        g.add(dynSph(.02, '#ffd79a', k * .062, .09, .012));
-        for (let a = 0; a < 5; a++) g.add(dynSph(.013, '#e8bc5e',
-          k * .062 + Math.cos(a / 5 * 2 * PI) * .052, .09 + Math.sin(a / 5 * 2 * PI) * .052, 0));
-        g.add(dynBox(.012, .012, .12, '#e8bc5e', k * .112, .105, -.055)); }
-      g.add(dynBox(.035, .012, .012, '#e8bc5e', 0, .105, 0)); } },
+      for (const k of [-1, 1]) { boothStarFrame(g, k * .064);
+        g.add(dynBox(.012, .012, .12, '#e8bc5e', k * .118, .105, -.055)); }
+      g.add(dynBox(.04, .013, .013, '#e8bc5e', 0, .102, 0)); } },
   { id: 'cat', icon: '🐱', name: '貓耳朵', kind: 'band', dy: .02, build: g => { boothBand(g, '#f6d6de');
       for (const k of [-1, 1]) { const e = dynCyl(.004, .052, .16, '#f2a7bb', k * .075, .125, .03, 10);
         e.rotation.z = -k * .22; g.add(e);
         const inn = dynCyl(.003, .028, .1, '#fff4f6', k * .07, .11, .055, 8); inn.rotation.z = -k * .22; g.add(inn); } } },
   { id: 'antler', icon: '🦌', name: '鹿角', kind: 'band', dy: .02, build: g => { boothBand(g, '#c2405a');
-      for (const k of [-1, 1]) { const main = dynCyl(.009, .013, .17, '#8a5a34', k * .085, .12, 0, 8);
-        main.rotation.z = -k * .38; g.add(main);
-        for (const [ty, tl, ta] of [[.1, .07, .8], [.16, .06, .55]]) {
-          const tine = dynCyl(.006, .009, tl, '#8a5a34', k * (.085 + Math.sin(.38) * ty + .02), .05 + ty, 0, 6);
-          tine.rotation.z = -k * ta; g.add(tine); }
-        g.add(dynSph(.018, '#e8506a', k * .06, .035, .085)); } } },
+      for (const k of [-1, 1]) {
+        const base = [k * .072, .035, 0], mid = [k * .105, .13, -.005], tip = [k * .14, .225, -.012];
+        boothBranch(g, base, mid, .013, '#8a5a34');
+        boothBranch(g, mid, tip, .010, '#8a5a34');
+        boothBranch(g, [k * .09, .085, -.002], [k * .145, .125, .018], .008, '#8a5a34');
+        boothBranch(g, [k * .118, .165, -.008], [k * .17, .205, .012], .007, '#8a5a34');
+        boothBranch(g, [k * .082, .06, 0], [k * .045, .115, .02], .007, '#8a5a34');
+        g.add(dynSph(.017, '#e8506a', k * .062, .04, .082)); } } },
   { id: 'santa', icon: '🎅', name: '聖誕帽', kind: 'hat', dy: .03, tilt: .16, build: g => {
       const brim = new THREE.Mesh(new THREE.TorusGeometry(.108, .03, 8, 20), dynMat('#fff8ec'));
       brim.rotation.x = PI / 2; brim.position.y = .03; g.add(brim);
@@ -19060,28 +19211,36 @@ const BOOTH_PROPS = [
         g.add(dynSph(.013, '#e8bc5e', fx, fy, fz + .012)); } } },
 ];
 for (const [i, def] of BOOTH_PROPS.entries()) {
-  const home = [17.45 + (i % 4) * .5, WALK + (i < 4 ? 1.045 : 1.505), -6.16];
-  def.prop = dynProp('boothProp_' + def.id, def.build, home, PI);
-  def.prop.scale.setScalar(1.55); def.prop.userData.boothProp = def.id; def.prop.userData.wornBy = null; }
+  def.props = {};
+  for (const who of ['sydney', 'frank']) {
+    const home = [17.45 + (i % 4) * .5 + (who === 'frank' ? .11 : -.11),
+      WALK + (i < 4 ? 1.045 : 1.505) + (who === 'frank' ? .035 : 0), who === 'frank' ? -6.08 : -6.24];
+    const prop = dynProp('boothProp_' + def.id + '_' + who, def.build, home, PI);
+    prop.scale.setScalar(1.22); prop.userData.boothProp = def.id; prop.userData.wornBy = null;
+    def.props[who] = prop; }
+  def.prop = def.props.sydney; }
 const boothPropById = id => BOOTH_PROPS.find(d => d.id === id);
-function boothReturnProp(def) { if (!def || !def.prop.userData.wornBy) return;
-  def.prop.userData.wornBy = null; scene.add(def.prop);
-  def.prop.scale.setScalar(1.55); def.prop.rotation.set(0, PI, 0);
-  def.prop.position.copy(def.prop.userData.home); def.prop.visible = true; }
+function boothReturnProp(def, who) {
+  const prop = def && (who ? def.props[who] : null);
+  if (prop) { if (!prop.userData.wornBy) return;
+    prop.userData.wornBy = null; scene.add(prop);
+    prop.scale.setScalar(1.22); prop.rotation.set(0, PI, 0);
+    prop.position.copy(prop.userData.home); prop.visible = true; return; }
+  for (const w of ['sydney', 'frank']) boothReturnProp(def, w); }
 function boothReturnAllProps() { for (const def of BOOTH_PROPS) boothReturnProp(def);
   BOOTH.sel.sydney = null; if (BOOTH.sel.frank !== 'ears') BOOTH.sel.frank = null; }
 function boothWearProp(def, who) {
   const p = PEOPLE[who], head = p && p.bone('head'); if (!head) return false;
-  for (const other of BOOTH_PROPS) if (other !== def && other.prop.userData.wornBy === who) boothReturnProp(other);
-  if (def.prop.userData.wornBy && def.prop.userData.wornBy !== who) BOOTH.sel[def.prop.userData.wornBy] = null;
+  for (const other of BOOTH_PROPS) if (other !== def) boothReturnProp(other, who);
   const root = p.wrap.children[0]; p.wrap.updateMatrixWorld(true);
   const anchor = def.kind === 'glasses'
     ? (who === 'sydney' ? [0, .80, .165] : [0, .773, .14])       // eye line (BLINK_CFG), just in front of the painted eyes
     : (who === 'sydney' ? [0, .95, .01] : [0, .91, .015])   // raised clear of hair so band/hat bases read worn, not buried;   // headband line (paid bunny ears anchor for Frank)
-  def.prop.scale.setScalar(1); def.prop.rotation.set(0, 0, def.tilt || 0);
-  def.prop.position.copy(head.worldToLocal(root.localToWorld(
+  const prop = def.props[who];
+  prop.scale.setScalar(1); prop.rotation.set(0, 0, def.tilt || 0);
+  prop.position.copy(head.worldToLocal(root.localToWorld(
     new V3(anchor[0], anchor[1] - def.dy, anchor[2]))));
-  head.add(def.prop); def.prop.visible = true; def.prop.userData.wornBy = who;
+  head.add(prop); prop.visible = true; prop.userData.wornBy = who;
   BOOTH.sel[who] = def.id; return true; }
 /* overlay UI: rebuilt per phase; panel buttons are the only booth input */
 const boothEl = id => document.getElementById(id);
@@ -19110,12 +19269,14 @@ function boothUI() {
   const grid = boothEl('boothprops'); grid.innerHTML = '';
   grid.style.display = phase === 'select' ? 'grid' : 'none';
   if (phase === 'select') for (const def of BOOTH_PROPS) { const b = document.createElement('button');
-    b.className = 'boothprop' + (BOOTH.sel.sydney === def.id ? ' sel-sydney' : BOOTH.sel.frank === def.id ? ' sel-frank' : '');
+    b.className = 'boothprop' + (BOOTH.sel.sydney === def.id ? ' sel-sydney' : '') +
+      (BOOTH.sel.frank === def.id ? ' sel-frank' : '');
     b.innerHTML = '<span class="ic">' + def.icon + '</span>' + def.name +
-      (BOOTH.sel.sydney === def.id ? ' · S' : BOOTH.sel.frank === def.id ? ' · F' : '');
+      (BOOTH.sel.sydney === def.id && BOOTH.sel.frank === def.id ? ' · S+F'
+        : BOOTH.sel.sydney === def.id ? ' · S' : BOOTH.sel.frank === def.id ? ' · F' : '');
     b.onclick = () => { const who = BOOTH.who; BOOTH.note = '';
       if (who === 'frank' && earsOn) { BOOTH.note = 'Frank 戴著兔耳朵了 · Frank has his bunny ears'; boothUI(); return; }
-      if (BOOTH.sel[who] === def.id) { boothReturnProp(def); BOOTH.sel[who] = null; }
+      if (BOOTH.sel[who] === def.id) { boothReturnProp(def, who); BOOTH.sel[who] = null; }
       else if (boothWearProp(def, who)) {
         const other = who === 'sydney' ? 'frank' : 'sydney';
         if (!BOOTH.sel[other] && !(other === 'frank' && earsOn)) BOOTH.who = other; }
@@ -19123,9 +19284,14 @@ function boothUI() {
     grid.appendChild(b); }
   const thumbs = boothEl('booththumbs'); thumbs.innerHTML = '';
   thumbs.style.display = phase === 'shoot' ? 'flex' : 'none';
-  if (phase === 'shoot') for (let i = 0; i < 3; i++) { const im = document.createElement('img');
-    im.alt = ''; im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; if (BOOTH.caps[i]) { im.src = BOOTH.caps[i].toDataURL('image/jpeg', .8); im.className = 'done'; }
-    thumbs.appendChild(im); }
+  if (phase === 'shoot') for (let i = 0; i < 3; i++) {
+    if (BOOTH.caps[i]) { const im = document.createElement('img');
+      im.alt = 'Photo ' + (i + 1); im.src = BOOTH.caps[i].toDataURL('image/jpeg', .8);
+      thumbs.appendChild(im); }
+    else { const slot = document.createElement('div'); slot.className = 'booththumb';
+      slot.innerHTML = '<span><span class="n">' + (i + 1) + '</span>待拍</span>';
+      slot.setAttribute('aria-label', 'Photo ' + (i + 1) + ' not taken yet');
+      thumbs.appendChild(slot); } }
   const prev = boothEl('boothpreview');
   prev.style.display = phase === 'preview' ? 'block' : 'none';
   if (phase === 'preview') prev.querySelector('img').src = boothStripImage() || '';
@@ -19143,7 +19309,7 @@ function boothFrameOn() {
   BOOTH_CAM.active = true; boothCurtain.visible = false;   // curtain is behind the booth screen; the overlay dim is the booth interior
   BOOTH.caps = [null, null, null]; BOOTH.frame = 0; BOOTH.who = 'sydney'; BOOTH.note = '';
   BOOTH.sel = { sydney: null, frank: DYN.boothEars.userData.worn ? 'ears' : null };
-  BOOTH.oldStrip = boothStripImage(); boothStripDraw();
+  BOOTH.oldStrip = null; boothStripDraw();   // blank print target: earlier strips are separate props/records, never overwritten
   BOOTH.phase = 'select'; document.body.classList.add('booth');
   joy.x = joy.y = 0; joy.id = look.id = null; pinch = null; ptrs.clear(); stick.classList.remove('on');
   for (const k in keys) keys[k] = false;
@@ -19189,66 +19355,21 @@ document.addEventListener('keydown', e => {
   if (BOOTH_CAM.active && e.code === 'Escape' && !e.repeat) cancelSeq(); });
 window.__booth = { state: () => ({ phase: BOOTH.phase, who: BOOTH.who, sel: { ...BOOTH.sel },
     caps: BOOTH.caps.map(c => !!c), cam: BOOTH_CAM.active,
-    worn: BOOTH_PROPS.filter(d => d.prop.userData.wornBy).map(d => d.id + ':' + d.prop.userData.wornBy),
+    worn: BOOTH_PROPS.flatMap(d => ['sydney', 'frank'].filter(w => d.props[w].userData.wornBy).map(w => d.id + ':' + w)),
+    strips: BOOTH_STRIPS.map(q => boothStripRecord(q).loc),
     stripBytes: (boothStripImage() || '').length }) };
-spot(16.1, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fedOld = false, paid = false;
+spot(16.1, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, paid = false;
   const hadBags = BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank);   // aside inside, picked back up before the exit walk
-  const held0 = ACT.held.get(DYN.boothStrip);
-  const stripSide = held0?.side;   // a strip in hand is carried in and fed back at the slot, never vanished from her hand at tap time metres away
-  const stripHolder = held0 ? (held0.person === PEOPLE.frank ? 'frank' : 'sydney') : null;   // whoever holds it feeds it in — and gets it back on ✕
-  const stripOff = held0?.off, stripSuppress = DYN.boothStrip.userData.suppress;
-  const stripPocketedIn = DYN.boothStrip.userData.pocketedIn || null;   // pocketed strip likewise: fed back at the slot inside, said out loud
-  const stripPocketed = !!stripPocketedIn;
-  const stripInSlot = !held0 && !stripPocketed && boothStripInSlot();   // a printed strip left in the slot: re-shooting must not destroy it on ✕ either
-  const stripOnWall = !held0 && !stripPocketed && DYN.boothStrip.visible && !DYN.boothStrip.userData.inBag &&
-    Math.abs(DYN.boothStrip.position.x - 14.9) < .3 && Math.abs(DYN.boothStrip.position.z + 9.2) < .3;   // hung by the strip wall (put-back): same protection — boothReset must not silently eat the keepsake
-  const restoreOld = () => {   // ✕ before the new strip prints: the old keepsake + its captured image go back exactly — cancelling never destroys it
-    boothStripRestoreImage(BOOTH.oldStrip);
-    if (printed || !fedOld || ACT.held.has(DYN.boothStrip) ||
-        DYN.boothStrip.userData.pocketedIn || DYN.boothStrip.userData.inBag) return;
-    fedOld = false; ACT.stripFed = null;
-    if (stripPocketedIn) { DYN.boothStrip.userData.pocketedIn = stripPocketedIn;
-      if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip);
-      DYN.boothStrip.visible = false;
-      say2('舊的拍貼還在口袋裡 · Old strip still in the pocket'); refreshAct(); return; }
-    if (stripInSlot) { DYN.boothStrip.visible = true;   // back out of the slot, take-strip spot below offers it again
-      DYN.boothStrip.position.set(...BOOTH_SLOT); DYN.boothStrip.rotation.set(0, 0, 0);
-      say2('拍貼還在機器裡 · The strip is still in the slot'); refreshAct(); return; }
-    if (stripOnWall) { DYN.boothStrip.visible = true;   // back on the wall exactly where she hung it
-      DYN.boothStrip.position.set(14.9, WALK + .68, -9.2); DYN.boothStrip.rotation.set(0, 0, 0);
-      say2('拍貼還掛在牆上 · The strip is still hanging on the wall'); refreshAct(); return; }
-    const who = stripHolder || 'sydney';
-    const side = !handBusy(PEOPLE[who], stripSide || 'R') ? (stripSide || 'R') : freeHand(PEOPLE[who]);
-    if (side && attach(DYN.boothStrip, PEOPLE[who], side, stripOff || [0, -.12, .06], 0, stripSuppress || 'prop_gift')) {
-      say2('舊的拍貼拿回來了 · Old strip back in hand');
-      if (who === 'sydney') setState(holdingState(DYN.boothStrip, 'the photo strip')); else refreshAct();
-    } else { DYN.boothStrip.userData.pocketedIn = who; DYN.boothStrip.visible = false;   // both hands somehow full: pocket it rather than lose it
-      if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip);
-      say2('舊的拍貼放口袋 · Old strip in the pocket'); refreshAct(); } };
+  const printTarget = boothStripBlankTarget();   // blank target; earlier strips stay held/pocketed/bagged/on the wall
   runSeq([
-  doStep(() => { boothReset(); if (stripInSlot || stripOnWall) { fedOld = true; ACT.stripFed = 'sydney'; if (window.__xtSave) __xtSave();
-      say2(stripOnWall ? '牆上那張會換成新的 · The new strip replaces the one on the wall'
-        : '舊的會換成新的 · The new strip replaces the old one in the slot'); } }),
+  doStep(() => boothReset()),
   walkTo({ syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),   // standing marks in front of the bench, facing the booth camera; lanes clear of shelf (north) and slot (south)
-  ...pocketHeldSteps('sydney', [DYN.boothStrip]), ...pocketHeldSteps('frank', [DYN.boothStrip]),   // pose clips are two-arm: keepsakes tuck away inside (MP skips wrapper auto-pocket; the strip itself feeds the slot below, never pocketed here)
+  ...pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pose clips are two-arm: held strips/keepsakes tuck into pockets inside, preserved for later
   ...(hadBags ? [procStep('frank', () => frankPullPose(), .5, false, 1.0),
     doStep(() => { if (BAG_PROPS().some(b => ACT.held.get(b)?.person === PEOPLE.frank)) {
       setBagsDown([18.1, -8.5, WALK]); ACT.bagsAside = true; say2('Bags beside me · 袋子放腳邊'); } })] : []),   // 進拍貼機 is bagExempt, this seq owns the bags; aside on the south floor, clear of marks/shelf/slot
-  ...(stripSide ? [procStep(stripHolder, stripSide === 'L' ? 'reachL' : 'reach', .5, false, 1.0),
-    doStep(() => { if (ACT.held.get(DYN.boothStrip)?.person !== PEOPLE[stripHolder]) return;
-      detach(DYN.boothStrip); DYN.boothStrip.visible = false; fedOld = true; ACT.stripFed = stripHolder; if (window.__xtSave) __xtSave();
-      DYN.boothStrip.position.set(...BOOTH_SLOT_IN); DYN.boothStrip.rotation.set(0, 0, 0);
-      say2('舊的拍貼放回機器，新的會換掉它 · Old strip back in — the new one replaces it');
-      if (ACT.state && ACT.state.prop === DYN.boothStrip) restoreHeldState(); }), wait(.4)]
-    : stripPocketed ? [procStep(stripPocketedIn, 'reach', .5, false, 1.0),
-      doStep(() => { if (DYN.boothStrip.userData.pocketedIn !== stripPocketedIn) return;
-        DYN.boothStrip.userData.pocketedIn = null; fedOld = true; ACT.stripFed = stripPocketedIn; if (window.__xtSave) __xtSave();
-        ACT.pocketList = ACT.pocketList.filter(q => q !== DYN.boothStrip);
-        DYN.boothStrip.visible = false;
-        DYN.boothStrip.position.set(...BOOTH_SLOT_IN); DYN.boothStrip.rotation.set(0, 0, 0);
-        say2('舊的拍貼放回機器，新的會換掉它 · Old strip back in — the new one replaces it'); }), wait(.4)] : []),   // old strip back in the machine from inside the booth; ✕ before the new print restores it (restoreOld), never destroys it
   doStep(() => say2('站在長椅前 · Stand by the bench')),
-  clipStep('frank', 'payphone', .8),   // pack §3C: Frank pays NT$100 inside, before the curtain; hands are free (bags aside, keepsakes pocketed, old strip fed)
+  clipStep('frank', 'payphone', .8),   // pack §3C: Frank pays NT$100 inside, before the curtain; hands are free (bags aside, keepsakes pocketed)
   doStep(() => { paid = true; say2('Frank 請客 · NT$100'); }),
   curtainStep(true), doStep(() => say2('拉上簾子 · Curtain closed')),
   boothFadeStep(true, false), doStep(() => boothFrameOn()), boothFadeStep(false, true),   // cut to the framed booth-screen view; angle locked from here
@@ -19262,22 +19383,31 @@ spot(16.1, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
         null, () => {}); })()]),   // pose held through a real 3/2/1 (pack countdown art), then the shutter captures the framed view
     doStep(() => boothCapture(i)), wait(.5)]),
   doStep(() => { BOOTH.phase = 'preview'; boothUI(); }),
-  boothWaitStep('preview'),   // strip preview: 拿拍貼出去 prints it, ✕ discards the captures and restores the old strip
+  boothWaitStep('preview'),   // strip preview: 拿拍貼出去 prints it, ✕ discards only these captures
   doStep(() => boothReturnAllProps()),   // loan props back on the shelf after shooting, before the curtain opens; strip image saved only at print (✕ before print must not resurrect cancelled photo on refresh)
   boothFadeStep(true, true), doStep(() => boothFrameOff()), boothFadeStep(false, false),
   curtainStep(false),
   doStep(() => say2('照片印出來了 · Printing…')),
-  step(1.1, k => { DYN.boothStrip.visible = true;   // slides north out of the south-wall slot
-    DYN.boothStrip.position.set(BOOTH_SLOT[0], BOOTH_SLOT[1], lerp(BOOTH_SLOT_IN[2], BOOTH_SLOT[2], ease(k)));
-    DYN.boothStrip.rotation.set(0, 0, 0); }),
-  doStep(() => { printed = true; ACT.stripFed = null;
-    try { const img = boothStripImage(); if (img) localStorage.setItem('xt-booth-strip-v1', img); } catch (e) {} }),   // printed: new strip owns refresh (slot fold + saved image), fed latch retired
+  step(1.1, k => { printTarget.visible = true;   // slides north out of the south-wall slot
+    printTarget.position.set(BOOTH_SLOT[0], BOOTH_SLOT[1], lerp(BOOTH_SLOT_IN[2], BOOTH_SLOT[2], ease(k)));
+    printTarget.rotation.set(0, 0, 0); }),
+  doStep(() => { printed = true;
+    printTarget.userData.boothStripId = 'strip-' + Date.now().toString(36) + '-' + (++boothStripSeq);
+    printTarget.userData.img = boothStripImage(); printTarget.userData.loc = 'slot';
+    printTarget.userData.holder = 'sydney';
+    if (!BOOTH_STRIPS.includes(printTarget)) BOOTH_STRIPS.push(printTarget);
+    boothStripSyncSig = ''; boothStripSync();
+    try { if (printTarget.userData.img && (localStorage.getItem('xt-fresh-epoch') || '') === (window.__xtFreshEpoch || ''))
+        localStorage.setItem('xt-booth-strip-v1', printTarget.userData.img); } catch (e) {} }),   // printed: this strip joins the persistent collection in the slot
   ...bagsAttachNowSteps(hadBags),   // bags back in his hands inside the booth, carried out — never fetched through the curtain
   walkTo({ syd: [[16.35, -7.9]], frk: [[17.6, -7.15], [16.35, -7.1]] }),
   walkTo({ syd: [[16.35, -8.2], [17.3, -8.12]], frk: [[16.35, -7.1]], sydFace: PI, cam: [-.4, .2, 3.4] }),
-  ...heroTake('sydney', DYN.boothStrip, 'R', [0, -.12, .06], 'prop_gift'),   // suppress: showitem's allow-list regrew the baked gift box beside the strip
+  ...heroTake('sydney', printTarget, 'R', [0, -.12, .06], 'prop_gift'),   // suppress: showitem's allow-list regrew the baked gift box beside the strip
   doStep(() => say2(DYN.boothEars.userData.worn ? '拿到了 · 耳朵先戴著' : '拿到了 · Got the strip')),   // ears stay on; return them at the props counter
-], () => { if (printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney) { inviteDone('booth'); setState(holdingState(DYN.boothStrip, 'the photo strip')); } else refreshAct(); },
+], () => { if (printed && ACT.held.get(printTarget)?.person === PEOPLE.sydney) {
+      boothStripNewTarget(); inviteDone('booth');
+      setState(holdingState(printTarget, 'the photo strip')); boothStripSync(); }
+    else refreshAct(); },
   { label: 'photo-booth', checkpoint: true,
     cleanup: () => [doStep(() => { boothFrameOff(); boothReturnAllProps(); }),
       curtainStep(false, .4),
@@ -19285,25 +19415,27 @@ spot(16.1, -7.5, WALK, 3.2, '📸 進拍貼機', () => { let printed = false, fe
         ...bagsAttachNowSteps(hadBags)] : [])],   // ✕ inside: frame off, props shelved, curtain open, walk out together, bags back — never trapped in the booth
     onCancel: () => {   // runs after done + the Cancelled caption, so these captions win; force-cancel lands here too
       boothFrameOff(); boothReturnAllProps();
-      if (printed && !ACT.held.has(DYN.boothStrip)) {   // printed but not taken: it stays in the slot in real life — take spot below
+      if (printed && !ACT.held.has(printTarget)) {   // printed but not taken: it stays in the slot in real life — take spot below
         boothCurtain.scale.z = .03; boothCurtain.position.z = -6.12; boothCurtain.visible = true;
-        DYN.boothStrip.visible = true;
-        DYN.boothStrip.position.set(...BOOTH_SLOT); DYN.boothStrip.rotation.set(0, 0, 0);
+        printTarget.visible = true;
+        printTarget.position.set(...BOOTH_SLOT); printTarget.rotation.set(0, 0, 0);
         say2('拍貼還在機器裡 · The strip is still in the slot'); refreshAct(); }
-      else { boothReset(); restoreOld();
-        if (paid) say2('下次再來拍 · Next time'); } } });   // pack §3C: paid then ✕ = no refund; curtain never stays closed, held strip survives, fed old strip + image restored
-}, () => boothShopIn() && boothEntryOk(), { hands: boothEntryOk });   // poses: bags aside first; a strip already in hand goes back in the machine
-spot(16.1, -7.5, WALK, 3.2, '📸 Photo strip in the bag', () => {
-  say2('拍貼在袋子裡 · The strip is in the bag — take it out first, then re-shoot');
-}, () => boothShopIn() && DYN.boothStrip.userData.inBag, { hands: 'any' });   // honest reason instead of a vanished booth button
+      else { if (printed && ACT.held.has(printTarget)) { boothStripNewTarget();
+          setState(holdingState(printTarget, 'the photo strip')); boothStripSync(); }
+        else { boothReset(); boothStripDraw(); }
+        if (paid) say2('下次再來拍 · Next time'); } } });   // pack §3C: paid then ✕ = no refund; earlier strips were never fed/replaced
+}, () => boothShopIn() && boothEntryOk(), { hands: boothEntryOk });   // poses: bags aside first; earlier strips pocket/stay bagged/on wall
+spot(16.1, -7.5, WALK, 3.2, '📸 Photo strip in the slot', () => {
+  say2('拍貼還在機器裡，先拿出來 · Take the strip from the slot first, then shoot another');
+}, () => boothShopIn() && boothStripInSlot(), { hands: 'any' });   // slot occupied: take/paste/bag it, then the next print has its own target
 spot(16.1, -7.5, WALK, 3.2, '📸 Hands full', () => say2(
     [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q))
       ? '先把手上的放下，再進拍貼機 · Put that down first, then go in the booth'
       : 'Frank 先放下手上的東西 · Frank needs his hands free for the booth'),
-  () => boothShopIn() && !boothEntryOk() && !DYN.boothStrip.userData.inBag,
-  { hands: 'any' });   // entry names its blocker instead of vanishing; strip-in-bag above stays the sole refusal for that blocker
+  () => boothShopIn() && !boothEntryOk() && !boothStripInSlot(),
+  { hands: 'any' });   // entry names its blocker instead of vanishing; slot strip above stays the sole refusal for that blocker
 spot(16.1, -7.5, WALK, 3.2, '📸 拿拍貼 Take the strip', () => {
-  let took = false;
+  let took = false; const slotStrip = DYN.boothStrip;   // closure capture: cleanup mints a blank target before done runs on cancel
   const sydPocket = !freeHand(PEOPLE.sydney) &&
     [...ACT.held.entries()].find(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))?.[0];
   const takeSide = freeHand(PEOPLE.sydney) || (sydPocket && ACT.held.get(sydPocket)?.side) || 'R';   // cocoa in R, L free: take with L; item+keepsake: keepsake pockets inside (拿拍貼 is pocket-exempt, wrapper never pockets it — hardcoded R attach refused silently, walk wasted, round35)
@@ -19311,11 +19443,16 @@ spot(16.1, -7.5, WALK, 3.2, '📸 拿拍貼 Take the strip', () => {
     walkTo({ syd: [[16.35, -7.9], [16.35, -8.2], [17.3, -8.12]], frk: [[16.35, -7.1]], sydFace: PI, cam: [-.4, .2, 3.4] }),   // same slot mark as the booth sequence
     arrivedOrCancel('sydney', 17.3, -8.12),
     ...(sydPocket ? pocketSteps(sydPocket) : []),   // strip lands in the freed hand, never refused into the keepsake fist
-    ...heroTake('sydney', DYN.boothStrip, takeSide, [0, -.12, .06], 'prop_gift'),
-    doStep(() => { took = ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney;
+    ...heroTake('sydney', slotStrip, takeSide, [0, -.12, .06], 'prop_gift'),
+    doStep(() => { took = ACT.held.get(slotStrip)?.person === PEOPLE.sydney;
       if (took) say2('拿到了 · Got the strip'); }),
-  ], () => { if (took) { inviteDone('booth'); setState(holdingState(DYN.boothStrip, 'the photo strip')); } else refreshAct(); },
-  { label: 'booth-take-strip', checkpoint: true, cleanup: () => [], homeStaff: false });
+  ], () => { if (took && ACT.held.get(slotStrip)?.person === PEOPLE.sydney) {
+      if (DYN.boothStrip === slotStrip) boothStripNewTarget();
+      inviteDone('booth'); setState(holdingState(slotStrip, 'the photo strip')); boothStripSync(); }
+    else refreshAct(); },
+  { label: 'booth-take-strip', checkpoint: true, homeStaff: false,
+    cleanup: () => [doStep(() => { if (ACT.held.has(slotStrip) && DYN.boothStrip === slotStrip)
+        boothStripNewTarget(); })] });   // done then installs holdingState(slotStrip), never the blank
 }, () => boothShopIn() && boothStripInSlot() &&
   (!!freeHand(PEOPLE.sydney) || [...ACT.held.entries()].some(([q, h]) =>
     h.person === PEOPLE.sydney && isPocketable(q))),   // cup + ornament: ornament pockets inside the seq (label pocket-exempt), strip lands in the freed hand
@@ -19324,8 +19461,14 @@ spot(16.1, -7.5, WALK, 3.2, '📸 拿拍貼 Take the strip', () => {
 spot(14.9, -8.2, WALK, 2.8, '📸 看我們的拍貼', () => {
   runSeq([
     walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it
-    doStep(() => { if (!(window.MEM && typeof MEM.gallery === 'function' && MEM.gallery('booth')))
-      say2(window.MEM && MEM.relockVisible ? '拍貼還鎖著 · 點右上角 💌' : '拍貼還鎖著 · Locked for now'); }),
+    doStep(() => { const vault = (window.MEM && typeof MEM.photos === 'function' && MEM.photos('booth')) || [];
+      const pasted = BOOTH_STRIPS.filter(q => q.userData.wallSpot && q.userData.img)
+        .sort((a, b) => a.userData.wallSpot.i - b.userData.wallSpot.i)
+        .map(q => q.userData.img);
+      const imgs = [...vault, ...pasted];   // Frank: each pasted strip joins the back of the wall list
+      if (imgs.length) boothStripOverlay('📸 看我們的拍貼 · Our photo strips', imgs,
+        pasted.length ? '左右滑動看更多 · 新貼的在最後面' : '左右滑動看更多');
+      else say2(window.MEM && MEM.relockVisible ? '拍貼還鎖著 · 點右上角 💌' : '拍貼還鎖著 · Locked for now'); }),
   ]);
 }, () => boothShopIn(), { hands: 'any' });   // viewing strips needs no free hand; wall spot is shop-inside only (pack P2)
 spot(16.2, 0, WALK, 2.8, '📸 挑拍照道具', () => {
@@ -21411,7 +21554,7 @@ const restingEdible = prop => {   // paid edible resting on the café table / ci
       prop.userData.restSide || 'R', nm === 'popcorn' ? [0, -.24, .14] : [0, -.06, .05],
       /cola|Cocoa|Cup/.test(nm) ? 'prop_cup' : 'prop_plate'];
   return null; };
-const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { // stale tab after ?fresh elsewhere must not resurrect cleared state (sync epoch check closes storage-event race)
+const saveState = () => { if (window.__boothStripSync) __boothStripSync(); if (!XT_PERSIST || window.__xtStaleTab) return; try { // stale tab after ?fresh elsewhere must not resurrect cleared state (sync epoch check closes storage-event race)
   if ((localStorage.getItem('xt-fresh-epoch') || '') !== (window.__xtFreshEpoch || '')) { window.__xtStaleTab = true; return; }
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) {}   // one corrupt blob must not kill saving forever
   if (!(Number.isFinite(prev.t) && prev.t <= Date.now() + 300e3 && Date.now() - prev.t < 12 * 3600e3)) prev = {};   // expired blob must not resurrect pos/music/mem into a fresh save (12 h expiry was restore-only: music/mem/pos carried forever, round28)
@@ -21431,23 +21574,22 @@ const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { 
       // booth strip / gacha prize returns it to that pocket, never eats it
       // (owned ornament already returns via purchases; ticket has its own record)
       ...[...ACT.held.entries()]
-        .filter(([q, h]) => (q === DYN.boothStrip || q.userData.gachaPrize) &&
+        .filter(([q, h]) => ((q === DYN.boothStrip && !q.userData.boothStripId) || q.userData.gachaPrize) &&
           !h.putting && !q.userData.inBag && !q.userData.inLocker &&
           !ACT.setDownList.includes(q) &&   // mid deposit/bag/set-down/locker arc: the destination record (purchases/stripBag, setDown, locker) already owns this exact piece — folding it into the pocket too duplicated it on refresh; a plain held keepsake still folds, never eaten
           (h.person === PEOPLE.sydney || h.person === PEOPLE.frank))
         .map(([q, h]) => [q.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney']),
       // printed strip still in the booth slot is hers too, not machine stock
-      ...(DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
+      ...(boothStripLegacy && DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
           !DYN.boothStrip.userData.inBag &&
           Math.abs(DYN.boothStrip.position.x - 17.3) < .3 && Math.abs(DYN.boothStrip.position.z + 8.66) < .3
         ? [['boothStrip', 'sydney']] : []),
       // old strip fed back into the machine for a re-shoot (invisible inside,
       // not held/pocketed/in-bag/on-wall/in-slot): refresh mid-booth must
       // return it to a pocket like ✕ restoreOld does, never eat the keepsake
-      ...(ACT.stripFed && !DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) && !DYN.boothStrip.userData.pocketedIn &&
-          !DYN.boothStrip.userData.inBag ? [['boothStrip', ACT.stripFed]] : [])],
-    stripBag: !!DYN.boothStrip.userData.inBag,
-    stripWall: !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag &&
+      ],
+    stripBag: !!boothStripLegacy && !!DYN.boothStrip.userData.inBag,
+    stripWall: !!boothStripLegacy && !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag &&
       ((DYN.boothStrip.visible && !ACT.held.has(DYN.boothStrip) &&
         Math.abs(DYN.boothStrip.position.x - 14.9) < .3 &&
         Math.abs(DYN.boothStrip.position.z + 9.2) < .3) ||
@@ -21578,7 +21720,7 @@ if (XT_PERSIST) {
           const prize = makeGachaPrize(name === 'sushiPup' ? 'pochacco' : name.slice(6), true);   // deferred: pocketed prize fills on sushi entry / take-out, never in the initial load
           prize.visible = false; prize.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
           ACT.pocketList.push(prize); }
-        else if (name === 'boothStrip') { DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = false;
+        else if (name === 'boothStrip' && boothStripLegacy) { DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = false;
           DYN.boothStrip.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
           if (!ACT.pocketList.includes(DYN.boothStrip)) ACT.pocketList.push(DYN.boothStrip); }
         else if (SHOP_META[name] && SHOP_META[name].pocketable) {   // owned ornament in a pocket, not the bag
@@ -21587,10 +21729,10 @@ if (XT_PERSIST) {
           item.visible = false; item.userData.owned = true; item.userData.inBag = false;
           item.userData.putBack = null; item.userData.pocketedIn = who === 'frank' ? 'frank' : 'sydney';
           ACT.pocketList.push(item); recloneWhenLoaded(item, name); } }
-      if (s.stripBag && !DYN.boothStrip.userData.pocketedIn) {   // strip in the bag survives refresh, inspectable
+      if (boothStripLegacy && s.stripBag && !DYN.boothStrip.userData.pocketedIn) {   // legacy strip in the bag survives refresh, inspectable
         DYN.boothStrip.visible = false; DYN.boothStrip.userData.inBag = true;
         (ACT.purchases ??= []); if (!ACT.purchases.includes(DYN.boothStrip)) ACT.purchases.push(DYN.boothStrip); }
-      if (s.stripWall && !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag) {
+      if (boothStripLegacy && s.stripWall && !DYN.boothStrip.userData.pocketedIn && !DYN.boothStrip.userData.inBag) {
         DYN.boothStrip.visible = true;   // back on the wall where she hung it
         DYN.boothStrip.position.set(14.9, WALK + .68, -9.2); DYN.boothStrip.rotation.set(0, 0, 0); }
       if (s.ornHung && !hungOrnament.item) {   // paid ornament back on the planter rim, take-down spot live again
@@ -21608,6 +21750,7 @@ if (XT_PERSIST) {
           for (const q of ACT.purchases || []) if (lockerNeed[q.userData.name] > 0) { q.userData.inLocker = true; lockerNeed[q.userData.name]--; }
           for (const b of BAG_PROPS()) if (bags.includes(b.userData.name)) { b.visible = false;
             b.position.set(L.x, L.y + .55, L.z); } } }
+      if (boothStripLegacy) { boothStripSyncSig = ''; boothStripSync(); }
       if (typeof s.filmPick === 'string' && /^[a-z0-9_-]{1,32}$/.test(s.filmPick)) FILM_PICK = s.filmPick;
       if (s.ticketPocket && typeof s.ticketPocket === 'object') {   // ticket/stub stays pocketed across refresh
         DYN.ticket.visible = false; DYN.ticket.userData.pocketed = true;

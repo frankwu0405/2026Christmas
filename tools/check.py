@@ -110,8 +110,8 @@ def main():
         check(needle in mp, f"multiplayer round15: {why}", needle)
     check('srv: "act3"' in worker and "evicted" in worker,
           "worker: srv act3 + stale ghost eviction in source (deploy owed separately)")
-    for needle, why in [("q === DYN.boothStrip || q.userData.gachaPrize",
-                         "held strip/gacha prize fold into pocket record on save"),
+    for needle, why in [("window.__boothStripSync = boothStripSync",
+                         "printed strip collection syncs locations on save"),
                         ("POCHA_META[name]) {   // set-down Pochacco catalog piece",
                          "set-down catalog restore branch"),
                         ("recloneWhenLoaded(item, name); } }",
@@ -156,7 +156,7 @@ def main():
     for needle, why in [("\n  const gen = ++tourGen, prevI = tourI;", "tourGo gen/prevI declared, not commented out"),
                         ("ornHung: !!hungOrnament.item", "hung paid ornament survives refresh"),
                         ("stripWall:", "hung photo strip survives refresh"),
-                        ("stripOnWall", "booth re-shoot protects the wall strip")]:
+                        ("BOOTH_STRIPS.filter(q => q.userData.wallSpot", "booth re-shoot protects wall strips")]:
         check(needle in src, f"street round18: {why}", needle[:60])
     check("actPending.nonce !== ev.nonce || actActive || actArmed" in mp,
           "multiplayer round18: stale ack cannot double-run a beat")
@@ -447,9 +447,9 @@ def main():
           "mp.js round22: unbounded ry normalised + huge seq rejected (no freeze/poison)")
     check("Math.atan2(Math.sin(msg.ry), Math.cos(msg.ry))" in worker,
           "worker round22: ry normalised before broadcast (rides next deploy, srv stays act3)")
-    # Round23 invariants: fed photo strip survives refresh mid-booth,
+    # Round23 invariants: printed strips survive refresh mid-booth,
     # corrupt set-down bounds/grip, MP actRun refusal + late-start guard.
-    for needle, why in [("ACT.stripFed = stripHolder", "fed old photo strip latched + saved (refresh mid-booth keeps keepsake)"),
+    for needle, why in [("xt-booth-strips-v2", "strip collection latched + saved (refresh mid-booth keeps keepsakes)"),
                         ("Math.abs(x) > 200 || Math.abs(z) > 200", "corrupt set-down position bounds rejected"),
                         ("item.userData.setDownOff = sdOffOk", "set-down restore keeps recorded pick-up grip"),
                         ("s.purchases.slice(0, 64)", "corrupt restore arrays capped")]:
@@ -979,8 +979,8 @@ def main():
                          "bake entry bags aside before apron hang"),
                         ("進拍貼機|挑拍照道具",
                          "booth seqs own Frank bags (bagExempt)"),
-                        ("pocketHeldSteps('sydney', [DYN.boothStrip])",
-                         "booth heart keepsakes pocket, strip feeds slot"),
+                        ("pocketHeldSteps('sydney'), ...pocketHeldSteps('frank'),   // pose clips are two-arm: held strips/keepsakes tuck into pockets inside",
+                         "booth heart keepsakes/strips pocket, preserved"),
                         ("hadBagsProps ? [procStep('frank', () => frankPullPose()",
                          "booth props bags aside before payphone/ears"),
                         ("take-out taken out mid-sit into the original hand: armrest item lands in the free hand",
@@ -1108,12 +1108,21 @@ def main():
                          "cancelled photo never resurrects on refresh (save at printed step; needle restored after hotpot v2 dropped it)"),
                         ("renderer.render(scene, camera);   // same-task render",
                          "booth canvas capture without preserveDrawingBuffer"),
-                        ("boothStripRestoreImage(BOOTH.oldStrip)",
-                         "booth cancel restores old strip image"),
-                        ("printed && ACT.held.get(DYN.boothStrip)?.person === PEOPLE.sydney) { inviteDone('booth')",
+                        ("earlier strips were never fed/replaced",
+                         "booth cancel preserves earlier strips"),
+                        ("printed && ACT.held.get(printTarget)?.person === PEOPLE.sydney)",
                          "booth completion only when strip in Sydney hand"),
                         ("never trapped in the booth",
-                         "booth cancel walks out, bags back")]:
+                         "booth cancel walks out, bags back"),
+                        ("def.props[who] = prop", "two copies of every booth prop: both can wear the same"),
+                        ("boothStarFrame(g, k * .064)", "star glasses are real star frames"),
+                        ("boothBranch(g, base, mid", "antlers are symmetrical joined branches"),
+                        ("slot.className = 'booththumb'", "capture slots are labelled placeholders, no broken icons"),
+                        ("Paste photo strip' + tag + ' on the wall", "held strip can paste on wall"),
+                        ("Inspect photo strip' + tag + ' closely", "held strip can inspect closely"),
+                        ("Put photo strip' + tag + ' in the bag", "held strip can go in bag"),
+                        ("const imgs = [...vault, ...pasted]", "pasted strips append to back of wall gallery"),
+                        ("boothStripWallSpot(BOOTH_STRIPS.filter", "each pasted strip gets its own wall spot")]:
         check(needle in src, f"street photo-pack: {why}", needle[:60])
     # Round36 venues invariants: sushi free tea pockets keepsakes inside
     # (free hand + keepsake: solo wrapper auto-pocketed, MP skipped, and
