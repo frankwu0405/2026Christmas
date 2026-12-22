@@ -2115,6 +2115,31 @@ def main():
         check(_p.exists() and _p.stat().st_size < 400_000,
               f"opening-title-v2: {_f} present, under 400 KB")
 
+    # Tiny Pixel loading V3 2026-12-22 (Frank-approved ChatGPT pack):
+    # dark B, L36%, original 160px frames, lamp/bench/snow piles, warm
+    # column light, mystery text, finish rides existing veil-off moment.
+    for needle, why in [("今天要一起去哪裡呢...", "loading text 1, no destination"),
+                        ("前面好像有什麼耶...", "loading text 2"),
+                        ("那是...", "loading text 3, never answered"),
+                        ("assets/loading/couple-walk.png", "160px atlas wired"),
+                        ("assets/loading/couple-walk-warm.png", "warm atlas wired"),
+                        ("assets/loading/snow-pile-a.png", "snow pile A wired"),
+                        ("assets/loading/snow-pile-b.png", "snow pile B wired"),
+                        ("imageSmoothingEnabled=false", "hard pixel edges, smoothing off"),
+                        ("image-rendering:pixelated", "canvas pixelated CSS"),
+                        ("artW=Math.min(stageW*.36,h*.22)", "L36% couple width"),
+                        ("prefers-reduced-motion: reduce", "reduced-motion static loader"),
+                        ("setTimeout(() => window.__tinyLoadFinish(), 150)", "finish at existing ready moment, no minimum wait"),
+                        ("#load p:not(.tw-copy)", "watchdog beat never overwrites loader copy")]:
+        check(needle in src, f"loading-v3: {why}", needle[:70])
+    _ltot = 0
+    for _f in ("couple-walk.png", "couple-walk-warm.png", "streetlamp.png",
+               "bench.png", "snow-pile-a.png", "snow-pile-b.png"):
+        _p = street / "assets" / "loading" / _f
+        _ltot += _p.stat().st_size if _p.exists() else 0
+        check(_p.exists(), f"loading-v3: {_f} present")
+    check(_ltot < 160_000, "loading-v3: total assets under 160 KB (palette PNGs)", str(_ltot))
+
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
               for k in ("BLK", "CIRC", "GBLK", "CAMBLK", "DECKS", "GROUND", "BLD", "SPOTS2")}
