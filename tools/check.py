@@ -2361,7 +2361,7 @@ def main():
                         ("extraPlace(prop, b)", "holding extras shop/Frank-local"),
                         ("LOCKERS.forEach(lockerBank)", "two paid locker banks"),
                         ("locker: ACT.locker || null", "locker contents persist"),
-                        ("寄放行李 · Frank 付 NT$50", "locker deposit Frank pays")]:
+                        ("寄放袋子 · Frank 付 NT$50", "locker deposit Frank pays")]:
         check(needle in src, f"street localize: {why}", needle[:60])
     check("outbag:" not in src, "street localize: no drawer out-of-bag rows")
     check(src.count("id: 'atrium'") == 1 and src.count("id: 'arch'") == 1,
