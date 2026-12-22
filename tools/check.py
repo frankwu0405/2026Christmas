@@ -1268,7 +1268,7 @@ def main():
                          "inviteDone('hotpot') only at Frank's NT$880 payment"),
                         ("0.3 m inside the glass (x 11.5): no button through the window",
                          "hotpot buttons inside-only (cross-shop rule)"),
-                        ("mala, west half = her side", "split pot: mala her (west) half, tomato Frank's (east)"),
+                        ("spicy mala, west half = Sydney's side", "split pot: spicy Sydney (west) half, milk broth Frank's (east, Frank 2026-12-22)"),
                         ("const NOODLE_STAGE = [15.6, -74.9, 0]", "noodle stage kept clear, facing the hero booth")]:
         check(needle in src, f"street hotpot-pack: {why}", needle[:60])
     check("hpS" not in src and "hpB" not in src,
@@ -1309,8 +1309,8 @@ def main():
                          "wardrobe reveal faces Frank"),
                         ("clerk nods once from afar, says nothing: this beat is theirs (pack P2)",
                          "wardrobe clerk nod no caption"),
-                        ("Frank's answer stays unwritten for Frank (pack \u00a76)",
-                         "wardrobe Frank reply left for Frank"),
+                        ("Frank's reply (his line, 2026-12-22)",
+                         "wardrobe Frank reply is Frank's own line"),
                         ("this stop is Frank buying for her, never her dressing Frank (pack \u00a76)",
                          "wardrobe fitting Sydney-only holder"),
                         ("NPCs neither enter nor linger in x15.5-19, z-33..-30 (pack Q22)",
@@ -1722,6 +1722,36 @@ def main():
         check(needle in src, f"tea counter: {why}", needle[:70])
     check("qingxin-qiquan-banner" in src,
           "tea counter: 清心齊全 banner restored (Frank 2026-12-22)")
+    # Frank decisions 2026-12-22 (text/shop only): tea shop is always 清心齊全 —
+    # 半糖少冰 survives only as Sydney's sugar/ice spec in TEA_MENU entries and
+    # the order-button labels the exempt regexes match; hotpot is spicy (Sydney)
+    # + milk broth 牛奶鍋 (Frank, not tomato) with his 完美的搭配~ line; wardrobe
+    # Frank answers her 好看嗎？ with 有喔，我覺得好看 on all three ask paths.
+    for needle, why in [("tea: '清心齊全，今天喝哪一杯？", "SHOP_HI greeting names 清心齊全"),
+                        ("staffGreet(c, 16.7, -52.6, '清心齊全，今天喝哪一杯？",
+                         "counter greeting names 清心齊全"),
+                        ("registerHolding(DYN.teaCup, '清心齊全的飲料'",
+                         "her holding label names 清心齊全"),
+                        ('registerHolding(DYN.teaCupF, "Frank 的清心齊全飲料"',
+                         "Frank holding label names 清心齊全"),
+                        ("['麻辣 · 牛奶鍋 · 營業到天亮'", "hotpot board: spicy + milk broth"),
+                        ("[1.9, 1.68, 1.42]", "Frank pot half is creamy milk broth, not tomato"),
+                        ("spicy mala, west half = Sydney's side", "Sydney pot half stays spicy"),
+                        ("你麻辣、我牛奶鍋，完美的搭配~", "Frank's hotpot line at the booth"),
+                        ("麻辣配牛奶鍋 NT$880", "waiter order line names both broths")]:
+        check(needle in src, f"frank-decisions: {why}", needle[:70])
+    for bad, why in [("'半糖少冰，今天喝哪一杯？", "no greeting calls the shop 半糖少冰"),
+                     ("半糖少冰的飲料", "no holding label calls the shop 半糖少冰"),
+                     ("Frank 的半糖少冰飲料", "no Frank holding label calls the shop 半糖少冰"),
+                     ("麻辣 · 番茄", "hotpot board no longer tomato"),
+                     ("tomato his", "hotpot comment no longer tomato for Frank")]:
+        check(bad not in src, f"frank-decisions: {why}", bad[:70])
+    check(src.count("有喔，我覺得好看") >= 3,
+          "frank-decisions: wardrobe reply on show/mirror/fitting paths",
+          f"count={src.count('有喔，我覺得好看')}")
+    _invite = (street / "assets/invite/invite.js").read_text(encoding="utf-8")
+    check("place:'清心齊全'" in _invite and "半糖少冰" not in _invite,
+          "frank-decisions: invite-card tea stop is 清心齊全")
 
     # Cross-shop shared rules (Claude pack 2026-12-21, shared layer):
     # inShop interior gate, bouquet refund take-back, warm refusal,
