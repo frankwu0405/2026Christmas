@@ -420,7 +420,7 @@ def main():
         check(needle in src, f"street round42-world: {why}", needle[:60])
     # Fixer batch1 (2026-12-22): corner midnight P0, fitting-room walls,
     # hotpot order, sushi direction, booth credit, empty-cup remedy.
-    for needle, why in [("__invite.triggerMidnight(boom)", "corner midnight routes through the card, tree done-or-current"),
+    for needle, why in [("__invite.triggerMidnight(boom, show)", "corner midnight routes through the card, tree done-or-current"),
                         ("fitStepIn(-33.55, PI)", "Sydney steps inside the fitting room, no fade in front of the curtain"),
                         ("header fascia", "fitting rooms have walls/posts/fascia/roof, plaque mounted"),
                         ("checkout LAST, after sauce + eat", "hotpot buttons: sauce/eat before checkout"),
