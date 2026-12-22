@@ -2373,7 +2373,7 @@ def main():
                         ("'🤝 牽手'", "hold-hands spot Chinese"),
                         ("/仔細看拍貼/.test(b.label)", "strip inspect locality regex follows label"),
                         ("/請 Frank/.test(b.label)", "ask-Frank locality regex follows label"),
-                        ("const info = /先拿袋子|手滿了|先驗票", "info-refusal regex follows Chinese labels"),
+                        ("const info = /旋轉木馬在前面|開心果的在菜單裡|走近架子|先拿袋子|手滿了|先驗票", "info-refusal regex follows Chinese labels"),
                         ("'🎬 坐下來看電影'", "cinema sit Chinese"),
                         ("const pocketExempt = /口袋|播放《", "pocketExempt regex follows Chinese labels"),
                         ("/站起來|🎠 下來|離開|好了|放手/.test(l)", "stuck-push rescue recognises Chinese exits"),
