@@ -240,9 +240,9 @@
   /* Stop page v4 (Frank 2026-12-22): every stop reads like a little rumour
      in Frank's voice (tease) + a snapshot of the shop's own doorway so she
      can find it herself. Still no directions/glow: the photo is the clue. */
-  /* sf/<id>.jpg doorway shots (Frank 2026-12-22): cafe, plush and tea show
-     Frank's custom signs and are final; every other shot is provisional and
-     gets re-shot from the street once that shop's custom sign lands. */
+  /* sf/<id>.jpg doorway shots: booth/sushi/fashion/bake/hotpot re-shot from
+     the street 2026-12-23 at the landed banners (picturism / SAKURA /
+     NO AIR SPACE / 別做人烘焙聚樂部 / 豆裡撈 Dollarlao), ?v=5. */
   function shortFashion(s){ return state.mode==='short' && s.id==='fashion' && !state.extended; }
   function placeHTML(s){ var m = /^(.*?)（(.*)）$/.exec(s.place); return m ? m[1] + '<small>' + m[2] + '</small>' : s.place; }
   function stopPage(s, kind){ // kind: 'next' | 'done'
