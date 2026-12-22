@@ -558,6 +558,7 @@
       return;
     }
     if (!window.__town || !__town.pos) { setTimeout(boot, 600); return; }
+    if (__town.heroesReady && !__town.heroesReady()) { if (__town.setMemLock) __town.setMemLock(true, 'invite-opening'); setTimeout(boot, 600); return; } // veil cap can drop before heroes land: never frame placeholders, and hold her at spawn so crossing early cannot skip rotate/password/opening
     var p0 = __town.pos();
     if (p0[2] < 8) { window.__inviteOpening = false; waitCineThenHandover(); return; } // restored inside town: no replay of street intro
     // 1) camera faces Sydney + Frank, 2) auto-rotate to showcase town
@@ -593,6 +594,7 @@
       if (!window.__town || !__town.pos) return;
       var p = __town.pos();
       if (state.handed) { clearInterval(iv); return; }
+      if (__town.heroesReady && !__town.heroesReady()) return; // opening cine waits for real heroes, not placeholders
       if (window.__act && (__act.run || __act.handhold)) return;
       if (p[2] < 7.8 && Math.abs(p[0]) < 9) { // both feet on far pavement
         clearInterval(iv);

@@ -2150,7 +2150,15 @@ def main():
                         ("artW=Math.min(stageW*.36,h*.22)", "L36% couple width"),
                         ("prefers-reduced-motion: reduce", "reduced-motion static loader"),
                         ("setTimeout(() => window.__tinyLoadFinish(), 150)", "finish at existing ready moment, no minimum wait"),
-                        ("#load p:not(.tw-copy)", "watchdog beat never overwrites loader copy")]:
+                        ("#load p:not(.tw-copy)", "watchdog beat never overwrites loader copy"),
+                        ("dpr=Math.min(1.5", "loader canvas DPR capped, no retina full-screen fill"),
+                        ("now-lastDraw>=50", "loader 20 fps, town decode owns main thread"),
+                        ("ix+=2", "warm light 2px slices, not 160 drawImages"),
+                        ("performance.now() - HERO_LOAD.ff > 18000", "18 s hero cap from first frame, loader never traps town"),
+                        ("__townFirstFrame", "loader guard releases after first frame + 30 s"),
+                        ("visibility:hidden;transition:opacity .9s,visibility 0s .95s", "finished veil can never trap taps"),
+                        ("!PEOPLE.sydney || !FR.p", "opening dwell never frames placeholder heroes"),
+                        ("heroesReady", "invite rotate/opening gate on real heroes")]:
         check(needle in src, f"loading-v3: {why}", needle[:70])
     _ltot = 0
     for _f in ("couple-walk.png", "couple-walk-warm.png", "streetlamp.png",
