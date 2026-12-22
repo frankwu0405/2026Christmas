@@ -1691,8 +1691,8 @@ def main():
 
     # Tea counter pack (Claude, 2026-12-21; provisional 半糖少冰): partitions seal the
     # staff zone, counter/order marks/TEA_MENU labels unmoved, no new lights.
-    for needle, why in [("tea: 'tea/sign-fascia-1024x256.png'", "fascia replaces old banner"),
-                        ("['半糖少冰', '#155a3f'", "SIGNS fallback carries provisional name"),
+    for needle, why in [("tea: 'qingxin-qiquan-banner.jpg'", "banner restored to 清心齊全 (Frank 2026-12-22)"),
+                        ("['清心齊全', '#155a3f'", "SIGNS fallback carries 清心齊全 banner name"),
                         ("counter(sh, 6.0, -3.0, 2.6, '#c98e56', '#f4efe6', 1.05, .8, false)",
                          "counter unmoved, pack colours, glow strip opted out"),
                         ("[zc - len / 2 + .25, zc - 3.0], [zc + 2.6, zc + len / 2 - .25]",
@@ -1713,8 +1713,8 @@ def main():
                          "hero order marks unmoved"),
                         ("Frank pays NT$", "Frank still pays at the tea counter")]:
         check(needle in src, f"tea counter: {why}", needle[:70])
-    check("qingxin-qiquan-banner" not in src,
-          "tea counter: old banner unreferenced (file kept per pack, orphan WARN expected)")
+    check("qingxin-qiquan-banner" in src,
+          "tea counter: 清心齊全 banner restored (Frank 2026-12-22)")
 
     # Cross-shop shared rules (Claude pack 2026-12-21, shared layer):
     # inShop interior gate, bouquet refund take-back, warm refusal,
