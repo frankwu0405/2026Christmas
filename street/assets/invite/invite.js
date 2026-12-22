@@ -104,8 +104,9 @@
       '</div>' +
     '</div></div>';
   document.body.appendChild(root);
-  var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button';
+  var mini = document.createElement('button'); mini.id = 'invite-mini'; mini.type = 'button'; mini.setAttribute('aria-label','打開邀請卡 · Open invitation card');
   mini.innerHTML = '<img class="mini-img" alt="" src="' + BASE + 'mini-card.png"><span class="bang">!</span><span class="ripple"></span><span class="ripple r2"></span>'; document.body.appendChild(mini);
+  new MutationObserver(function(){ document.body.classList.toggle('card-mini', mini.classList.contains('on')); }).observe(mini,{attributes:true,attributeFilter:['class']});   // :has fallback: top bar shifts for the corner card on older browsers too
   var grade = document.createElement('div'); grade.id = 'grade'; document.body.appendChild(grade);
 
   var viewStop = null; // done stop being revisited on card

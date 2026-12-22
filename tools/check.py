@@ -471,6 +471,12 @@ def main():
         check(needle in src, f"street round24: {why}", needle[:60])
     check('id="hint"' not in src and "hideHint" not in src and "Drag on the left to walk" not in src,
           "street: initial bottom-left hint block removed entirely (Frank)")
+    invcss = (street / "assets/invite/invite.css").read_text(encoding="utf-8")
+    check('id="ib"' not in src and "$('ib')" not in src and 'aria-label="Credits">ⓘ' not in src,
+          "street: top-right info button removed entirely (Frank)")
+    check("body.card-mini #top{right:calc(max(12px,env(safe-area-inset-right)) + 76px)}" in src and "body:has(#invite-mini.on) #top{right:calc(max(12px,env(safe-area-inset-right)) + 76px)}" in src and "body.booth #invite-mini{" in invcss and "calc(100dvh - 196px)" in src
+          and "#invite-mini{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));" in invcss,
+          "street: sound top-right beside card thumbnail in top-right corner, safe-area aware (Frank)")
     check("cap the extrapolated offset at 100 ms of max speed" in mpjs,
           "mp.js round24: burst-delivered states cannot extrapolate partner metres away")
     check("armed for another beat: a stale/duplicate start" in bmp,
