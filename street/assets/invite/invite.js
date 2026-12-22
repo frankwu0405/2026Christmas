@@ -628,17 +628,19 @@
   // __invite.done(id) at each stop's true completion point. The old
   // dwell-near-stop-then-leave proxy is gone: standing near a shop and
   // walking away no longer completes it, and doing the activity does.
-  function triggerMidnight(boom){
-    boom = boom || function(){};
+  function triggerMidnight(boom, after){
+    boom = boom || function(){}; after = after || function(){};
     if (state.midnight) return; // card + midnight once, whoever routes here
-    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ if (!state.midnight) MEM.midnight(boom, function(){}); }); else MEM.midnight(boom, function(){}); }
-    else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); }
+    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ if (!state.midnight) MEM.midnight(boom, after); }); else MEM.midnight(boom, after); }
+    else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); setTimeout(after, 3000); }
   }
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
     var treeCurrent = !!(state.mode && current() && current().id === 'tree');
     state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent; save(true); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
-    frankSay('接下來是我們的夜遊行程喔，你一定會喜歡這部分👀');
+    var nightLine = '接下來是我們的夜遊行程喔，你一定會喜歡這部分👀';
+    if (window.__fwCornerPending) document.addEventListener('xt-corner-show-end', function once(){ document.removeEventListener('xt-corner-show-end', once); frankSay(nightLine); }); // Frank 12/22: said after the midnight fireworks at their corner, then they walk on slowly
+    else frankSay(nightLine);
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
 

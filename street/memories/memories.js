@@ -445,6 +445,7 @@
     let dead = false; const h = show(p, () => { dead = true; }, null, 0), [ok, later] = p.querySelectorAll('.mem-btn');
     ok.onclick = () => { if (dead) return; const f = frankFor(pick);
       lastOrder = { ...pick, frank: f }; h.close(true);
+      setTimeout(() => document.dispatchEvent(new CustomEvent('xt-dine-order')), 0);   // Frank 12/22: picking the menu calls the waiter over for the order (one less tap)
       say(`Sydney：${pick.starter}、${pick.soup}、${pick.main === '菲力牛排' ? pick.done + '的菲力牛排' : pick.main}、${pick.dessert}、${pick.drink}。Frank：素食版，${f.starter}、${f.soup}、${f.main}、${f.dessert}、${f.drink} · 點好了`); };
     later.onclick = () => { if (dead) return; lastOrder = null; h.close(); };   // 再看看 cancels any earlier pick: a stale order is never served
   }
@@ -475,7 +476,7 @@
       after && after();   // bursts NOW, around the clock
       for (const [a] of midnightPending) a && a();
       setTimeout(() => { midnightBusy = false;
-        const afterCard = () => { say('午夜場要開始了 · The midnight show'); done && done();
+        const afterCard = () => { if (!window.__fwCornerPending) say('午夜場要開始了 · The midnight show'); done && done();   // corner show pending: said when the fireworks end (src xt-corner-show-end)
           for (const [, d] of midnightPending.splice(0)) d && d(); };
         if (DATA && DATA.midnight && !seen.has('midnight')) { card('midnight', afterCard); h.close(true); }   // queued at prio 20 before the clock closes: presented next, ahead of any queued menu
         else { h.close(true); card('midnight', afterCard); }   // locked/already-seen: callback fires now, not under the clock
