@@ -1881,7 +1881,7 @@ def main():
                         ("boxed = her baked cookies, not shelf stock",
                          "boxed cookie box clears put-back"),
                         ("() => refundCaption(65, DYN.teaCup)",
-                         "paid tea put-back refunds per cup NT$65, partial-aware"),
+                         "paid tea put-back refunds per cup NT$65 (untouched only, food rule)"),
                         ("then join the queue",
                          "Etoile queue-tail hands-full refusal names blocker"),
                         ("then go in the booth",
@@ -1944,9 +1944,9 @@ def main():
                         ("arrivedOrCancel('frank', m[1][0], m[1][1], '等 Frank 過來 · Wait for Frank', 2.0)",
                          "roamer Frank arrival guard, 2.0 tolerance"),
                         ("() => refundCaption(80, DYN.chestnuts))",
-                         "chestnuts paid put-back refunds NT$80 on placed, partial-aware"),
+                         "chestnuts paid put-back refunds NT$80 on placed (untouched only)"),
                         ("() => refundCaption(null, DYN.vendorCup)));   // through the rope-lane east entry",
-                         "vendor cocoa paid put-back refund, no invented price, partial-aware"),
+                         "vendor cocoa paid put-back refund, no invented price (untouched only)"),
                         ("const frankOtherFloor = () => Math.abs((FR.y ?? Y) - Y) > 2.2",
                          "show other-floor check matches approachFrankSteps"),
                         ("if (frankOtherFloor()) { say2('等 Frank 過來 · Wait for Frank'); return false; }",
@@ -1955,13 +1955,13 @@ def main():
                          "globe shake refuses other-floor Frank")]:
         check(needle in src, f"overnight1222b: {why}", needle[:70])
     # Overnight camera/cosmetics batch 2026-12-22 (batch 3): authored cams
-    # inside the glass, show-refusal drawer, nearest roamer refusal,
-    # partial-aware refund captions (amounts unchanged).
+    # inside the glass, show-refusal drawer, nearest roamer refusal.
+    # (Its partial-refund caption was superseded by the food rule below.)
     for needle, why in [("cam: [-.45, .22, 3.6]", "wardrobe pickup cam north inside glass"),
                         ("cam: [-.55, .24, 3.6]", "snow globe cam north inside glass"),
                         ("const nearestRoamer = () =>", "nearest-roamer refusal dedupe"),
                         ("d === od && role === 'santa'", "roamer tie-break exactly one refusal"),
-                        ("沒吃完也全額退", "partially-eaten put-back caption honest, amount unchanged"),
+                        ("吃過了就不能放回去囉", "first bite/sip teaches no-put-back (food rule)"),
                         ("label: '🎟️ Show Frank', info: true", "ticket show refusal keeps drawer"),
                         ("label: '🔮 Shake the snow globe', info: true", "globe shake refusal keeps drawer"),
                         ("label: '👕 秀一下 Show it', frankOk: true, info: true", "wardrobe show refusal keeps drawer")]:
@@ -1970,14 +1970,53 @@ def main():
           "overnight1222c: every show/try/hug extra keeps drawer on refusal",
           str(src.count("info: true, fn: () => showSeq(")))
     # Overnight verifier P2s 2026-12-22 (batch 4): handbag cam inside the
-    # glass (south axis; north hits the boutique north wall), café cocoa
-    # put-back caption honest about the actual no-refund behaviour.
-    for needle, why in [("cam: [PI + .45, .22, 3.6]", "handbag pickup cam south inside glass"),
-                        ("Back on the counter · 放回櫃檯 — no refund · NT$110 不退款",
-                         "café cocoa put-back caption: NT$110 not refunded, said plainly"),
-                        ("Frank's back on the counter · Frank 的放回櫃檯 — no refund · NT$110 不退款",
-                         "Frank's café cocoa put-back caption: NT$110 not refunded")]:
+    # glass (south axis; north hits the boutique north wall). Its café
+    # no-refund captions were superseded by the food rule below.
+    for needle, why in [("cam: [PI + .45, .22, 3.6]", "handbag pickup cam south inside glass")]:
         check(needle in src, f"overnight1222d: {why}", needle[:70])
+    check("NT$110 不退款" not in src and "沒吃完也全額退" not in src,
+          "food-rule: old no-refund / partial-full-refund captions gone")
+
+    # Frank food rule 2026-12-22: untouched food/drink put back = refund;
+    # after a bite/sip no put-back, only finish/share/give/trash. Touched
+    # is portions-derived (hand-over/seated/refresh-proof), every put-back
+    # path gates on it, touched held items offer trash before finished.
+    for needle, why in [
+            ("const edibleTouched = prop =>", "touched derived from portions"),
+            ("const ediblePutBackOk = prop => !prop.userData.trash && !edibleTouched(prop)",
+             "put-back gate: untouched and not trash"),
+            ("if (!pb || !ediblePutBackOk(prop) || !putBackPlace(prop)",
+             "drawer put-back rows gated on untouched"),
+            ("prop.userData.putBack && ediblePutBackOk(prop) && putBackPlace(prop)",
+             "holding-state put-back gated on untouched"),
+            ("Already tasted — it cannot go back: finish it, share it, or throw it away",
+             "stale put-back buttons refuse tasted food out loud"),
+            ("...(edibleTouched(prop)   // touched: no put-back, so trash is offered before it is finished too",
+             "touched held food offers trash before finished"),
+            ("if (!h || !(prop.userData.trash || edibleTouched(prop)))",
+             "throwAway accepts touched-unfinished, refuses untouched"),
+            ("Already tasted — no refund: finish it, share it, or throw it away",
+             "refundCaption refuses tasted items"),
+            ("refundCaption(ediblePrice(prop), prop);   // untouched concessions",
+             "concessions untouched put-back refunds (was silent)"),
+            ("refundCaption(ediblePrice(DYN.popcorn), DYN.popcorn)",
+             "popcorn untouched put-back refunds"),
+            ("DYN.cola.userData.paidPrice = 50", "combo cola refund share NT$50 (90+50=140)"),
+            ("() => refundCaption(110, DYN.cafeCup)", "café cocoa untouched put-back refunds NT$110"),
+            ("() => refundCaption(110, DYN.cafeCupF)", "Frank café cocoa untouched put-back refunds NT$110"),
+            ("Sample back on the stand — free, nothing to refund",
+             "free sample untouched put-back caption"),
+            ("Put back untouched · refund NT$'", "café treat untouched seated return + refund"),
+            ("Throw away ' + treat.name + ' · no refund", "café treat tasted seated trash, no refund"),
+            ("refundTreatIfUntouched(); resetEdible(treat.prop)",
+             "café stand-up clear refunds untouched treat too"),
+            ("Return mine untouched · 不算 NT$40", "sushi untouched plate returns un-charged"),
+            ("Return Frank’s untouched · 不算 NT$40", "Frank sushi untouched plate returns un-charged"),
+            ("already tasted: finish it, hand it back, or throw it away",
+             "hand-over caption never promises put-back for tasted food"),
+            ("p.userData.paidPrice ?? null]),   // paidPrice: combo cola refunds NT$50 after a refresh too",
+             "paid price persists across refresh")]:
+        check(needle in src, f"food-rule: {why}", needle[:70])
 
     # Opening series title v2 2026-12-22 (Frank-approved Claude pack):
     # PNG layers only, scrim required, proportional cues, decode gate,

@@ -191,7 +191,7 @@ body.booth #top,body.booth #hint,body.booth #act,body.booth #seqctl,body.booth #
 #boothpreview img{height:min(30dvh,230px);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.5);background:#fff}
 @media (max-height:500px){#boothframe{width:min(58vw,62dvh)}#boothpanel{padding:8px 12px}.boothprop{min-height:42px}#boothpreview img{height:24dvh}}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261222h">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261222i">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -231,7 +231,7 @@ setInterval(function(){ var l=document.getElementById('load');
 },5000);
 </script>
 <script src="memories/memories.js?v=34"></script>
-<script src="assets/invite/invite.js?v=20261222h"></script>
+<script src="assets/invite/invite.js?v=20261222i"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -256,7 +256,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261222h';  // Frank decisions integrated: card grade entered score + cover tap, hotpot milk/spicy 完美的搭配~, wardrobe 有喔我覺得好看, tea always 清心齊全; title v2/fog/gacha preserved
+const BUILD = '20261222i';  // Food rule untouched refund/tasted trash + Frank decisions/card/title/fog/gacha preserved
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -13005,6 +13005,19 @@ function bagNear() {   // same reach rule as Inspect-from-bag: a bag beside her,
 const nearPlace = (x, z, r, y = Y) => Math.hypot(P.x - x, P.z - z) < r && Math.abs(Y - y) < 2.2;
 const frankBeside = (r = 3) => Math.hypot(FR.x - P.x, FR.z - P.z) < r && Math.abs((FR.y ?? Y) - Y) < 2.2;
 const ticketPlace = () => nearPlace(-18.6, -81.7, 4.2, CF) || nearPlace(18.6, -70.8, 3.6, CF);   // box office / usher gate, never the auditorium seats
+/* Frank food rule (2026-12-22): untouched food/drink may be put back for a
+   refund; after the first bite/sip it can never go back -- finish it,
+   share/give it, or throw it away. Touched is derived from portions, so
+   it survives hand-overs, seated sips, armrest rests and refresh restore
+   with no extra flag to desync. */
+const edibleTouched = prop => !!(prop && prop.userData.edible &&
+  prop.userData.edible.portions < prop.userData.edible.max);
+const ediblePutBackOk = prop => !prop.userData.trash && !edibleTouched(prop);
+const ediblePrice = prop => prop.userData.paidPrice ??
+  ({ popcorn: 90, hotdog: 80, cola: 60, churros: 75, concCocoa: 70,
+     cafeCup: 110, cafeCupF: 110, teaCup: 65, teaCupF: 65, chestnuts: 80,
+     cafeBar: 180, cafeCone: 160, cafeLatte: 150, cafeCroissant: 120,
+     cafeCocoa: 110 })[prop.userData.name] ?? null;   // vendor cocoa / sample: no price is stated anywhere, none invented
 const putBackPlace = prop => { const pb = prop.userData.putBack;   // put-back belongs to its own shelf/counter/shop
   if (pb && pb.mark) return nearPlace(pb.mark[0], pb.mark[1], 4.5, pb.mark[2] ?? WALK) || (prop.userData.till && inShop(prop.userData.till));
   if (BAG_PROPS().includes(prop)) return nearPlace(-17.05, -13.85, 4.5, WALK) || inShop('cafe');   // bags return to the café counter they came from
@@ -13360,7 +13373,7 @@ function refreshAct() {
   // and a bare setState(null) exit must not strand a held prop without its buttons.
   // Put-backs (exits) come before extras so the cap of 4 cannot push an exit off.
   for (const prop of locked ? [] : [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.sydney || h.person === PEOPLE.frank).map(([p]) => p)) { const pb = prop.userData.putBack;
-    if (!pb || prop.userData.trash || !putBackPlace(prop) || (ACT.state && ACT.state.prop === prop) || btns.some(b => b.fn === pb)) continue;   // trash never put back; locality: shelf/counter/shop only (held exits remain: pay/give/pocket/set down/locker)
+    if (!pb || !ediblePutBackOk(prop) || !putBackPlace(prop) || (ACT.state && ACT.state.prop === prop) || btns.some(b => b.fn === pb)) continue;   // trash/touched food never put back (Frank food rule); locality: shelf/counter/shop only (held exits remain: eat/share/give/throw away, pay/pocket/set down/locker)
     const dup = [...ACT.held.keys()].filter(q => q !== prop && q.userData.label === prop.userData.label &&
         q.userData.putBack !== pb).length > 0;   // shared put-back (both bags, one fn) acts on both: no misleading one-hand suffix
     btns.push({ id: 'pb:' + (prop.userData.name || prop.userData.label || 'it') + ':' + ACT.held.get(prop).side, prio: 3, must: true, info: true,   // info: zone/already refusals keep the drawer open
@@ -13613,6 +13626,7 @@ function handOver(prop) {
         if (ACT.base.frank === 'carrybag' || ACT.base.frank === 'carryboth') {
           ACT.base.frank = null; PEOPLE.frank.emote('idle', true); }
         say2(prop.userData.trash ? 'Frank 拿著垃圾 · Frank has the trash — throw it away'
+          : edibleTouched(prop) ? 'Frank 拿著 · Frank has ' + label + ' — already tasted: finish it, hand it back, or throw it away'
           : 'Frank 拿著 · Frank has ' + label + (heldShopItems().includes(prop)
             ? ' — put it back or check out' : ' — hand it back or put it back'));
         if (ACT.state && ACT.state.prop === prop) restoreHeldState(); }
@@ -13629,6 +13643,7 @@ function handOver(prop) {
 function putBack(prop, sydPath, frkPath, sydFace, frkFace, reachWho = 'sydney', pose = 'reach', at = null, onPlaced = null) {   // onPlaced: only once the prop really lands home (paid tea refund), never on a cancelled walk
   const fn = () => { const holder = ACT.held.get(prop)?.person;
     if (prop.userData.trash) { say2('垃圾丟掉就好 · That is trash now — throw it away'); refreshAct(); return false; }
+    if (edibleTouched(prop)) { say2('已經吃過了，不能放回去 · Already tasted — it cannot go back: finish it, share it, or throw it away'); refreshAct(); return false; }   // Frank food rule, stale-button proof
     if (holder !== PEOPLE.sydney && holder !== PEOPLE.frank) {   // stale state button: no walk + reach mime with an empty hand
       say2('已經放好了 · Already put back');
       if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct(); return false; }
@@ -13681,7 +13696,7 @@ function holdingState(prop, label, extra = null) { prop.userData.label = label;
     const dupLabel = [...ACT.held.keys()].filter(q => q !== prop && q.userData.label === label &&
       q.userData.putBack !== prop.userData.putBack).length > 0;
     return [...(explicitExtra || extrasOf(prop)).filter(b => extraPlace(prop, b)).map(b => dupExtra(b) ? { ...b, id: 'extra:' + b.label + ':' + side, label: b.label + suf } : b),
-      ...(prop.userData.putBack && !prop.userData.trash && putBackPlace(prop) ? [{ label: '↩ Put back ' + label + (dupLabel ? suf : ''), info: true, fn: prop.userData.putBack }] : [])]; } };   // trash: throw-away buttons replace put-back; info: refusal keeps remedies visible
+      ...(prop.userData.putBack && ediblePutBackOk(prop) && putBackPlace(prop) ? [{ label: '↩ Put back ' + label + (dupLabel ? suf : ''), info: true, fn: prop.userData.putBack }] : [])]; } };   // trash/touched food: throw-away buttons replace put-back; info: refusal keeps remedies visible
 }
 /* pre-register put-back/label/extra once (below, after DYN creation) so a
    cancelled pickup cannot install a phantom holding state via done(), and a
@@ -13736,7 +13751,8 @@ function consumeEdible(prop, eater = 'sydney') { const e = prop.userData.edible;
   const who = eater === 'frank' ? 'Frank 吃了一口 · Frank had some — ' : '';
   if (e.portions <= 0) { prop.userData.trash = true;
     say2(who + '吃完了 · Finished — ' + e.trashLabel + ' to throw away'); }
-  else say2(who + e.portions + (e.portions === 1 ? ' bite/sip left · 剩最後一口' : ' bites/sips left · 還剩幾口'));
+  else say2(who + e.portions + (e.portions === 1 ? ' bite/sip left · 剩最後一口' : ' bites/sips left · 還剩幾口') +
+    (e.portions === e.max - 1 ? ' · 吃過了就不能放回去囉 · tasted now — no putting it back' : ''));   // first bite/sip teaches the rule at the moment it bites
   return true; }
 /* sharing: Sydney holds it out, Frank leans in for one bite/sip from her
    hand. The same portions count down whoever eats — one item, shared —
@@ -13782,7 +13798,13 @@ function edibleButtons(prop) { const e = prop.userData.edible, h = ACT.held.get(
         { checkpoint: true, cleanup: () => [] }); } },   // cancel mid-bite: portion not consumed
     ...(who === 'sydney'
       ? [{ label: '🙋 Ask Frank to ' + (drink ? 'drink' : 'eat'), edible: true, info: true,
-           fn: () => shareEdible(prop) }] : [])];   // share a bite/sip from her hand, same portions
+           fn: () => shareEdible(prop) }] : []),   // share a bite/sip from her hand, same portions
+    ...(edibleTouched(prop)   // touched: no put-back, so trash is offered before it is finished too (never a forced finish / hand soft-lock)
+      ? who === 'sydney'
+        ? [{ label: '🗑️ Throw away', edible: true, info: true, fn: () => throwAway(prop, 'sydney') },
+           { label: '🙋 Ask Frank to throw away', edible: true, info: true, fn: () => throwAway(prop, 'frank') }]
+        : [{ label: '🗑️ Frank throws away', edible: true, info: true, fn: () => throwAway(prop, 'frank') }]
+      : [])];
   return who === 'sydney'
     ? [{ label: '🗑️ Throw away', edible: true, info: true, fn: () => throwAway(prop, 'sydney') },
        { label: '🙋 Ask Frank to throw away', edible: true, info: true, fn: () => throwAway(prop, 'frank') }]
@@ -13812,6 +13834,7 @@ function nearestBin(x, z, y) {   // same floor only, nearest by walkable path, a
       if (!best || len < best.len) best = { bin: b, at: [ax, az], pts, len }; } }
   return best; }
 function disposeTrash(prop, b) {
+  prop.userData.trash = true; prop.userData.paidPrice = null;   // touched-but-unfinished thrown away: trash from here, no refund, restock resets it fresh
   const ry = b.ry || 0;
   detachHide(prop, [b.x + Math.sin(ry) * .30, b.y + .62, b.z + Math.cos(ry) * .30], ry);   // into the front aperture, not onto the lid centre; hides at touchdown (round38, was a 650 ms timer)
   prop.userData.disposed = true;   // trash flag stays until restock/reset: no phantom food
@@ -13821,7 +13844,7 @@ function disposeTrash(prop, b) {
     prop.visible = true; } }, 25000);
   if (ACT.state && ACT.state.prop === prop) restoreHeldState(); }
 function throwAway(prop, who) {
-  const h = ACT.held.get(prop); if (!h || !prop.userData.trash) { refreshAct(); return false; }
+  const h = ACT.held.get(prop); if (!h || !(prop.userData.trash || edibleTouched(prop))) { refreshAct(); return false; }   // finished trash OR touched food/drink (Frank food rule); untouched goes back for a refund instead
   const holder = h.person === PEOPLE.frank ? 'frank' : 'sydney';
   if (Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }
   const steps = [], bagsFirst = who === 'frank' && holder === 'sydney' &&
@@ -15110,9 +15133,10 @@ function collectTicket() { const t = DYN.ticket;   // staff have gathered the st
   ACT.pocketList = ACT.pocketList.filter(q => q !== t);
   t.userData.scanned = false;
   t.userData.show = null; t.userData.putBack = null; }
-const refundCaption = (total, prop) => { const part = prop && prop.userData.edible && prop.userData.edible.portions < prop.userData.edible.max;
-  say2(part ? (total ? 'Refunded NT$' + total + ' in full · 沒吃完也全額退 NT$' + total : 'Refunded in full · 沒吃完也全額退')   // partially-eaten put-back: amount unchanged (prorating is Frank's call), caption says the full refund out loud instead of pretending it was untouched
-    : total ? 'Refunded NT$' + total + ' · 已退款 NT$' + total : 'Refunded · 已退款');
+const refundCaption = (total, prop) => {   // Frank food rule: put-back refunds are untouched-only (every put-back path gates on ediblePutBackOk); a tasted item reaching here is refused out loud, never refunded
+  if (prop && edibleTouched(prop) && !prop.userData.trash) say2('已經吃過了，不能退 · Already tasted — no refund: finish it, share it, or throw it away');
+  else say2(total ? 'Refunded NT$' + total + ' · 已退款 NT$' + total : 'Refunded · 已退款');
+  if (prop) prop.userData.paidPrice = null;
   if (window.__xtSave) __xtSave(); };   // refund clears the pay latch at every call site first: save now, a crash in the 2 s interval must not resurrect the paid credit/item Frank was just refunded for
 ANIM.push(() => { const t = DYN.ticket;   // scanned stub is not a permanent pass: leaving the foyer west across the bridge expires it
   if (t.userData.scanned && P.x < 11.4 && Math.abs(Y - CF) < 2.2 && !(ACT.state && ACT.state.kind === 'seated')) {
@@ -15125,6 +15149,7 @@ ANIM.push(() => { const t = DYN.ticket;   // scanned stub is not a permanent pas
    wall, never a detach-teleport when the walk gave up short of the counter. */
 function concPutBack(prop) {
   const fn = () => { const holder = ACT.held.get(prop)?.person;
+    if (edibleTouched(prop) || prop.userData.trash) { say2('已經吃過了，不能放回去 · Already tasted — it cannot go back: finish it, share it, or throw it away'); refreshAct(); return; }   // Frank food rule, stale-button proof
     if (holder !== PEOPLE.sydney && holder !== PEOPLE.frank) {   // stale state button: no empty-hand walk/reach to the counter
       say2('已經放好了 · Already put back');
       if (ACT.state && ACT.state.prop === prop) restoreHeldState(); else refreshAct(); return; }
@@ -15147,6 +15172,7 @@ function concPutBack(prop) {
         arrived = Math.hypot(hx - 18.55, hz - (ZM - .9)) < 1.4 && ACT.held.get(prop)?.person === holder;
         if (!arrived) { say2('Could not reach the counter · 沒走到櫃台，先拿著'); return; }
         detach(prop, [19.6, CF + 1.16, ZM - .9], 0);
+        refundCaption(ediblePrice(prop), prop);   // untouched concessions back on the counter = refund, said out loud (was silent); seller restocks it below
         if (ACT.state && ACT.state.prop === prop) restoreHeldState(); }),
       wait(.45),
       staffFace(c, 18.55, ZM - .9),
@@ -15178,11 +15204,11 @@ for (const [prop, label, verb, cfg] of [
 setupEdible(DYN.cafeCupF, { portions: 4, verb: '☕ Drink', trash: 'the empty cup', parts: [[2,'liquid']] });
 registerHolding(DYN.cafeCupF, "Frank's cocoa", () => edibleButtons(DYN.cafeCupF),
   putBack(DYN.cafeCupF, [[-14.35, -5.7], [-15.6, -5.2], [-17.12, -5.85]], [[-15.6, -4.2], [-17.12, -4.95]], -PI / 2, -PI / 2, 'frank', 'reach', [-18.0, WALK + 1.06, -4.95],
-    () => say2("Frank's back on the counter · Frank 的放回櫃檯 — no refund · NT$110 不退款")));   // through the rope-lane entry / south exit lane; Frank's counter spot: refill detection finds it there; paid NT$110 is NOT refunded on put-back (reorder pays again) — caption says so plainly, policy unchanged
+    () => refundCaption(110, DYN.cafeCupF)));   // through the rope-lane entry / south exit lane; Frank's counter spot: refill detection finds it there; untouched put-back refunds NT$110 (Frank food rule), reorder pays again
 setupEdible(DYN.cafeCup, { portions: 4, verb: '☕ Drink', trash: 'the empty cup', parts: [[2,'liquid']] });
 registerHolding(DYN.cafeCup, 'the cocoa', () => edibleButtons(DYN.cafeCup),
   putBack(DYN.cafeCup, [[-14.35, -5.7], [-15.6, -5.2], [-17.12, -5.85]], [[-15.6, -4.2], [-17.12, -4.95]], -PI / 2, -PI / 2, 'sydney', 'reach', [-18.0, WALK + 1.06, -5.85],
-    () => say2('Back on the counter · 放回櫃檯 — no refund · NT$110 不退款')));   // paid NT$110 is NOT refunded on put-back (cup waits on the counter, reorder pays again) — caption says so plainly instead of silence, policy/amount unchanged
+    () => refundCaption(110, DYN.cafeCup)));   // untouched put-back refunds NT$110 (Frank food rule; cup waits on the counter, reorder pays again)
 setupEdible(DYN.vendorCup, { portions: 4, verb: '☕ Drink', trash: 'the empty cup', parts: [[2,'liquid']] });
 registerHolding(DYN.vendorCup, 'the cocoa', () => edibleButtons(DYN.vendorCup),
   putBack(DYN.vendorCup, [[-2.45, -15], [-5.0, -15.15], [-5.42, -15.3]], [[-2.45, -15], [-4.9, -14.75], [-5.42, -14.25]], -PI / 2, -1.94, 'sydney', 'reach', null,
@@ -15220,7 +15246,8 @@ registerHolding(DYN.ornament, 'the ornament',
   putBack(DYN.ornament, [[18.55, -16.48]], [[17.6, -15.6]], PI / 2, 2.33));
 setupEdible(DYN.sample, { portions: 2, verb: '🍰 Eat', trash: 'the sample plate', parts: [[1,'hide'],[2,'hide']] });
 registerHolding(DYN.sample, 'the sample plate', () => edibleButtons(DYN.sample),
-  putBack(DYN.sample, [[-15.2, -42.6]], [[-14.9, -41.8]], -PI / 2, -2.63, 'sydney', 'reachL'));
+  putBack(DYN.sample, [[-15.2, -42.6]], [[-14.9, -41.8]], -PI / 2, -2.63, 'sydney', 'reachL', null,
+    () => say2('試吃放回去了 · Sample back on the stand — free, nothing to refund')));   // untouched only: the tasting bite makes it touched, then eat/share/throw away
 setupEdible(DYN.cafeBar, { portions: 3, verb: '🍽️ Eat', trash: 'the wrapper', parts: [[0,'shrink'],[1,'shrink']] });
 setupEdible(DYN.cafeCone, { portions: 3, verb: '🍽️ Eat', trash: 'the cone tip', parts: [[1,'hide'],[2,'hide'],[0,'shrink']] });
 setupEdible(DYN.cafeLatte, { portions: 4, verb: '☕ Drink', trash: 'the empty cup', parts: [[1,'liquid']] });
@@ -15816,6 +15843,53 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
         if (ACT.held.get(treat.prop)?.person === person) detach(treat.prop, CAFE.treatSpot, 0); })],
         onCancel: () => { if (ACT.held.get(treat.prop)?.person === person)   // force-cancel bypasses cleanup steps
           detach(treat.prop, CAFE.treatSpot, 0); } }); };
+  const refundTreatIfUntouched = () => {   // stand-up clear is a put-back too: untouched treat refunds even if she never tapped Put back
+    if (treat && !edibleTouched(treat.prop) && !treat.prop.userData.trash)
+      refundCaption(CAFE_TREAT_PRICE[Object.keys(CAFE_TREATS).find(k => DYN[CAFE_TREATS[k]] === treat.prop)], treat.prop); };
+  const clearTreat = mode => {   // Frank food rule at the table: untouched treat goes back to the case for a refund; tasted/finished is cleared as trash, no refund. Same barista route as the stand-up clear, no new geometry.
+    if (partialStand()) { standFirst(); return; }
+    if (!treat || !treat.delivered || phase.treatCleared || ACT.held.has(treat.prop) ||
+        Math.hypot(treat.prop.position.x - CAFE.treatSpot[0], treat.prop.position.z - CAFE.treatSpot[2]) >= .4) { refreshAct(); return; }
+    if (mode === 'refund' && edibleTouched(treat.prop)) { say2('已經吃過了，不能退 · Already tasted — no refund: finish it, share it, or throw it away'); refreshAct(); return; }
+    const c = staffAt('barista', -18.85, -5.7), home = treat.prop.userData.home;
+    const price = CAFE_TREAT_PRICE[Object.keys(CAFE_TREATS).find(k => DYN[CAFE_TREATS[k]] === treat.prop)];
+    let refunded = false;   // cancel after the fetch still refunds: the treat went back to the case either way
+    runSeq([
+      staffReady(c),
+      staffWalk(c, [[-18.85, -0.2], [-14.6, -0.2], [-14.1, -0.25]], 1.3), staffFace(c, -13.95, -1.12, .4),
+      doStep(() => say2(mode === 'refund' ? '還沒吃，我幫你退 · Untouched — I will refund that' : '我來收 · Let me clear that')),
+      ...staffFetch(c, treat.prop, 'R', [0, -.06, .04]),
+      staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, home.z]], 1.3),
+      staffFace(c, home.x, home.z, .4),
+      ...staffPlace(c, treat.prop, [home.x, home.y, home.z]),
+      doStep(() => { phase.treatCleared = true;   // latched at the place, stand-up clear parity: a ✕ on her walk back never re-fetches it
+        if (mode === 'refund' && !refunded) { refunded = true; refundCaption(price, treat.prop); }
+        else say2('收好了 · Cleared away — no refund once tasted');
+        resetEdible(treat.prop); }),
+      staffWalk(c, [[-18.85, -5.7]], 1.3), staffFace(c, -14.1, -0.9, .4), staffRelease(c),
+    ], () => refreshAct(),
+    { label: 'cafe-treat-' + mode, checkpoint: true, homeStaff: false,
+      cleanup: () => { const steps = [];
+        if (!phase.treatCleared && ACT.held.get(treat.prop)?.person === c.p)
+          steps.push(staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, home.z]], 1.3),
+            staffFace(c, home.x, home.z, .4),
+            ...staffPlace(c, treat.prop, [home.x, home.y, home.z]),
+            doStep(() => { phase.treatCleared = true;
+              if (mode === 'refund' && !refunded) { refunded = true; refundCaption(price, treat.prop); }
+              resetEdible(treat.prop); }),
+            staffWalk(c, [[-18.85, -5.7]], 1.3), staffRelease(c));
+        else if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)
+          steps.push(staffWalk(c, c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3),
+            staffFace(c, -14.1, -0.9, .4), staffRelease(c));
+        return steps; },
+      onCancel: () => { if (!phase.treatCleared && (ACT.held.get(treat.prop)?.person === c.p ||
+            (!ACT.held.has(treat.prop) &&
+            Math.hypot(treat.prop.position.x - home.x, treat.prop.position.z - home.z) < .4))) {
+          phase.treatCleared = true;
+          if (mode === 'refund' && !refunded) { refunded = true; refundCaption(price, treat.prop); }
+          resetEdible(treat.prop); }   // force-cancelled after the fetch/place: cleared truth + refund, no re-fetch, no silent loss
+        if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)
+          staffHome(c, [], c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]]); } }); };
   return { kind: 'seated', lockMove: true, buttons: () => [
     treat && !phase.treatCleared && !treat.prop.userData.trash   // finished treat: barista clears it on stand-up; cleared to the case on a cancelled stand-up: Enjoy must not arc it back across the café; the menu returns instead
       ? { info: true, label: '🍽️ Enjoy ' + treat.name, fn: () => enjoyTreat('sydney') }   // info: stand-first refusal keeps Stand up visible
@@ -15825,6 +15899,13 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
     ...(treat && treat.delivered && !phase.treatCleared && !treat.prop.userData.trash
       ? [{ info: true, label: '🙋 Ask Frank to ' + ((treat.prop === DYN.cafeLatte || treat.prop === DYN.cafeCocoa) ? 'drink' : 'eat'),
            fn: () => enjoyTreat('frank') }] : []),   // share the treat: Frank takes a bite/sip, portions count down together
+    ...(treat && treat.delivered && !phase.treatCleared && !edibleTouched(treat.prop) && !treat.prop.userData.trash
+      ? [{ info: true, label: '↩ Put back untouched · refund NT$' +
+            CAFE_TREAT_PRICE[Object.keys(CAFE_TREATS).find(k => DYN[CAFE_TREATS[k]] === treat.prop)],
+           fn: () => clearTreat('refund') }] : []),   // untouched: put back + refund (Frank food rule)
+    ...(treat && treat.delivered && !phase.treatCleared && edibleTouched(treat.prop)
+      ? [{ info: true, label: treat.prop.userData.trash ? '🗑️ Clear the empty plate/cup' : '🗑️ Throw away ' + treat.name + ' · no refund',
+           fn: () => clearTreat('trash') }] : []),   // tasted: trash only, no put-back/refund; finished: clear now or on stand-up
     { info: true, label: '🤲 Warm hands', fn: () => { if (partialStand()) { standFirst(); return; }   // info: stand-first refusal keeps the drawer
         const frkCupLive = cupF && !phase.cupFTaken && !DYN.cafeCupF.userData.trash;   // empty trash cup is not a sip (round30: warm-hands attached and mimed drinking it; Sip button already excluded trash)
         const frkSide = frkCupLive ? seatedTakeSide('frank') : null;
@@ -15879,7 +15960,7 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, treat.prop.userData.home.z]], 1.3),
           staffFace(c, treat.prop.userData.home.x, treat.prop.userData.home.z, .4),
           ...staffPlace(c, treat.prop, [treat.prop.userData.home.x, treat.prop.userData.home.y, treat.prop.userData.home.z]),
-          doStep(() => { phase.treatCleared = true; resetEdible(treat.prop); }),   // latched at the place: ✕ on her walk back never re-fetches it from the case
+          doStep(() => { phase.treatCleared = true; refundTreatIfUntouched(); resetEdible(treat.prop); }),   // latched at the place: ✕ on her walk back never re-fetches it from the case; untouched refunds (food rule)
           staffWalk(c, [[-18.85, -5.7]], 1.3), staffFace(c, -14.1, -0.9, .4), staffRelease(c)] : []),
         ...(cup && !phase.cupTaken ? [procStep('sydney', (() => { const sd = freeHand(PEOPLE.sydney) || 'R';
             const other = [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && !isPocketable(q));
@@ -15921,13 +16002,13 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           const steps = [];
           if (treat && !phase.treatCleared && !ACT.held.has(treat.prop) &&
               Math.hypot(treat.prop.position.x - treat.prop.userData.home.x,
-                         treat.prop.position.z - treat.prop.userData.home.z) < .4)
-            phase.treatCleared = true;   // already back in the case: retry stand must not fetch it out again
+                         treat.prop.position.z - treat.prop.userData.home.z) < .4) {
+            phase.treatCleared = true; refundTreatIfUntouched(); resetEdible(treat.prop); }   // already back in the case: retry stand must not fetch it out again; untouched refunds
           if (treat && !phase.treatCleared && ACT.held.get(treat.prop)?.person === c.p)
             steps.push(staffWalk(c, [[-14.6, -0.2], [-18.85, -0.2], [-18.85, treat.prop.userData.home.z]], 1.3),
               staffFace(c, treat.prop.userData.home.x, treat.prop.userData.home.z, .4),
               ...staffPlace(c, treat.prop, [treat.prop.userData.home.x, treat.prop.userData.home.y, treat.prop.userData.home.z]),
-              doStep(() => { phase.treatCleared = true; resetEdible(treat.prop); }),
+              doStep(() => { phase.treatCleared = true; refundTreatIfUntouched(); resetEdible(treat.prop); }),
               staffWalk(c, [[-18.85, -5.7]], 1.3), staffRelease(c));
           else if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)   // ✕ en route to the table: she returns by the north-end lane, never stranded there
             steps.push(staffWalk(c, c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]], 1.3),
@@ -15937,10 +16018,11 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
           return steps; },
         onCancel: () => { const sydUp = phase.sydUp || (PEOPLE.sydney && PEOPLE.sydney.base !== 'sit');
           const frkUp = phase.frankUp || (PEOPLE.frank && PEOPLE.frank.base !== 'sit');
-          if (treat && !phase.treatCleared && !ACT.held.has(treat.prop) &&
+          if (treat && !phase.treatCleared && (ACT.held.get(treat.prop)?.person === c.p ||
+              (!ACT.held.has(treat.prop) &&
               Math.hypot(treat.prop.position.x - treat.prop.userData.home.x,
-                         treat.prop.position.z - treat.prop.userData.home.z) < .4)
-            phase.treatCleared = true;   // force-cancelled clear: treat already in the case, Enjoy must not arc it back
+                         treat.prop.position.z - treat.prop.userData.home.z) < .4))) {
+            phase.treatCleared = true; refundTreatIfUntouched(); resetEdible(treat.prop); }   // force-cancelled clear: treat already in the case / in her hand homeward, Enjoy must not arc it back; untouched refunds
           if (Math.hypot(c.x + 18.85, c.z + 5.7) > .6)   // force-cancel bypassed cleanup routing
             staffHome(c, [], c.x < -17.4 ? [[-18.85, -5.7]] : [[-14.6, -0.2], [-18.85, -0.2], [-18.85, -5.7]]);
           if (!sydUp && PEOPLE.sydney) { PEOPLE.sydney.busy = Infinity; PEOPLE.sydney.base = 'sit'; }
@@ -17488,7 +17570,7 @@ spot(-15.4, -42.6, WALK, 2.8, '🍰 Taste a sample', () => {
 }, () => inBakeShop() && (!!freeHand(PEOPLE.sydney) || [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) && !ACT.held.has(DYN.sample),
   { hands: () => (!!freeHand(PEOPLE.sydney) || [...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) && !ACT.held.has(DYN.sample) });
 spot(-15.4, -42.6, WALK, 2.8, '🙌 Hands full',
-  () => say2(ACT.held.has(DYN.sample) ? '試吃盤還在手上 · The sample plate is still in hand — eat it or put it back'
+  () => say2(ACT.held.has(DYN.sample) ? '試吃盤還在手上 · The sample plate is still in hand — eat it, share it, or throw it away'
     : '先把手上的放下，再試吃 · Put that down first, then taste'),
   () => inBakeShop() && ((!freeHand(PEOPLE.sydney) && ![...ACT.held.entries()].some(([q, h]) => h.person === PEOPLE.sydney && isPocketable(q))) || ACT.held.has(DYN.sample)) &&
     !(Math.hypot(P.x - TILLS.bake.syd[0], P.z - TILLS.bake.syd[1]) < 2.8 &&
@@ -17954,6 +18036,32 @@ function sushiSeatedState(phase = {}) {
           SUSHI.pendingPup = true; if (!SUSHI.pendingPrize) SUSHI.pendingPrize = gachaOwedPrize();
           gachaOutletPrize(); SUSHI_SLOT.set(6); } })],
         onCancel: () => refreshAct() }); };
+  /* untouched plate back on the belt (Frank food rule): the NT$40 was only
+     counted, not yet paid, so returning it un-counts it -- the sushi form
+     of put-back + refund. A tasted plate has no return button: eat it
+     (finish -> slot), give it to Frank, or leave it and re-sit. */
+  const returnPlate = who => {
+    const place = SUSHI.place[who], prop = place.prop;
+    if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
+    if (!place.has || edibleTouched(prop) || prop.userData.trash) {
+      say2('已經吃過了，不能放回去 · Already tasted — it cannot go back: finish it or give it to Frank'); refreshAct(); return; }
+    if (handsFull(who)) { fullSay(who); return; }
+    const { side, pose } = reachPose(who); let committed = false;
+    runSeq([...pocketHeldSteps(who), procStep(who, pose, .5, true, 1.0),
+      doStep(() => attach(prop, PEOPLE[who], freeHand(PEOPLE[who]) || side, [0, -.03, .07], 0, 'prop_plate')),
+      wait(.4), procStep(who, pose, .45, true, .9),
+      doStep(() => { if (ACT.held.get(prop)?.person !== PEOPLE[who]) return;
+        detachHide(prop, [-14.71, WALK + .95, SUSHI_SPOT[who][2]], 0);   // back at the belt edge it came from, hides at touchdown
+        place.has = false; SUSHI.plates = Math.max(0, SUSHI.plates - 1); committed = true;
+        resetEdible(prop);
+        say2('放回迴轉台了，不算錢 · Back on the belt — NT$40 not charged · ' + due()); })],
+      () => refreshAct(),
+      { label: 'sushi-return-' + who, checkpoint: true,
+        cleanup: () => (!committed && ACT.held.get(prop)?.person === PEOPLE[who])
+          ? [doStep(() => detach(prop, SUSHI_SPOT[who], 0))] : [],   // ✕ mid-return: plate back at its place, still counted once
+        onCancel: () => { if (!committed && ACT.held.get(prop)?.person === PEOPLE[who])
+            detach(prop, SUSHI_SPOT[who], 0);   // force-cancel bypassed cleanup: plate home to its place, never carried out counted
+          refreshAct(); } }); };
   const syd = SUSHI.place.sydney, frk = SUSHI.place.frank;
   return { kind: 'seated', lockMove: true, buttons: () => [
     ...(SUSHI.pendingPup ? [{ info: true, label: '🎁 拿扭蛋獎品 Take the prize · ' + gachaName(SUSHI.pendingPrize), fn: takePrize }] : []),
@@ -17967,6 +18075,10 @@ function sushiSeatedState(phase = {}) {
       { info: true, label: '🍣 Eat mine（剩 ' + syd.prop.userData.edible.portions + ' 口）', fn: () => eatOwn('sydney') }] : []),
     ...(frk.has && !frk.prop.userData.trash ? [
       { info: true, label: '🙋 Frank 吃他的 Frank, eat yours（剩 ' + frk.prop.userData.edible.portions + ' 口）', fn: () => eatOwn('frank') }] : []),
+    ...(syd.has && !edibleTouched(syd.prop) && !syd.prop.userData.trash ? [
+      { info: true, label: '↩ 放回迴轉台 Return mine untouched · 不算 NT$40', fn: () => returnPlate('sydney') }] : []),
+    ...(frk.has && !edibleTouched(frk.prop) && !frk.prop.userData.trash ? [
+      { info: true, label: '↩ 放回 Frank 的 Return Frank’s untouched · 不算 NT$40', fn: () => returnPlate('frank') }] : []),
     { info: true, label: '🍵 熱茶 Tea · 免費', fn: () => {   // info: not-seated/both-hands-full refusal keeps the drawer
         if (!bothSat()) { say2('先坐好再說 · Sit down first'); refreshAct(); return; }
         const sydPocket = !freeHand(PEOPLE.sydney) &&
@@ -19642,6 +19754,7 @@ const popcornCancel = c => {   // bucket home in the kettle unless a hero holds 
   setState(ACT.held.has(DYN.ticket) ? holdingState(DYN.ticket, 'the tickets') : null); };
 function popcornPutBack() {   // reverse of the buy: counter, then the seller carries it back into the kettle
   const fn = () => { const holder = ACT.held.get(DYN.popcorn)?.person;
+    if (edibleTouched(DYN.popcorn) || DYN.popcorn.userData.trash) { say2('已經吃過了，不能放回去 · Already tasted — it cannot go back: finish it, share it, or throw it away'); refreshAct(); return; }   // Frank food rule, stale-button proof
     if (holder !== PEOPLE.sydney && holder !== PEOPLE.frank) {
       say2('已經放好了 · Already put back');
       if (ACT.state && ACT.state.prop === DYN.popcorn) restoreHeldState(); else refreshAct(); return; }
@@ -19663,6 +19776,7 @@ function popcornPutBack() {   // reverse of the buy: counter, then the seller ca
         arrived = Math.hypot(hx - 18.55, hz - (ZM - .9)) < 0.8 && ACT.held.get(DYN.popcorn)?.person === holder;
         if (!arrived) { say2('Could not reach the counter · 沒走到櫃台，先拿著'); return; }
         detach(DYN.popcorn, [19.6, CF + 1.16, ZM - .9], 0);
+        refundCaption(ediblePrice(DYN.popcorn), DYN.popcorn);   // untouched bucket back on the counter = refund (NT$90, combo too), said out loud; seller restocks it below
         if (ACT.state && ACT.state.prop === DYN.popcorn) restoreHeldState(); }),
       wait(.45),
       staffFace(c, 18.55, ZM - .9),
@@ -19701,7 +19815,7 @@ function buyPopcorn() {   // concessions menu item (below), not its own proximit
     ...sydPocketDestSteps(plan),
     ...pay.steps, ...frkPocketDestSteps(plan, pay),
     procStep('frank', scanPose(pay.side), .55, false, 1.4),   // Frank taps: beep at scan peak, destination hand takes it; other hands keep their cocoa
-    doStep(() => { paid = true; servePaidLatch(DYN.popcorn, dest.who, takeSide, [0, -.24, .14]); say2('Frank 請客 · Frank pays NT$90 嗶'); }),
+    doStep(() => { paid = true; DYN.popcorn.userData.paidPrice = 90; servePaidLatch(DYN.popcorn, dest.who, takeSide, [0, -.24, .14]); say2('Frank 請客 · Frank pays NT$90 嗶'); }),
     restockStep(DYN.popcorn),   // binned/set-down bucket restocks in the kettle, never arcs in from the bin
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2),      // behind-counter lane to the kettle, clear of the usher's post and the kettle body (.75 m south of it)
     staffFace(c, 20.65, ZM + 1.9),
@@ -19762,7 +19876,7 @@ function buyConcession(prop, sayLine, price) {   // concessions menu item, not i
       ...sydPocketDestSteps(plan),
       ...pay.steps, ...frkPocketDestSteps(plan, pay),
       procStep('frank', scanPose(pay.side), .55, false, 1.4),   // Frank taps: beep at scan peak, never the destination hand
-      doStep(() => { paid = true; servePaidLatch(prop, dest.who, takeSide, (prop === DYN.hotdog || prop === DYN.churros) ? [0, -.06, .12] : [0, -.06, .05]);   // long food held by the near end, clear of forearm/belly
+      doStep(() => { paid = true; prop.userData.paidPrice = price; servePaidLatch(prop, dest.who, takeSide, (prop === DYN.hotdog || prop === DYN.churros) ? [0, -.06, .12] : [0, -.06, .05]);   // long food held by the near end, clear of forearm/belly
         say2(`Frank 請客 · Frank pays NT$${price} 嗶`); }),
       restockStep(prop),
       staffWalk(c, [[20.35, home.z]], 1.2), staffFace(c, home.x, home.z, .4),
@@ -19807,7 +19921,8 @@ function buyCombo() {   // popcorn + cola, NT$140 (saves NT$10); concessions men
     ...sydPocketDestSteps(plan),
     ...pay.steps, ...frkPocketDestSteps(plan, pay),
     procStep('frank', scanPose(pay.side), .55, false, 1.4),   // Frank taps for the combo: beep at scan peak
-    doStep(() => { paid = true; servePaidLatch(DYN.popcorn, popDest.who, popDest.side, [0, -.24, .14]);
+    doStep(() => { paid = true; DYN.popcorn.userData.paidPrice = 90; DYN.cola.userData.paidPrice = 50;   // combo NT$140 = popcorn NT$90 + cola NT$50 (the NT$10 saving rides on the cola): untouched put-backs refund exactly what was paid, both back = NT$140
+      servePaidLatch(DYN.popcorn, popDest.who, popDest.side, [0, -.24, .14]);
       servePaidLatch(DYN.cola, colaDest.who, colaDest.side, [0, -.06, .05]); say2('Frank 請客 · Frank pays NT$140 嗶'); }),
     restockStep(DYN.popcorn), restockStep(DYN.cola),
     staffWalk(c, [[20.65, ZM + 1.15]], 1.2), staffFace(c, 20.65, ZM + 1.9),
@@ -21048,19 +21163,19 @@ const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { 
       return [p.userData.name, put ? put.to.x : p.position.x, put ? put.to.y : p.position.y, put ? put.to.z : p.position.z,   // mid set-down arc: save the landing spot it was headed to, not a mid-air point (pocket-fold excludes the arc, this record owns it)
        put && put.ry !== null && put.ry !== undefined ? put.ry : p.rotation.y, !!p.userData.owned,
        p.userData.edible ? p.userData.edible.portions : null, !!p.userData.trash,
-       p.userData.label || null, p.userData.setDownOff || null, p.userData.setDownSuppress || null]; }),   // edible entry = restore-overflow set-down only (normal set-down refuses food): portions/trash/grip ride along, exactly one copy
+       p.userData.label || null, p.userData.setDownOff || null, p.userData.setDownSuppress || null, p.userData.paidPrice ?? null]; }),   // edible entry = restore-overflow set-down only (normal set-down refuses food): portions/trash/grip/paid price ride along, exactly one copy
     heldEdible: [...ACT.held.entries()]   // a paid drink/food (or its trash) in a hero hand survives refresh, portions and all; DYN singletons only, sushi plate has its own record
       .filter(([p, h]) => p.userData.edible && p !== DYN.sushiPlate && p !== DYN.sushiPlateF && DYN[p.userData.name] === p &&
         (h.person === PEOPLE.sydney || h.person === PEOPLE.frank))
       .map(([p, h]) => [p.userData.name, h.person === PEOPLE.frank ? 'frank' : 'sydney', h.side,
         p.userData.edible.portions, !!p.userData.trash, p.userData.label || null,
-        h.off, h.ryOff || 0, p.userData.suppress || null]),
+        h.off, h.ryOff || 0, p.userData.suppress || null, p.userData.paidPrice ?? null]),   // paidPrice: combo cola refunds NT$50 after a refresh too, not the NT$60 single price
       // paid-serve latch: staff still carrying it / it sits on the counter
       // after Frank's tap — refresh returns it fresh to the destination hand
       ...Object.entries(ACT.servePaid || {})
         .filter(([nm]) => DYN[nm] && DYN[nm].userData.edible && !ACT.held.has(DYN[nm]))
         .map(([nm, q]) => [nm, q.who, q.side, DYN[nm].userData.edible.max, false,
-          q.label || DYN[nm].userData.label || null, q.off, 0, q.suppress]),
+          q.label || DYN[nm].userData.label || null, q.off, 0, q.suppress, DYN[nm].userData.paidPrice ?? null]),
       // resting on the café table / cinema armrest: same record, current
       // portions (not fresh), exactly one copy — held/servePaid excluded above
       ...Object.values(DYN)
@@ -21070,7 +21185,7 @@ const saveState = () => { if (!XT_PERSIST || window.__xtStaleTab) return; try { 
           !(ACT.servePaid || {})[q.userData.name] && restingEdible(q))
         .map(q => { const [who, side, off, suppress] = restingEdible(q);
           return [q.userData.name, who, side, q.userData.edible.portions,
-            !!q.userData.trash, q.userData.label || null, off, 0, suppress]; }),
+            !!q.userData.trash, q.userData.label || null, off, 0, suppress, q.userData.paidPrice ?? null]; }),
     bouquet: (() => { const e = [...ACT.held.entries()].find(([q, h]) =>
         q.userData.shopItem === 'bouquet' && (h.person === PEOPLE.sydney || h.person === PEOPLE.frank));
       return e ? [e[1].person === PEOPLE.frank ? 'frank' : 'sydney', e[1].side]
@@ -21215,7 +21330,7 @@ if (XT_PERSIST) {
         item.userData.setDownOff = off; item.userData.setDownSuppress = suppress;
         if (!ACT.setDownList.includes(item)) ACT.setDownList.push(item);
         refreshAct(); };
-      for (const e of Array.isArray(s.setDown) ? s.setDown.slice(0, 64) : []) { if (!Array.isArray(e)) continue; const [name, x, y, z, ry, owned, portions, trash, label, sdOff, sdSuppress] = e;
+      for (const e of Array.isArray(s.setDown) ? s.setDown.slice(0, 64) : []) { if (!Array.isArray(e)) continue; const [name, x, y, z, ry, owned, portions, trash, label, sdOff, sdSuppress, paidPrice] = e;
         if (![x, y, z, ry].every(Number.isFinite) || Math.abs(x) > 200 || Math.abs(z) > 200 ||
             y < -5 || y > 60) continue;   // corrupt set-down at 1e9 m: pick-up button could never reach it, paid piece effectively lost
         const sdOffOk = Array.isArray(sdOff) && sdOff.length === 3 && sdOff.every(Number.isFinite) ? sdOff : null,
@@ -21230,6 +21345,7 @@ if (XT_PERSIST) {
           prop.userData.edible.portions = Math.min(prop.userData.edible.max,
             Number.isFinite(portions) ? Math.max(0, Math.floor(portions)) : prop.userData.edible.max);
           prop.userData.trash = !!trash || prop.userData.edible.portions <= 0;
+          prop.userData.paidPrice = Number.isFinite(paidPrice) ? paidPrice : null;
           if (typeof label === 'string' && label) prop.userData.label = label;
           if ((name === 'teaCup' || name === 'teaCupF') && typeof label === 'string') {
             const drink = TEA_MENU.find(d => label === d[0] || label === "Frank's " + d[0]);
@@ -21293,7 +21409,7 @@ if (XT_PERSIST) {
         SUSHI_SLOT.set(SUSHI.pendingPup ? 6 : SUSHI.slot); }
       for (const e of Array.isArray(s.heldEdible) ? s.heldEdible.slice(0, 64) : []) {   // held drink/food/trash back in the same hand after refresh
         if (!Array.isArray(e)) continue;
-        const [name, who, side, portions, trash, label, off, ryOff, suppress] = e;
+        const [name, who, side, portions, trash, label, off, ryOff, suppress, paidPrice] = e;
         const prop = DYN[name];
         if (!prop || !prop.userData.edible || prop === DYN.sushiPlate || prop === DYN.sushiPlateF || ACT.held.has(prop) ||
             prop.userData.pocketedIn || prop.userData.inBag || ACT.setDownList.includes(prop)) continue;
@@ -21304,6 +21420,7 @@ if (XT_PERSIST) {
           prop.userData.edible.portions = Math.min(prop.userData.edible.max,
             Number.isFinite(portions) ? Math.max(0, Math.floor(portions)) : prop.userData.edible.max);
           prop.userData.trash = !!trash || prop.userData.edible.portions <= 0;
+          prop.userData.paidPrice = Number.isFinite(paidPrice) ? paidPrice : null;
           if (typeof label === 'string' && label) prop.userData.label = label;
           setEdibleVisual(prop);
           if (!prop.userData.holdingExtra) prop.userData.holdingExtra = () => edibleButtons(prop);
@@ -21323,6 +21440,7 @@ if (XT_PERSIST) {
           prop.userData.edible.portions = Math.min(prop.userData.edible.max,
             Number.isFinite(portions) ? Math.max(0, Math.floor(portions)) : prop.userData.edible.max);
           prop.userData.trash = !!trash || prop.userData.edible.portions <= 0;
+          prop.userData.paidPrice = Number.isFinite(paidPrice) ? paidPrice : null;
           if (typeof label === 'string' && label) prop.userData.label = label;
           setEdibleVisual(prop);
           prop.position.set(who2 === 'frank' ? FR.x : P.x, (who2 === 'frank' ? (FR.y ?? Y) : Y) + 1, who2 === 'frank' ? FR.z : P.z);   // arc starts at her, not across town from its home counter
