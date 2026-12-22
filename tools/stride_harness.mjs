@@ -116,7 +116,7 @@ const REQUIRED = [
   // unchanged infrastructure
   [/groundSp > \.002 \|\| e\.wantClip === 'walk'\) \? 1/, 'never throttle a moving mixer (STRICT creep .002)'],
   [/intersectsSphere\(_crS\.set\(_crV\.set\(e\.x, e\.y \+ \.9, e\.z\), 1\.9\)\)/, 'round19 frustum sphere 1.9 (edge entry legs live)'],
-  [/pop: \[1, \.78, \.57, \.43\]/, 'governor pop tiers unchanged (tier3 cap 6 phone, proxy majority)'],
+  [/pop: \[1, \.78, \.57, \.43\]/, 'governor pop tiers unchanged (coarse cap 10 crash batch, tier3 cap 5 phone, proxy majority)'],
   [/e\.d < 9 \? 1 : e\.d < 18 \? 2 : 3/, 'mixer throttle r=1/2/3'],
   [/e\.mixer\.update\(Math\.min\(e\.acc, \.6\)\); e\.acc = 0/, 'banked acc cap 0.6s'],
   [/const raw = clock\.getDelta\(\), dt = Math\.min\(raw, \.05\)/, 'frame dt clamp 0.05'],
