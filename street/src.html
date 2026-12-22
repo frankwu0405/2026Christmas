@@ -11496,8 +11496,8 @@ function procStart(p) {   // where the arms are when a gesture replaces carry/pr
       typeof FR !== 'undefined' && FR.sp < .14 && !(ACT.run && ACT.run.isWalk));   // mirror applyCarry: layered clip / standing carryboth owns the arms, overlay was []
   return { from: p.proc ? (p._procAngles || null) : null,
            busy: carryLive ? held : [], carryBoth: held.length > 1, ...forkState(p) }; }
-function procHold(p, dur, pose, name = null) { if (p) { const st = procStart(p); procRestore(p); p.proc = { t: 0, dur, pose, hold: true, name }; Object.assign(p.proc, st); } }
-function procEmote(p, dur, pose, name = null) { if (p) { const st = procStart(p); procRestore(p); p.emote('idle', true); p.proc = { t: 0, dur, pose, name }; Object.assign(p.proc, st); } }   // round21: emote('idle') set busy=1.8s (idle dur-.2) and Person.loco early-returned for heroes -- proc arms froze the legs while the root translated; looping idle keeps busy=0, loco legs run under the proc pose
+function procHold(p, dur, pose, name = null) { if (p && typeof pose === 'function') {   // deep-fix guard: unknown pose name must never store undefined (update threw before expiry = frozen frame) const st = procStart(p); procRestore(p); p.proc = { t: 0, dur, pose, hold: true, name }; Object.assign(p.proc, st); } }
+function procEmote(p, dur, pose, name = null) { if (p && typeof pose === 'function') {   // deep-fix guard: see procHold const st = procStart(p); procRestore(p); p.emote('idle', true); p.proc = { t: 0, dur, pose, name }; Object.assign(p.proc, st); } }   // round21: emote('idle') set busy=1.8s (idle dur-.2) and Person.loco early-returned for heroes -- proc arms froze the legs while the root translated; looping idle keeps busy=0, loco legs run under the proc pose
 /* round30: interruption (cancel / gesture clip / ride end / state exit) used
    to proc=null at plateau -- empty hands snapped 17-77 cm in one frame (FK:
    carousel hi .60-.77, warmhands .43, seated scan .39, rail .30, lookup .24;
@@ -14737,7 +14737,7 @@ function lockerDeposit(L) {
       if (PEOPLE.frank) PEOPLE.frank.emote('idle', true);
       if (ACT.state && (bags.includes(ACT.state.prop) || items.includes(ACT.state.prop))) restoreHeldState();
       say2('寄放好了 · Stored — Frank pays NT$50'); if (window.__xtSave) __xtSave(); }),
-    procStep('frank', 'payphone', 1.6, true, 1.6),   // Frank pays the locker (coin panel)
+    clipStep('frank', 'payphone', 1.6),   // Frank pays the locker (coin panel); deep-fix: payphone is a GLB clip, not a POSES key -- procStep froze the frame
     wait(.3)], () => refreshAct(), { checkpoint: true, cleanup: () => [] }); }
 function lockerRetrieve(L) {
   if (!ACT.locker || ACT.locker.id !== L.id) { say2('東西不在這個置物櫃 · Your things are in the other locker'); return false; }
@@ -18316,7 +18316,7 @@ spot(-13.4, -36.2, WALK, 1.6, '🎅 抱巨型聖誕老人 · NT$3,880', () => {
   const pb = () => { const h = ACT.held.get(item); if (!h) { refreshAct(); return false; }
     return runSeq([walkTo({ syd: [[-13.55, -36.2]], frk: [[-13.55, -35.1]], sydFace: PI / 2, frkFace: PI, cam: [-0.9, .22, 3.2, 0, 0, .55] }),
       arrivedOrCancel('sydney', -13.55, -36.2, 'Could not reach · 沒走到，先抱著', .9),
-      procStep('sydney', 'holdplush', .6, true, 1.2),
+      clipStep('sydney', 'holdplush', .6),   // deep-fix: holdplush is a GLB clip, not a POSES key -- procStep stored undefined pose, update threw every frame, frozen gift
       doStep(() => { detachHide(item, [-12.3, WALK + .3, -36.2], PI / 2); scene.remove(item);   // back onto window plinth, face outward east; static display is the same giant
         ACT.twoHandProp = null;
         if (ACT.state && ACT.state.prop === item) restoreHeldState(); else refreshAct(); }),
@@ -18331,7 +18331,7 @@ spot(-13.4, -36.2, WALK, 1.6, '🎅 抱巨型聖誕老人 · NT$3,880', () => {
       doStep(() => { item.position.set(-12.55, WALK + .3, -36.2); item.rotation.y = PI / 2;   // plinth inner edge, arcs into hug; static display behind item.visible = true;
         if (!attach(item, PEOPLE.sydney, 'R', [0, -.5, .22], 0, 'prop_plush')) { cancelSeq(); return; }
         ACT.twoHandProp = item; }),
-      wait(.3), procStep('sydney', 'holdplush', 2.6, true, 2.6),
+      wait(.3), clipStep('sydney', 'holdplush', 2.6),   // deep-fix: clip, not POSES (see put-back)
       doStep(() => say2('好大一隻 · NT$3,880，等等去櫃檯結帳'))],
       () => { if (ACT.held.get(item)?.person === PEOPLE.sydney) setState(holdingState(item, '巨型聖誕老人 Pochacco'));
         else restoreHeldState(); }, { adoptSpawned: true });
