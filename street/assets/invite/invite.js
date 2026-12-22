@@ -12,7 +12,7 @@
     { id:'booth', tease:'一道簾子、一盞閃光燈、幾秒鐘。走出來的時候，口袋裡會多一張只屬於今天的我們。', hint:'往右邊走，閃光燈會啪的一聲那裡', place:'拍貼機', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
     { id:'sushi', tease:'這間店的盤子從來不停下來，一圈一圈轉到你面前。只要伸手，下一盤就是你的。', hint:'往左邊走，盤子轉呀轉那間', place:'迴轉壽司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
     { id:'plush', tease:'架子從地板堆到天花板，每一層都是軟綿綿的小狗。仔細看，有一隻一直盯著門口。', hint:'往左邊一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', tease:'兩扇櫥窗，一扇掛滿當季的衣服，一扇只放了幾個包包，燈光打得像在展覽。進去的人都會多待一下。', teaseShort:'櫥窗裡掛滿當季的衣服，燈一亮，路過的人都會停下來。挑一件今天穿回家的吧。', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'衣櫥／精品包', task:'幫你挑衣服跟包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'fashion', tease:'兩扇櫥窗，一扇掛滿當季的衣服，一扇只放了幾個包包，燈光打得像在展覽。進去的人都會多待一下。', teaseShort:'櫥窗裡掛滿當季的衣服，燈一亮，路過的人都會停下來。挑一件今天穿回家的吧。', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'衣櫥／精品包', task:'幫你挑衣服或包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
     { id:'tea', tease:'菜單長到要抬頭看很久，櫃檯後面的杯子一直在搖。走累了，這裡剛好補充體力。', hint:'往右邊走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
     { id:'bake', tease:'門還沒推開，奶油和烤箱的香味就先跑出來了。裡面有一張桌子，等兩個人一起動手。', hint:'往左邊走，烤箱暖暖的味道那間', place:'烘焙教室', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
     { id:'flowers', tease:'一間小小的花店，香氣飄到走廊上，路過的人都會放慢腳步。裡面有一束，剛好適合你。', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
@@ -54,6 +54,44 @@
   function sayHint(prefix){
     var cur = current(); if (!cur) return;
     frankSay((prefix || '') + '下一站是' + cur.place + '喔，' + cur.task);
+  }
+  /* Lost-player escalation (inspector P1): the stop's own hint field, spoken
+     by Frank after ~3 min on one stop or 3 card opens (again, warmer, at
+     ~6 min / 6 opens). Still NO glow and NO teleport button (Frank design):
+     she finds it herself, just with a nudge. Deferred while the card/grade
+     is open or a cine/veil owns the screen; the 15 s tick fires it after. */
+  function hintCur(){
+    if (!state.mode || state.pendingCheck || allDone()) return null;
+    var cur = current(); if (!cur) return null;
+    if (state.hintFor !== cur.id) { state.hintFor = cur.id; state.hintSince = Date.now();
+      state.hintOpens = 0; state.hintStage = 0; save(); }
+    return cur;
+  }
+  function checkHint(){
+    var cur = hintCur(); if (!cur || !cur.hint) return;
+    if (root.classList.contains('on') || grade.classList.contains('on') || blocked()) return;
+    var mins = (Date.now() - (state.hintSince || Date.now())) / 60000, opens = state.hintOpens || 0;
+    var stage = (mins >= 6 || opens >= 6) ? 2 : (mins >= 3 || opens >= 3) ? 1 : 0;
+    if (stage <= (state.hintStage || 0)) return;
+    state.hintStage = stage; save();
+    frankSay(stage === 1 ? '找不到喔? ' + cur.hint + '，慢慢找就好~'
+      : '還是找不到的話，' + cur.hint + '。門口照片再看一眼，應該就在附近喔~');
+  }
+  function noteCardOpen(){
+    if (!state.tutorialDone) return; // tutorial opens are teaching, not lost
+    var cur = hintCur(); if (!cur) return;
+    state.hintOpens = (state.hintOpens || 0) + 1; save(); checkHint();
+  }
+  setInterval(checkHint, 15000);
+  /* Opening movement/action teaching: one Frank line + action-tab pulse the
+     first time the card is put away after the tutorial (never mid-card). */
+  function teachMove(){
+    if (state.moveTaught) return;
+    state.moveTaught = 1; save();
+    var coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+    frankSay(coarse ? '左半邊按住拖曳是走路，右半邊拖曳看四周。右邊動作鈕亮起來，點開就能互動喔~'
+                    : 'WASD 走路，拖曳畫面看四周。右邊動作鈕點開就能互動喔~');
+    if (window.__pulseActTab) __pulseActTab();
   }
 
   /* ---- Frank subtitle bar ---- */
@@ -232,7 +270,7 @@
     } else if (allDone()) {
       main.innerHTML = '<div class="merry">Merry Christmas</div><div class="merry-sub">12.24 → 12.25</div>';
       if (!state.graded) opt('打分數', 'primary', showGrade);
-      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep }; if (window.__invite) __invite.state = state; if (!window.__MP_ROLE) { try { localStorage.removeItem('xt-fw-main'); } catch(e){} } if (window.__fwResetSeen) __fwResetSeen(); save(); viewStop = null; tlScroll = 0; syncMini(); render(); }); // new date: tree stop AND fireworks-seen reset together, and __invite.state must follow the replaced object or the town reads the old done.tree forever
+      opt('再約一次', '', function(){ state = { mode:null, done:{}, midnight:!!state.midnight, graded:false, seenDay:null, handed:true, pendingCheck:false, tutorialDone:state.tutorialDone, tutorialStep:state.tutorialStep, moveTaught:state.moveTaught, moveHinted:state.moveHinted }; if (window.__invite) __invite.state = state; if (!window.__MP_ROLE) { try { localStorage.removeItem('xt-fw-main'); } catch(e){} } if (window.__fwResetSeen) __fwResetSeen(); save(); viewStop = null; tlScroll = 0; syncMini(); render(); }); // new date: tree stop AND fireworks-seen reset together, and __invite.state must follow the replaced object or the town reads the old done.tree forever
     } else {
       var s = viewStop || cur;
       if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }
@@ -296,6 +334,23 @@
   function showTut(){
     tutClear();
     if(tutStep<0||tutStep>=TUT.length){tutEl.classList.remove('on');tutStep=-1;state.tutorialDone=1;state.tutorialStep=0;save();openingMusic(false);return;} // tutorial over: spatial arch gradient owns music again
+    /* Hidden-card gate (inspector P1): steps 0-3 ring card parts, step 5
+       rings the corner mini. If that surface is hidden (refresh / card put
+       away mid-tutorial) the ring + click gate soft-locked her on an
+       invisible target. Reopen the needed surface first, then teach. */
+    if(tutStep<=3 && !(root.classList.contains('on') && root.classList.contains('open'))){
+      tutEl.classList.remove('on');
+      var wasOn = root.classList.contains('on');
+      if(!wasOn) openCard();
+      setTimeout(function(){ if(tutStep<0||tutStep>3) return;
+        if(!root.classList.contains('open')){ flipOpen(); setTimeout(showTut,1250); }
+        else showTut(); }, wasOn ? 60 : 560);
+      return; }
+    if(tutStep===TUT.length-1 && !mini.classList.contains('on')){
+      tutEl.classList.remove('on');
+      if(root.classList.contains('on')){ closeCard(); setTimeout(showTut,2700); }
+      else { mini.classList.add('on'); syncMini(); setTimeout(showTut,120); }
+      return; }
     var target=TUT[tutStep][1]();
     tutEl.querySelector('.line').textContent=TUT[tutStep][0];
     tutEl.querySelector('.next').textContent='點一下繼續 >  '+(tutStep+1)+' / 6';
@@ -366,7 +421,7 @@
     setTimeout(function(){ root.classList.remove('expand'); }, 900);
     mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
   var closing=false; function closeCard(){ if(closing) return; closing=true; if(!root.classList.contains('on')){closing=false;overlayLock(false,'invite-card');mini.classList.add('on');syncMini();return;}
-    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');overlayLock(false,'invite-card');mini.classList.add('on');syncMini();}; // lock held through flip-close/put-away, released when the card is actually gone
+    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');overlayLock(false,'invite-card');mini.classList.add('on');syncMini(); if(state.tutorialDone) teachMove();}; // lock held through flip-close/put-away, released when the card is actually gone
     if(root.classList.contains('open')){ flipClosed(); setTimeout(function(){root.classList.add('putaway');setTimeout(finish,520);},1300); }
     else { root.classList.add('putaway'); setTimeout(finish,520); } }
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
@@ -463,6 +518,7 @@
   coverBack.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coverBack.onclick(); } };
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
+    noteCardOpen();
     if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); overlayLock(true, 'invite-card'); mini.classList.remove('on'); render(); return; }
     openCard(); setTimeout(function(){ if (root.classList.contains('on') && !closing) flipOpen(); }, 480); // expand closed cover first, then hinge flip
   };
@@ -546,15 +602,20 @@
       if (qi >= QUESTIONS.length) return askScore();
       var q = QUESTIONS[qi];
       shell('<div class="q">' + q[0] + '</div><img class="flourish" src="'+BASE+'gold-flourish.svg">' +
-        '<div class="gopts"><button class="gopt" data-a="1">' + q[1] + '</button><button class="gopt" data-a="0">' + q[2] + '</button></div>');
-      grade.querySelectorAll('.gopt').forEach(function(b){ b.onclick = function(){ grade.querySelectorAll('.gopt').forEach(function(x){x.disabled=true;}); b.classList.add('picked'); qi++; setTimeout(askQ, 300); }; });
+        '<div class="gopts"><button class="gopt" data-a="1">' + q[1] + '</button><button class="gopt" data-a="0">' + q[2] + '</button>' +
+        '<button class="gopt" id="g-later">等等再打</button></div>');
+      grade.querySelectorAll('.gopt[data-a]').forEach(function(b){ b.onclick = function(){ grade.querySelectorAll('.gopt').forEach(function(x){x.disabled=true;}); b.classList.add('picked'); qi++; setTimeout(askQ, 300); }; });
+      grade.querySelector('#g-later').onclick = laterExit;
     }
+    function laterExit(){ // 等等再打: leave ungraded, 打分數 on the card reopens it
+      grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); }
     function askScore(){
       // One score, entered by Sydney herself -- no preset choices to pick.
       shell('<div class="q">今天會給我打幾分呢?</div><img class="flourish" src="'+BASE+'gold-flourish.svg">' +
         '<div class="gscore"><input id="g-score" type="number" inputmode="decimal" step="any" ' +
         'aria-label="分數" placeholder="幾分呢"><span class="gunit">分</span></div>' +
-        '<div class="gopts"><button class="gopt picked" id="g-submit">就這個分數</button></div>');
+        '<div class="gopts"><button class="gopt picked" id="g-submit">就這個分數</button>' +
+        '<button class="gopt" id="g-later">等等再打</button></div>');
       var input = grade.querySelector('#g-score');
       var submit = function(){
         var score = parseFloat(input.value);
@@ -563,6 +624,7 @@
         react(score);
       };
       grade.querySelector('#g-submit').onclick = submit;
+      grade.querySelector('#g-later').onclick = laterExit;
       input.onkeydown = function(e){ if (e.key === 'Enter') { e.preventDefault(); submit(); } };
       // no autofocus: phone keyboard would cover the grade card; she taps the field
     }
@@ -621,6 +683,7 @@
     var load = document.getElementById('load');
     if (load && !load.classList.contains('off')) { setTimeout(boot, 600); return; }
     if (returning || state.handed) {
+      if (state.tutorialDone && state.moveTaught === undefined) { state.moveTaught = 1; save(); } // pre-teach save mid-date: do not ambush her with the opening line
       if (!state.tutorialDone) openingMusic(true, state.mode ? 'tut' : 'pre'); // refresh mid-opening/tutorial outside the arch: music continuity resumes with it
       window.__inviteOpening = false;
       mini.classList.add('on'); syncMini(); syncGuide();
@@ -670,6 +733,10 @@
     var fallback = setTimeout(function(){ clearInterval(iv); if (!state.handed) waitZebra(); }, 90000);
   }
   function waitZebra(){
+    if (!state.moveHinted) { state.moveHinted = 1; save();
+      var coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+      frankSay(coarse ? '左半邊按住拖曳走過來，我在對面等你~ 右半邊拖曳可以看四周'
+                      : '用 WASD 走過來，我在對面等你~ 拖曳畫面可以看四周'); }
     var iv = setInterval(function(){
       if (!window.__town || !__town.pos) return;
       var p = __town.pos();
