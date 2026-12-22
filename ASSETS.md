@@ -26,6 +26,14 @@ and the no-endorsement line; this ledger is the per-file record behind them.
 | card-reader.glb | Card Reader | J-Toastie | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | normalised | Not until source URL recorded |
 | sunflower.glb | Sunflower (single stem) | Poly by Google | SOURCE_URL_NEEDED (via Poly Pizza) | CC-BY 3.0 | | normalised | Not until source URL recorded |
 
+| gacha-pochacco.glb | Pochacco (Sanrio) 3D | kyriacougiorgos21 | https://sketchfab.com/3d-models/pochacco-sanrio-3d-4739a4130ed742bfa9884f35db553d2f | CC BY | 2026-12-21 | skin baked static, normalised height 1, texture 2048→512 JPEG, quantised 805 KB → 258 KB, 17,616 tris kept | Yes, with attribution (fan-model rights only; Sanrio IP see below) |
+| gacha-pompompurin.glb | Pompompurin (Sanrio) 3D | kyriacougiorgos21 | https://sketchfab.com/3d-models/pompompurin-sanrio-3d-f4885f95d4e347089d89534a2deaf32b | CC BY | 2026-12-21 | stray 320-tri broken-skinning cube removed, skin baked, normalised, texture 2048→512, quantised 826 KB → 257 KB, 18,289 tris | Yes, with attribution (fan-model rights only) |
+| gacha-keroppi.glb | Keroppi | Miaru3d | https://sketchfab.com/3d-models/keroppi-afff770655bd4556b7819cf114858637 | CC BY (NoAI tag: no generative tools used) | 2026-12-21 | flags + blue water base removed, both complementary body meshes kept (neither alone complete), units rescaled/normalised, texture 2048→512, quantised 1.1 MB → 151 KB, 7,460 tris | Yes, with attribution (fan-model rights only) |
+| gacha-badtz-maru.glb | Badtz-Maru | DonaldDucc | https://sketchfab.com/3d-models/badtz-maru-f29849629e704711a67cbdf3b7193d5a | CC BY | 2026-12-21 | sitting pose kept, specular texture dropped, skin baked, normalised, quantised 175 KB → 44 KB, 1,870 tris | Yes, with attribution (fan-model rights only; Wii U rip IP caveat noted at selection) |
+| gacha-cinnamoroll.glb | Sanrio Cinnamoroll | woomie | https://sketchfab.com/3d-models/sanrio-cinnamoroll-4c203349efb6419a937067c30be858b6 | CC BY (NoAI tag: no generative tools used) | 2026-12-21 | outline-duplicate mesh removed (6,292→3,146 tris), skin baked, normalised, texture 1024→512, quantised 312 KB → 48 KB | Yes, with attribution (fan-model rights only) |
+
+Sushi gacha prize credits also ship in-page and in `street/assets/gacha-credits.md`.
+
 On the next asset rebuild, stamp `asset.copyright` into each CC-BY GLB
 (rose.glb pattern). Do not hand-edit binaries for this.
 

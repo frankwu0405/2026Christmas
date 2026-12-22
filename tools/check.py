@@ -109,8 +109,8 @@ def main():
         check(needle in mp, f"multiplayer round15: {why}", needle)
     check('srv: "act3"' in worker and "evicted" in worker,
           "worker: srv act3 + stale ghost eviction in source (deploy owed separately)")
-    for needle, why in [("q === DYN.boothStrip || q.userData.name === 'sushiPup'",
-                         "held strip/puppy fold into pocket record on save"),
+    for needle, why in [("q === DYN.boothStrip || q.userData.gachaPrize",
+                         "held strip/gacha prize fold into pocket record on save"),
                         ("POCHA_META[name]) {   // set-down Pochacco catalog piece",
                          "set-down catalog restore branch"),
                         ("recloneWhenLoaded(item, name); } }",
@@ -1127,7 +1127,7 @@ def main():
                          "ticket put-back both-full no reach through item")]:
         check(needle in src, f"street round36-venues: {why}", needle[:60])
     # Sushi pack A (Claude) + Frank pair logic: seat-side slot, 5 plates,
-    # white puppy; pair take counts two, give/take-for-Frank unlimited,
+    # capsule prize; pair take counts two, give/take-for-Frank unlimited,
     # per-person inserted counts, completion at checkout, Frank pays.
     for needle, why in [("counter(sh, 6.3, len / 2 - 3.1, len / 2 - 1.1", "sushi counter shortened/north (till unplugged)"),
                         ("BLK.push([-19.5, -18.2, -14.9, -14.8", "sushi staff half-door collider"),
@@ -1139,8 +1139,11 @@ def main():
                         ("再拿一盤給 Frank Take one for Frank", "take a plate for Frank"),
                         ("place.inserted++; SUSHI.slot++", "per-person slot counting"),
                         ("won = SUSHI.slot === 5", "five inserted plates spin the slot"),
-                        ("又是小白狗，第 ' + SUSHI.pups + ' 隻", "prize is always the white puppy, nth"),
-                        ("SUSHI.pendingPup = true; SUSHI_SLOT.set(6)", "puppy waits in outlet, turn never eaten"),
+                        ("if (SUSHI.pups % 5 === 0) return 'pochacco'", "Pochacco guaranteed every fifth win"),
+                        ("GACHA_OTHERS = ['keroppi', 'badtzmaru', 'pompompurin', 'cinnamoroll']", "other four rotate, Frank's five only"),
+                        ("preloadGachaPrizes(); } sushiExitWarned = false", "prize GLBs lazy-load on entering sushi"),
+                        ("pendingPrize: SUSHI.pendingPrize, prizeBag:", "pending prize + rotation bag persist"),
+                        ("SUSHI.pendingPup = true; SUSHI_SLOT.set(6)", "prize waits in outlet, turn never eaten"),
                         ("spot(-16.9, -13.7, WALK, 3.0, () => '💳 結帳 Pay for sushi", "checkout spot north, completion at till"),
                         ("欸你手都滿了啦，先放一個", "warm hands-full refusal"),
                         ("欸～還沒結帳喔", "warm unpaid-exit chef line"),
@@ -1148,6 +1151,12 @@ def main():
         check(needle in src, f"sushi pack A: {why}", needle[:60])
     check((street / "assets/sushi-slot-sheet.png").exists(),
           "sushi pack A: slot screen sheet asset present")
+    for _f in ("gacha-pochacco.glb", "gacha-keroppi.glb", "gacha-badtz-maru.glb",
+               "gacha-pompompurin.glb", "gacha-cinnamoroll.glb", "gacha-credits.md"):
+        check((street / "assets" / _f).exists() and (street / "assets" / _f).stat().st_size < 400_000,
+              f"sushi gacha: {_f} present, under 400 KB")
+    check(not any(x in src for x in ("gacha-hello", "gacha-my-melody", "gacha-kuromi")),
+          "sushi gacha: no Hello Kitty/My Melody/Kuromi prize")
     check("SUSHI_GACHA" not in src and "轉扭蛋 · 五盤換一次" not in src,
           "sushi pack A: door gacha machine gone (slot at seat)")
     # Round37 venues invariants: ticket holder pocket parity (scan/door
