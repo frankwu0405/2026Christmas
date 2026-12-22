@@ -78,7 +78,7 @@ const EXPR = `JSON.stringify((()=>{
     [1,-69.6,-57.8,'flowers'],[1,-80,-69.8,'wrap']];
   const cs=0.1,WALK=0.15,out=[];
   for(const [s,z0,z1,kind] of SHOPS){
-    const deep=kind==='plush'?21.2:kind==='dine'?36.5:20.6;
+    const deep=kind==='plush'?21.2:kind==='dine'?36.5:kind==='wrap'?23.2:20.6;   // wrap deepened to back wall x 22.7 (hotpot pack v2): scan must cover the whole room
     const xA=s<0?-deep:9.0,xB=s<0?-9.0:deep,zz0=z0-0.6,zz1=z1+0.6;
     const W=Math.round((xB-xA)/cs),H=Math.round((zz1-zz0)/cs);
     const sup=new Uint8Array(W*H),surf=new Uint8Array(W*H);
@@ -141,6 +141,9 @@ const EXPR = `JSON.stringify((()=>{
     'cafe queue lane':scanZ(-15.6,-8,-3),
     'cafe corner armchairs':scanX(-9.7,-19.4,-11.4),
     'cafe door':scanZ(-11.5,-11.4,2.2),
+    'hotpot hall (stage row)':scanX(-74.9,11.4,22.7),
+    'hotpot north lane':scanX(-71.9,11.4,22.7),
+    'hotpot front of house':scanZ(13.1,-80,-69.8),
   };
   const doors={};
   for(const [s,z0,z1,kind] of SHOPS)doors[kind]=scanZ(s*11.5,z0,z1);
@@ -148,7 +151,10 @@ const EXPR = `JSON.stringify((()=>{
   for(const [name,x,z] of [['sushi south window Sydney',-11.99,-22.5],
       ['sushi pay Sydney (ring, walk-out)',-17.05,-14.75],
       ['cafe stand Sydney (ring, walk-out)',-12.95,-0.9],
-      ['hotpot booth-mouth Sydney',15.05,-72.5]]){  // hotpot pack booth-mouth mark; pre-pack 12.95,-71.2 is inside booth geometry
+      ['hotpot booth-mouth Sydney',15.05,-72.5],  // hotpot pack booth-mouth mark; pre-pack 12.95,-71.2 is inside booth geometry
+      ['hotpot sauce Sydney',21.2,-74.15],['hotpot sauce Frank',21.2,-74.85],
+      ['hotpot checkout Frank',13.1,-76.45],['hotpot checkout Sydney',12.45,-76.35],
+      ['hotpot waiter post',21.2,-72.2],['hotpot host post',13.1,-78.15]]){
     const p=__town.probe(x,z,0.15);
     marks[name]={sup:p.sup!==null,surf:p.surf!==null};}
   return {out,scans,doors,marks};
@@ -186,7 +192,7 @@ try {
   ws.close();
 
   const BASE = { cafe: 5, sushi: 8, plush: 0, bake: 217, dine: 2597, booth: 206, orn: 0,
-                 fashion: 94, bags: 206, tea: 446, flowers: 7, wrap: 20 };
+                 fashion: 94, bags: 206, tea: 446, flowers: 7, wrap: 258 };   // wrap 258 = the v2 host staff area behind the reception counter (x 11.95..14.45, z -78.95..-77.95), sealed by counter + player half-gate by design, same class as the tea staff lane; measured 2026-12-22, single component, ring-trap 28
   let fails = 0;
   const check = (ok, label, detail) => {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? ' — ' + detail : ''}`);
@@ -219,6 +225,13 @@ try {
   for (const [kind, iv] of Object.entries(data.doors))
     check(width(iv) >= 1.5, `${kind} door centre width ${width(iv).toFixed(2)} >= 1.50`,
       JSON.stringify(iv));
+  check(width(ivNear(data.scans['hotpot hall (stage row)'], 16)) >= 8.0,
+    'hotpot v2 hall centre width at the stage row', JSON.stringify(data.scans['hotpot hall (stage row)']));
+  check(width(ivNear(data.scans['hotpot north lane'], 18)) >= 5.0,
+    'hotpot v2 north lane waiter route width', JSON.stringify(data.scans['hotpot north lane']));
+  for (const n of ['hotpot sauce Sydney','hotpot sauce Frank','hotpot checkout Frank',
+                   'hotpot checkout Sydney','hotpot waiter post','hotpot host post'])
+    check(data.marks[n].sup, `${n}: on honest support`, JSON.stringify(data.marks[n]));
   check(data.marks['sushi south window Sydney'].sup,
     'sushi south window mark on honest support (pack A: no door gacha)', JSON.stringify(data.marks));
   for (const n of ['sushi pay Sydney (ring, walk-out)', 'cafe stand Sydney (ring, walk-out)',

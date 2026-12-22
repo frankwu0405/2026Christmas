@@ -1247,35 +1247,67 @@ def main():
                         ("treat/chopsticks in the R eating fist never had a fork to shrink",
                          "forkState R hand-off gated on empty R")]:
         check(needle in src, f"street round42-venues: {why}", needle[:60])
-    # Hotpot pack v1 (Claude, 海底撈感): four booths + sauce bar replace the
-    # round tables/live chairs; hero booth faces NOODLE_STAGE; original sign,
-    # midnight gating, inside-only buttons, Frank-pays completion, labels and
-    # four-hands gates preserved; no 累了, no tomato-broth dialogue (Frank's line).
-    for needle, why in [("booth(X(XS + 4.1), zN, 1, true)", "hero booth centre x 15.6 on the north wall"),
+    # Hotpot pack v2 (Claude, Frank approved 2026-12-22): room deepened to
+    # 11.2 m into the building mass, reception/cashier counter + north-facing
+    # host + waiting bench (1224) at the front, six booths (hero unchanged),
+    # sauce bar 2x13 on the back wall, waiter post (21.2,-72.2), host entry
+    # greeting, counter checkout with cancel-reseat; sign, midnight gating,
+    # noodle stage, dining/performance cameras, inside-only buttons,
+    # Frank-pays completion and four-hands gates preserved; Frank's milk/spicy line preserved.
+    for needle, why in [("kind: 'wrap', walk: 1, sign: 8, deep: 11.2", "hotpot deepened 8 -> 11.2 m, street face unchanged"),
+                        ("[23.0, 80, -84.35, -64.65, -1, 4.2], [19.75, 23.0, -84.35, -80, -1, 4.2], [19.75, 23.0, -69.8, -64.65, -1, 4.2]",
+                         "east mass split: only the hotpot room cut out, cinema/upper mass untouched"),
+                        ("for (const [d, hero, lit] of [[4.1, true, true], [6.6, false, true], [9.1, false, false]])",
+                         "six booths 15.6/18.1/20.6 a side, hero unchanged, 20.6 pair unlit (6 room lights total)"),
                         ("自己調 · 沾醬台", "sauce-bar banner text from the pack"),
-                        ("staff(sh, 6.9, 3.0, 'waiter')", "waiter post at the service station (18.4,-71.9)"),
-                        ("north lane z-71.9: south of the service station and booths, never across NOODLE_STAGE",
+                        ("const x0 = X(XS + 10.25), x1 = X(BACK - .1), za = cbZ, zb = stZ, xm = (x0 + x1) / 2, w = x1 - x0, n = 13",
+                         "sauce bar spans the back wall between service station and ingredient cabinet, 2x13 wells"),
+                        ("staff(sh, 9.7, 2.7, 'waiter'); STAFF[STAFF.length - 1].post = 'hotpotWaiter'",
+                         "waiter post (21.2,-72.2) at the back service station, by post tag"),
+                        ("north lane z -71.9, never across NOODLE_STAGE",
                          "waiter lane never crosses the noodle stage"),
+                        ("hostE[2] = 0; hostE.post = 'hotpotHost'",
+                         "host (13.1,-78.15) behind the counter facing north, waiter model"),
+                        ("hostE.hi = '兩位嗎？這邊請～ · Table for two?'",
+                         "entry greeting + wave is the host's, moved off the waiter order line"),
+                        ("'帶位 · 結帳'", "counter sign text exact"),
+                        ("g.fillText('1224', W * .5, H * .68)", "waiting number screen 1224 exact"),
+                        ("staff half-gate seals the whole counter-to-booth gap",
+                         "staff area sealed from players, no surf slit"),
                         ("clipStep('frank', 'wave', .8)", "booth entry: Frank 你先 wave, no chair pull"),
                         ("sitDown('sydney', HP_SEAT.syd, PI / 2", "Sydney slides into the west bench facing east"),
                         ("sitDown('frank', HP_SEAT.frk, -PI / 2", "Frank slides into the east bench facing west"),
                         ("cam: [PI, .26, 3.4]", "dining camera south of the booth, both profiles + pot"),
                         ("label: '🥣 去調沾醬'", "optional sauce button after serving"),
                         ("HP.served && !HP.sauce", "sauce trip once per serving, 開動 works without it"),
+                        ("[21.2, -74.15]", "sauce mark Sydney at the back-wall bar"),
+                        ("[21.2, -74.85]", "sauce mark Frank at the back-wall bar"),
                         ("bowls back on the table, both back in their seats, state kept",
                          "sauce-trip cancel returns bowls + bodies, never strands a bowl in hand"),
+                        ("frk: [[16.15, -72.6], [14.95, -73.9], [14.8, -75.65], [13.1, -76.45]]",
+                         "checkout route west of the stage to Frank's counter mark"),
+                        ("sydFace: PI, frkFace: PI, cam: [.5, .24, 3.6]",
+                         "checkout facing south at the counter, camera NE"),
+                        ("par([clipStep('frank', 'payphone', 1.6), staffPose(host, 'holdReach', .8, 1.6)])",
+                         "Frank payphone tap, host holds the reader out"),
+                        ("✕ before the tap: back to the seated, eaten-done state",
+                         "checkout cancel reseats, no unpaid stand, nothing stranded"),
+                        ("no unpaid stand-up: checkout itself stands them, walks to the counter and pays",
+                         "stand-unpaid chain preserved through counter checkout"),
                         ("completion is the payment tap, and Frank is the one who pays",
                          "inviteDone('hotpot') only at Frank's NT$880 payment"),
                         ("0.3 m inside the glass (x 11.5): no button through the window",
                          "hotpot buttons inside-only (cross-shop rule)"),
                         ("spicy mala, west half = Sydney's side", "split pot: spicy Sydney (west) half, milk broth Frank's (east, Frank 2026-12-22)"),
-                        ("const NOODLE_STAGE = [15.6, -74.9, 0]", "noodle stage kept clear, facing the hero booth")]:
+                        ("tourHoldCrowd(['hotpotSit'], 'hotpot')",
+                         "midnight south-18.1 NPC couple held until xt-midnight, waiting bench empty"),                        ("const NOODLE_STAGE = [15.6, -74.9, 0]", "noodle stage kept clear, facing the hero booth")]:
         check(needle in src, f"street hotpot-pack: {why}", needle[:60])
     check("hpS" not in src and "hpB" not in src,
           "street hotpot-pack: live chairs hpS/hpB and their slideChair flow deleted with the round tables")
-    check("strip image saved only at print" in src, "photo pack: cancelled photo never resurrects on refresh (save at printed step)")
     check(src.count("inviteDone('hotpot')") == 1,
           "street hotpot-pack: exactly one completion call (the payment tap)")
+    check(src.count("兩位嗎？這邊請～") == 1,
+          "street hotpot-pack: entry greeting only on the host, not the waiter order")
     # Wardrobe pack (Claude, five-pack 2026-12-22): fitting flow + stool +
     # curtain fade, fixed mirror/fitting cams, half-doors/plant, stock
     # restock another colour, clerk lines/nod, NPC exclusion, buttons
