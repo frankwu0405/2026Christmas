@@ -418,6 +418,20 @@ def main():
     for needle, why in [("MAKEQ partial-build cleanup round42", "mid-build throw leaves no origin body / per-frame render throw, proxy covers, bounded retry really runs"),
                         ("crew preload dead revival round42", "ensureCrew c.dead latch no longer defeats the 120 s preload revival")]:
         check(needle in src, f"street round42-world: {why}", needle[:60])
+    # Fixer batch1 (2026-12-22): corner midnight P0, fitting-room walls,
+    # hotpot order, sushi direction, booth credit, empty-cup remedy.
+    for needle, why in [("__invite.triggerMidnight(boom)", "corner midnight routes through the card, tree done-or-current"),
+                        ("fitStepIn(-33.55, PI)", "Sydney steps inside the fitting room, no fade in front of the curtain"),
+                        ("header fascia", "fitting rooms have walls/posts/fascia/roof, plaque mounted"),
+                        ("checkout LAST, after sauce + eat", "hotpot buttons: sauce/eat before checkout"),
+                        ("北邊櫃台結帳", "sushi unpaid names the north-end till direction"),
+                        ("ACT.boothPaid", "photo booth NT$100 entry + paid credit kept on cancel"),
+                        ("丟掉' + e.trashLabel", "empty-cup trash buttons name the remedy")]:
+        check(needle in src, f"street fixer-batch1: {why}", needle[:60])
+    invite = (repo / "street/assets/invite/invite.js").read_text()
+    for needle, why in [("state.done.tree && !state.midnight", "card next clue is the corner after fireworks complete the tree"),
+                        ("triggerMidnight: triggerMidnight", "card exports the midnight route")]:
+        check(needle in invite, f"invite fixer-batch1: {why}", needle[:60])
     # NPC life (Frank 2026-12-21): sparse quiet-corner people, corner
     # exclusion, belt-carried escalator riders exempt from stride (not glide).
     for needle, why in [("sparse life in the quiet corners", "14 guest-deck NPCs, caps/pool unchanged"),
@@ -1092,8 +1106,8 @@ def main():
                          "booth angle cannot toggle (pointer refused)"),
                         ("Frank 請客 · NT$100",
                          "booth NT$100 Frank pays before curtain"),
-                        ("下次再來拍 · Next time",
-                         "booth paid-then-cancel no-refund caption"),
+                        ("已付 NT$100 保留著",
+                         "booth paid-then-cancel keeps NT$100 credit"),
                         ("assets/photo-booth/pov-frame-overlay.png",
                          "booth pack POV frame art wired"),
                         ("assets/photo-booth/countdown-sheet.png",
@@ -1116,7 +1130,7 @@ def main():
                          "cancelled photo never resurrects on refresh (save at printed step; needle restored after hotpot v2 dropped it)"),
                         ("renderer.render(scene, camera);   // same-task render",
                          "booth canvas capture without preserveDrawingBuffer"),
-                        ("earlier strips were never fed/replaced",
+                        ("earlier strips untouched",
                          "booth cancel preserves earlier strips"),
                         ("printed && ACT.held.get(printTarget)?.person === PEOPLE.sydney)",
                          "booth completion only when strip in Sydney hand"),
@@ -1363,9 +1377,9 @@ def main():
                          "wardrobe fitting cam 17.1,2.05,-28.6"),
                         ("boyfriend stool, facing the curtain (Q23 shared sit, seat top 6 cm over chair spec)",
                          "wardrobe Frank sits stool facing curtain"),
-                        ("fades back in behind the closed curtain, never pops in view",
-                         "wardrobe fitting fade behind curtain"),
-                        ("steps out facing Frank on the stool",
+                        ("curtain closes behind her; she is inside, unseen",
+                         "wardrobe fitting steps inside behind curtain"),
+                        ("steps back out facing Frank on the stool",
                          "wardrobe reveal faces Frank"),
                         ("clerk nods once from afar, says nothing: this beat is theirs (pack P2)",
                          "wardrobe clerk nod no caption"),

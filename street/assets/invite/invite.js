@@ -36,7 +36,14 @@
   function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
     if (state.mode === 'short' && state.extended) list = LONG.slice();
     return list.filter(function(s){ return !s.mid || state.midnight; }); }
-  function current(){ var c = stops().filter(function(s){ return !state.done[s.id]; })[0] || null; window.__inviteCurrentId = c && c.id; return c; }
+  function current(){ var c = stops().filter(function(s){ return !state.done[s.id]; })[0] || null;
+    // P0 soft-lock: fireworks complete the tree stop before midnight, and the
+    // midnight stops are hidden until then -- current went null, the card had
+    // no next clue and the corner never triggered midnight. Tree done but not
+    // yet midnight: the corner IS the next clue (tree page, task = sit there).
+    if (!c && state.mode && state.done.tree && !state.midnight)
+      c = stops().filter(function(s){ return s.id === 'tree'; })[0] || null;
+    window.__inviteCurrentId = c && c.id; return c; }
   function allDone(){ return state.mode && state.midnight && !current(); }
   var nearSaid = {};
   function syncGuide(){
@@ -482,10 +489,11 @@
   // __invite.done(id) at each stop's true completion point. The old
   // dwell-near-stop-then-leave proxy is gone: standing near a shop and
   // walking away no longer completes it, and doing the activity does.
-  function triggerMidnight(){
-    var boom = function(){};
-    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.midnight(boom, function(){}); }); else MEM.midnight(boom, function(){}); }
-    else document.dispatchEvent(new CustomEvent('xt-midnight'));
+  function triggerMidnight(boom){
+    boom = boom || function(){};
+    if (state.midnight) return; // card + midnight once, whoever routes here
+    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ if (!state.midnight) MEM.midnight(boom, function(){}); }); else MEM.midnight(boom, function(){}); }
+    else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); }
   }
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
@@ -687,7 +695,7 @@
     }, 400);
   }
   setTimeout(boot, 800);
-  window.__invite = { state: state, done: markDone, say: frankSay, open: openCard, grade: showGrade,
+  window.__invite = { state: state, done: markDone, say: frankSay, open: openCard, grade: showGrade, triggerMidnight: triggerMidnight,
     setState: function(patch){ Object.assign(state, patch); save(); render(); },
     view: function(){ return viewStop ? viewStop.id : null; }, swipe: swipeNav };
 })();
