@@ -83,7 +83,7 @@ def main():
     # 'payphone', both GLB clips). Every literal must resolve.
     _pi = src.index("const POSES = {"); _pj = src.index("\n};", _pi)
     _poses = set(re.findall(r"(?m)^  (\w+):", src[_pi:_pj]))
-    _lits = set(re.findall(r"procStep\('(?:sydney|frank)', '(\w+)'(?!\s*\+)", src))  # 'waveHold'+sd[0] concatenations resolve to L/R variants
+    _lits = set(re.findall(r"procStep\([^,]+,\s*'(\w+)'(?!\s*\+)", src)) | set(re.findall(r"(?<![\w])POSES\.(\w+)", src))  # any caller + direct POSES.x; 'waveHold'+sd[0] concatenations resolve to L/R variants
     check(not (_lits - _poses), "procStep literal poses all in POSES (no undefined-pose freeze)",
           f"missing={sorted(_lits - _poses)} poses={len(_poses)}")
     check("typeof pose === 'function'" in src, "procHold/procEmote unknown-pose guard present")
