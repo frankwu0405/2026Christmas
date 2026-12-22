@@ -469,6 +469,8 @@ def main():
                         ("the film <video> bypasses the WebAudio master",
                          "film audio follows town mute/hide, pauses unseen")]:
         check(needle in src, f"street round24: {why}", needle[:60])
+    check('id="hint"' not in src and "hideHint" not in src and "Drag on the left to walk" not in src,
+          "street: initial bottom-left hint block removed entirely (Frank)")
     check("cap the extrapolated offset at 100 ms of max speed" in mpjs,
           "mp.js round24: burst-delivered states cannot extrapolate partner metres away")
     check("armed for another beat: a stale/duplicate start" in bmp,
@@ -479,7 +481,7 @@ def main():
     # allocation hysteresis).
     for needle, why in [("const CINE_SHOTS = {", "data-driven cine shot registry"),
                         ("xt-opening-v1", "opening once-per-session latch"),
-                        ("'xt-state-v1','xt-invite-v1','xt-hint-v1','xt-unlock-v1','xt-fw-main'", "?fresh clears state+invite+hint+unlock+fireworks-seen early"),
+                        ("'xt-state-v1','xt-invite-v1','xt-unlock-v1','xt-fw-main'", "?fresh clears state+invite+unlock+fireworks-seen early"),
                         ("xt-fresh-epoch", "?fresh epoch stale-tab latch"),
                         ("window.__town.stageFrankBeside", "intro: Frank beside her on pavement before pan/handover"),
                         ("inviteDone('cafe')", "intro: cafe real completion hook, no dwell proxy"),
