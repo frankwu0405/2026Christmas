@@ -252,7 +252,7 @@
     return '<div class="kicker">' + (kind === 'done' ? '第 ' + no + ' 站' : '下一站') + '</div>' +
       '<div class="place">' + placeHTML(s) + '</div>' +
       '<figure class="snap' + (kind === 'done' ? ' been' : '') + '"><span class="tape"></span>' +
-        '<img alt="' + s.place + '的門口" src="' + BASE + 'sf/' + s.id + '.jpg?v=4" draggable="false">' +
+        '<img alt="' + s.place + '的門口" src="' + BASE + 'sf/' + s.id + '.jpg?v=5" draggable="false">' +
         (kind === 'done' ? '<span class="been-stamp">去過了</span>' : '') +
         (kind !== 'done' && state.midnight && s.mid ? '<span class="mid-stamp">00:00</span>' : '') +
         '<figcaption>' + (kind === 'done' ? '就是這個門口' : '門口長這樣，找找看~') + '</figcaption></figure>' +
@@ -443,7 +443,7 @@
       var top=r.bottom+12; if(top+130>innerHeight) top=Math.max(12,r.top-142);
       tutEl.style.left=Math.max(12,Math.min(innerWidth-352,r.left))+'px'; tutEl.style.top=top+'px';}
   }
-  document.addEventListener('click',function(e){ if(tutStep>=0){ e.preventDefault(); e.stopPropagation(); if(tutBusy) return;
+  document.addEventListener('click',function(e){ if(tutStep>=0 && !document.body.classList.contains('cine')){ /* deep-fix: never eat cinematic skip taps */ e.preventDefault(); e.stopPropagation(); if(tutBusy) return;
     var target=TUT[tutStep][1](); var hit=tutEl.contains(e.target)||(target&&target.contains(e.target));
     if(tutStep===4) hit=tutEl.contains(e.target)||e.target===root; // outside card teaches put-away
     if(!hit){ tutEl.classList.remove('tut-shake'); void tutEl.offsetWidth; tutEl.classList.add('tut-shake'); return; }
