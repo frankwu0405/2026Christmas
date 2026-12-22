@@ -298,7 +298,7 @@
     sydney: { url: 'films/sydney.bin?v=1', title: 'Syd Syd Land', sub: '雪梨來愛你 · 6 分鐘', size: 62811798 } };
   const EXTRA = { credits: { url: 'films/credits.bin?v=1', title: 'Credits', size: 2118007 } };   // the shared end-credits loop: not a ticket-window film
   const filmURL = {}, filmP = {}, filmPct = {}, filmProg = {}, filmGen = {}, filmFetchGen = {};
-  // Decrypted blobs are big (16-26 MB): they live only for the visit.
+  // Decrypted blobs are big (16-63 MB): they live only for the visit.
   // filmRelease revokes the URL and bumps the generation, so a prefetch
   // that lands after stop/exit revokes itself instead of re-caching.
   function filmRelease(k) { filmGen[k] = (filmGen[k] || 0) + 1;
@@ -321,12 +321,18 @@
       const r = await fetch(new URL(f.url, new URL('.', HERE)).href); if (!r.ok) throw new Error('film ' + r.status);
       let buf;
       if (r.body && r.body.getReader) {
-        const rd = r.body.getReader(), parts = []; let got = 0;
-        for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+        // Stream into ONE preallocated buffer (midnight C): parts[] + copy
+        // held ~3-4x file size at the midnight climax (62.8 MB film).
+        const rd = r.body.getReader(); let got = 0;
+        buf = new Uint8Array(Math.max(f.size + 12, 1024));
+        for (;;) { const { done, value } = await rd.read(); if (done) break;
+          if (got + value.length > buf.length) { const bigger = new Uint8Array(Math.max(buf.length * 2, got + value.length)); bigger.set(buf.subarray(0, got)); buf = bigger; }
+          buf.set(value, got); got += value.length;
           emit(Math.min(.99, got / f.size)); }
-        buf = new Uint8Array(got); let o = 0; for (const q of parts) { buf.set(q, o); o += q.length; }
+        buf = buf.subarray(0, got);
       } else buf = new Uint8Array(await r.arrayBuffer());
       const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.subarray(0, 12) }, KEY, buf.subarray(12));
+      buf = null; // ciphertext releasable before the Blob copy: peak = plain + blob, not cipher + plain + blob
       const url = URL.createObjectURL(new Blob([pt], { type: 'video/mp4' }));
       if ((filmGen[k] || 0) !== gen) { try { URL.revokeObjectURL(url); } catch (e) {} return url; }   // released mid-fetch: never re-cache the decrypted blob
       emit(1);

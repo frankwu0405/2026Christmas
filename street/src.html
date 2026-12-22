@@ -3710,13 +3710,13 @@ for (const [x, z] of [[-2.6, -90.6], [2.6, -90.6], [-3.4, -97], [3.4, -97]]) lan
     BLK.push([-4.6 - (hw * c + hd * sn), -4.6 + (hw * c + hd * sn), -1.6 - (hw * sn + hd * c), -1.6 + (hw * sn + hd * c), WALK - .2, WALK + 2.6]); }
   plaque(-4.6 + Math.sin(.5) * .06, WALK + 1.78, -1.6 + Math.cos(.5) * .06, .5, 1.8, 1.25, [
     ['聖誕小鎮 CHRISTMAS TOWN', 1.05, '#ffd9a0'],
-    '拱門 → 市集 → 旋轉木馬 → 大樹 → 電影院',
+    '拱門 → 市集 → 大樹 → 旋轉木馬 → 電影院',
     '服務台 · 失物招領 · 醫護站/AED（本柱）',
     '洗手間 WC ← 餐廳 · ↑ 電影院大廳',
     '營業時間 HOURS 17:00–天亮 · 電影午夜場 00:00 · 宵夜火鍋 00:00–天亮',
     '禁菸 NO SMOKING · 寵物不落地'], '#1e2a22', '#f4e6d0', false,
     [['聖誕小鎮 CHRISTMAS TOWN', 1.05, '#ffd9a0'],
-     '拱門 ↑ · 市集 · 旋轉木馬 · 大樹 · 電影院 ↓',   // southbound reader: arch ahead (south), cinema behind — was inverted
+     '拱門 ↑ · 市集 · 大樹 · 旋轉木馬 · 電影院 ↓',   // southbound reader: arch ahead (south), cinema behind — was inverted
      '服務台 · 失物招領 · 醫護站/AED（本柱）',
      '洗手間 WC → 餐廳 · ↓ 電影院大廳',
      '營業時間 HOURS 17:00–天亮 · 電影午夜場 00:00 · 宵夜火鍋 00:00–天亮',
@@ -4871,7 +4871,7 @@ const FW_SHOWS = {
 const FW_AT = { tree: { x: 0, z: 0, h: 1, dist: [0, -63.5] },
   corner: { x: 0, z: 0, h: 1, dist: [22, -128.9] } };   // Frank 12/22: same sky over the tree, watched from their corner at midnight (FW_CORNER_CAM)
 window.__fwCornerCam = [[24.5, 1.9, -124.5], [4, 26, -92]];   // just in front of their step, looking up the plaza at the show (behind them the awning hides the sky); a touch returns to the couple, the pill comes back
-const FWS = { at: 'tree', mode: null, t: -3, ci: 0, cam: false, camWant: false, env: 0, seen: false, encoreAt: 240, schedAt: -1,
+const FWS = { at: 'tree', mode: null, t: -3, ci: 0, cam: false, camWant: false, env: 0, seen: false, encoreAt: 240, schedAt: -1, driftWarned: false,
   rip: -1e3, chasePh: 0, starFlash: 0, peak: 0, alive: 0, qName: '', ducked: false, duckPrior: null, duckYield: false };
 // MP is same-origin with solo: xt-fw-main must neither be read nor written there, or a
 // together/waiting session (either role) poisons the solo date's tree stop. MP seen is
@@ -4987,7 +4987,7 @@ function fwDuckSync(busy) { if (typeof SFX === 'undefined') return;
   if (want && !FWS.ducked && !FWS.duckYield) { FWS.duckPrior = SFX.duckState ? SFX.duckState().tgt : SFX.bed(); SFX.duck(.35); FWS.ducked = true; }
   else if (!want) { fwDuckRestore(); FWS.duckYield = false; }
   else if (FWS.ducked && !fwDuckOurs()) { FWS.ducked = false; FWS.duckYield = true; } }   // yielded: do not re-duck next frame over the new owner
-function fwStart(mode, at = 'tree') { FWS.mode = mode; FWS.at = at; FWS.t = -3; FWS.ci = 0; fwPts.visible = true;
+function fwStart(mode, at = 'tree') { FWS.mode = mode; FWS.at = at; FWS.t = -3; FWS.ci = 0; FWS.driftWarned = false; fwPts.visible = true;
   const A = FW_AT[at] || FW_AT.tree; fwHaze.position.set(A.x, 12 + 32 * A.h, -100 + A.z);
   fwDuckSync(fwBusy());
   if (at === 'corner') { if (!fwBusy()) fwSetCam(true); }   // behind them on the steps, looking up at the sky (a touch looks around, the pill comes back)
@@ -5039,7 +5039,11 @@ function fwTick(dt) {
       Math.hypot(P.x, P.z + 63.5) < 22 && !fwBusy() && !fwIndoors()) fwStart('encore');
   const fwA = (FW_AT[FWS.at] || FW_AT.tree).dist, distTree = typeof P !== 'undefined' ? Math.hypot(P.x - fwA[0], P.z - fwA[1]) : 0;
   if (FWS.mode) { const busy = fwBusy(); fwDuckSync(busy);
-    if (distTree > 45) fwEnd(FWS.mode === 'main' && FWS.t >= 90);   // walked away: complete ONLY if the finale (80-90 s) was actually watched in range; >=80% without the finale does not complete, main replays next visit
+    if (FWS.mode === 'main' && FWS.t < 90 && distTree > 34 && !FWS.driftWarned) { FWS.driftWarned = true;
+      if (typeof say2 === 'function') say2('煙火還沒放完喔，走太遠會錯過結尾 · The finale is still coming — stay near the tree'); }   // drift warning before silent completion loss (midnight C)
+    if (distTree > 45) { const driftIncomplete = FWS.mode === 'main' && FWS.t < 90;
+      fwEnd(FWS.mode === 'main' && FWS.t >= 90);
+      if (driftIncomplete && typeof say2 === 'function') say2('剛剛走太遠，煙火結尾沒看到，靠近大樹可以再看一次 · You missed the finale — come back to the tree to watch again'); }   // walked away: complete ONLY if finale watched in range; incomplete is said, never silent
     else if (!busy) { FWS.t += dt; const show = FW_SHOWS[FWS.mode];
       while (FWS.ci < show.cues.length && show.cues[FWS.ci][0] <= FWS.t) { const [, ty, sl, h, c, s] = show.cues[FWS.ci++]; fwLaunch(ty, sl, h, c, s); }
       if (FWS.t >= show.len) fwEnd(true); }   // busy (film/act/tour/cine): clock, crane and duck all pause, resume after
@@ -13970,7 +13974,7 @@ function refreshAct() {
   /* priority under the cap: state/exits/put-backs already in, then proximity spots
      (till!), then bags set/pick, inspect last — inspect/extras never evict the till */
   for (const s of near) { const lab = typeof s.label === 'function' ? s.label() : s.label;   // dynamic labels: buy-all total incl. held pieces, sushi plates due — the drawer price is the charged price
-    const info = /開心果的在菜單裡|走近架子|先拿袋子|手滿了|先驗票|先結帳再掛|宵夜還沒開|還圍裙|全部各一件|補齊|已經在試了|Frank 沒空手|拍貼還在出口|轉扭蛋|💳 結帳 NT/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
+    const info = /旋轉木馬在前面|開心果的在菜單裡|走近架子|先拿袋子|手滿了|先驗票|先結帳再掛|宵夜還沒開|還圍裙|全部各一件|補齊|已經在試了|Frank 沒空手|拍貼還在出口|轉扭蛋|💳 結帳 NT/.test(lab);   // gacha/sushi-pay: conditional say-only refusals (four hands full / Frank cannot pay) keep remedy rows open; a real run hides the drawer via the run path   // say-only refusals: drawer stays open with the remedy rows, never closes like a commit
     btns.push({ id: s.id, label: lab, fn: s.fn, info,
       prio: (typeof s.prio === 'function' ? s.prio() : s.prio) ?? (/Frank 結帳|💳 結帳 NT/.test(lab) ? 1 : info ? 4 : 2),
       must: /Frank 結帳|💳 結帳 NT/.test(lab) }); }
@@ -16718,12 +16722,13 @@ function cafeSeatedState(cup, cupF = false, treat = null, phase = {}) {
    Reserved room through the hall: table (-25.8,-45.4) top y0.91, real chairs
    east (-24.77) / west (-26.83), plates x-25.5/-26.1 z-45.58, glasses z-45.72. */
 spot(-10.6, -51.8, WALK, 2.8, '🧍 排隊', () => {
-  let adv = 0;
-  const st = { kind: 'queue', lockMove: true, buttons: () => [
-    ...(adv < 3 ? [{ info: true, label: '👣 往前挪', fn: () => { const myAdv = adv + 1;   // info: inside-full refusal keeps Leave the queue in the drawer; a real shuffle hides it via the run path
+  let adv = 0, autoT = null;
+  const scheduleAuto = () => { clearTimeout(autoT);   // queue auto-advance (midnight C): line moves itself, manual 往前挪 stays
+    autoT = setTimeout(() => { if (ACT.state === st && adv < 3 && !ACT.run) advance(); }, 4200); };
+  const advance = () => { const myAdv = adv + 1;   // info: inside-full refusal keeps Leave the queue in the drawer; a real shuffle hides it via the run path
         const inside = [[-12.55, -56.9], [-12.55, -57.65], [-12.55, -58.4]]
           .find(m => !CROWD.some(e => (e.qState === 'inside' || e.qin) && Math.hypot(e.x - m[0], e.z - m[1]) < .5));   // first FREE inside mark: leave+rejoin resets adv while inside guests (14 s) still hold marks, and myAdv-1 walked the new head into the guest standing there
-        if (!inside) { say2('稍等一下 · One moment — inside is full'); refreshAct(); return; }
+        if (!inside) { say2('稍等一下 · One moment — inside is full'); refreshAct(); scheduleAuto(); return; }
         let movers = null;
         const crowdStep = { dur: 2.1,
           start() { const q = CROWD.filter(e => e.qname === 'dine' && !e.qin).sort((a, b) => a.z - b.z);   // qname: e.q was overwritten by crSeatPose, so the crowd never shuffled
@@ -16756,17 +16761,19 @@ spot(-10.6, -51.8, WALK, 2.8, '🧍 排隊', () => {
             if (m.head && !cancelled) { m.e.qin = myAdv; if (m.e.obj) crowdPlace(m.e); }   // no facing snap: path turn already aims him west; queue director settles facing
             } } };   // ✕: head never entered, qin stays unset
         if (runSeq([par([walkTo({ syd: [[-10.6, -51.45 - myAdv * .75]], frk: [[-10.6, -50.6 - myAdv * .75]],
-          sydFace: PI, frkFace: PI, speed: .5 }), crowdStep])], null,
-          { label: 'queue-shuffle', cancel: () => { adv = myAdv - 1; heroesIdle(); } })) adv = myAdv; } }] : []),
+          sydFace: PI, frkFace: PI, speed: .5 }), crowdStep])], () => scheduleAuto(),
+          { label: 'queue-shuffle', cancel: () => { adv = myAdv - 1; heroesIdle(); scheduleAuto(); } })) adv = myAdv; };
+  const st = { kind: 'queue', lockMove: true, buttons: () => [
+    ...(adv < 3 ? [{ info: true, label: '👣 往前挪', fn: advance }] : []),
     { label: adv >= 3 ? '🚪 進去吧（有訂位）' : '🚪 有訂位 · 先排隊', info: adv < 3, prio: 1, fn: () => adv < 3 ? (say2('有訂位喔，不過要先排到前面 · Reservation noted — queue to the front first'), refreshAct()) : greetAtHost([[-9.9, -56.6], [-11.5, -57.7], [-12.25, -59.8]],
         [[-9.9, -56.9], [-11.2, -57.0], [-12.35, -59.05]], true) },   // Frank via north of the rope hook, through the door gap
-    { label: '↩ 離開隊伍', fn: () => setState(null) },
+    { label: '↩ 離開隊伍', fn: () => { clearTimeout(autoT); setState(null); } },
   ] };
   let joined = false;
   runSeq([walkTo({ syd: [[-10.6, -50.15], [-10.6, -51.45]], frk: [[-9.9, -49.9], [-10.6, -50.6]], sydFace: PI, frkFace: PI,   // in through the south entry
       cam: [.45, .2, 5.2] }),
     doStep(() => { joined = true; say2('Worth the wait · 值得等'); })],
-    () => joined ? setState(st) : refreshAct(),
+    () => { if (joined) { setState(st); scheduleAuto(); } else refreshAct(); },
     { label: 'queue', cancel: () => { heroesIdle(); setState(null); } });
 }, () => P.x > -11.8 && sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'queue'));
 spot(-10.6, -51.8, WALK, 2.8, '🙌 手滿了', () => say2(
@@ -21495,6 +21502,7 @@ spot(0, -89.2, WALK, 3.6, '🎠 旋轉木馬揮手', () => {
     onCancel: () => { if (ACT.bagsDown && ACT.bagsAside) watchBagsPickup(); } });   // ✕ after the internal aside: watcher fetches the bags back (round34)
 }, () => sydFreeOrPocket() && frkObserverOrPocket() && !(ACT.state && ACT.state.kind === 'riding'));
 const _carWp = new V3();
+spot(0, -83.8, WALK, 2.6, '🎠 旋轉木馬在前面｜一起坐一圈 NT$100', () => say2('前面就是旋轉木馬，要坐一圈嗎？ · Carousel just ahead — ride together?'), () => !ACT.carouselRidden && !ACT.carouselPaid, { hands: 'any' });   // carousel invisible to date flow (midnight C): named on approach, once until ridden
 spot(0, -89.2, WALK, 3.6, () => ACT.carouselPaid ? '🐴 一起坐旋轉木馬 · 已付 NT$100' : '🐴 一起坐旋轉木馬 · NT$100', () => {
   /* Frank rides too: Sydney horse 0 at the north boarding point, Frank the
      neighbouring horse 5 behind her to the west (where he already stands,
@@ -21534,7 +21542,7 @@ spot(0, -89.2, WALK, 3.6, () => ACT.carouselPaid ? '🐴 一起坐旋轉木馬 �
           frk: [[-1.15, -87.95, WALK + .35], [-1.6, -89.2, WALK]], sydFace: 0, frkFace: 0 }), { noCancel: true }),
         doStep(() => down = true),
         ...bagsAttachSteps(),
-        doStep(() => { CAR.speedT = MIDNIGHT ? .18 : .35; off = true; ACT.carouselPaid = false; if (window.__xtSave) __xtSave();
+        doStep(() => { CAR.speedT = MIDNIGHT ? .18 : .35; off = true; ACT.carouselPaid = false; ACT.carouselRidden = true; if (window.__xtSave) __xtSave();
           say2(st.lapped ? '一圈坐完啦~' : '好，下來囉~'); }),   // ride completed: credit spent + saved (crash must not resurrect a free ride); carousel winds down after midnight
       ], () => off ? setState(null) : refreshAct(),
       { label: 'carousel-off', checkpoint: true, homeStaff: false,
