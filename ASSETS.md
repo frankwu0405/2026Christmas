@@ -96,6 +96,7 @@ U.S. Army, U.S. Air Force, or Department of Defense.
 |---|---|---|---|---|---|---|---|
 | HDRI inlined in street/index.html (`__HDRI__` in src.html) | "Dikhololo Night" HDRI | Poly Haven, via pmndrs/assets | https://polyhaven.com | CC0 1.0 | | inlined as data URI | Yes |
 | Nunito (webfont) | Nunito | Vernon Adams et al. | Google Fonts | SIL Open Font License 1.1 | | — | Yes, under OFL |
+| opening-title-{mobile,desktop}-{letters,ornament,stars,subtitle}.png (8 layers) | Christmas Town series title v2 | Claude pack 2026-12-22; lettering Great Vibes + Playfair Display outlined to PNG (no runtime font) | — | SIL Open Font License 1.1 (both fonts); original pack art/flourishes | 2026-12-22 | as supplied, PNG layers 1080/1960 wide | Yes, under OFL for letterforms |
 | three.js (street/lib/) | three.js | three.js authors | https://threejs.org | MIT | | — | Yes, with notice |
 | meshopt decoder (street/lib/) | meshoptimizer | Arseny Kapoulkine | https://github.com/zeux/meshoptimizer | MIT | | — | Yes, with notice |
 | fflate / EXR loader (street/lib/, if present) | fflate; three.js EXRLoader | respective authors | — | MIT | | — | Yes, with notice |

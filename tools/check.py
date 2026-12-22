@@ -1928,6 +1928,48 @@ def main():
                          "Frank's café cocoa put-back caption: NT$110 not refunded")]:
         check(needle in src, f"overnight1222d: {why}", needle[:70])
 
+    # Opening series title v2 2026-12-22 (Frank-approved Claude pack):
+    # PNG layers only, scrim required, proportional cues, decode gate,
+    # reduced/low-tier fallbacks, bottom duplicate removed for opening.
+    for needle, why in [("opening: { dur: 16.8, title: null,",
+                         "opening bottom #cinetitle duplicate removed (title null, no titleAt)"),
+                        ("assets/opening-title-mobile-letters.png",
+                         "mobile 1080 title layers wired"),
+                        ("assets/opening-title-desktop-letters.png",
+                         "desktop 1960 title layers wired"),
+                        ("rgba(10,7,18,.58) 0%,rgba(10,7,18,.30) 52%",
+                         "scrim band present (gold-on-purple contrast)"),
+                        ("--otw:min(calc(95vw - env(safe-area-inset-left)",
+                         "mobile title width 95vw minus safe areas, capped 100vh"),
+                        ("--ottop:calc(max(6.5dvh,env(safe-area-inset-top)) + 23.5dvh)",
+                         "mobile title top below letterbox + 23.5dvh"),
+                        ("clamp(560px,54vw,980px)",
+                         "desktop/landscape title width clamp"),
+                        ("ms = st / dur * 25200",
+                         "title cues proportional to authored opening clock"),
+                        ("OT.shown = OT.ready && !OT.failed",
+                         "decode gate: not decoded by scrim cue = no title this run"),
+                        ("OT.mode = (CINE_CAM.comfort || window.__comfort) ? 'reduce'",
+                         "reduced-motion/comfort title mode"),
+                        ("GOV.tier >= 2) ? 'low'",
+                         "low GOV tier title fallback (fade, no mask/sheen)"),
+                        (".ot-out{transition:opacity 250ms ease!important}",
+                         "skip/interrupt/MP-join 250ms title fade"),
+                        ("if (CINE_CAM.id === 'opening' && !CINE_CAM.returning) otFrame(st, shot.dur)",
+                         "title driven from cineCamRender authored time, never while returning"),
+                        ('aria-label="Christmas Town — A date story for Sydney and Frank"',
+                         "title accessible label, Sydney-and-Frank order")]:
+        check(needle in src, f"opening-title-v2: {why}", needle[:70])
+    check("titleAt: [2.2, 7.3]" not in src,
+          "opening-title-v2: old bottom-title window gone")
+    for _f in ("opening-title-mobile-letters.png", "opening-title-mobile-ornament.png",
+               "opening-title-mobile-stars.png", "opening-title-mobile-subtitle.png",
+               "opening-title-desktop-letters.png", "opening-title-desktop-ornament.png",
+               "opening-title-desktop-stars.png", "opening-title-desktop-subtitle.png"):
+        _p = street / "assets" / _f
+        check(_p.exists() and _p.stat().st_size < 400_000,
+              f"opening-title-v2: {_f} present, under 400 KB")
+
     # ---- 7. collider census (runtime probes are tier 2; census catches swept deletions) ----
     census = {k: len(re.findall(k + r"\.push\(", src))
               for k in ("BLK", "CIRC", "GBLK", "CAMBLK", "DECKS", "GROUND", "BLD", "SPOTS2")}
