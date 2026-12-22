@@ -8,18 +8,18 @@
   if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
   var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
   var LONG = [
-    { id:'cafe', tease:'小鎮最早醒來的地方。門一開，整條街都是開心果的香味，綠色招牌底下，有一杯在等你。', hint:'進門往左邊走，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'坐下來點開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
-    { id:'booth', tease:'一道簾子、一盞閃光燈、幾秒鐘。走出來的時候，口袋裡會多一張只屬於今天的我們。', hint:'往右邊走，閃光燈會啪的一聲那裡', place:'picturism', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
-    { id:'sushi', tease:'這間店的盤子從來不停下來，一圈一圈轉到你面前。只要伸手，下一盤就是你的。', hint:'往左邊走，盤子轉呀轉那間', place:'SAKURA さくら寿司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
-    { id:'plush', tease:'架子從地板堆到天花板，每一層都是軟綿綿的小狗。仔細看，有一隻一直盯著門口。', hint:'往左邊一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', tease:'兩扇櫥窗，一扇掛滿當季的衣服，一扇只放了幾個包包，燈光打得像在展覽。進去的人都會多待一下。', teaseShort:'櫥窗裡掛滿當季的衣服，燈一亮，路過的人都會停下來。挑一件今天穿回家的吧。', hint:'往右邊走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
-    { id:'tea', tease:'菜單長到要抬頭看很久，櫃檯後面的杯子一直在搖。走累了，這裡剛好補充體力。', hint:'往右邊走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
-    { id:'bake', tease:'門還沒推開，奶油和烤箱的香味就先跑出來了。裡面有一張桌子，等兩個人一起動手。', hint:'往左邊走，烤箱暖暖的味道那間', place:'別做人烘焙聚樂部', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
-    { id:'flowers', tease:'一間小小的花店，香氣飄到走廊上，路過的人都會放慢腳步。裡面有一束，剛好適合你。', hint:'往右邊走，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
-    { id:'dine', tease:'燈光調得剛剛好，角落有人在彈鋼琴，門口總是排著隊。今晚有一張桌子，寫著我們的名字。', hint:'往左邊走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
+    { id:'cafe', tease:'小鎮最早醒來的地方。門一開，整條街都是開心果的香味，綠色招牌底下，有一杯在等你。', hint:'離拱門不遠，往大樹方向走一下，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'坐下來點開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
+    { id:'booth', tease:'一道簾子、一盞閃光燈、幾秒鐘。走出來的時候，口袋裡會多一張只屬於今天的我們。', hint:'離拱門不遠，往大樹方向走一下，閃光燈會啪的一聲那裡', place:'picturism', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
+    { id:'sushi', tease:'這間店的盤子從來不停下來，一圈一圈轉到你面前。只要伸手，下一盤就是你的。', hint:'往大樹方向走，盤子轉呀轉、招牌寫著 SAKURA 那間', place:'SAKURA さくら寿司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
+    { id:'plush', tease:'架子從地板堆到天花板，每一層都是軟綿綿的小狗。仔細看，有一隻一直盯著門口。', hint:'往大樹方向一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'fashion', tease:'兩扇櫥窗，一扇掛滿當季的衣服，一扇只放了幾個包包，燈光打得像在展覽。進去的人都會多待一下。', teaseShort:'櫥窗裡掛滿當季的衣服，燈一亮，路過的人都會停下來。挑一件今天穿回家的吧。', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'bake', tease:'門還沒推開，奶油和烤箱的香味就先跑出來了。裡面有一張桌子，等兩個人一起動手。', hint:'往大樹方向走，過了衣服店再往前，烤箱暖暖的味道那間', place:'別做人烘焙聚樂部', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
+    { id:'tea', tease:'菜單長到要抬頭看很久，櫃檯後面的杯子一直在搖。走累了，這裡剛好補充體力。', hint:'往大樹方向走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
+    { id:'dine', tease:'燈光調得剛剛好，角落有人在彈鋼琴，門口總是排著隊。今晚有一張桌子，寫著我們的名字。', hint:'往大樹方向走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
+    { id:'flowers', tease:'一間小小的花店，香氣飄到走廊上，路過的人都會放慢腳步。裡面有一束，剛好適合你。', hint:'往大樹方向走，過了餐廳再往前，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
     { id:'tree', tease:'沿著街一直走到盡頭，是整座小鎮最亮的那棵樹。旁邊有個角落，藏著一段只有我們知道的冬天。', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落坐一下', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
-    { id:'film', tease:'午夜十二點，影城會亮起一場只放一次的電影。票已經在手上了，爆米花還沒決定口味。', hint:'往午夜場走，聞得到爆米花香', place:'星光影城 · 午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
-    { id:'hotpot', tease:'整條街都睡了，只有這裡還在冒熱氣。一鍋滾燙的湯，是今晚最後一站。', hint:'往右邊走，火鍋熱氣冒出來那間', place:'豆裡撈 Dollarlao', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
+    { id:'film', tease:'午夜十二點，影城會亮起一場只放一次的電影。票已經在手上了，爆米花還沒決定口味。', hint:'從大樹往拱門方向走回來，聞得到爆米花香那裡', place:'星光影城 · 午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'hotpot', tease:'整條街都睡了，只有這裡還在冒熱氣。一鍋滾燙的湯，是今晚最後一站。', hint:'從影城往大樹方向走一點，火鍋熱氣冒出來那間', place:'豆裡撈 Dollarlao', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
   /* Persistence (Frank 2026-12-22: schedule progress lost on refresh while
@@ -138,8 +138,8 @@
     frankSay((prefix || '') + '下一站是' + cur.place + '喔，' + cur.task);
   }
   /* Lost-player escalation (inspector P1): the stop's own hint field, spoken
-     by Frank after ~3 min on one stop or 3 card opens (again, warmer, at
-     ~6 min / 6 opens). Still NO glow and NO teleport button (Frank design):
+     by Frank after ~90 s on one stop or 2 card opens (again, warmer, at
+     ~4 min / 4 opens). A >30 min wall-clock gap resets the clock. Still NO glow and NO teleport button (Frank design):
      she finds it herself, just with a nudge. Deferred while the card/grade
      is open or a cine/veil owns the screen; the 15 s tick fires it after. */
   function hintCur(){
@@ -153,7 +153,8 @@
     var cur = hintCur(); if (!cur || !cur.hint) return;
     if (root.classList.contains('on') || grade.classList.contains('on') || blocked()) return;
     var mins = (Date.now() - (state.hintSince || Date.now())) / 60000, opens = state.hintOpens || 0;
-    var stage = (mins >= 6 || opens >= 6) ? 2 : (mins >= 3 || opens >= 3) ? 1 : 0;
+    if (mins > 30) { state.hintSince = Date.now(); state.hintOpens = 0; state.hintStage = 0; save(); return; } // stale clock (crash/return next session): the wall-clock gap is not time spent lost on this stop
+    var stage = (mins >= 4 || opens >= 4) ? 2 : (mins >= 1.5 || opens >= 2) ? 1 : 0; // first nudge ~90 s / 2 opens (midnight inspectors: 3 min is 10% of the short date)
     if (stage <= (state.hintStage || 0)) return;
     state.hintStage = stage; save();
     frankSay(stage === 1 ? '找不到喔? ' + cur.hint + '，慢慢找就好~'
@@ -359,7 +360,7 @@
       if (!s) { main.innerHTML = '<div class="task">慢慢逛就好~</div>'; }
       else if (state.pendingCheck && !viewStop) {
         main.innerHTML = '<div class="kicker">完成啦</div><div class="place">✨</div><div class="task">點一下看看接下來</div>';
-        opt('看看', 'primary', function(){ state.pendingCheck = false; save(true); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
+        opt('看看', 'primary', function(){ state.pendingCheck = false; state.checksSeen = (state.checksSeen || 0) + 1; save(true); syncMini(); reveal(); syncGuide(); setTimeout(function(){ sayHint(); }, 900); });
       } else if (viewStop) {
         main.innerHTML = stopPage(s, 'done'); main.classList.add('stop');
         revisitOpts(s);
@@ -478,7 +479,7 @@
       finally { if (fade) fade.style.opacity = 0; }
     }, delay);
   }
-  function syncMini(){ mini.classList.toggle('check', !!state.pendingCheck); }
+  function syncMini(){ mini.classList.toggle('check', !!(state.pendingCheck || state.newStop)); } // newStop = golden ! as recap invite only, never a gate
   function reveal(){
     // new completion: smooth-scroll timeline to bottom first (0.4s),
     // then gold light writes the new row + right column emerges
@@ -601,7 +602,7 @@
   coverBack.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coverBack.onclick(); } };
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
-    noteCardOpen();
+    noteCardOpen(); if (state.newStop) { state.newStop = false; save(true); syncMini(); }
     if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); overlayLock(true, 'invite-card'); mini.classList.remove('on'); render(); return; }
     openCard(); setTimeout(function(){ if (root.classList.contains('on') && !closing) flipOpen(); }, 480); // expand closed cover first, then hinge flip
   };
@@ -613,7 +614,11 @@
     var wasCurrent = !!(state.mode && current() && current().id === id); // pre-mode activity records silently, no false golden !
     state.done[id] = 1;
     if (!wasCurrent) { save(true); render({ scrollToCurrent:true }); return; } // real activity done out of order: recorded, no golden ! ambush
-    state.pendingCheck = true; save(true); viewStop = null; syncMini(); syncGuide();
+    // Card ritual (midnight inspectors A/D): the 看看 gate teaches once, then
+    // repeating it x12 is fatigue. Later stops auto-reveal: next clue is on
+    // the card immediately, golden ! is an optional recap, Frank names it.
+    var autoReveal = (state.checksSeen || 0) >= 1;
+    state.pendingCheck = !autoReveal; state.newStop = autoReveal; save(true); viewStop = null; syncMini(); syncGuide();
     var cur = current();
     if (allDone()) { state.pendingCheck = false; save(true); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
@@ -621,6 +626,7 @@
     } else if (cur) {
       var prompts = ['都買到了嗎? 我們要前往下一站喽','欸?我們等等要去哪，幫我看一下'];
       frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
+      if (autoReveal) setTimeout(function(){ if (!root.classList.contains('on')) sayHint(); }, 5200);
     }
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   }
@@ -637,7 +643,7 @@
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
     var treeCurrent = !!(state.mode && current() && current().id === 'tree');
-    state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent; save(true); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
+    state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent && !(state.checksSeen >= 1); state.newStop = treeCurrent && state.checksSeen >= 1; save(true); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
     var nightLine = '接下來是我們的夜遊行程喔，你一定會喜歡這部分👀';
     if (window.__fwCornerPending) document.addEventListener('xt-corner-show-end', function once(){ document.removeEventListener('xt-corner-show-end', once); frankSay(nightLine); }); // Frank 12/22: said after the midnight fireworks at their corner, then they walk on slowly
     else frankSay(nightLine);
@@ -676,14 +682,33 @@
     return ['欸?? 好啦好啦，那你去找本人算帳', false];
   }
   function shareGrade(){
-    var room = Math.random().toString(36).slice(2,8);
+    // Stable room across retries: a copied link must still match the room
+    // she joins if share/clipboard fails once and she taps again.
+    if (!state.gradeRoom) { state.gradeRoom = Math.random().toString(36).slice(2,8); save(true); }
+    var room = state.gradeRoom;
     var base = location.origin + location.pathname.replace(/(street|multiplayer)\/?(index\.html)?$/, '');
     var url = base + 'multiplayer/?room=' + room + '&role=frank';
     var join = function(){ state.graded = true; state.gradeShared = true; save(true);
       location.href = base + 'multiplayer/?room=' + room + '&role=sydney'; };
-    if (navigator.share) navigator.share({ url: url }).then(join).catch(function(){});
-    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(join).catch(join);
-    else join();
+    var showLink = function(msg){ // clipboard/share unavailable or cancelled: never navigate away with the only copy of the link lost
+      grade.classList.add('on'); overlayLock(true, 'invite-grade');
+      grade.innerHTML = '<img class="head" src="'+BASE+'frank-head-288.png"><div class="scallop"></div>' +
+        '<div class="know">Frank 想知道</div><div class="q">' + msg + '</div>' +
+        '<div class="gscore"><input id="g-link" readonly value="' + url + '" aria-label="邀請連結" style="font-size:13px;width:100%"></div>' +
+        '<div class="gopts"><button class="gopt picked" id="g-copy">複製連結</button>' +
+        '<button class="gopt" id="g-join">傳好了，進去等他</button><button class="gopt" id="g-later2">先不要</button></div>';
+      var inp = grade.querySelector('#g-link');
+      inp.onclick = function(){ inp.select(); };
+      grade.querySelector('#g-copy').onclick = function(){
+        var done = function(){ grade.querySelector('#g-copy').textContent = '複製好了~'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done).catch(function(){ inp.select(); try { document.execCommand('copy'); done(); } catch(e){} });
+        else { inp.select(); try { document.execCommand('copy'); done(); } catch(e){} } };
+      grade.querySelector('#g-join').onclick = join;
+      grade.querySelector('#g-later2').onclick = function(){ state.gradeDismissed = true; save(true); grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); };
+    };
+    if (navigator.share) navigator.share({ url: url }).then(join).catch(function(){ showLink('把這個連結傳給他~'); });
+    else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(join).catch(function(){ showLink('把這個連結傳給他~'); });
+    else showLink('把這個連結傳給他~');
   }
   function showGrade(){
     grade.classList.add('on'); overlayLock(true, 'invite-grade');
