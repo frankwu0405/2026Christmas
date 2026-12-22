@@ -1072,10 +1072,10 @@ def main():
          "    walkTo({ syd: [[1.1, -89.2]], frk: [[-1.0, -89.2]], sydFace: 0, frkFace: 0,",
          "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? -1.0 : 1.1, -89.2]], frk: [[window.__MP_ROLE === 'frank' ? 1.1 : -1.0, -89.2]], sydFace: 0, frkFace: 0,"),
         ("booth framed marks by identity",
-         "  walkTo({ syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),",
+         "  walkTo({ syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [-1.05, .18, 3.6] }),",
          "  walkTo(window.__MP_ROLE === 'frank'   // MP: Sydney companion on her authored bench side, Frank player on his\n"
-         "    ? { syd: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], frk: [[16.35, -7.9], [18.35, -7.8]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }\n"
-         "    : { syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [PI / 2, .18, 3.4] }),"),
+         "    ? { syd: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], frk: [[16.35, -7.9], [18.35, -7.8]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [-1.05, .18, 3.6] }\n"
+         "    : { syd: [[16.35, -7.9], [18.35, -7.8]], frk: [[16.35, -7.1], [17.6, -7.15], [18.35, -7.2]], sydFace: -PI / 2, frkFace: -PI / 2, cam: [-1.05, .18, 3.6] }),"),
         ("strip wall marks by identity",
          "    walkTo({ syd: [[14.9, -8.15]], frk: [[15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it",
          "    walkTo({ syd: [[window.__MP_ROLE === 'frank' ? 15.8 : 14.9, -8.15]], frk: [[window.__MP_ROLE === 'frank' ? 14.9 : 15.8, -8.15]], sydFace: PI, frkFace: PI, cam: [.4, .22, 3.6] }),   // stand before the strip wall, facing it"),

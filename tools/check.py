@@ -1319,7 +1319,7 @@ def main():
                         ("clipStep('frank', 'wave', .8)", "booth entry: Frank 你先 wave, no chair pull"),
                         ("sitDown('sydney', HP_SEAT.syd, PI / 2", "Sydney slides into the west bench facing east"),
                         ("sitDown('frank', HP_SEAT.frk, -PI / 2", "Frank slides into the east bench facing west"),
-                        ("cam: [PI, .26, 3.4]", "dining camera south of the booth, both profiles + pot"),
+                        ("cam: [PI, .26, 3.8]", "dining camera axis profile, midpoint target, both profiles + pot (fixer batch3)"),
                         ("label: '🥣 去調沾醬'", "optional sauce button after serving"),
                         ("HP.served && !HP.sauce", "sauce trip once per serving, 開動 works without it"),
                         ("[21.2, -74.15]", "sauce mark Sydney at the back-wall bar"),
@@ -1328,8 +1328,8 @@ def main():
                          "sauce-trip cancel returns bowls + bodies, never strands a bowl in hand"),
                         ("frk: [[16.15, -72.6], [14.65, -73.9], [14.55, -75.65], [13.1, -76.45]]",
                          "checkout route west of the stage disc to Frank's counter mark (lane min 1.01 m from disc centre, no graze)"),
-                        ("sydFace: PI, frkFace: PI, cam: [.5, .24, 3.6]",
-                         "checkout facing south at the counter, camera NE"),
+                        ("sydFace: PI, frkFace: PI, cam: [0, .22, 3.6]",
+                         "checkout facing south at the counter, axis south camera, midpoint target (fixer batch3)"),
                         ("par([clipStep('frank', 'payphone', 1.6), staffPose(host, 'holdReach', .8, 1.6)])",
                          "Frank payphone tap, host holds the reader out"),
                         ("✕ before the tap: back to the seated, eaten-done state",
@@ -2091,7 +2091,7 @@ def main():
     # Overnight camera/cosmetics batch 2026-12-22 (batch 3): authored cams
     # inside the glass, show-refusal drawer, nearest roamer refusal.
     # (Its partial-refund caption was superseded by the food rule below.)
-    for needle, why in [("cam: [-.45, .22, 3.6]", "wardrobe pickup cam north inside glass"),
+    for needle, why in [("cam: [.05, .18, 3.6]", "wardrobe pickup axis cam inside glass, midpoint target (fixer batch3; deep ray blocked by rail)"),
                         ("cam: [.35, .24, 3.4]", "snow globe cam east inside shop, fir-clear both holders"),
                         ("const nearestRoamer = () =>", "nearest-roamer refusal dedupe"),
                         ("d === od && role === 'santa'", "roamer tie-break exactly one refusal"),
@@ -2121,10 +2121,27 @@ def main():
     # Overnight verifier P2s 2026-12-22 (batch 4): handbag cam inside the
     # glass (south axis; north hits the boutique north wall). Its café
     # no-refund captions were superseded by the food rule below.
-    for needle, why in [("cam: [PI + .45, .22, 3.6]", "handbag pickup cam south inside glass")]:
+    for needle, why in [("cam: [-3.1, .18, 3.6], clip: 'showitem'", "handbag pickup axis cam inside glass, midpoint target (fixer batch3)")]:
         check(needle in src, f"overnight1222d: {why}", needle[:70])
     check("NT$110 不退款" not in src and "沒吃完也全額退" not in src,
           "food-rule: old no-refund / partial-full-refund captions gone")
+    # Fixer batch3 cameras (Inspector E): showSeq inside-out reframe +
+    # exact return, midpoint targets, per-kind catalog cams, checkout axis.
+    for needle, why in [("function coupleCamPick(", "showSeq inside-out picker present"),
+                        ("camMarchClear", "march probe: desired==actual, no silent clamp"),
+                        ("showCamReframeStep", "showSeq reframes before the clip"),
+                        ("showCamRestoreStep", "showSeq exact camera return"),
+                        ("const CATALOG_CAM = {", "per-kind catalog camera table"),
+                        ("camYaw: 0, counterX: -18.5", "plush till axis camera"),
+                        ("couple beats target the midpoint, not Sydney alone",
+                         "walkTo midpoint camOff derivation"),
+                        ("midpoint target both holders",
+                         "shopPickup midpoint both holder variants")]:
+        check(needle in src, f"fixer-batch3-cam: {why}", needle[:70])
+    check("cam: [2.6, .22, 3.4]" not in src,
+          "fixer-batch3-cam: uniform catalog cam gone")
+    check("cam: [-T.face - .4, .26, 3.8]" not in src,
+          "fixer-batch3-cam: checkout backs-to-lens cam gone")
 
     # Frank food rule 2026-12-22: untouched food/drink put back = refund;
     # after a bite/sip no put-back, only finish/share/give/trash. Touched
