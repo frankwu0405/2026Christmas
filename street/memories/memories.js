@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=18', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=19', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -372,7 +372,7 @@
     const p = $('div', 'mem-paper' + (id === 'steps' || id === 'dine' ? ' tilt-r' : ''));
     p.innerHTML = `<div class="mem-tape"></div>` +
       (m.photo ? `<div class="mem-photo"><img alt="" src="${m.photo}"><span>${esc(m.caption || '')}</span></div>` : '') +
-      `<div class="mem-title">${esc(m.title)}</div><div class="mem-body">${esc(m.body)}</div><div class="mem-sign">— Frank</div><button class="mem-btn">收下</button>`;
+      `<div class="mem-title">${esc(m.title)}</div><div class="mem-body">${esc(m.body)}</div><div class="mem-sign">— Frank</div><button class="mem-btn">${esc(m.button || '收下')}</button>`;
     const h = show(p, presented => { if (presented) { seen.add(id); if (id === 'steps') stepsCardOwed = false; } then && then(); },
       null, id === 'steps' || id === 'midnight' ? 20 : 10, 'card:' + id,
       id === 'midnight' ? () => seen.add(id) : null);   // midnight seen on PRESENT: a reload at 00:00 must not skip it forever (midnight itself persists first); other cards seen on close, dedupe while queued/open
@@ -484,8 +484,7 @@
       setTimeout(() => { midnightBusy = false;
         const afterCard = () => { if (!window.__fwCornerPending) say('午夜場要開始了 · The midnight show'); done && done();   // corner show pending: said when the fireworks end (src xt-corner-show-end)
           for (const [, d] of midnightPending.splice(0)) d && d(); };
-        if (DATA && DATA.midnight && !seen.has('midnight')) { card('midnight', afterCard); h.close(true); }   // queued at prio 20 before the clock closes: presented next, ahead of any queued menu
-        else { h.close(true); card('midnight', afterCard); }   // locked/already-seen: callback fires now, not under the clock
+        h.close(true); afterCard();   // Frank 2026-12-23: the midnight note is the cinema stop's popup now (invite card, after the golden ! card closes), not at the clock
       }, 3000); }, 200); });   // 3.0 s: burst life 2.6 s + stagger tail stays visible before the card
   }
   // steps card fired while locked (or reload while still locked): owed
@@ -512,9 +511,17 @@
   /* ---------------- watching where she walks ---------------- */
   setInterval(() => {
     const T = window.__town; if (!T || !T.pos) return; const [x, y, z] = T.pos();
-    // into the plush shop (left side, third shop); never over tour/handhold
-    if (DATA && !open && !busy() && x < -11.7 && z < -23.9 && z > -38.5 && y < 1.2) card('plush');
+    // Frank 2026-12-23 entry notes: one note per store, shown on walking IN (not on sitting
+    // down; Étoile keeps its own sit-down note 'dine'). Only for the stop that is current on the
+    // invite card, so wandering in early never spends the note; once per session (seen).
+    if (!DATA || open || busy() || !T.inShop) return;
+    const cur = window.__invite && __invite.state && __invite.state.mode ? window.__inviteCurrentId : null;
+    for (const [shop, stop] of ENTRY) {
+      const id = 'in_' + stop; if (!DATA[id] || seen.has(id) || (cur !== null && cur !== stop)) continue;
+      if (T.inShop(shop)) { card(id); break; } }
   }, 500);
+  const ENTRY = [['cafe', 'cafe'], ['booth', 'booth'], ['sushi', 'sushi'], ['plush', 'plush'], ['fashion', 'fashion'], ['bags', 'fashion'],
+    ['bake', 'bake'], ['tea', 'tea'], ['dine', 'dine'], ['flowers', 'flowers'], ['wrap', 'hotpot']];
 
   // ask once, as soon as the town has loaded; a returning visit on the same phone opens by itself
   (async () => {

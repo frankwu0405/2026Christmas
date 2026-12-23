@@ -8,18 +8,18 @@
   if (/[?&]role=frank\b/.test(location.search)) return; // Sydney's card; Frank joins via link
   var BASE = (document.currentScript && document.currentScript.src || '').replace(/invite\.js.*$/, '');
   var LONG = [
-    { id:'cafe', tease:'小鎮最早醒來的地方。門一開，整條街都是開心果的香味，綠色招牌底下，有一杯在等你。', hint:'離拱門不遠，往大樹方向走一下，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'坐下來點開心果的~', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
-    { id:'booth', tease:'一道簾子、一盞閃光燈、幾秒鐘。走出來的時候，口袋裡會多一張只屬於今天的我們。', hint:'離拱門不遠，往大樹方向走一下，閃光燈會啪的一聲那裡', place:'picturism', task:'拍個貼再走', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
-    { id:'sushi', tease:'這間店的盤子從來不停下來，一圈一圈轉到你面前。只要伸手，下一盤就是你的。', hint:'往大樹方向走，盤子轉呀轉、招牌寫著 SAKURA 那間', place:'SAKURA さくら寿司', task:'轉幾盤壽司，扭蛋看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
-    { id:'plush', tease:'架子從地板堆到天花板，每一層都是軟綿綿的小狗。仔細看，有一隻一直盯著門口。', hint:'往大樹方向一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'找到那隻小狗，帶牠回家', sub:'（這次一定找得到）', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', tease:'兩扇櫥窗，一扇掛滿當季的衣服，一扇只放了幾個包包，燈光打得像在展覽。進去的人都會多待一下。', teaseShort:'櫥窗裡掛滿當季的衣服，燈一亮，路過的人都會停下來。挑一件今天穿回家的吧。', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，我付', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
-    { id:'bake', tease:'門還沒推開，奶油和烤箱的香味就先跑出來了。裡面有一張桌子，等兩個人一起動手。', hint:'往大樹方向走，過了衣服店再往前，烤箱暖暖的味道那間', place:'別做人烘焙聚樂部', task:'一起做點心哈哈哈', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
-    { id:'tea', tease:'菜單長到要抬頭看很久，櫃檯後面的杯子一直在搖。走累了，這裡剛好補充體力。', hint:'往大樹方向走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
-    { id:'dine', tease:'燈光調得剛剛好，角落有人在彈鋼琴，門口總是排著隊。今晚有一張桌子，寫著我們的名字。', hint:'往大樹方向走，聽得到鋼琴聲那間', place:'星光餐廳', task:'晚餐我訂好位了', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
-    { id:'flowers', tease:'一間小小的花店，香氣飄到走廊上，路過的人都會放慢腳步。裡面有一束，剛好適合你。', hint:'往大樹方向走，過了餐廳再往前，花香最濃那間', place:'花店', task:'順路買束花給你', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
-    { id:'tree', tease:'沿著街一直走到盡頭，是整座小鎮最亮的那棵樹。旁邊有個角落，藏著一段只有我們知道的冬天。', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落坐一下', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
-    { id:'film', tease:'午夜十二點，影城會亮起一場只放一次的電影。票已經在手上了，爆米花還沒決定口味。', hint:'從大樹往拱門方向走回來，聞得到爆米花香那裡', place:'星光影城 · 午夜場', task:'看一場電影，爆米花你選', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
-    { id:'hotpot', tease:'整條街都睡了，只有這裡還在冒熱氣。一鍋滾燙的湯，是今晚最後一站。', hint:'從影城往大樹方向走一點，火鍋熱氣冒出來那間', place:'豆裡撈 Dollarlao', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
+    { id:'cafe', lure:'好香喔，你有聞到嗎？這個味道是...開心果！', tease:'整座小鎮最早醒來的地方。門一開，整條街都是開心果的香味，聽說每天早上都大排長龍。不過今天為了你留了一個座位喔!', hint:'離拱門不遠，往大樹方向走一下，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'選個喜歡的開心果甜點吧!', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
+    { id:'booth', lure:'喀擦! 我們的下一站是...', tease:'Photo...pictur...ism? 這個不是那家有很多韓團聯名的拍貼機店嗎? 聽這裡的人說這家好像不太一樣，他們的牆上擁有只有兩個明星的照片。一起去瞧瞧吧~', hint:'離拱門不遠，往大樹方向走一下，閃光燈會啪的一聲那裡', place:'picturism', task:'留下一張兩人的拍貼', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
+    { id:'sushi', lure:'轉轉轉~ 轉的是盤子軌道 還是扭蛋機呢?', tease:'哇!さくら寿司 聽起來就很漂亮。不過，怎麼感覺招牌像抄襲了誰?暫時想不起來了。算了，希望他們有好吃的玉米軍艦跟焦糖鮭魚肚~', hint:'往大樹方向走，盤子轉呀轉、招牌寫著 SAKURA 那間', place:'SAKURA さくら寿司', task:'吃幾盤壽司，扭蛋看看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
+    { id:'plush', lure:'一隻、兩隻、三隻...怎麼全都是狗!', tease:'剛剛在壽司店抽到小狗了開心吧~ 還沒完呢。這座小鎮裡有一個你全台灣都找不到的地方，那就是 全 部 都 是 帕 恰 狗 的店!! 從左邊到右邊，從地板到天花板，全部都是你的!(恩，不用留給別的客人沒關係)', hint:'往大樹方向一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'獵狗行動開始!', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'fashion', lure:'買了小狗，接著要買...', tease:'', teaseShort:'小鎮裡也有精品店喔!(應該不是盜版吧?)等等去之前可以在廣場找找置物櫃，不然我的手上都是東西，等等就不能再幫你拿瞜~', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，算我的!', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'bake', lure:'買東買西...該來動動手喽', tease:'不想自己做，那就來 別人做 吧!(其實還是要自己做啦)小鎮專屬的烘焙俱樂部，聽說烤出來的比 自己做 的好吃~', hint:'往大樹方向走，過了衣服店再往前，烤箱暖暖的味道那間', place:'別做人烘焙聚樂部', task:'一起做手做點心', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
+    { id:'tea', lure:'口好渴喔，來去買杯喝的吧!', tease:'清心齊全是什麼鬼啦!這個小鎮裡不要都一堆盜版的東西ㄟ。找找看綠色招牌吧，應該就在附近。', hint:'往大樹方向走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
+    { id:'dine', lure:'肚子餓了，今天吃什麼呢...?', tease:'晚餐時間到喽!這座小鎮最有名的就是這家Étoile餐廳。聽說真的有5 star michelin 還有現場演奏ㄟ，一起去看看吧!', hint:'往大樹方向走，聽得到鋼琴聲那間', place:'Étoile（星光餐廳）', task:'一起去吃fine dining.', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
+    { id:'flowers', lure:'完美的約會怎麼能少了...', tease:'一束花~前面不遠處有一家鎮上唯一的小花店。聽說都是新鮮現採的，很香喔!來去看看吧~', hint:'往大樹方向走，過了餐廳再往前，花香最濃那間', place:'花店', task:'一起去挑一束花', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
+    { id:'tree', lure:'買到花了，那...', tease:'接下來的這個地方就比較不一樣了，是真的一起去過的喔! 考考你能不能在這座小鎮裡找到這個地方~👀', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落看看吧!', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
+    { id:'film', lure:'午夜12點的鐘聲響起...', tease:'相信你剛剛應該有偷偷喵到影城吧。有一些...挺有趣的海報哈哈哈，等等一起上樓看看吧。', hint:'從大樹往拱門方向走回來，聞得到爆米花香那裡', place:'星光影城 · 午夜場', task:'看一場電影，記得要買爆米花!', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'hotpot', lure:'看完電影，好像又餓了...', tease:'看這個店名你應該就知道了吧哈哈，你最愛(?)的兩間店。小鎮裡這個時間幾乎大家都關門了，只有這間火鍋店才剛剛開始營業。', hint:'從影城往大樹方向走一點，火鍋熱氣冒出來那間', place:'豆裡撈 Dollarlao', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
   /* Persistence (Frank 2026-12-22: schedule progress lost on refresh while
@@ -165,15 +165,15 @@
     var cur = hintCur(); if (!cur) return;
     state.hintOpens = (state.hintOpens || 0) + 1; save(); checkHint();
   }
-  setInterval(checkHint, 15000);
+  // Frank 2026-12-23 (item 2): the delayed lost-player hint dialogue is removed entirely.
+  // setInterval(checkHint, 15000);
   /* Opening movement/action teaching: one Frank line + action-tab pulse the
      first time the card is put away after the tutorial (never mid-card). */
   function teachMove(){
     if (state.moveTaught) return;
     state.moveTaught = 1; save();
     var coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
-    frankSay(coarse ? '左半邊按住拖曳是走路，右半邊拖曳看四周。右邊動作鈕亮起來，點開就能互動喔~'
-                    : 'WASD 走路，拖曳畫面看四周。右邊動作鈕點開就能互動喔~');
+    // Frank 2026-12-23 (item 10): the movement tutorial line is deleted; the action-tab pulse stays
     if (window.__pulseActTab) __pulseActTab();
   }
 
@@ -247,7 +247,7 @@
   function placeHTML(s){ var m = /^(.*?)（(.*)）$/.exec(s.place); return m ? m[1] + '<small>' + m[2] + '</small>' : s.place; }
   function stopPage(s, kind){ // kind: 'next' | 'done'
     var tease = shortFashion(s) && s.teaseShort ? s.teaseShort : s.tease;
-    var task = shortFashion(s) ? '幫你挑件衣服，我付' : s.task;
+    var task = s.task;   // Frank 2026-12-23 verbatim: one fashion task for both modes
     var no = stops().indexOf(s) + 1;
     return '<div class="kicker">' + (kind === 'done' ? '第 ' + no + ' 站' : '下一站') + '</div>' +
       '<div class="place">' + placeHTML(s) + '</div>' +
@@ -395,9 +395,9 @@
     state.mode = mode; save(true);
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
     reveal(); syncGuide();
-    sayHint('第一站喔，'); // spoken guidance first, tutorial after
+    frankSay('今天的第一站是...'); // Frank 2026-12-23 (item 11); tutorial after
     if (state.tutorial && !state.tutorialStep) { state.tutorialDone = 1; save(true); }
-    if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); openingMusic(true, 'tut'); setTimeout(startTutorial, 1600); }
+    if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); openingMusic(true, 'tut'); setTimeout(startTutorial, 2900); }   // after the first stop's lure flash (2.6 s) so step 1 rings a visible place
     else openingMusic(false); // tutorial already done in a past session: opening sequence ends at the choice
   }
 
@@ -480,7 +480,26 @@
     }, delay);
   }
   function syncMini(){ mini.classList.toggle('check', !!(state.pendingCheck || state.newStop)); } // newStop = golden ! as recap invite only, never a gate
+  /* Luring flash (Frank 2026-12-23, verbatim lines on each stop): before the
+     next stop's page writes itself in, his one-line lure flashes big on the
+     card and fades out by itself (no tap). Text only for now; whether it
+     gets an illustration is still Frank's call. */
+  var lureTimer = null;
   function reveal(){
+    var cur = current();
+    if (cur && cur.lure && !state.pendingCheck && !viewStop && root.classList.contains('on')) {
+      clearTimeout(lureTimer); var old = root.querySelector('.lure-flash'); if (old) old.remove();
+      render({ scrollToCurrent:true, smooth:true });
+      root.classList.add('luring');
+      var f = document.createElement('div'); f.className = 'lure-flash'; f.setAttribute('aria-live', 'polite');
+      f.innerHTML = '<div class="lure-in"><img class="lure-flake" alt="" src="' + BASE + 'gold-snowflake.svg"><span>' + cur.lure + '</span><img class="lure-orn" alt="" src="' + BASE + 'gold-flourish.svg"></div>';   // item 3: Claude's pick, the card's own gold snowflake + flourish (no new art, ~0 cost)
+      var right = root.querySelector('.right'); (right || root).appendChild(f);
+      lureTimer = setTimeout(function(){ f.remove(); root.classList.remove('luring'); revealPage(); }, 2600);
+      return;
+    }
+    revealPage();
+  }
+  function revealPage(){
     // new completion: smooth-scroll timeline to bottom first (0.4s),
     // then gold light writes the new row + right column emerges
     root.classList.remove('reveal');
@@ -505,9 +524,16 @@
     setTimeout(function(){ root.classList.remove('expand'); }, 900);
     mini.classList.remove('on'); render({ scrollToCurrent:true }); cardOpenedOnce = true; }
   var closing=false; function closeCard(){ if(closing) return; closing=true; if(!root.classList.contains('on')){closing=false;overlayLock(false,'invite-card');mini.classList.add('on');syncMini();return;}
-    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');overlayLock(false,'invite-card');mini.classList.add('on');syncMini(); if(state.tutorialDone) teachMove();}; // lock held through flip-close/put-away, released when the card is actually gone
+    var finish=function(){closing=false;document.body.classList.remove('invite-open');root.classList.remove('on','open','rise','reveal','putaway');overlayLock(false,'invite-card');mini.classList.add('on');syncMini(); if(state.tutorialDone) teachMove(); filmNote();}; // lock held through flip-close/put-away, released when the card is actually gone
     if(root.classList.contains('open')){ flipClosed(); setTimeout(function(){root.classList.add('putaway');setTimeout(finish,520);},1300); }
     else { root.classList.add('putaway'); setTimeout(finish,520); } }
+  /* Frank 2026-12-23: the cinema stop's note (今天不用早回家) pops the moment she
+     closes the card that showed the film stop (golden ! -> 看看 -> page -> close). */
+  function filmNote(){
+    var cur = current();
+    if (!state.midnight || state.filmNoted || state.pendingCheck || !cur || cur.id !== 'film' || !window.MEM || !MEM.card) return;
+    state.filmNoted = 1; save(true); MEM.card('midnight');
+  }
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
 
   var leafEl=root.querySelector('.leaf'), flipAngle=0, flipVel=0, flipRaf=0;
@@ -634,10 +660,15 @@
   // __invite.done(id) at each stop's true completion point. The old
   // dwell-near-stop-then-leave proxy is gone: standing near a shop and
   // walking away no longer completes it, and doing the activity does.
+  function shutter(){   // the 一起拍張照 moment: a camera flash over the town
+    var f = document.createElement('div'); f.className = 'xt-shutter'; document.body.appendChild(f);
+    setTimeout(function(){ f.remove(); }, 900);
+  }
   function triggerMidnight(boom, after){
     boom = boom || function(){}; after = after || function(){};
     if (state.midnight) return; // card + midnight once, whoever routes here
-    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ if (!state.midnight) MEM.midnight(boom, after); }); else MEM.midnight(boom, after); }
+    // Frank 2026-12-23 corner order: steps card -> 收下 -> second card (時間不多了!, 一起拍張照) -> photo flash -> 00:00 countdown -> fireworks
+    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.card('corner2', function(){ shutter(); setTimeout(function(){ if (!state.midnight) MEM.midnight(boom, after); }, 900); }); }); else MEM.midnight(boom, after); }
     else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); setTimeout(after, 3000); }
   }
   document.addEventListener('xt-midnight', function(){
@@ -673,13 +704,13 @@
   // Frank's reply by entered-score range (Frank 2026-12-22: Sydney enters
   // the score herself, no preset choices). happy = link line invites the
   // real Frank in; otherwise the link line sends her to settle with him.
-  function scoreReply(score){
-    if (score > 100) return ['超過 100 分喔?? 鼻太愛我了吧哈哈哈', true];
-    if (score === 100) return ['哈哈哈我就知道~', true];
-    if (score >= 90) return ['蛤~那 ' + Math.round((100 - score) * 10) / 10 + ' 分扣在哪，說來聽聽', true];
-    if (score >= 80) return ['還不錯嘛~剩下的分數，我下次補回來', true];
-    if (score >= 60) return ['及格而已喔…好吧，也沒關係啦', false];
-    return ['欸?? 好啦好啦，那你去找本人算帳', false];
+  function scoreReply(score){   // Frank 2026-12-23 verbatim replies; true = 這麼滿意 link line (90+), false = 不滿意 line
+    if (score > 100) return ['超過 100 分喔?? 那我還是準備退位好了', true];
+    if (score === 100) return ['嗯~努力有回報', true];
+    if (score >= 90) return ['蛤~那 ' + Math.round((100 - score) * 10) / 10 + ' 分扣在哪，怎麼不是滿分', true];
+    if (score >= 80) return ['有點糟了喔，竟然沒有90+分', false];
+    if (score >= 60) return ['才及格而已...是有沒有這麼爛', false];
+    return ['??? 怎麼可能，難道你喜歡雷霆一點的', false];
   }
   function shareGrade(){
     // Stable room across retries: a copied link must still match the room
