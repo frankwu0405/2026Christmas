@@ -297,7 +297,7 @@ body.booth #top,body.booth #act,body.booth #actQuick,body.booth #seqctl,body.boo
 #boothpreview img{height:min(30dvh,230px);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.5);background:#fff}
 @media (max-height:500px){#boothframe{width:min(58vw,62dvh)}#boothpanel{padding:8px 12px}.boothprop{min-height:42px}#boothpreview img{height:24dvh}}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261223b">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261223c">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -417,7 +417,7 @@ setInterval(function(){ var l=document.getElementById('load');
 },5000);
 </script>
 <script src="memories/memories.js?v=37"></script>
-<script src="assets/invite/invite.js?v=20261223b"></script>
+<script src="assets/invite/invite.js?v=20261223c"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -442,7 +442,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261223b';  // play flow (Frank 12/22): shorter dinner, one big action button, midnight fireworks at the corner; invite ?v= rides BUILD
+const BUILD = '20261223c';  // play flow (Frank 12/22): shorter dinner, one big action button, midnight fireworks at the corner; invite ?v= rides BUILD
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -5713,6 +5713,7 @@ function frame() {
     // removed without its close path must not freeze her forever
     const gone = src => src === 'inspect' ? !document.getElementById('inspect') || document.getElementById('inspect').style.display === 'none'
       : src === 'concmenu' ? !document.getElementById('concmenu') || document.getElementById('concmenu').style.display === 'none'
+      : src === 'teamenu' ? !document.getElementById('teamenu') || document.getElementById('teamenu').style.display === 'none'
       : src === 'veil' ? !document.querySelector('.mem-veil')
       : src === 'invite-card' ? !document.querySelector('#invite.on')
       : src === 'invite-grade' ? !document.querySelector('#grade.on') : false;   // card/grade removed without close path: never freeze her behind a gone overlay
@@ -19443,8 +19444,8 @@ const teaFrankCup = () => { const frkHeld = [...ACT.held.entries()].filter(([, h
   return !ACT.held.has(DYN.teaCupF) &&
     frkHeld.filter(([q]) => BAG_PROPS().includes(q)).length <= 1 &&
     frkHeld.every(([q]) => BAG_PROPS().includes(q) || isPocketable(q)); };   // one bag max: cup + bag, a hand each; two bags = share hers
-for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
-  () => '🧋 ' + drink[0] + '｜' + drink[1] + ' · NT$' + (teaFrankCup() ? '130（兩杯同款，Frank 也一杯）' : '65'), () => {   // drawer price = charged price: Frank's cup is not a surprise NT$65
+function orderTea(drink) {   // one menu item's exact sequence (menu paper below, concessions parity)
+  if (!teaOrderOk()) { say2(teaWhy()); refreshAct(); return; }   // re-validate at click: menu dwell (MP partner) must not start into occupied hands / stale price
   const c = staffAt('barista', 18.4, -52.2);
   const frkHeld = [...ACT.held.entries()].filter(([, h]) => h.person === PEOPLE.frank);
   const frkBags = frkHeld.filter(([q]) => BAG_PROPS().includes(q)).length;
@@ -19522,16 +19523,54 @@ for (const drink of TEA_MENU) spot(15.6, -52.2, WALK, 3.0,
       else if (paid && frankCup && gotF && !gotS) say2("Sydney's drink refunded · Sydney 那杯已退款 NT$65");   // café parity: refund truth either half
       if (window.__xtSave) __xtSave();   // after the chain (café dangling-else: inline save swallowed this caption)
       if (gotS) setState(holdingState(DYN.teaCup, name)); else restoreHeldState(); } });
-}, () => inShop('tea') && teaOrderOk(),
-  { hands: () => teaOrderOk() });   // her cup needs a hand (or a pocketable to tuck away); Frank pays (bags aside inside)
-spot(15.6, -52.2, WALK, 3.0, '🙌 手滿了', () => warmRefusal(staffNear('barista', 18.4, -52.2),
-    ACT.held.get(DYN.teaCup)?.person === PEOPLE.sydney ? '你已經有一杯了 · You already have one — drink up first'
-    : ACT.held.has(DYN.teaCup) ? 'Frank 拿著你的那杯 · Frank is holding yours — hand it back first'
-    : !freeHand(PEOPLE.sydney) && ![...ACT.held.entries()].some(([q, h]) =>
-        h.person === PEOPLE.sydney && isPocketable(q))
-      ? '欸你手都滿了啦，先放一個 · Both your hands are full — put one thing down first'
-      : 'Frank 手上沒空付錢，先放下或交給 Sydney · Frank needs his hands to pay — put that down or hand it over'),
-  () => inShop('tea') && !teaOrderOk(), { hands: 'any' });
+}
+/* 清心齊全 menu paper (Frank 2026-12-23): ONE counter action opens the
+   menu like café/concessions — seven drinks are menu items, not seven
+   drawer actions burying the exits. Unavailable stays listed, disabled,
+   with the reason; prices show the charged total (Frank's cup included). */
+const teaWhy = () => ACT.held.get(DYN.teaCup)?.person === PEOPLE.sydney ? '你已經有一杯了，先喝完'
+  : ACT.held.has(DYN.teaCup) ? 'Frank 拿著你的那杯，先還給你'
+  : !freeHand(PEOPLE.sydney) && ![...ACT.held.entries()].some(([q, h]) =>
+      h.person === PEOPLE.sydney && isPocketable(q)) ? '兩手都滿了，先放一樣'
+  : 'Frank 手上沒空付錢，先放下或交給 Sydney';
+let teaMenuEl = null;
+function openTeaMenu() {
+  if (!teaMenuEl) {
+    teaMenuEl = document.createElement('div'); teaMenuEl.id = 'teamenu';
+    teaMenuEl.style.cssText = 'position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;' +
+      'background:rgba(16,32,24,.38);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);touch-action:none';
+    teaMenuEl.innerHTML = '<div style="width:min(88vw,360px);max-height:86vh;overflow:auto;border-radius:20px;padding:20px 18px 16px;' +
+      'background:linear-gradient(165deg,#f4fbf2,#dcefd8);color:#173d2a;box-shadow:0 18px 50px rgba(0,0,0,.5)">' +
+      '<div style="text-align:center;font-weight:800;font-size:20px">🧋 清心齊全</div>' +
+      '<div style="text-align:center;font-size:13px;opacity:.75;margin:2px 0 12px">今天喝哪一杯？Frank 請客</div>' +
+      '<div id="teamenu-items" style="display:flex;flex-direction:column;gap:8px"></div>' +
+      '<button id="teamenu-close" style="width:100%;margin-top:12px;min-height:48px;border-radius:999px;border:0;' +
+      'background:#155a3f;color:#fff;font:800 16px system-ui;cursor:pointer">先看看</button></div>';
+    document.body.appendChild(teaMenuEl);
+    teaMenuEl.querySelector('#teamenu-close').onclick = closeTeaMenu;
+    teaMenuEl.addEventListener('pointerdown', e => { if (e.target === teaMenuEl) closeTeaMenu(); });
+    document.addEventListener('keydown', e => {
+      if (teaMenuEl.style.display !== 'none' && e.key === 'Escape') closeTeaMenu(); });
+  }
+  const box = teaMenuEl.querySelector('#teamenu-items'); box.innerHTML = '';
+  const ok = teaOrderOk(), two = teaFrankCup();
+  for (const drink of TEA_MENU) {
+    const b = document.createElement('button');
+    b.textContent = '🧋 ' + drink[0] + '｜' + drink[1] + ' · NT$' + (two ? '130（兩杯同款）' : '65') +
+      (ok ? '' : ' — ' + teaWhy());
+    b.disabled = !ok;
+    b.style.cssText = 'min-height:52px;border-radius:14px;border:1px solid rgba(21,90,63,.35);text-align:left;' +
+      'padding:10px 14px;font:800 15px system-ui;cursor:pointer;background:rgba(255,255,255,.75);color:#173d2a' +
+      (ok ? '' : ';opacity:.45;cursor:default');
+    b.onclick = () => { closeTeaMenu(); orderTea(drink); };
+    box.appendChild(b); }
+  teaMenuEl.style.display = 'flex';
+  if (window.__town.setMemLock) __town.setMemLock(true, 'teamenu');
+}
+function closeTeaMenu() { if (!teaMenuEl) return; teaMenuEl.style.display = 'none';
+  if (window.__town.setMemLock) __town.setMemLock(false, 'teamenu'); refreshAct(); }
+spot(15.6, -52.2, WALK, 3.0, '🧋 清心齊全 · 看菜單', openTeaMenu,
+  () => inShop('tea'), { hands: 'any' });   // menu always opens at the counter; items disabled with reason when hands full
 /* booth transaction props: bunny ears really leave the counter, ride on
    Frank's head into the booth, stay on as a souvenir, and are returned
    at the props counter; the

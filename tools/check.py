@@ -1802,7 +1802,12 @@ def main():
                         ("['清心福全 珍奶', '半糖少冰'", "TEA_MENU brand labels kept (Frank)"),
                         ("walkTo({ syd: [[16.7, -52.6]], frk: [[16.7, -51.7]]",
                          "hero order marks unmoved"),
-                        ("Frank pays NT$", "Frank still pays at the tea counter")]:
+                        ("Frank pays NT$", "Frank still pays at the tea counter"),
+                        ("spot(15.6, -52.2, WALK, 3.0, '🧋 清心齊全 · 看菜單', openTeaMenu",
+                         "one counter action opens tea menu paper (Frank 2026-12-23)"),
+                        ("for (const drink of TEA_MENU) {", "seven drinks are menu items, not drawer actions"),
+                        ("b.onclick = () => { closeTeaMenu(); orderTea(drink); }",
+                         "menu item runs exact order sequence")]:
         check(needle in src, f"tea counter: {why}", needle[:70])
     check("qingxin-qiquan-banner" in src,
           "tea counter: 清心齊全 banner restored (Frank 2026-12-22)")
