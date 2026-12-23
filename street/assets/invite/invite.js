@@ -11,15 +11,15 @@
     { id:'cafe', lure:'好香喔，你有聞到嗎？這個味道是...開心果！', tease:'整座小鎮最早醒來的地方。門一開，整條街都是開心果的香味，聽說每天早上都大排長龍。不過今天為了你留了一個座位喔!', hint:'離拱門不遠，往大樹方向走一下，綠綠的招牌、聞得到開心果香那間', place:'Pistachiola（開心果咖啡）', task:'選個喜歡的開心果甜點吧!', at:[-13.8,-1.8,Math.PI/2,.04], frank:[-12.9,-2.7] },
     { id:'booth', lure:'喀擦! 我們的下一站是...', tease:'Photo...pictur...ism? 這個不是那家有很多韓團聯名的拍貼機店嗎? 聽這裡的人說這家好像不太一樣，他們的牆上永遠只有兩個明星的照片。一起去瞧瞧吧~', hint:'離拱門不遠，往大樹方向走一下，閃光燈會啪的一聲那裡', place:'picturism', task:'留下一張兩人的拍貼', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
     { id:'sushi', lure:'轉轉轉~ 轉的是盤子軌道 還是扭蛋機呢?', tease:'哇!さくら寿司 聽起來就很漂亮。不過，怎麼感覺招牌像抄襲了誰?暫時想不起來了。算了，希望他們有好吃的玉米軍艦跟焦糖鮭魚肚~', hint:'往大樹方向走，盤子轉呀轉、招牌寫著 SAKURA 那間', place:'SAKURA さくら寿司', task:'吃幾盤壽司，扭蛋看看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
-    { id:'plush', lure:'一隻、兩隻、三隻...怎麼全都是狗!', tease:'剛剛在壽司店抽到小狗了開心吧~ 還沒完呢。這座小鎮裡有一個你全台灣都找不到的地方，那就是 全 部 都 是 帕 恰 狗 的店!! 從左邊到右邊，從地板到天花板，全部都是你的!(恩，不用留給別的客人沒關係)', hint:'往大樹方向一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'獵狗行動開始!', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', lure:'買了小狗，接著要買...', tease:'', teaseShort:'小鎮裡也有精品店喔!(應該不是盜版吧?)等等去之前可以在廣場找找置物櫃，不然我的手上都是東西，等等就不能再幫你拿瞜~', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，算我的!', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'plush', lure:'一隻、兩隻、三隻...怎麼全都是狗!', teaseShort:'這座小鎮裡有一個你全台灣都找不到的地方，那就是 全 部 都 是 帕 恰 狗 的店!! 從左邊到右邊，從地板到天花板，全部都是你的!(恩，不用留給別的客人沒關係)', tease:'剛剛在壽司店抽到小狗了開心吧~ 還沒完呢。這座小鎮裡有一個你全台灣都找不到的地方，那就是 全 部 都 是 帕 恰 狗 的店!! 從左邊到右邊，從地板到天花板，全部都是你的!(恩，不用留給別的客人沒關係)', hint:'往大樹方向一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'獵狗行動開始!', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
+    { id:'fashion', lure:'買了小狗，接著要買...', tease:'', teaseShort:'小鎮裡也有精品店喔!(應該不是盜版吧?)等等去之前可以先找找置物櫃，不然我的手上都是東西，等等就不能再幫你拿瞜~', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，算我的!', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
     { id:'bake', lure:'買東買西...該來動動手喽', tease:'不想自己做，那就來 別人做 吧!(其實還是要自己做啦)小鎮專屬的烘焙俱樂部，聽說烤出來的比 自己做 的好吃~', hint:'往大樹方向走，過了衣服店再往前，烤箱暖暖的味道那間', place:'別人做烘焙聚樂部', task:'一起做手做點心', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
     { id:'tea', lure:'口好渴喔，來去買杯喝的吧!', tease:'清心齊全是什麼鬼啦!這個小鎮裡不要都一堆盜版的東西ㄟ。找找看綠色招牌吧，應該就在附近。', hint:'往大樹方向走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
     { id:'dine', lure:'肚子餓了，今天吃什麼呢...?', tease:'晚餐時間到喽!這座小鎮最有名的就是這家Étoile餐廳。聽說真的有5 star michelin 還有現場演奏ㄟ，一起去看看吧!', hint:'往大樹方向走，聽得到鋼琴聲那間', place:'Étoile（星光餐廳）', task:'一起去吃fine dining.', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
     { id:'flowers', lure:'完美的約會怎麼能少了...', tease:'一束花~前面不遠處有一家鎮上唯一的小花店。聽說都是新鮮現採的，很香喔!來去看看吧~', hint:'往大樹方向走，過了餐廳再往前，花香最濃那間', place:'花店', task:'一起去挑一束花', at:[13.8,-63.7,-Math.PI/2,.04], frank:[12.9,-64.6] },
-    { id:'tree', lure:'買到花了，那...', tease:'接下來的這個地方就比較不一樣了，是真的一起去過的喔! 考考你能不能在這座小鎮裡找到這個地方~👀', hint:'往前看，最大那棵樹就是了', place:'大樹＋我們的角落', task:'去我們的角落看看吧!', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
-    { id:'film', lure:'午夜12點的鐘聲響起...', tease:'相信你剛剛應該有偷偷喵到影城吧。有一些...挺有趣的海報哈哈哈，等等一起上樓看看吧。', hint:'從大樹往拱門方向走回來，聞得到爆米花香那裡', place:'星光影城 · 午夜場', task:'看一場電影，記得要買爆米花!', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
-    { id:'hotpot', lure:'看完電影，好像又餓了...', tease:'看這個店名你應該就知道了吧哈哈，你最愛(?)的兩間店。小鎮裡這個時間幾乎大家都關門了，只有這間火鍋店才剛剛開始營業。', hint:'從影城往大樹方向走一點，火鍋熱氣冒出來那間', place:'豆裡撈 Dollarlao', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
+    { id:'tree', lure:'買到花了，那...', lureShort:'東西都買到了，那...', tease:'接下來的這個地方就比較不一樣了，是真的一起去過的喔! 考考你能不能在這座小鎮裡找到這個地方~👀', hint:'過了最大那棵樹再一直往前走，走到底的階梯那裡', place:'大樹＋我們的角落', task:'去我們的角落看看吧!', at:[22.3,-128.6,.06,-.20], frank:[21.4,-127.9], lift:1.2 },
+    { id:'film', lure:'午夜12點的鐘聲響起...', tease:'相信你剛剛應該有偷偷喵到影城吧。有一些...挺有趣的海報哈哈哈，等等一起上樓看看吧。', hint:'過了大樹再往前一點，聞得到爆米花香那裡', place:'星光影城 · 午夜場', task:'看一場電影，記得要買爆米花!', at:[-18.6,-79.8,0,.05], frank:[-17.6,-79.0], mid:1 },
+    { id:'hotpot', lure:'看完電影，好像又餓了...', tease:'看這個店名你應該就知道了吧哈哈，你最愛(?)的兩間店。小鎮裡這個時間幾乎大家都關門了，只有這間火鍋店才剛剛開始營業。', hint:'從影城往拱門方向走一點，火鍋熱氣冒出來那間', place:'豆裡撈 Dollarlao', task:'吃完火鍋再回家', at:[13.2,-72.6,-Math.PI/2,.04], frank:[12.7,-73.6], mid:1 }
   ];
   var SHORT_IDS = ['plush','fashion','tree','film','hotpot'];
   /* Persistence (Frank 2026-12-22: schedule progress lost on refresh while
@@ -116,7 +116,8 @@
   function openingMusic(on, phase, tries){ try { if (window.__sfx && __sfx.openingHold) __sfx.openingHold(on, phase);
     else if (on && (tries || 0) < 10) setTimeout(function(){ openingMusic(on, phase, (tries || 0) + 1); }, 600); } catch(e){} } // module/SFX may lag boot; engage retries ~6 s, release is a no-op without it
   function stops(){ var list = state.mode === 'short' ? LONG.filter(function(s){return SHORT_IDS.indexOf(s.id)>=0;}) : LONG.slice();
-    if (state.mode === 'short' && state.extended) list = LONG.slice();
+    if (state.mode === 'short' && state.extended) { var from = state.extendFrom || 0;   // Frank 12/23: 還想逛 adds the stops AHEAD of her, never sends her back to the café
+      list = LONG.filter(function(s, i){ return i >= from || SHORT_IDS.indexOf(s.id) >= 0 || state.done[s.id]; }); }
     return list.filter(function(s){ return !s.mid || state.midnight; }); }
   function current(){ var c = stops().filter(function(s){ return !state.done[s.id]; })[0] || null;
     // P0 soft-lock: fireworks complete the tree stop before midnight, and the
@@ -246,7 +247,8 @@
   function shortFashion(s){ return state.mode==='short' && s.id==='fashion' && !state.extended; }
   function placeHTML(s){ var m = /^(.*?)（(.*)）$/.exec(s.place); return m ? m[1] + '<small>' + m[2] + '</small>' : s.place; }
   function stopPage(s, kind){ // kind: 'next' | 'done'
-    var tease = shortFashion(s) && s.teaseShort ? s.teaseShort : s.tease;
+    var shortText = state.mode === 'short' && (!state.extended || LONG.indexOf(s) <= (state.extendFrom || 0));   // short route (and the stop she extended from) keeps its short texts
+    var tease = shortText && s.teaseShort ? s.teaseShort : s.tease;   // short route: no mention of stops it skips
     var task = s.task;   // Frank 2026-12-23 verbatim: one fashion task for both modes
     var no = stops().indexOf(s) + 1;
     // Frank 12/23: the corner stop's clue is their own selfie from that night (in the locked vault, tree_clue); locked -> the street shot
@@ -372,8 +374,9 @@
         main.innerHTML = stopPage(s, 'next'); main.classList.add('stop');
         // Frank 2026-12-21: no 累了 option for now (add later if needed).
         // Extend stays her choice; it never marks unvisited stops done.
-        if (state.mode === 'short' && !state.extended && s.id !== 'tree' && !state.midnight) {
+        if (state.mode === 'short' && !state.extended && s.id !== 'tree' && !state.midnight && stops().some(function(x){ return state.done[x.id]; })) {   // only once she has been somewhere
           opt('還想逛', '', function(){
+            var c = current(); state.extendFrom = Math.max(0, LONG.indexOf(c));
             state.extended = true; save(true); frankSay('都聽你的~'); render({ scrollToCurrent:true });
           });
         }
@@ -395,11 +398,12 @@
   }
   function choose(mode){
     state.mode = mode; save(true);
+    if (sayTimer) hideSay(); sayQueue.length = 0;   // Frank 12/23: the welcome line was read while she chose; his reaction comes right away
     frankSay(mode === 'long' ? '選這麼久的，你還真是有耐心玩哈哈哈' : '短的喔，蛤~想我早點回家嗎? 好吧，也沒關係啦');
-    reveal(); syncGuide();
-    frankSay('今天的第一站是...'); // Frank 2026-12-23 (item 11); tutorial after
+    root.classList.add('luring'); render({ scrollToCurrent:true });   // page stays hidden until 今天的第一站是... + the lure
+    setTimeout(function(){ if (sayTimer) hideSay(); frankSay('今天的第一站是...'); root.classList.remove('luring'); reveal(); syncGuide(); }, 3400); // Frank 2026-12-23 (item 11); tutorial after
     if (state.tutorial && !state.tutorialStep) { state.tutorialDone = 1; save(true); }
-    if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); openingMusic(true, 'tut'); setTimeout(startTutorial, 2900); }   // after the first stop's lure flash (2.6 s) so step 1 rings a visible place
+    if (!state.tutorialDone){ if(state.tutorialStep==null) state.tutorialStep=0; save(); openingMusic(true, 'tut'); setTimeout(startTutorial, 3400 + 2900); }   // after the first stop's lure flash (2.6 s) so step 1 rings a visible place
     else openingMusic(false); // tutorial already done in a past session: opening sequence ends at the choice
   }
 
@@ -491,13 +495,14 @@
   var LURE_ART = {"cafe":["M30 40h52v18c0 14-11 24-26 24s-26-10-26-24z","M82 46h6c7 0 10 4 10 9s-4 9-10 9h-8","M22 88h68","M46 30c-4-5 4-8 0-14","M58 30c-4-5 4-8 0-14","M40 54c6 5 14 6 20 3 4-2 7-1 9 2"],"booth":["M20 38h72a6 6 0 0 1 6 6v34a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6V44a6 6 0 0 1 6-6z","M40 38l6-10h20l6 10","M56 49a12 12 0 1 0 0.01 0","M56 55a6 6 0 1 0 0.01 0","M82 46h6","M22 30l3-6M30 28l0-7M38 30l-3-6"],"sushi":["M14 72c10 9 74 9 84 0","M14 72c10-6 74-6 84 0","M24 64c0-6 6-9 15-9s15 3 15 9","M26 61c5-7 21-7 26 0","M58 64c0-6 6-9 15-9s15 3 15 9","M60 61c5-7 21-7 26 0","M34 57c2 2 2 5 0 7M74 57c2 2 2 5 0 7","M86 22L60 48M94 26L68 52"],"plush":["M38 40c-10 0-14 10-12 22 1 6 6 8 9 4","M74 40c10 0 14 10 12 22-1 6-6 8-9 4","M38 42c2-10 9-15 18-15s16 5 18 15c3 14-4 30-18 30S35 56 38 42z","M48 52v2M64 52v2","M53 60h6l-3 3z","M56 63c-1 3-4 4-6 3M56 63c1 3 4 4 6 3","M40 84c4-5 28-5 32 0","M88 28l2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1z"],"fashion":["M30 46h52l4 40H26z","M44 46c0-11 5-17 12-17s12 6 12 17","M30 58h52","M50 58v8h12v-8","M88 26c-3 0-5 2-5 5","M88 26c3 0 5 2 5 5 0 3-5 4-5 7","M88 38l-12 9h24z"],"bake":["M26 72h60","M32 72V56h48v16","M38 56V44h36v12","M46 44c-3-6 3-8 4-8s7 2 4 8","M62 44c-3-6 3-8 4-8s7 2 4 8","M32 62c6 4 10-4 16 0s10-4 16 0 10-4 16 0","M20 84h72","M92 22v18M88 40c0 8 8 8 8 0 0-4-8-4-8 0z"],"tea":["M38 38h36l-5 48H43z","M36 38h40","M56 38l8-16","M44 70a3 3 0 1 0 0.01 0M52 76a3 3 0 1 0 0.01 0M62 72a3 3 0 1 0 0.01 0","M41 52h30","M86 34c3-4 8-4 10 0","M84 44c4-3 9-2 10 2"],"dine":["M24 74h64","M28 74c0-16 12-26 28-26s28 10 28 26","M56 48v-6","M52 42h8","M18 84h76","M92 30v18M88 30v8c0 3 2 4 4 4s4-1 4-4v-8","M22 32c-4 6-4 12 0 16M22 48v12"],"flowers":["M37 46c-1-8 2-13 4-13 1 3 2 4 3 4s2-1 3-4c2 0 5 5 4 13-2 5-12 5-14 0z","M49 38c-1-8 2-13 4-13 1 3 2 4 3 4s2-1 3-4c2 0 5 5 4 13-2 5-12 5-14 0z","M61 46c-1-8 2-13 4-13 1 3 2 4 3 4s2-1 3-4c2 0 5 5 4 13-2 5-12 5-14 0z","M44 51l12 31M56 43v39M68 51l-12 31","M42 88l14-12 14 12z","M50 80c-6-2-10 0-12 4M62 80c6-2 10 0 12 4","M30 60c4-8 10-8 12-6-2 6-8 8-12 6","M82 60c-4-8-10-8-12-6 2 6 8 8 12 6"],"tree":["M56 18l-14 22h8L38 58h10L32 78h48L64 58h10L62 40h8z","M52 78v10h8V78","M56 12l2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1z","M46 50a2 2 0 1 0 0.01 0M64 64a2 2 0 1 0 0.01 0M52 68a2 2 0 1 0 0.01 0","M18 88h20M74 88h20"],"film":["M30 44h40l-6 42H36z","M34 44c-4-8 2-14 8-12 0-8 10-10 14-4 4-6 14-4 14 4 6-2 12 4 8 12","M42 44l2 42M56 44v42M70 44l-2 42","M84 30a10 10 0 1 0 0.01 0","M84 34a2 2 0 1 0 0.01 0M78 40a2 2 0 1 0 0.01 0M90 40a2 2 0 1 0 0.01 0"],"hotpot":["M24 56h64v8c0 14-14 22-32 22S24 78 24 64z","M18 56h76","M56 56v30","M16 60h-4M96 60h4","M40 48c-4-5 4-8 0-14","M56 46c-4-5 4-8 0-14","M72 48c-4-5 4-8 0-14","M30 86c4 4 48 4 52 0"]};
   function reveal(){
     var cur = current();
-    if (cur && cur.lure && !state.pendingCheck && !viewStop && root.classList.contains('on')) {
+    var lure = cur && (state.mode === 'short' && !state.extended && cur.lureShort ? cur.lureShort : cur.lure);
+    if (state.mode && lure && !state.pendingCheck && !viewStop && root.classList.contains('on')) {
       clearTimeout(lureTimer); var old = root.querySelector('.lure-flash'); if (old) old.remove();
       render({ scrollToCurrent:true, smooth:true });
       root.classList.add('luring');
       var f = document.createElement('div'); f.className = 'lure-flash'; f.setAttribute('aria-live', 'polite');
       var art = (LURE_ART[cur.id] || []).map(function(d){ return '<path pathLength="1" d="' + d + '"/>'; }).join('');
-      f.innerHTML = '<div class="lure-in"><img class="lure-flake" alt="" src="' + BASE + 'gold-snowflake.svg"><span>' + cur.lure + '</span>' +
+      f.innerHTML = '<div class="lure-in"><img class="lure-flake" alt="" src="' + BASE + 'gold-snowflake.svg"><span>' + lure + '</span>' +
         (art ? '<svg class="lure-art" viewBox="0 0 112 96" aria-hidden="true">' + art + '</svg>' : '') + '</div>';
       var right = root.querySelector('.right'); (right || root).appendChild(f);
       lureTimer = setTimeout(function(){ f.remove(); root.classList.remove('luring'); revealPage(); }, 2600);
@@ -516,7 +521,7 @@
       revealTimer = setTimeout(function(){ root.classList.remove('reveal'); }, 2150);
     }, 400);
   }
-  var cardOpenedOnce = false;
+  var cardOpenedOnce = false, lureOnOpen = false;
   // Overlay movement lock, film/concessions-menu pattern: WASD/arrows (and
   // stick) must not walk her behind the open card/grade. Refcounted by
   // source in src, so closing the grade never unlocks a still-open card.
@@ -540,6 +545,10 @@
     if (!state.midnight || state.filmNoted || state.pendingCheck || !cur || cur.id !== 'film' || !window.MEM || !MEM.card) return;
     state.filmNoted = 1; save(true); MEM.card('midnight');
   }
+  setInterval(function(){   // Frank 12/23: never missed -- walking up to the cinema after midnight also brings 今天不用早回家
+    var T = window.__town; if (!T || !T.pos || root.classList.contains('on') || grade.classList.contains('on') || blocked()) return;
+    var c = current(); if (!state.midnight || state.filmNoted || !c || c.id !== 'film') return;
+    var q = T.pos(); if (Math.hypot(q[0] - c.at[0], q[2] - c.at[1]) < 7) { state.pendingCheck = false; filmNote(); } }, 1000);
   var revealedOnce = !!state.mode; // mode chosen in a past session: reveal already played
 
   var leafEl=root.querySelector('.leaf'), flipAngle=0, flipVel=0, flipRaf=0;
@@ -560,7 +569,7 @@
     root.classList.remove('flipping-closed'); root.classList.add('open','flipping-open');
     setTimeout(function(){ root.classList.remove('flipping-open'); }, 1300);
     coverBack.tabIndex = 0;
-    if (!revealedOnce) { revealedOnce = true; reveal(); } else render({ scrollToCurrent:true });
+    if (!revealedOnce) { revealedOnce = true; reveal(); } else if (lureOnOpen) { lureOnOpen = false; reveal(); } else render({ scrollToCurrent:true });   // Frank 12/23: opening on a fresh golden ! plays the next stop's lead-in
     if (!state.mode && !state.welcomed) { state.welcomed = 1; save(true); frankSay('歡迎光臨Frank & Sydney的聖誕小鎮~ 今天是我們的約會日喔'); }
   }
   function flipClosed(){ flipTo(0,950); root.classList.remove('open','reveal','flipping-open');
@@ -634,7 +643,7 @@
   coverBack.onkeydown = function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coverBack.onclick(); } };
   root.onclick = function(e){ if (e.target === root) closeCard(); }; // tap outside: back to mini card, no button
   mini.onclick = function(){
-    noteCardOpen(); if (state.newStop) { state.newStop = false; save(true); syncMini(); }
+    if (state.newStop) { lureOnOpen = true; state.newStop = false; save(true); syncMini(); }   // Frank 12/23: reopening never counts as lost (no 找不到喔?)
     if (!revealedOnce) { document.body.classList.add('invite-open'); root.classList.add('on'); overlayLock(true, 'invite-card'); mini.classList.remove('on'); render(); return; }
     openCard(); setTimeout(function(){ if (root.classList.contains('on') && !closing) flipOpen(); }, 480); // expand closed cover first, then hinge flip
   };
@@ -652,13 +661,16 @@
     var autoReveal = (state.checksSeen || 0) >= 1;
     state.pendingCheck = !autoReveal; state.newStop = autoReveal; save(true); viewStop = null; syncMini(); syncGuide();
     var cur = current();
-    if (allDone()) { state.pendingCheck = false; save(true); syncMini();
+    if (allDone()) { state.pendingCheck = false; state.newStop = false; save(true); syncMini();
       frankSay('今天的約會行程差不多就到這裡啦，鼻還開心嗎');
       setTimeout(function(){ autoGrade(0); }, 1200); // deferred below: never ambush mid-sequence/seated
     } else if (cur) {
-      var prompts = ['都買到了嗎? 我們要前往下一站喽','欸?我們等等要去哪，幫我看一下'];
-      frankSay(id === 'dine' ? '晚餐時間到了~走吧' : prompts[Math.floor(Math.random()*prompts.length)]);
-      if (autoReveal) setTimeout(function(){ if (!root.classList.contains('on')) sayHint(); }, 5200);
+      // Frank 12/23: the line fits what she just did (his own lines), dinner's line before dinner; no auto-announce of the next stop
+      var line = cur.id === 'dine' ? '晚餐時間到了~走吧'
+        : ['plush','fashion','flowers'].indexOf(id) >= 0 ? '都買到了嗎? 我們要前往下一站喽'
+        : ['cafe','sushi','dine'].indexOf(id) >= 0 ? '吃飽了咪? 我們要前往下一站喽'
+        : (state.lineFlip = !state.lineFlip) ? '猜猜我們下一站要去哪阿~' : '欸?我們等等要去哪，幫我看一下';
+      frankSay(line);
     }
     if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   }
@@ -674,7 +686,7 @@
     boom = boom || function(){}; after = after || function(){};
     if (state.midnight) return; // card + midnight once, whoever routes here
     // Frank 2026-12-23 corner order: steps card -> 收下 -> second card (時間不多了!, 一起拍張照) -> photo flash -> 00:00 countdown -> fireworks
-    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.card('corner2', function(){ shutter(); setTimeout(function(){ if (!state.midnight) MEM.midnight(boom, after); }, 900); }); }); else MEM.midnight(boom, after); }
+    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.card(state.done.flowers ? 'corner2' : 'corner2s', function(){ shutter(); setTimeout(function(){ if (!state.midnight) MEM.midnight(boom, after); }, 900); }); }); else MEM.midnight(boom, after); }
     else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); setTimeout(after, 3000); }
   }
   document.addEventListener('xt-midnight', function(){

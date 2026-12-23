@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=23', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=24', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -235,8 +235,8 @@
       <div class="mem-title">給 Sydney</div><p>進小鎮之前，先回答一個問題：<br>我們的交往紀念日是？</p>
       <div class="mem-digits">${[1,2,3,4,5,6].map(n => `<input inputmode="numeric" pattern="[0-9]" maxlength="1" autocomplete="${n===1?'one-time-code':'off'}" aria-label="紀念日第 ${n} 碼">`).join('')}</div>
       <div class="mem-hint">六位數字 · 年 年 月 月 日 日</div><div class="mem-err" role="alert"></div>
-      <button class="mem-btn">打開</button><button class="mem-btn ghost">先逛逛，等等再想</button>`;
-    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), [go, skip] = p.querySelectorAll('.mem-btn'); getVault(); // prefetch while she types
+      <button class="mem-btn">打開</button>`;   // Frank 12/23: the code must be entered, no skip
+    const ins = [...p.querySelectorAll('input')], err = p.querySelector('.mem-err'), [go] = p.querySelectorAll('.mem-btn'); getVault(); // prefetch while she types
     let busy = false, autoT = null;
     const alive = () => gen === lockGen && lockOpen;
     ins.forEach((el, i) => {
@@ -256,8 +256,6 @@
       p.classList.remove('mem-shake'); void p.offsetWidth; p.classList.add('mem-shake'); ins[0].focus(); ins[0].select(); // keep digits: trying another format must not mean retyping
     }
     go.onclick = submit;
-    skip.onclick = () => { lockGen++; lockOpen = false; clearTimeout(autoT); pending = null;
-      h.close(); say('想起來的時候，點右上角的 💌'); showRelock(); };
     const h = show(p, () => { if (gen === lockGen) { lockOpen = false; pending = null; } }, null, 30, 'lock');
   }
 
@@ -515,7 +513,7 @@
     // down; Étoile keeps its own sit-down note 'dine'). Only for the stop that is current on the
     // invite card, so wandering in early never spends the note; once per session (seen).
     if (!DATA || open || busy() || !T.inShop) return;
-    const cur = window.__invite && __invite.state && __invite.state.mode ? window.__inviteCurrentId : null;
+    const cur = window.__invite && __invite.state && __invite.state.mode ? (window.__inviteCurrentId || '-') : null;   // Frank 12/23: date over (no current stop) -> no shop note
     for (const [shop, stop] of ENTRY) {
       const id = 'in_' + stop; if (!DATA[id] || seen.has(id) || (cur !== null && cur !== stop)) continue;
       if (T.inShop(shop)) { card(id); break; } }
@@ -543,7 +541,6 @@
       for (const id of Array.isArray(s.seen) ? s.seen : []) if (typeof id === 'string') seen.add(id);   // corrupt seen must not throw and abort the town's pos/tour restore behind it
       if (s.stepsOwed && !seen.has('steps')) { stepsCardOwed = true; payStepsCard(); }   // reload while still locked: paid on unlock (decryptWith re-calls payStepsCard)
       if (s.midnight && !midnight) { midnight = true;
-        if (!seen.has('midnight')) { midnightCardOwed = true; payMidnightCard(); }   // card never presented before the reload: still owed
         document.dispatchEvent(new CustomEvent('xt-midnight')); } },
     get unlocked() { return !!DATA; }, get isMidnight() { return midnight; }, get order() { return lastOrder; }
   };
