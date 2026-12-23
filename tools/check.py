@@ -516,7 +516,7 @@ def main():
                         ("'xt-state-v1','xt-invite-v1','xt-unlock-v1','xt-fw-main'", "?fresh clears state+invite+unlock+fireworks-seen early"),
                         ("xt-fresh-epoch", "?fresh epoch stale-tab latch"),
                         ("window.__town.stageFrankBeside", "intro: Frank beside her on pavement before pan/handover"),
-                        ("inviteDone('cafe')", "intro: cafe real completion hook, no dwell proxy"),
+                        ("prop.userData.doneStop = 'cafe'", "intro: cafe real completion hook (treat eaten up, Frank 12/23), no dwell proxy"),
                         ("inviteDone('film')", "intro: film real completion hook"),
                         ("window.__xtStaleTab", "stale tab cannot resurrect cleared state"),
                         ("cineCamRestore(CINE_CAM.snap)", "cine exit restores exact follow snapshot"),
