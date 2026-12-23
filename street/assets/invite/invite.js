@@ -249,13 +249,15 @@
     var tease = shortFashion(s) && s.teaseShort ? s.teaseShort : s.tease;
     var task = s.task;   // Frank 2026-12-23 verbatim: one fashion task for both modes
     var no = stops().indexOf(s) + 1;
+    // Frank 12/23: the corner stop's clue is their own selfie from that night (in the locked vault, tree_clue); locked -> the street shot
+    var cp = s.id === 'tree' && window.MEM && MEM.photos ? MEM.photos('tree_clue') : null, clue = cp && cp[0] ? cp[0] : '';
     return '<div class="kicker">' + (kind === 'done' ? '第 ' + no + ' 站' : '下一站') + '</div>' +
       '<div class="place">' + placeHTML(s) + '</div>' +
       '<figure class="snap' + (kind === 'done' ? ' been' : '') + '"><span class="tape"></span>' +
-        '<img alt="' + s.place + '的門口" src="' + BASE + 'sf/' + s.id + '.jpg?v=5" draggable="false">' +
+        '<img alt="' + s.place + (clue ? '' : '的門口') + '" src="' + (clue || BASE + 'sf/' + s.id + '.jpg?v=5') + '" draggable="false">' +
         (kind === 'done' ? '<span class="been-stamp">去過了</span>' : '') +
         (kind !== 'done' && state.midnight && s.mid ? '<span class="mid-stamp">00:00</span>' : '') +
-        '<figcaption>' + (kind === 'done' ? '就是這個門口' : '門口長這樣，找找看~') + '</figcaption></figure>' +
+        '<figcaption>' + (clue ? '2024.12 · 我們的角落' : kind === 'done' ? '就是這個門口' : '門口長這樣，找找看~') + '</figcaption></figure>' +
       (tease ? '<div class="tease">' + tease + '</div>' : '') +
       '<div class="task">' + task + (s.sub && kind !== 'done' ? '<span class="sub">' + s.sub + '</span>' : '') + '</div>';
   }
