@@ -297,7 +297,7 @@ body.booth #top,body.booth #act,body.booth #actQuick,body.booth #seqctl,body.boo
 #boothpreview img{height:min(30dvh,230px);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.5);background:#fff}
 @media (max-height:500px){#boothframe{width:min(58vw,62dvh)}#boothpanel{padding:8px 12px}.boothprop{min-height:42px}#boothpreview img{height:24dvh}}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261223f">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261223g">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -416,8 +416,8 @@ setInterval(function(){ var l=document.getElementById('load');
     window.__loadFail('Still '+window.__stage+' with no progress. Your connection or browser may be blocking a file.');
 },5000);
 </script>
-<script src="memories/memories.js?v=38"></script>
-<script src="assets/invite/invite.js?v=20261223f"></script>
+<script src="memories/memories.js?v=39"></script>
+<script src="assets/invite/invite.js?v=20261223g"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -442,7 +442,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261223f';  // play flow (Frank 12/22): shorter dinner, one big action button, midnight fireworks at the corner; invite ?v= rides BUILD
+const BUILD = '20261223g';  // play flow (Frank 12/22): shorter dinner, one big action button, midnight fireworks at the corner; invite ?v= rides BUILD
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -20055,6 +20055,14 @@ const boothWaitStep = phase => ({   // user-paced: ⏭ cannot skip a choice, ✕
 const BOOTH_POSES = [['heart', 'heart', '比愛心 · Heart hands'],
   ['wave', 'wave', '揮手 · Wave'],
   ['photopose', 'photopose', '擺個 pose · Strike a pose']];   // pack §3B order, one pose per strip frame
+/* Frank 2026-12-23: every strip frame shows its own pose. Each clip is frozen at its peak
+   (BOOTH_PEAK of its length) for the shutter, then let go -- the pose never drops first. */
+const BOOTH_PEAK = { heart: .6, wave: .45, photopose: .6 };
+function boothPosePeak(list) { for (const [who, clip] of list) { const p = PEOPLE[who], a = p && p.acts[clip]; if (!a) continue;
+    a.enabled = true; a.weight = LAYER_CLIP.test(clip) ? 6 : 1; a.time = a.getClip().duration * (BOOTH_PEAK[clip] ?? .55); a.paused = true;
+    p.held = clip; p.base = clip; p.busy = 0; p.mixer.update(0); } }
+function boothPoseRelease(list) { for (const [who, clip] of list) { const p = PEOPLE[who], a = p && p.acts[clip]; if (!a) continue;
+    a.paused = false; if (p.held === clip) { p.held = null; p.base = 'idle'; p.emote('idle', true); } } }
 function boothCapture(i) {
   boothCamApply(); const cc = boothEl('boothcount');
   cc.style.backgroundPosition = '100% 0'; cc.textContent = '喀嚓！'; cc.classList.add('on');   // pack countdown sheet, 4th cell
@@ -20094,12 +20102,13 @@ spot(16.1, -7.5, WALK, 3.2, () => ACT.boothPaid ? '📸 進拍貼機 · 已付 N
   boothWaitStep('select'),   // props shelf picker: worn live on their heads, 開始拍 begins, 出去/Escape cancels
   ...BOOTH_POSES.flatMap(([sydClip, frkClip, label], i) => [
     doStep(() => { BOOTH.frame = i; BOOTH.poseLabel = label; BOOTH.phase = 'shoot'; boothUI(); }),
-    par([clipStep('sydney', sydClip, 2.1), clipStep('frank', frkClip, 2.1),
+    par([clipStep('sydney', sydClip, 2.1, 'hold'), clipStep('frank', frkClip, 2.1, 'hold'),   // Frank 12/23: held, never dropping back to idle before the shutter
       (() => { let n = 0; return step(2.1, k => { const m = k < 1 / 3 ? 3 : k < 2 / 3 ? 2 : 1;
         if (m !== n) { n = m; const c = boothEl('boothcount'); c.textContent = m;
           c.style.backgroundPosition = ((3 - m) / 3 * 100) + '% 0'; c.classList.add('on'); } },
         null, () => {}); })()]),   // pose held through a real 3/2/1 (pack countdown art), then the shutter captures the framed view
-    doStep(() => boothCapture(i)), wait(.5)]),
+    doStep(() => { boothPosePeak([['sydney', sydClip], ['frank', frkClip]]); boothCapture(i); }), wait(.5),
+    doStep(() => boothPoseRelease([['sydney', sydClip], ['frank', frkClip]]))]),
   doStep(() => { BOOTH.phase = 'preview'; boothUI(); }),
   boothWaitStep('preview'),   // strip preview: 拿拍貼出去 prints it, ✕ discards only these captures
   doStep(() => boothReturnAllProps()),   // loan props back on the shelf after shooting, before the curtain opens; strip image saved only at print (✕ before print must not resurrect cancelled photo on refresh)
