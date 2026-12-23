@@ -298,7 +298,7 @@ body.booth #top,body.booth #act,body.booth #actQuick,body.booth #seqctl,body.boo
 #boothpreview img{height:min(30dvh,230px);border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,.5);background:#fff}
 @media (max-height:500px){#boothframe{width:min(58vw,62dvh)}#boothpanel{padding:8px 12px}.boothprop{min-height:42px}#boothpreview img{height:24dvh}}
 </style>
-<link rel="stylesheet" href="assets/invite/invite.css?v=20261223o">
+<link rel="stylesheet" href="assets/invite/invite.css?v=20261223p">
 <link rel="modulepreload" href="./lib/three.module.min.js">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
@@ -419,7 +419,7 @@ setInterval(function(){ var l=document.getElementById('load');
 },5000);
 </script>
 <script src="memories/memories.js?v=42"></script>
-<script src="assets/invite/invite.js?v=20261223o"></script>
+<script src="assets/invite/invite.js?v=20261223p"></script>
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -444,7 +444,7 @@ let ANISO = matchMedia('(pointer: coarse)').matches ? 2 : 4; const _anisoTex = n
    + vault.json?v= together per gift build. xt-bust (watchdog Try again) forces a
    one-off refetch of subresources too, not just the HTML. lib/ importmap URLs
    stay manual: they change rarely. */
-const BUILD = '20261223o';  // play flow (Frank 12/22): shorter dinner, one big action button, midnight fireworks at the corner; invite ?v= rides BUILD
+const BUILD = '20261223p';  // play flow (Frank 12/22): shorter dinner, one big action button, midnight fireworks at the corner; invite ?v= rides BUILD
 const _bust = (() => { try { const b = sessionStorage.getItem('xt-bust');
   if (b) sessionStorage.removeItem('xt-bust'); return b; } catch (e) { return null; } })();
 const asset = u => u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD + (_bust ? '&r=' + _bust : '');
@@ -15515,6 +15515,15 @@ function doorSwing(to, dur = 1.2) { let from = 0;
       doorBlk[4] = shut ? CF - .2 : CF + 9; doorBlk[5] = shut ? CF + 2.9 : CF + 9; },
     () => { from = doorPivot.rotation.y; }); s.noCancel = true; return s; }   // leaf mid-swing: ⏭ only
 /* GLB scene props: rail garment, cap, plush, bouquet (one real instance each) */
+/* warm self-light for picked-up / counter goods and gacha prizes. Frank 12/23 (white Santa plush
+   in the hug): the plush GLBs are painted with vertex colours, not a texture, so a flat white
+   emissive washed every colour out (red hat, black ears gone) -- the glow now takes the model's own colour. */
+function plushLift(m) { m.emissive = new THREE.Color(1, .93, .85); m.emissiveIntensity = .2;
+  if (m.map) { m.emissiveMap = m.map; return; }
+  m.emissive.multiply(m.color);
+  if (m.vertexColors) { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif'); };
+    m.customProgramCacheKey = () => 'plushVC'; m.needsUpdate = true; } }
 function loadDyn(name, file, home, h, ry = 0) {
   const g = new THREE.Group(); g.position.set(...home); g.rotation.y = ry;
   g.userData.home = new V3(...home); g.userData.homeRy = ry; g.userData.name = name;
@@ -15527,7 +15536,7 @@ function loadDyn(name, file, home, h, ry = 0) {
     gl.scene.scale.setScalar(k);
     gl.scene.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
     gl.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of ms) { m.side = THREE.DoubleSide; if (m.color && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85); if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .2; } } } });
+      for (const m of ms) { m.side = THREE.DoubleSide; if (m.color && !m.userData.lit) { m.userData.lit = 1; plushLift(m); } } } });
     if (!g.children.includes(gl.scene)) g.add(gl.scene);
     g.userData.loaded = true; refreshAct();
   }).catch(e => { console.warn(name, e.message);   // one transient failure must not lose the prop all session
@@ -16146,8 +16155,7 @@ function spawnCatalogItem(kind, collection = false) {   // collection=true ONLY 
     gl.scene.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
     gl.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of ms) { m.side = THREE.DoubleSide;
-        if (m.color && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85);
-          if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .2; } } } });
+        if (m.color && !m.userData.lit) { m.userData.lit = 1; plushLift(m); } } } });
     const tpl = new THREE.Group(); tpl.add(gl.scene); POCHA_TPL[kind] = tpl;
     fill(tpl); return g;
   });
@@ -18738,8 +18746,7 @@ function gachaTemplate(key) {
     gl.scene.scale.setScalar(GACHA_PRIZES[key].h);   // GLB normalised: height 1, centred x/z, base y=0, front +Z
     gl.scene.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of ms) { m.side = THREE.DoubleSide;
-        if (m.color && !m.userData.lit) { m.userData.lit = 1; m.emissive = new THREE.Color(1, .93, .85);
-          if (m.map) m.emissiveMap = m.map; else m.emissive.multiply(m.color); m.emissiveIntensity = .2; } } } });
+        if (m.color && !m.userData.lit) { m.userData.lit = 1; plushLift(m); } } } });
     const tpl = new THREE.Group(); tpl.add(gl.scene); return tpl;
   }).catch(e => { delete GACHA_TPL[key]; throw e; });   // failed fetch evicts: entering again retries
   return GACHA_TPL[key]; }
