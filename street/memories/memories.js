@@ -22,7 +22,7 @@
   .mem-veil{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));overflow:auto;background:rgba(14,8,18,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .45s}
   .mem-veil.on{opacity:1}
   .mem-veil.clock{background:rgba(14,8,18,.30);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}   /* translucent: midnight bursts stay visible around the clock */
-  .mem-paper{position:relative;width:min(92vw,400px);max-height:86vh;overflow:auto;background:#f7efe1;color:#2b1c14;font-family:${SERIF};
+  .mem-paper{position:relative;box-sizing:border-box;width:min(calc(100vw - 44px),448px);max-height:86vh;overflow:auto;background:#f7efe1;color:#2b1c14;font-family:${SERIF};
     padding:26px 24px 22px;box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 0 0 1px rgba(120,80,40,.18),inset 0 0 60px rgba(160,110,60,.12);
     background-image:radial-gradient(circle at 20% 10%,rgba(255,255,255,.55),transparent 40%),repeating-linear-gradient(0deg,rgba(120,80,40,.025) 0 1px,transparent 1px 3px);
     transform:rotate(-1.2deg) translateY(14px);transition:transform .55s cubic-bezier(.2,.9,.3,1.2)}
