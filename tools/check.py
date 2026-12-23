@@ -2169,7 +2169,7 @@ def main():
              "stale put-back buttons refuse tasted food out loud"),
             ("...(edibleTouched(prop)   // touched: no put-back, so trash is offered before it is finished too",
              "touched held food offers trash before finished"),
-            ("if (!h || !(prop.userData.trash || edibleTouched(prop)))",
+            ("if (!h || h.putting || !(prop.userData.trash || edibleTouched(prop)))",
              "throwAway accepts touched-unfinished, refuses untouched"),
             ("Already tasted — no refund: finish it, share it, or throw it away",
              "refundCaption refuses tasted items"),

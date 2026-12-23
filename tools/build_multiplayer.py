@@ -1173,13 +1173,13 @@ window.__mpScene = { P, FR, PEOPLE, ACT, SPOTS2, spots: SPOTS2, cancelSeq, setSk
                    "  if (!locked && ticketPlace() && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&",
                    "  if (!locked && ticketPlace() && !window.__MP_PEER && typeof DYN !== 'undefined' && DYN.ticket && DYN.ticket.userData.pocketed &&")
     html = replace(html, "throw-away own walk together",
-                   "      ...(support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));",
-                   "      ...(!window.__MP_PEER && support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));"
+                   "      ...(frankBeside(6) && support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));   // companion only when already near: a far Frank straight-lining to the bin held disposal hostage",
+                   "      ...(!window.__MP_PEER && frankBeside(6) && support(fx, fz, b.y) !== null ? { frk: [[fx, fz, b.y]], frkFace: faceBin } : {}) }));"
                    "   // together: she bins her own trash alone, partner is never puppet-walked to the bin")
     html = replace(html, "throw-away Frank floor gate solo only",
-                   "  if (Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }\n"
+                   "  if (who === 'frank' && Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }   // her own throw never waits on Frank's floor\n"
                    "  const steps = [], bagsFirst =",
-                   "  if (!window.__MP_PEER && Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }\n"
+                   "  if (!window.__MP_PEER && who === 'frank' && Math.abs((FR.y ?? Y) - Y) > 2.2) { say2('等 Frank 過來 · Wait for Frank'); return false; }\n"
                    "  const steps = [], bagsFirst =")
     html = replace(html, "local drink/eat bag-exempt together",
                    "const bagExempt = /丟掉|",
