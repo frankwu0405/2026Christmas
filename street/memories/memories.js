@@ -7,14 +7,14 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=24', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=25', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
   // a veil must never land on the tour card or a hand-in-hand walk: both
   // keep running behind it (tour Next teleports, handhold steering steers)
   const busy = () => !!(window.__act && (__act.run || __act.handhold || (__act.state && __act.state.lockMove)))
-    || !!document.querySelector('#tour.on');
+    || !!document.querySelector('#tour.on') || document.body.classList.contains('invite-open');   // Frank 12/23: a note never stacks on an open invite card; it waits for the card to close
 
   /* ---------------- look ---------------- */
   const SERIF = '"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif', SANS = '"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif';
@@ -389,7 +389,7 @@
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center;color:#4a6a2a">Menu · 菜單</div><h2>開心果咖啡</h2>
       <div class="sub">PISTACHIO CAFÉ</div><div class="mem-rule">${doodle.leaf}</div>` +
       CAFE.map(([d, n, t, price], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t} · ${price}</div></div></div>`).join('') +
-      `<div class="mem-foot">點一樣吧，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
+      `<div class="mem-foot">想吃什麼就點，吃完還可以再點，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
     let picked = false, dead = false, timer = 0;   // double-tap / tap-then-close must not fire the order twice (or after closing)
     const h = show(p, () => { dead = true; }, null, 0);
     p.querySelectorAll('.mem-item').forEach(el => el.onclick = () => { if (picked || dead) return; picked = true;
