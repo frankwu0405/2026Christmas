@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=27', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=28', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -69,6 +69,29 @@
   .mem-foot{text-align:center;font-size:13px;color:#7a5a3a;margin-top:12px;font-style:italic}
   .mem-pist{background:#f3f0de;background-image:radial-gradient(circle at 80% 0%,rgba(150,180,90,.18),transparent 45%),repeating-linear-gradient(0deg,rgba(80,100,40,.03) 0 1px,transparent 1px 3px)}
   .mem-pist h2{color:#3f5a26} .mem-pist .mem-rule{color:#7a9a4a} .mem-pist .mem-rule:before,.mem-pist .mem-rule:after{border-color:#9ab46a}
+  /* Étoile (Frank 12/24: fine dining, a fancier menu): ivory card, double gold frame, centred courses, text choices */
+  .mem-paper.mem-dine{background:#fbf7ee;color:#24161a;padding:30px 30px 22px;border-radius:2px;box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 0 0 1px #c8a45c,inset 0 0 0 7px #fbf7ee,inset 0 0 0 8px #c8a45c;transform:translateY(14px)}
+  .mem-veil.on .mem-paper.mem-dine{transform:none}
+  .mem-dine .mem-kicker{font:600 10px/1 ${SANS};letter-spacing:.42em;color:#9a7a3a;margin:0 0 12px;text-align:center}
+  .mem-dine .mark{text-align:center;font:400 40px/1 ${SERIF};letter-spacing:.32em;margin:0 0 4px 0.32em;color:#3a0f18}
+  .mem-dine .mark i{font-style:normal;color:#c8a45c;font-size:18px;vertical-align:.9em;letter-spacing:0;margin-left:-.18em}
+  .mem-dine h2{font:500 17px/1.3 ${SERIF};letter-spacing:.3em;color:#7a1622;margin:6px 0 2px}
+  .mem-dine .sub{font:italic 12px/1.4 Georgia,${SERIF};letter-spacing:.14em;color:#8a7350}
+  .mem-dine .mem-rule{color:#c8a45c;margin:14px 34px;font-size:11px;letter-spacing:.3em} .mem-dine .mem-rule:before,.mem-dine .mem-rule:after{border-top:1px solid #d8bf86}
+  .mem-dine .mem-course{display:block;text-align:center;padding:10px 0 9px;border:0}
+  .mem-dine .ill{display:flex;justify-content:center;margin:0 0 2px} .mem-dine .ill svg{width:58px;height:31px;display:block} .mem-dine .ill.top{margin:12px 0 6px} .mem-dine .ill.top svg{width:96px;height:33px}
+  .mem-dine .mem-course .k{font:600 10px/1.6 ${SANS};letter-spacing:.38em;color:#a98544;text-transform:uppercase}
+  .mem-dine .mem-course .k b{display:block;font:500 13px/1.5 ${SERIF};letter-spacing:.22em;color:#3a0f18}
+  .mem-dine .mem-course .n{font:500 15px/1.5 ${SERIF};letter-spacing:.06em}
+  .mem-dine .mem-course .d{font:italic 12.5px/1.5 Georgia,${SERIF};color:#8a7350}
+  .mem-dine .mem-course .f{font:13px/1.6 ${SERIF};color:#4a5a44;margin-top:2px}
+  .mem-dine .mem-opts{justify-content:center;gap:0 16px;margin-top:5px}
+  .mem-dine .mem-opts button{font:15px/1.4 ${SERIF};color:#6a5848;border:0;border-radius:0;background:none;padding:4px 8px;letter-spacing:.04em}
+  .mem-dine .mem-opts button.on{color:#7a1622;background:none;text-decoration:underline;text-decoration-color:#c8a45c;text-underline-offset:6px;text-decoration-thickness:1px}
+  .mem-dine .mem-opts[data-done-row] button{font-size:13px}
+  .mem-dine .mem-foot{font:italic 12.5px/1.6 Georgia,${SERIF};letter-spacing:.12em;color:#8a7350;margin-top:14px}
+  .mem-dine .mem-btn{background:#3a0f18;color:#f3e3bd;border-radius:2px;letter-spacing:.32em;font:600 13px ${SANS};padding:13px 30px;box-shadow:inset 0 0 0 1px #c8a45c,0 8px 20px rgba(40,8,14,.35)}
+  .mem-dine .mem-btn.ghost{background:none;color:#7a1622;box-shadow:none;letter-spacing:.2em;padding:8px 10px}
   .mem-clock{text-align:center;color:#ffe9c8;font-family:${SERIF}}
   .mem-clock .t{font:700 clamp(56px,20vw,104px)/1 Georgia,serif;letter-spacing:.04em;text-shadow:0 0 30px rgba(255,190,110,.55)}
   .mem-clock .d{font:700 18px ${SANS};letter-spacing:.3em;margin-top:14px;opacity:0;transition:opacity 1s}
@@ -420,6 +443,16 @@
     soup: pick.soup,
     main: pick.main === '香煎鴨胸佐橙汁' ? '茄子帕瑪森' : pick.main === '奶油蒜香龍蝦' ? '松露野菇燉飯' : '蘑菇威靈頓',
     dessert: pick.dessert, drink: pick.drink });
+  const dill = {
+    bread: '<svg viewBox="0 0 64 34" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M10 26c-2-9 6-15 18-15s19 5 18 14c-.2 2-2 3-4 3H14c-2 0-3.6-.6-4-2z"/><path d="M19 14c1 3 0 6-2 8M28 12c1 3 0 7-2 9M37 13c1 3 0 6-2 8"/><path d="M47 27h11l-1.5-5h-8z"/><path d="M49 22c1-2 6-2 7 0"/></svg>',
+    entree: '<svg viewBox="0 0 64 34" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><ellipse cx="32" cy="24" rx="26" ry="6.5"/><ellipse cx="32" cy="23.5" rx="18" ry="4" opacity=".6"/><path d="M20 21c5-6 15-7 22-3-6 5-15 6-22 3z"/><path d="M42 18l5-3v8z"/><path d="M28 17c2-4 6-6 9-5"/><circle cx="24" cy="19.5" r=".7" fill="#b08a46"/></svg>',
+    potage: '<svg viewBox="0 0 64 34" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 18h40c0 8-9 13-20 13S12 26 12 18z"/><path d="M8 18h48"/><path d="M26 31h12"/><path d="M25 13c-2-3 2-5 0-8M32 13c-2-3 2-5 0-8M39 13c-2-3 2-5 0-8" opacity=".7"/><path d="M47 22l9-12"/><ellipse cx="57.5" cy="8.5" rx="2" ry="3" transform="rotate(35 57.5 8.5)"/></svg>',
+    plat: '<svg viewBox="0 0 64 34" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M8 28h48"/><path d="M12 28c0-11 9-18 20-18s20 7 20 18"/><path d="M18 22c2-5 6-8 11-9" opacity=".6"/><circle cx="32" cy="7.5" r="2.2"/><path d="M30 10h4"/></svg>',
+    dessert: '<svg viewBox="0 0 64 34" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 28l12-17 18 9v8z"/><path d="M18 28h30"/><path d="M22 23h26M26 17.5l22 4.5" opacity=".6"/><path d="M30 11l18 9"/><ellipse cx="37" cy="10" rx="3.2" ry="2" transform="rotate(-20 37 10)"/><path d="M38.5 8.5c1.5-2 3-2.5 4-2"/></svg>',
+    boisson: '<svg viewBox="0 0 64 34" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 6h10c0 7-2 11-5 11s-5-4-5-11z"/><path d="M25 17v11M21 28h8"/><path d="M34 6h10c0 7-2 11-5 11s-5-4-5-11z"/><path d="M39 17v11M35 28h8"/><path d="M21 10c2 1 6 1 8 0M35 10c2 1 6 1 8 0" opacity=".6"/><path d="M32 2v2.5M29.5 3.2l1.4 1.6M34.5 3.2l-1.4 1.6"/></svg>',
+    sprig: '<svg viewBox="0 0 64 22" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M8 14c14-6 34-6 48 0"/><path d="M16 11.5c-1-3 1-5 3-6M22 10c0-3 2-5 4-5.5M38 10c0-3-2-5-4-5.5M44 11.5c1-3-1-5-3-6" /><path d="M16 11.5c-3 0-5 2-5 4M44 11.5c3 0 5 2 5 4" opacity=".7"/><path d="M32 3l1.2 3 3.2.2-2.5 2 .8 3.1L32 9.6l-2.7 1.7.8-3.1-2.5-2 3.2-.2z" fill="#c8a45c" stroke="none"/></svg>',
+    leaf: '<svg viewBox="0 0 64 26" stroke="#b08a46" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 20c8-1 20-6 28-15"/><path d="M26 17c-1-4 2-8 6-9-1 4-3 7-6 9zM34 13c0-4 3-7 7-7-1 4-4 6-7 7zM30 18c4 1 8 0 10-3-4 0-7 1-10 3z"/></svg>',
+  };
   function dineMenu() {
     const pick = { starter: DINE.starter[0], soup: DINE.soup[0], main: DINE.main[0], done: '五分熟',
       dessert: DINE.dessert[0], drink: DINE.drink[0] };
@@ -427,17 +460,17 @@
       if (lastOrder && DINE[k].includes(lastOrder[k])) pick[k] = lastOrder[k];
     const opts = k => `<div class="mem-opts" data-k="${k}">` +
       DINE[k].map(v => `<button type="button">${v}</button>`).join('') + '</div>';
-    const p = $('div', 'mem-paper mem-menu mem-dine tilt-r');
-    p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center">Étoile · 星光餐廳</div><h2>聖誕晚宴</h2>
-      <div class="sub">CHRISTMAS EVE · 為 Sydney 準備</div><div class="mem-rule">${doodle.holly}</div>
-      <div class="mem-course"><div class="k">餐前</div><div><div class="n">熱麵包</div><div class="d">配松露奶油</div></div></div>
-      <div class="mem-course"><div class="k">前菜</div><div><div class="n">選一道</div></div>${opts('starter')}</div>
-      <div class="mem-course"><div class="k">湯</div><div><div class="n">選一道</div></div>${opts('soup')}</div>
-      <div class="mem-course"><div class="k">主菜</div><div><div class="n">選一道</div><div class="d">Frank 的素食版會跟著你的選擇</div></div>${opts('main')}<div class="mem-opts" data-k="done" data-done-row>${DINE.done.map(v => `<button type="button">${v}</button>`).join('')}</div></div>
-      <div class="mem-course"><div class="k">甜點</div><div><div class="n">選一道</div><div class="d">你愛的開心果，晚餐也要有</div></div>${opts('dessert')}</div>
-      <div class="mem-course"><div class="k">飲品</div><div><div class="n">兩人份</div></div>${opts('drink')}</div>
-      <div class="mem-rule">${doodle.holly}</div>
-      <div class="mem-course"><div class="k">Frank</div><div><div class="n">同一套，素食版</div><div class="f" data-frank-line></div></div></div>
+    const p = $('div', 'mem-paper mem-menu mem-dine');
+    p.innerHTML = `<div class="mem-kicker">Menu de Noël</div><div class="mark">ÉTOILE<i>✦</i></div><h2>聖誕晚宴</h2>
+      <div class="sub">Christmas Eve · 為 Sydney 準備</div><div class="ill top">${dill.sprig}</div>
+      <div class="mem-course"><div class="ill">${dill.bread}</div><div class="k">Amuse-bouche<b>餐前</b></div><div><div class="n">熱麵包</div><div class="d">配松露奶油</div></div></div>
+      <div class="mem-course"><div class="ill">${dill.entree}</div><div class="k">Entrée<b>前菜</b></div>${opts('starter')}</div>
+      <div class="mem-course"><div class="ill">${dill.potage}</div><div class="k">Potage<b>湯</b></div>${opts('soup')}</div>
+      <div class="mem-course"><div class="ill">${dill.plat}</div><div class="k">Plat<b>主菜</b></div><div><div class="d">Frank 的素食版會跟著你的選擇</div></div>${opts('main')}<div class="mem-opts" data-k="done" data-done-row>${DINE.done.map(v => `<button type="button">${v}</button>`).join('')}</div></div>
+      <div class="mem-course"><div class="ill">${dill.dessert}</div><div class="k">Dessert<b>甜點</b></div><div><div class="d">你愛的開心果，晚餐也要有</div></div>${opts('dessert')}</div>
+      <div class="mem-course"><div class="ill">${dill.boisson}</div><div class="k">Boisson<b>飲品</b></div><div><div class="d">兩人份</div></div>${opts('drink')}</div>
+      <div class="mem-rule">✦</div>
+      <div class="mem-course"><div class="ill">${dill.leaf}</div><div class="k">Pour Frank<b>同一套，素食版</b></div><div><div class="f" data-frank-line></div></div></div>
       <div class="mem-foot">雙人套餐 NT$2,880 · Frank 請客</div>
       <button class="mem-btn">就這樣點</button><button class="mem-btn ghost">再看看</button>`;
     const refresh = () => {
