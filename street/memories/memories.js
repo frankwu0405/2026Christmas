@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=29', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=30', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -80,6 +80,7 @@
   .mem-dine .mem-rule{color:#c8a45c;margin:14px 34px;font-size:11px;letter-spacing:.3em} .mem-dine .mem-rule:before,.mem-dine .mem-rule:after{border-top:1px solid #d8bf86}
   .mem-dine .mem-course{display:block;text-align:center;padding:10px 0 9px;border:0}
   .mem-dine .ill.top.hero-w{margin:6px -6px 2px} .mem-paper.mem-dine .ill.top.hero-w svg{width:100%;height:auto;max-width:330px}
+  .mem-pist h2.pist-name{font:italic 700 34px/1.1 Georgia,${SERIF};letter-spacing:.02em}
   .mem-pist .mem-hero{margin:8px -8px 0} .mem-pist .mem-hero svg{display:block;width:100%;height:auto}
   .mem-pist .mem-item svg{background:radial-gradient(circle at 50% 55%,rgba(167,192,122,.38) 0 62%,transparent 63%);border-radius:50%}
   .mem-dine .ill{display:flex;justify-content:center;margin:0 0 2px} .mem-dine .ill svg{width:58px;height:31px;display:block} .mem-dine .ill.top{margin:12px 0 6px} .mem-dine .ill.top svg{width:96px;height:33px}
@@ -418,8 +419,8 @@
     ['mac', '開心果馬卡龍', '一盤三顆，外脆裡軟', 'NT$90', 'mac']];
   function cafeMenu(onPick) {
     const p = $('div', 'mem-paper mem-menu mem-pist');
-    p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center;color:#4a6a2a">Menu · 菜單</div><h2>開心果咖啡</h2>
-      <div class="sub">PISTACHIO CAFÉ</div><div class="mem-hero">${HERO.cafe}</div><div class="mem-rule">${doodle.leaf}</div>` +
+    p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center;color:#4a6a2a">Menu · 菜單</div><h2 class="pist-name">Pistachiola</h2>
+      <div class="sub">開心果咖啡</div><div class="mem-hero">${HERO.cafe}</div><div class="mem-rule">${doodle.leaf}</div>` +
       CAFE.map(([d, n, t, price], i) => `<div class="mem-item" data-i="${i}">${doodle[d]}<div><div class="n">${n}</div><div class="d">${t} · ${price}</div></div></div>`).join('') +
       `<div class="mem-foot">想吃什麼就點，吃完還可以再點，今天 Frank 請客</div><button class="mem-btn ghost">合上菜單</button>`;
     let picked = false, dead = false, timer = 0;   // double-tap / tap-then-close must not fire the order twice (or after closing)
