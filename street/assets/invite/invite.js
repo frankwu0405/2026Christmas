@@ -733,6 +733,16 @@
     if (score >= 60) return ['才及格而已...是有沒有這麼爛', false];
     return ['??? 怎麼可能，難道你喜歡雷霆一點的', false];
   }
+  // Frank 12/24: running total of what Frank paid today (the 3D town calls
+  // this at every payment tap; refunds pass a negative). Lives in the date's
+  // state, so 再約一次 starts the next date at NT$0.
+  window.__inviteSpend = function(n){ n = Number(n); if (!isFinite(n) || !n) return;
+    state.spent = Math.max(0, (state.spent || 0) + n); save(true); };
+  function spendHtml(){
+    var t = Math.round(state.spent || 0);
+    return '<div class="gspend"><div class="gs-k">今日 Frank 請客總計</div>' +
+      '<div class="gs-v">NT$' + t.toLocaleString('en-US') + '</div></div>';   // Frank 12/24: total only, no comment line
+  }
   function shareGrade(){
     // Stable room across retries: a copied link must still match the room
     // she joins if share/clipboard fails once and she taps again.
@@ -811,7 +821,7 @@
       var reply = scoreReply(score);
       var linkLine = reply[1] ? '這麼滿意的話，要不要叫本人也進來陪你逛一圈?👀'
                               : '不滿意這個男朋友? 把這個連結傳給他，叫他自己來陪你逛哈哈哈';
-      shell('<div class="gscore-show">' + score + ' 分</div><div class="gline">' + reply[0] + '</div><div class="gline">' + linkLine + '</div>' +
+      shell('<div class="gscore-show">' + score + ' 分</div><div class="gline">' + reply[0] + '</div>' + spendHtml() + '<div class="gline">' + linkLine + '</div>' +
         '<div class="gopts"><button class="gopt picked" id="g-share">傳給他</button><button class="gopt" id="g-skip">先不要</button></div>');
       grade.querySelector('#g-skip').onclick = function(){ state.graded = true; state.gradeDismissed = true; save(true); grade.classList.remove('on'); overlayLock(false, 'invite-grade'); render(); }; // card lock (if open) still holds until the card itself closes
       grade.querySelector('#g-share').onclick = shareGrade;
