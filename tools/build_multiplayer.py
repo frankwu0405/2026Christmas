@@ -1014,8 +1014,8 @@ def main():
     # baked-prop allow-list regrew a gift box instead of the bouquet.
     html = replace(
         html, "receive baked prop by identity",
-        "drink:['prop_cup'], receive:['prop_gift'], present:['prop_gift'], showitem:['prop_gift'],",
-        "drink:['prop_cup'], receive: window.__MP_ROLE === 'frank' && this === PEOPLE.frank ? ['prop_bouquet'] : ['prop_gift'], present:['prop_gift'], showitem:['prop_gift'],   // MP: Sydney companion receiving flowers, not a gift")
+        "    const HERO_PROP_CLIP = { eat:['prop_fork'],",
+        "    const HERO_PROP_CLIP = { ...(window.__MP_ROLE === 'frank' && this === PEOPLE.frank ? { receive: ['prop_bouquet'] } : {}), eat:['prop_fork'],   // MP: Sydney companion receiving flowers keeps the baked bouquet")
     # Escalator force-cancel recovery kept slot marks/targets: in Frank role
     # the resume belt carried the Frank player through the Sydney companion
     # to the landing, then the exit walk crossed them again.

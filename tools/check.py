@@ -1959,7 +1959,7 @@ def main():
                          ">45m walk-away completes only after the finale was watched"),
                         ("encore never seizes -- pill only",
                          "encore crane is pill-only, no auto seize"),
-                        ("window.__fwCamOn = () => FWS.cam && !fwBusy()",
+                        ("window.__fwCamOn = () => FWS.cam && (FWS.at === 'corner' || FWS.fromCorner || !fwBusy())",
                          "busy pauses the crane too"),
                         ("CINE outranks the fireworks crane",
                          "crane never outranks an authored CINE shot"),
@@ -2080,8 +2080,8 @@ def main():
                          "snow globe pickup gated to orn interior"),
                         ("(kind !== 'orn' || inShop('orn')) && mineHeld().length && frkPayOkFor",
                          "orn till pay spot inside orn only"),
-                        ("(kind !== 'orn' || inShop('orn')) && heldShopItems()",
-                         "orn till bags-first inside orn only"),
+                        ("false,   // retired 12/24 with the bags-first gate",
+                         "tills no longer ask for the bags before paying (Frank 12/24)"),
                         ("(kind !== 'orn' || inShop('orn')) && mineHeld().length && !frkPayOkFor",
                          "orn till hands-full inside orn only"),
                         ("listen ? '🎵 手滿了' : '🎅 手滿了'",
@@ -2147,7 +2147,7 @@ def main():
                         ("showCamReframeStep", "showSeq reframes before the clip"),
                         ("showCamRestoreStep", "showSeq exact camera return"),
                         ("const CATALOG_CAM = {", "per-kind catalog camera table"),
-                        ("camYaw: 0, counterX: -18.5", "plush till axis camera"),
+                        ("camYaw: 0, counterX: -18.85", "plush till axis camera"),
                         ("couple beats target the midpoint, not Sydney alone",
                          "walkTo midpoint camOff derivation"),
                         ("midpoint target both holders",
@@ -2383,7 +2383,7 @@ def main():
                         ("putBackPlace(prop)", "put-back at its own shelf/counter/shop"),
                         ("extraPlace(prop, b)", "holding extras shop/Frank-local"),
                         ("LOCKERS.forEach(lockerBank)", "two paid locker banks"),
-                        ("locker: ACT.locker || null", "locker contents persist"),
+                        ("lockers: ACT.lockers.length ? ACT.lockers : null", "locker contents persist (Frank 12/24: several loads)"),
                         ("寄放袋子 · Frank 付 NT$50", "locker deposit Frank pays")]:
         check(needle in src, f"street localize: {why}", needle[:60])
     check("outbag:" not in src, "street localize: no drawer out-of-bag rows")

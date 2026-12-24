@@ -12,7 +12,7 @@
     { id:'booth', lure:'喀擦! 我們的下一站是...', tease:'Photo...pictur...ism? 這個不是那家有很多韓團聯名的拍貼機店嗎? 聽這裡的人說這家好像不太一樣，他們的牆上永遠只有兩個明星的照片。一起去瞧瞧吧~', hint:'離拱門不遠，往大樹方向走一下，閃光燈會啪的一聲那裡', place:'picturism', task:'留下一張兩人的拍貼', at:[13.8,-3.7,-Math.PI/2,.04], frank:[12.9,-4.6] },
     { id:'sushi', lure:'轉轉轉~ 轉的是盤子軌道 還是扭蛋機呢?', tease:'哇!さくら寿司 聽起來就很漂亮。不過，怎麼感覺招牌像抄襲了誰?暫時想不起來了。算了，希望他們有好吃的玉米軍艦跟焦糖鮭魚肚~', hint:'往大樹方向走，盤子轉呀轉、招牌寫著 SAKURA 那間', place:'SAKURA さくら寿司', task:'吃幾盤壽司，扭蛋看看今天抽到誰', at:[-13.8,-17.6,Math.PI/2,.04], frank:[-12.9,-18.5] },
     { id:'plush', lure:'一隻、兩隻、三隻...怎麼全都是狗!', teaseShort:'這座小鎮裡有一個你全台灣都找不到的地方，那就是 全 部 都 是 帕 恰 狗 的店!! 從左邊到右邊，從地板到天花板，全部都是你的!(恩，不用留給別的客人沒關係)', tease:'剛剛在壽司店抽到小狗了開心吧~ 還沒完呢。這座小鎮裡有一個你全台灣都找不到的地方，那就是 全 部 都 是 帕 恰 狗 的店!! 從左邊到右邊，從地板到天花板，全部都是你的!(恩，不用留給別的客人沒關係)', hint:'往大樹方向一直走，小狗在那邊等你', place:'Pochacco House（小狗玩偶屋）', task:'獵狗行動開始!', at:[-13.8,-27.8,Math.PI/2,.04], frank:[-12.7,-29.9] },
-    { id:'fashion', lure:'買了小狗，接著要買...', tease:'', teaseShort:'小鎮裡也有精品店喔!(應該不是盜版吧?)等等去之前可以在廣場找找置物櫃，不然我的手上都是東西，等等就不能再幫你拿瞜~', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，算我的!', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
+    { id:'fashion', lure:'買了小狗，接著要買...', tease:'小鎮裡也有精品店喔!(應該不是盜版吧?)等等去之前可以在廣場找找置物櫃，不然我的手上都是東西，等等就不能再幫你拿瞜~', teaseShort:'小鎮裡也有精品店喔!(應該不是盜版吧?)等等去之前可以在廣場找找置物櫃，不然我的手上都是東西，等等就不能再幫你拿瞜~', hint:'往大樹方向走，櫥窗裡都是衣服跟包包那間', place:'NO AIR SPACE／DIORE', task:'幫你挑衣服或包包，算我的!', at:[13.8,-28.2,-Math.PI/2,.04], frank:[12.9,-29.1] },
     { id:'bake', lure:'買東買西...該來動動手喽', tease:'不想自己做，那就來 別人做 吧!(其實還是要自己做啦)小鎮專屬的烘焙俱樂部，聽說烤出來的比 自己做 的好吃~', hint:'往大樹方向走，過了衣服店再往前，烤箱暖暖的味道那間', place:'別人做烘焙聚樂部', task:'一起做手做點心', at:[-13.8,-44.2,Math.PI/2,.04], frank:[-12.9,-45.1] },
     { id:'tea', lure:'口好渴喔，來去買杯喝的吧!', tease:'清心齊全是什麼鬼啦!這個小鎮裡不要都一堆盜版的東西ㄟ。找找看綠色招牌吧，應該就在附近。', hint:'往大樹方向走，聞得到珍珠奶茶香那間', place:'清心齊全', task:'買杯飲料邊走邊喝', at:[13.8,-52.2,-Math.PI/2,.04], frank:[12.9,-53.1] },
     { id:'dine', lure:'肚子餓了，今天吃什麼呢...?', tease:'晚餐時間到喽!這座小鎮最有名的就是這家Étoile餐廳。聽說真的有5 star michelin 還有現場演奏ㄟ，一起去看看吧!', hint:'往大樹方向走，聽得到鋼琴聲那間', place:'Étoile（星光餐廳）', task:'一起去吃fine dining.', at:[-13.4,-57.7,Math.PI/2,.04], frank:[-12.5,-58.6] },
@@ -686,17 +686,20 @@
     boom = boom || function(){}; after = after || function(){};
     if (state.midnight) return; // card + midnight once, whoever routes here
     // Frank 2026-12-23 corner order: steps card -> 收下 -> second card (時間不多了!, 一起拍張照) -> photo flash -> 00:00 countdown -> fireworks
-    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.card(state.done.flowers ? 'corner2' : 'corner2s', function(){ shutter(); setTimeout(function(){ var go = function(){ if (!state.midnight) MEM.midnight(boom, after); }; if (window.__cornerFlower) __cornerFlower(go); else go(); }, 900); }); }); else MEM.midnight(boom, after); }
+    if (window.MEM && MEM.midnight) { if (MEM.card) MEM.card('steps', function(){ MEM.card(state.done.flowers ? 'corner2' : 'corner2s', function(){ var go = function(){ if (!state.midnight) MEM.midnight(boom, after); }; var photo = function(){ if (window.__cornerPhoto) __cornerPhoto(go); else { shutter(); setTimeout(go, 900); } }; if (window.__cornerFlower) __cornerFlower(photo); else photo(); }); }); else MEM.midnight(boom, after); }   // Frank 12/24: letter -> short letter -> she puts the flowers down -> she presses the photo -> countdown -> fireworks
     else { window.__midnightFallback = true; document.dispatchEvent(new CustomEvent('xt-midnight')); boom(); setTimeout(after, 3000); }
   }
   document.addEventListener('xt-midnight', function(){
     if (state.midnight) return;
     var treeCurrent = !!(state.mode && current() && current().id === 'tree');
-    state.midnight = true; state.done.tree = 1; state.pendingCheck = treeCurrent && !(state.checksSeen >= 1); state.newStop = treeCurrent && state.checksSeen >= 1; save(true); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
+    state.midnight = true; save(true);
+    var nextStop = function(){ state.done.tree = 1; state.pendingCheck = treeCurrent && !(state.checksSeen >= 1); state.newStop = treeCurrent && state.checksSeen >= 1; save(true); syncMini(); syncGuide(); // early corner hug: recorded silently, no golden ! ambush
+      if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true }); };
+    if (window.__fwCornerPending) document.addEventListener('xt-corner-show-end', function nx(){ document.removeEventListener('xt-corner-show-end', nx); nextStop(); }); // Frank 12/24: the cinema's golden ! comes when the fireworks end or she taps 不看了, not at the countdown
+    else nextStop();
     var nightLine = '接下來是我們的夜遊行程喔，你一定會喜歡這部分👀';
     if (window.__fwCornerPending) document.addEventListener('xt-corner-show-end', function once(){ document.removeEventListener('xt-corner-show-end', once); frankSay(nightLine); }); // Frank 12/22: said after the midnight fireworks at their corner, then they walk on slowly
     else frankSay(nightLine);
-    if (root.classList.contains('on') && root.classList.contains('open')) reveal(); else render({ scrollToCurrent:true });
   });
 
   // Auto-grade only (manual 打分數 tap is immediate): wait until no sequence

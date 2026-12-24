@@ -7,7 +7,7 @@
    The town calls in through window.MEM; it reads the walker's position through window.__town.pos().
    Nothing personal is in this file: the words and photos live encrypted in vault.json. */
 (() => {
-  const VAULT = 'memories/vault.json?v=25', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
+  const VAULT = 'memories/vault.json?v=27', KEEP = 'xt-unlock-v1'; // versioned; bump with BUILD + memories.js?v= per gift build, and when re-encrypted
   const $ = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const say = t => { try { window.__town && window.__town.say && window.__town.say(t); } catch (e) {} };
@@ -79,7 +79,10 @@
   const doodle = {
     pistachio: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a6a2a" stroke-width="2" stroke-linecap="round"><path d="M18 40c-6-10 2-26 14-26s16 14 10 24-18 12-24 2z" fill="#cfdca0"/><path d="M30 18c-5 6-6 16-2 24" /><path d="M26 22c2 2 3 6 2 9" stroke="#7a9a4a"/><path d="M41 21c4 1 7 4 8 8" stroke="#b08a4a"/></svg>',
     cup: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a3020" stroke-width="2" stroke-linecap="round"><path d="M14 26h28v8c0 9-6 15-14 15s-14-6-14-15z" fill="#e9dcc2"/><path d="M42 29h4c4 0 5 7 0 8h-4"/><path d="M18 26c3-2 6 2 10 0s7 2 10 0" stroke="#7a9a4a"/><path d="M24 18c-2-3 2-5 0-8M32 18c-2-3 2-5 0-8" stroke="#b08a4a"/></svg>',
-    cone: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a3020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 30h20l-6 20h-8z" fill="#e8c98a"/><path d="M17 30c0-9 6-15 13-15s13 6 13 15z" fill="#d7e4b0"/><path d="M24 22l2 1M33 20l1 2M29 26l2-1" stroke="#4a6a2a"/></svg>',
+    cone: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a3020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 28h24l-3 22H21z" fill="#f4efe6"/><path d="M16 28c0-8 6-13 14-13s14 5 14 13z" fill="#d7e4b0"/><path d="M24 21l2 1M33 19l1 2M29 24l2-1" stroke="#4a6a2a"/><path d="M37 26l6-16" stroke="#c41f2e" stroke-width="3"/></svg>',
+    iced: '<svg viewBox="0 0 60 60" fill="none" stroke="#3a2416" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20h24l-3 30H21z" fill="#6a4630"/><path d="M18 20h24l-.6 7H18.6z" fill="#cfe0a6"/><path d="M34 20l5-12" stroke="#2f6b3a" stroke-width="2.4"/><rect x="23" y="31" width="6" height="6" rx="1" fill="#dceef6" stroke="#9ab4c4" stroke-width="1"/><rect x="31" y="36" width="5" height="5" rx="1" fill="#dceef6" stroke="#9ab4c4" stroke-width="1"/></svg>',
+    tira: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a3020" stroke-width="2" stroke-linejoin="round"><ellipse cx="30" cy="44" rx="22" ry="6" fill="#f7f3ea"/><path d="M15 26l15-6 15 6v14l-15 6-15-6z" fill="#ecdfc4"/><path d="M15 26l15 6 15-6" fill="#86a454"/><path d="M15 33l15 6 15-6" stroke="#7a5030" stroke-width="1.6"/><path d="M30 32v14"/></svg>',
+    mac: '<svg viewBox="0 0 60 60" fill="none" stroke="#4a6a2a" stroke-width="2" stroke-linecap="round"><ellipse cx="30" cy="44" rx="22" ry="6" fill="#f7f3ea" stroke="#4a3020"/><ellipse cx="21" cy="34" rx="9" ry="5" fill="#b9d28c"/><path d="M12 35h18" stroke="#f4efe0" stroke-width="2.4"/><ellipse cx="39" cy="34" rx="9" ry="5" fill="#b9d28c"/><path d="M30 35h18" stroke="#f4efe0" stroke-width="2.4"/><ellipse cx="30" cy="25" rx="9" ry="5" fill="#b9d28c"/><path d="M21 26h18" stroke="#f4efe0" stroke-width="2.4"/></svg>',
     croissant: '<svg viewBox="0 0 60 60" fill="none" stroke="#6a4020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 38c6-14 18-20 22-20s16 6 22 20c-6 0-10-3-12-6-2 5-6 8-10 8s-8-3-10-8c-2 3-6 6-12 6z" fill="#e7b874"/><path d="M24 24l3 12M36 24l-3 12M30 21v15"/></svg>',
     bar: '<svg viewBox="0 0 60 60" fill="none" stroke="#3a2014" stroke-width="2" stroke-linejoin="round"><rect x="10" y="20" width="40" height="22" rx="3" fill="#6a3a22"/><path d="M10 32c8 3 14-3 20 0s12 3 20 0v10H10z" fill="#bcd08a"/><path d="M18 20v22M26 20v22M34 20v22M42 20v22" stroke="#4a2414" stroke-width="1"/></svg>',
     holly: '<svg width="38" height="14" viewBox="0 0 38 14" fill="none"><path d="M6 7c4-5 9-5 12 0-4 5-9 5-12 0zM32 7c-4-5-9-5-12 0 4 5 9 5 12 0z" fill="#2f5a45"/><circle cx="19" cy="7" r="2.6" fill="#b3202c"/></svg>',
@@ -292,7 +295,7 @@
   // fetched only when she presses play in her seat, decrypted in memory into a blob URL. Never cached decrypted.
   const FILMS = { thunderwu: { url: 'films/thunderwu.bin?v=2', title: '吳雷霆特攻隊', sub: 'THUNDERWU · 2 分鐘', size: 16221657 },
     hungergames: { url: 'films/hungergames.bin?v=1', title: '飢餓遊戲：草莓蛋糕', sub: 'HUNGER GAMES · 2 分鐘', size: 26315840 },
-    basalt: { url: 'films/basalt.bin?v=1', title: '玄武記公園', sub: 'BASALT PARK · 3 分鐘', size: 38261212 },
+    basalt: { url: 'films/basalt.bin?v=2', title: '玄武記公園', sub: 'BASALT PARK · 3 分鐘', size: 38265117 },
     sydney: { url: 'films/sydney.bin?v=1', title: 'Syd Syd Land', sub: '雪梨來愛你 · 6 分鐘', size: 62811798 } };
   const EXTRA = { credits: { url: 'films/credits.bin?v=1', title: 'Credits', size: 2118007 } };   // the shared end-credits loop: not a ticket-window film
   const filmURL = {}, filmP = {}, filmPct = {}, filmProg = {}, filmGen = {}, filmFetchGen = {};
@@ -383,7 +386,10 @@
     ['cone', '開心果暴風雪', '冰淇淋拌進滿滿的開心果碎，倒過來也不會掉', 'NT$160', 'cone'],
     ['cup', '開心果拿鐵', '熱的，奶泡上撒一點開心果碎', 'NT$150', 'latte'],
     ['croissant', '開心果可頌', '剛出爐，切開是滿滿的開心果奶油', 'NT$120', 'croissant'],
-    ['cup', '熱可可', '冬天就是要熱熱的', 'NT$110', 'cocoa']];
+    ['cup', '開心果熱可可', '冬天就是要熱熱的，上面一層開心果奶泡', 'NT$110', 'cocoa'],
+    ['iced', '開心果美式', '冰美式上面一層開心果奶霜', 'NT$140', 'pame'],
+    ['tira', '開心果提拉米蘇', '一層咖啡、一層開心果馬斯卡彭', 'NT$170', 'tira'],
+    ['mac', '開心果馬卡龍', '一盤三顆，外脆裡軟', 'NT$90', 'mac']];
   function cafeMenu(onPick) {
     const p = $('div', 'mem-paper mem-menu mem-pist');
     p.innerHTML = `<div class="mem-tape"></div><div class="mem-kicker" style="text-align:center;color:#4a6a2a">Menu · 菜單</div><h2>開心果咖啡</h2>
